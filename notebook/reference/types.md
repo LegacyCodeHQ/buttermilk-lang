@@ -81,6 +81,62 @@ after it.
 | T1  | The representation must be a primitive                            | A type is stored as something the machine holds directly                                  | `type Celsius: i32`, not `type Celsius: Kelvin` |
 | T2  | A primitive appears only as the representation in a type declaration | A program works with named types; a primitive says only how one is stored             | Declare a type, `type Port: u16`, and use `Port` |
 | T3  | A type name starts with an uppercase ASCII letter, then has only ASCII letters and digits | Types read apart from values and primitives, and look-alike letters cannot make two types | `type Celsius: i32`, not `type celsius: i32` or `type Célsius: i32` |
+| T4  | No two types have the same name                                   | A name must say which type it means                                                       | A different name, or remove the repeat          |
+
+### Same names
+
+Names are compared exactly, so they are case-sensitive: `Celsius` and `CELSIUS`
+are two different names.
+
+The first declaration of a name is the type. Each later declaration with that name
+gets T4, at its name, pointing back to the first:
+
+```
+type Celsius: u8      no error
+type Kelvin: u8
+type Celsius: u8      T4: already declared at 1:6
+type Celsius: u8      T4: already declared at 1:6
+```
+
+```
+error[T4]: `Celsius` is already declared at 1:6
+  at 3:6
+  found: `Celsius`
+  write: a different name, or remove this declaration
+```
+
+As in Rust, Go and TypeScript, a repeat is an error even when it is identical to
+the first.
+
+### The order of errors
+
+Declarations are reported in the order they are written. Within one declaration,
+an unknown representation comes first, then a badly formed name, then a name
+already used:
+
+```
+type celsius: u8
+type celsius: Kelvin
+```
+
+gives one error for the first line, and three for the second, in this order:
+
+```
+error[T1]: a type must be stored as a primitive
+  at 2:15
+  found: `Kelvin`
+  write: u8
+
+error[T3]: a type name must start with an uppercase letter
+  at 2:6
+  found: `c` in `celsius`
+  write: a name starting with A–Z
+
+error[T4]: `celsius` is already declared at 1:6
+  at 2:6
+  found: `celsius`
+  write: a different name, or remove this declaration
+```
 
 ## In Lean
 
@@ -93,8 +149,7 @@ apart from how the checker computes errors:
 The checker, in
 [`lean/Buttermilk/Check.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Check.lean),
 reports declarations in the order they are written, and within one declaration
-T1 before T3: a representation the language does not know is the more serious
-error.
+T1, then T3, then T4, as [The order of errors](#the-order-of-errors) shows.
 Lean proves it accepts exactly the valid files, for every file, not only the
 tested ones:
 
@@ -109,6 +164,5 @@ positions and the wording of errors are tested, not proved.
 ## Deferred
 
 - How a type declares its operations and equality.
-- Whether two types may have the same name.
 - Types stored as more than one value, and types over only some of a primitive's
   values.
