@@ -18,7 +18,7 @@ type HTTPServer: u8
 | F1   | One space after `type`                                 |
 | F2   | No space before `:`, and one space after it            |
 | F3   | One declaration per line                               |
-| F4   | The file ends with a single newline                    |
+| F4   | The file ends with a single newline; a file with no declarations is empty |
 
 ## How the formatter works
 
@@ -43,6 +43,7 @@ configure. Go, Zig and Gleam build their formatters in the same way.
 
 ## Deferred
 
-- Blank lines between declarations.
+- Blank lines between declarations. Until this is decided, the formatter removes
+  them.
 - Comments, and where they go.
 - Whether `buttermilk fmt` rewrites the file or prints the result.

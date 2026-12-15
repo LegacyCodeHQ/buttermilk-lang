@@ -3,6 +3,7 @@ import ButtermilkTest.Parse
 import ButtermilkTest.Cst
 import ButtermilkTest.ReadCst
 import ButtermilkTest.ToAst
+import ButtermilkTest.Format
 import ButtermilkTest.Check
 import ButtermilkTest.Command
 import ButtermilkTest.Axioms

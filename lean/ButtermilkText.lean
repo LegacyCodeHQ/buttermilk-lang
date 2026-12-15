@@ -2,6 +2,7 @@ import ButtermilkText.Parse
 import ButtermilkText.Cst
 import ButtermilkText.ReadCst
 import ButtermilkText.ToAst
+import ButtermilkText.Format
 import ButtermilkText.Command
 import ButtermilkText.FormatSpec
 
