@@ -131,8 +131,7 @@ def readItems (endOfText : Position) :
 
 /-- Read a file's text into its CST, or the first reading error. -/
 def readCst (text : String) : Except Error Cst :=
-  let (lexemes, endOfText) := lex text
-  (readItems endOfText lexemes .typeKeyword [] []).map (Cst.node .file)
+  (readItems (lex text).2 (lex text).1 .typeKeyword [] []).map (Cst.node .file)
 -- #endregion read-cst
 
 end ButtermilkText

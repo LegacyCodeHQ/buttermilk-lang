@@ -3,6 +3,7 @@ import ButtermilkText.Cst
 import ButtermilkText.ReadCst
 import ButtermilkText.ToAst
 import ButtermilkText.Format
+import ButtermilkText.FormatProofs
 import ButtermilkText.Command
 import ButtermilkText.FormatSpec
 
