@@ -62,7 +62,13 @@ export default defineConfig({
     ],
   },
   themeConfig: {
-    sidebar: [{ text: "Start here", link: "/" }],
+    sidebar: [
+      { text: "Start here", link: "/" },
+      {
+        text: "Concepts",
+        items: [page("Primitives and representations", "/concepts/primitives-and-representations")],
+      },
+    ],
     outline: { level: [2, 3] },
   },
 });
