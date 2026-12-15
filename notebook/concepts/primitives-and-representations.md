@@ -87,6 +87,11 @@ Three things follow.
    $\mathit{unwrap}$ is visible only inside the type's own definition, so code
    elsewhere cannot reach the `i32` and use its operations.
 
+   Equality too is asked for, never given: a type derives it from its
+   representation, as Rust's `#[derive(PartialEq, Eq)]` and Haskell's
+   `deriving (Eq)` do. A float-based type that derives equality must say what
+   it does with NaN.
+
 The third point is _representation independence_: code outside a type cannot
 observe how it is stored. Changing `Celsius` from `i32` to `i64` changes no
 caller that compiled before, as long as the type keeps the same operations.
