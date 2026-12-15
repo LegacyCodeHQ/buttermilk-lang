@@ -72,6 +72,7 @@ export default defineConfig({
         text: "Language reference",
         items: [
           page("Types", "/reference/types"),
+          page("Values", "/reference/values"),
           page("Errors", "/reference/errors"),
           page("Formatting", "/reference/formatting"),
         ],

@@ -1,0 +1,80 @@
+# Values
+
+**Status:** Decided
+
+A value declaration names a value of a type, an instance of it:
+
+```
+type Celsius: u8
+
+let room: Celsius = 25
+```
+
+Read it as "`room` is a `Celsius`, and its value is 25".
+
+## Syntax
+
+```
+let name: Type = value
+```
+
+| Part    | Is                                          |
+| ------- | ------------------------------------------- |
+| `let`   | The keyword that starts a value declaration |
+| `name`  | The value's name                            |
+| `:`     | "Is a", as in `type Celsius: u8`            |
+| `Type`  | The value's type; it is always written      |
+| `=`     | "Holds"                                     |
+| `value` | A literal of that type                      |
+
+## A literal takes its type from where it is written
+
+A literal has no type of its own. `25` is not a `u8` or any other type until its
+context says which type it is. In `let room: Celsius = 25`, the annotation says
+`Celsius`, so `25` is read as a `Celsius` and must fit in a `u8`.
+
+This is the one rule for every value: its type comes from its context, never from
+the literal. In type theory this is _checking_: a type flows down into the value,
+rather than being worked out from it. No inference is needed.
+
+A literal with no context to give it a type is an error.
+
+## Types with several parts
+
+A type may hold several named parts. Its value names each part with `=`, in
+parentheses:
+
+```
+type Meters: u8
+
+type Point {
+  x: Meters
+  y: Meters
+}
+
+let origin: Point = (x = 0, y = 0)
+```
+
+Each part takes its type from the type's declaration: `x` is a `Meters`, so `0` is
+read as a `Meters`. Parts nest the same way:
+
+```
+let line: Line = (start = (x = 0, y = 0), end = (x = 5, y = 5))
+```
+
+`=` names a part, and `:` says what something is, so the two never read alike.
+
+## Why the type is written
+
+The type is always in the declaration, once. A single-value type and a type with
+parts are written the same way, and every value's type can be read from its line
+without looking anywhere else. Swift and Zig also give a literal its type from its
+context.
+
+## Not decided yet
+
+- How a type with several parts is declared. `type Point { x: Meters ... }` above
+  is a placeholder.
+- The rules for value names, and whether two values may share a name.
+- Whether a value can change after it is declared.
+- Where values may be declared: at the top of a file only, for now.
