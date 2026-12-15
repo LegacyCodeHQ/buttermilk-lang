@@ -107,6 +107,25 @@ A tag starts lowercase, with or without parts, and is spelled like a value or pa
 name, camel case included: `circle`, `public`, `notStarted`. A tag is a choice, not
 a type, so it never starts uppercase. Swift spells its cases the same way.
 
+### Recursive types
+
+A type may contain itself, directly or through other types, as long as some value
+of it can be written: a choice must end the chain.
+
+```
+type Path: step(distance: Meters, rest: Path) | end    allowed: `end` ends it
+type Node: (next: Node)                                 refused: no value can be written
+type Loop: left(next: Loop) | right(next: Loop)         refused: every choice needs a Loop
+```
+
+```
+let walk: Path = step(distance = 3, rest = step(distance = 4, rest = end))
+```
+
+The one rule, T9, is that every type has at least one value that can be written. In
+type theory such a type is _inhabited_. Rust refuses `struct Node { next: Node }`
+for the same reason: it would have infinite size.
+
 ## Order
 
 Top-level declarations may come in any order: a type may be used above the line
@@ -169,6 +188,8 @@ after it.
 | T5  | No two parts of a type have the same name                         | A part's name must say which part it means, in the type and in every value                | `(x: Meters, y: Meters)`, not `(x: Meters, x: Meters)` |
 | T6  | A part name starts with a lowercase ASCII letter, then has only ASCII letters and digits | Parts and values read apart from types, whose names start uppercase | `(start: Point)` or `(startPoint: Point)`, not `(Start: Point)` or `(start_point: Point)` |
 | T7  | A tag starts with a lowercase ASCII letter, then has only ASCII letters and digits | A tag is a choice, not a type, and reads apart from types | `circle \| square`, not `Circle \| Square` |
+| T8  | No two choices of a type have the same tag | A tag must say which choice it means | `on \| off`, not `on \| on` |
+| T9  | Every type has at least one value that can be written | A type with no value can never be used; a recursive type needs a choice that ends it | `step(…, rest: Path) \| end`, not `(next: Node)` |
 
 ### Same names
 
