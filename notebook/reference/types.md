@@ -33,6 +33,29 @@ In Rust and TypeScript, `type X = Y` declares an alias: `X` is another name for
 written with `=`. The colon follows Rust's and Swift's `enum E: u8`, where it
 says how the values are stored.
 
+## Types with several parts
+
+A type may be stored as several named parts, in parentheses:
+
+```
+type Meters: u8
+type Point: (x: Meters, y: Meters)
+```
+
+Read it as "a `Point` is stored as an `x`, which is a `Meters`, and a `y`, which is a
+`Meters`". The colon after the name means "stored as", as in `type Celsius: u8`,
+and each part's colon means "has type". A long declaration may wrap:
+
+```
+type Line: (
+  start: Point,
+  end: Point
+)
+```
+
+A type declares only what its values are made of. Functions that work on them are
+declared outside it ([Paradigm](../#paradigm)).
+
 ## Type names
 
 A type name starts with an uppercase ASCII letter and continues with ASCII
@@ -164,5 +187,6 @@ positions and the wording of errors are tested, not proved.
 ## Deferred
 
 - How a type declares its operations and equality.
-- Types stored as more than one value, and types over only some of a primitive's
-  values.
+- The rules for the parts of a type: their names, their types, and whether two
+  parts may share a name.
+- Types over only some of a primitive's values.

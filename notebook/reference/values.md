@@ -46,11 +46,7 @@ parentheses:
 
 ```
 type Meters: u8
-
-type Point {
-  x: Meters
-  y: Meters
-}
+type Point: (x: Meters, y: Meters)
 
 let origin: Point = (x = 0, y = 0)
 ```
@@ -62,7 +58,11 @@ read as a `Meters`. Parts nest the same way:
 let line: Line = (start = (x = 0, y = 0), end = (x = 5, y = 5))
 ```
 
-`=` names a part, and `:` says what something is, so the two never read alike.
+Throughout the language, `:` means "has type" and `=` means "has value". The
+type declaration says each part's type with `:`; the value gives each part's value
+with `=`, in the same parentheses. The `=` inside the parentheses is the same
+relation as the `let`'s `=`: a name bound to a value, one level down. Elm writes
+records the same way: `{ x : Int }` for the type, `{ x = 0 }` for the value.
 
 ## Why the type is written
 
@@ -73,8 +73,6 @@ context.
 
 ## Not decided yet
 
-- How a type with several parts is declared. `type Point { x: Meters ... }` above
-  is a placeholder.
 - The rules for value names, and whether two values may share a name.
 - Whether a value can change after it is declared.
 - Where values may be declared: at the top of a file only, for now.
