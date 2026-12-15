@@ -26,6 +26,12 @@ def refused (text : String) : Bool :=
 -- Accepted.
 #guard readsAs "type Celsius: u8" [{ name := "Celsius", representation := "u8" }]
 
+-- Accepted: two declarations on separate lines, with long words. Reading must take
+-- time in proportion to the text; this once took minutes.
+#guard readsAs "type Celsius: u8\ntype HTTPServer: Kelvin"
+  [{ name := "Celsius", representation := "u8" },
+   { name := "HTTPServer", representation := "Kelvin" }]
+
 -- Refused: a missing `type`.
 #guard refused "Celsius: u8"
 

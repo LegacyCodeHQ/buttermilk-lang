@@ -34,8 +34,9 @@ def tokenize (text : String) : List Token :=
     | [], [] => []
     | [], word => [.word (String.ofList word.reverse)]
     | c :: cs, word =>
-      let rest := if c == ':' then .colon :: go cs [] else go cs []
       if c == ':' || c.isWhitespace then
+        -- The text after a separator is read once, only here.
+        let rest := if c == ':' then .colon :: go cs [] else go cs []
         if word.isEmpty then rest else .word (String.ofList word.reverse) :: rest
       else go cs (c :: word)
   go text.toList []
