@@ -67,6 +67,10 @@ type Visibility: public | private
 type Shape: circle(radius: Meters) | square(side: Meters)
 ```
 
+A type with choices has at least two (T11). One word after `:` is always a
+primitive, so `type Celsius: u9` is a misspelled primitive (T1), never a type with
+the single choice `u9`.
+
 A value names one tag, and gives its parts with `=`, as any value does:
 
 ```
@@ -191,6 +195,7 @@ after it.
 | T8  | No two choices of a type have the same tag | A tag must say which choice it means | `on \| off`, not `on \| on` |
 | T9  | Every type has at least one value that can be written | A type with no value can never be used; a recursive type needs a choice that ends it | `step(…, rest: Path) \| end`, not `(next: Node)` |
 | T10 | A part's type must be declared in the file | A name that no declaration gives means nothing | Declare it, `type Kelvin: u8`, or use a declared type |
+| T11 | A type with choices has at least two | One word after `:` is always a primitive, so a misspelled primitive is never read as a choice | `type Switch: on \| off`, not `type Switch: on` |
 
 ### Same names
 
