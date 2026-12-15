@@ -1,0 +1,11 @@
+name = "buttermilk"
+defaultTargets = ["Buttermilk"]
+testDriver = "ButtermilkTest"
+
+# The specification: definitions, the checker, and theorems about them.
+[[lean_lib]]
+name = "Buttermilk"
+
+# Each test is a claim Lean checks while it builds this library.
+[[lean_lib]]
+name = "ButtermilkTest"

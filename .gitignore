@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Logs
+*.log
+
+# Local environment files
+.env
+.env.*
+
+# Editors and operating systems
+.DS_Store
+.idea/
+.vscode/
+.claude/worktrees/
+
+# Lean build output
+lean/.lake/
+
+# The notebook's build output and cache
+notebook/.vitepress/cache/
+notebook/.vitepress/dist/

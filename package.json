@@ -1,0 +1,22 @@
+{
+  "name": "buttermilk-notebook",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "notebook:dev": "vitepress dev notebook",
+    "notebook:build": "vitepress build notebook",
+    "notebook:preview": "vitepress preview notebook"
+  },
+  "devDependencies": {
+    "markdown-it-mathjax3": "4.3.2",
+    "typescript": "7.0.2",
+    "vitepress": "1.6.4"
+  },
+  "overrides": {
+    "css-what": "8.1.0",
+    "vite": "6.4.6"
+  }
+}

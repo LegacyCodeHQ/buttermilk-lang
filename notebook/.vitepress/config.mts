@@ -1,0 +1,68 @@
+import { existsSync, readFileSync, utimesSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "vitepress";
+import { leanSnippets } from "./lean-snippets.js";
+
+const root = fileURLToPath(new URL("../..", import.meta.url));
+const notebook = fileURLToPath(new URL("..", import.meta.url));
+const config = fileURLToPath(import.meta.url);
+
+// Whether a page's status is Proposed.
+function isProposed(file: string): boolean {
+  return existsSync(file) && /^\*\*Status:\*\* Proposed/m.test(readFileSync(file, "utf8"));
+}
+
+// Each sidebar page and whether it was Proposed when the sidebar was built.
+const statuses = new Map<string, boolean>();
+
+// A sidebar entry for a page; a page whose status is Proposed is marked, so
+// what is still under discussion stands apart from what is decided.
+// Use it for every Concepts and Language reference page added to the sidebar.
+function page(text: string, link: string) {
+  const file = resolve(notebook, `.${link.endsWith("/") ? `${link}index` : link}.md`);
+  const proposed = isProposed(file);
+  statuses.set(file, proposed);
+  return {
+    text: proposed
+      ? `${text} <span class="proposed" title="Proposed, not decided yet" style="margin-left: 6px; padding: 0 6px; border-radius: 8px; font-size: 11px; line-height: 18px; display: inline-block; color: var(--vp-c-warning-1); background: var(--vp-c-warning-soft);">Proposed</span>`
+      : text,
+    link,
+  };
+}
+
+// The Buttermilk design notebook. Math is written as LaTeX between $ signs and
+// rendered when the site is built; Lean is included from marked regions of its
+// source files, so the notebook shows the code as it is.
+export default defineConfig({
+  title: "Buttermilk Design Notebook",
+  description: "The theory, decisions and specification behind the Buttermilk language.",
+  base: process.env.NOTEBOOK_BASE ?? "/",
+  cleanUrls: true,
+  ignoreDeadLinks: false,
+  markdown: {
+    math: true,
+    config: (md) => leanSnippets(md, root),
+  },
+  vite: {
+    plugins: [
+      {
+        // The sidebar is built with the config, so a page changing status
+        // reloads the config, as editing it would.
+        name: "sidebar-status",
+        configureServer(server) {
+          server.watcher.on("change", (file) => {
+            const before = statuses.get(file);
+            if (before === undefined || isProposed(file) === before) return;
+            const now = new Date();
+            utimesSync(config, now, now);
+          });
+        },
+      },
+    ],
+  },
+  themeConfig: {
+    sidebar: [{ text: "Start here", link: "/" }],
+    outline: { level: [2, 3] },
+  },
+});
