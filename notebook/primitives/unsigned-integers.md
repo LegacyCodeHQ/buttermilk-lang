@@ -57,7 +57,7 @@ $0 \ominus_{u8} 1 = 255$.
 
 **Decided:** the same as addition. In a debug build, overflow stops the program
 with an error. In a release build, the product wraps:
-$16 \otimes_{u8} 16 = 256 mod 256 = 0$.
+$16 \otimes_{u8} 16 = 256 \bmod 256 = 0$.
 
 ## 4. Division by zero
 
@@ -80,7 +80,7 @@ error. In a release build, the shift amount is taken modulo the width, so
 
 | From          | Example     | Result | Rule                                       |
 | ------------- | ----------- | ------ | ------------------------------------------ |
-| Wider integer | `300` → u8  | `44`   | Keeps the low 8 bits: $300 mod 256$      |
+| Wider integer | `300` → u8  | `44`   | Keeps the low 8 bits: $300 \bmod 256$      |
 | Signed        | `-1` → u8   | `255`  | Keeps the bit pattern                      |
 | Float         | `3.7` → u8  | `3`    | Rounds toward zero                         |
 | Float         | `300.0` → u8 | `255` | Clamps to the largest value                |
