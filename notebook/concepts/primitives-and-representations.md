@@ -159,14 +159,24 @@ the operations agree.
 
 ## In Lean
 
-Not written yet. The plan:
+So far the specification has one primitive, `u8`, in
+[`lean/Buttermilk/Primitive.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Primitive.lean):
 
-- `Primitive`, an inductive type with one constructor per primitive above.
+<<< lean:lean/Buttermilk/Primitive.lean#primitive
+
+A type declaration keeps its name and representation as written, with where each
+starts, so that the checker can refuse one and say where
+([Types](../reference/types#in-lean) has the rules and the proof):
+
+<<< lean:lean/Buttermilk/Type.lean#type-decl
+
+**Not yet in Lean:**
+
+- The other primitives, each added after `u8`.
 - Each primitive's set of values, using Lean's own `UInt8`–`UInt64`,
   `Int8`–`Int64`, `Float32` and `Float`.
-- `TypeDecl`, a name and the primitive it is represented by.
 - Each declared type as a one-field structure, such as
-  `structure Celsius where val : Int32`, the newtype above.
+  `structure Celsius where val : UInt8`, the newtype above.
 - A theorem that two declarations with different names are different types,
   even with the same representation.
 

@@ -109,10 +109,12 @@ theorem checkDecl_eq_nil_iff (decl : TypeDecl) : checkDecl decl = [] ↔ ValidDe
   cases typeNameError? decl.name decl.namePosition <;>
     cases Primitive.ofName? decl.representation <;> simp
 
+-- #region check-eq-nil-iff
 /-- The checker accepts a file exactly when it is valid: it reports no error for a
 valid file, and at least one for every file that is not. -/
 theorem check_eq_nil_iff (file : File) : check file = [] ↔ Valid file := by
   simp [check, Valid, List.flatMap_eq_nil_iff, checkDecl_eq_nil_iff]
+-- #endregion check-eq-nil-iff
 -- #endregion check-correct
 
 end Buttermilk

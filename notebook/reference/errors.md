@@ -62,3 +62,13 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 | P2  | Expected the type's name after `type`    | `type Celsius: u8`   |
 | P3  | Expected `:` after the type's name       | `type Celsius: u8`   |
 | P4  | Expected the representation after `:`    | `type Celsius: u8`   |
+
+## In Lean
+
+An error is the data in
+[`lean/Buttermilk/Error.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Error.lean):
+
+<<< lean:lean/Buttermilk/Error.lean#error
+
+Printing it as text is one function, `Error.render`. Another format would be
+another function over the same data.

@@ -66,7 +66,7 @@ reason rather than as unreadable text.
 
 | Primitive                 | Page                                                           | In Lean |
 | ------------------------- | -------------------------------------------------------------- | ------- |
-| `u8`                      | [Unsigned integers](../primitives/unsigned-integers)           | Next    |
+| `u8`                      | [Unsigned integers](../primitives/unsigned-integers)           | Done    |
 | `u16`, `u32`, `u64`       | [Unsigned integers](../primitives/unsigned-integers)           | Later   |
 | `i8`, `i16`, `i32`, `i64` | [Signed integers](../primitives/signed-integers)               | Later   |
 | `f32`, `f64`              | [Floating-point numbers](../primitives/floating-point-numbers) | Later   |
@@ -81,6 +81,28 @@ after it.
 | T1  | The representation must be a primitive                            | A type is stored as something the machine holds directly                                  | `type Celsius: i32`, not `type Celsius: Kelvin` |
 | T2  | A primitive appears only as the representation in a type declaration | A program works with named types; a primitive says only how one is stored             | Declare a type, `type Port: u16`, and use `Port` |
 | T3  | A type name starts with an uppercase ASCII letter, then has only ASCII letters and digits | Types read apart from values and primitives, and look-alike letters cannot make two types | `type Celsius: i32`, not `type celsius: i32` or `type Célsius: i32` |
+
+## In Lean
+
+The rules are stated on their own as `Valid`, in
+[`lean/Buttermilk/Valid.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Valid.lean),
+apart from how the checker computes errors:
+
+<<< lean:lean/Buttermilk/Valid.lean#valid
+
+The checker, in
+[`lean/Buttermilk/Check.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Check.lean),
+gives T3 for a name and T1 for a representation, in the order they are written.
+Lean proves it accepts exactly the valid files, for every file, not only the
+tested ones:
+
+<<< lean:lean/Buttermilk/Check.lean#check-eq-nil-iff
+
+Writing `Valid` before the proof found that the checker accepted an empty name,
+which T3 refuses.
+
+What is proved is the checker's answer: whether a file is accepted. The parser,
+positions and the wording of errors are tested, not proved.
 
 ## Deferred
 
