@@ -57,6 +57,56 @@ type Line: (
 A type declares only what its values are made of. Functions that work on them are
 declared outside it ([Paradigm](../#paradigm)).
 
+## Types with choices
+
+A type may instead be one of several choices, separated by `|`, read as "or". Each
+choice has a tag, and may have parts:
+
+```
+type Visibility: public | private
+type Shape: circle(radius: Meters) | square(side: Meters)
+```
+
+A value names one tag, and gives its parts with `=`, as any value does:
+
+```
+let v: Visibility = public
+let s: Shape = circle(radius = 5)
+```
+
+This is a sum type, or tagged union, as in Elm, Haskell, OCaml and TypeScript,
+which also separate choices with `|`.
+
+### Tags tell choices apart
+
+Two choices may have the same parts; their tags tell them apart, never their
+shape:
+
+```
+type Edge: width(size: Meters) | height(size: Meters)
+
+let a: Edge = width(size = 3)
+let b: Edge = height(size = 3)
+```
+
+Two types may use the same tag. A value's type comes from its annotation, so the
+annotation says whose tag it is, and nothing needs to be written to say so, as
+Rust's `Light::On` does:
+
+```
+type Light: on | off
+type Switch: on | off
+
+let l: Light = on
+let s: Switch = on
+```
+
+### Tag names
+
+A tag starts lowercase, with or without parts, and is spelled like a value or part
+name, camel case included: `circle`, `public`, `notStarted`. A tag is a choice, not
+a type, so it never starts uppercase. Swift spells its cases the same way.
+
 ## Order
 
 Top-level declarations may come in any order: a type may be used above the line
@@ -118,6 +168,7 @@ after it.
 | T4  | No two types have the same name                                   | A name must say which type it means                                                       | A different name, or remove the repeat          |
 | T5  | No two parts of a type have the same name                         | A part's name must say which part it means, in the type and in every value                | `(x: Meters, y: Meters)`, not `(x: Meters, x: Meters)` |
 | T6  | A part name starts with a lowercase ASCII letter, then has only ASCII letters and digits | Parts and values read apart from types, whose names start uppercase | `(start: Point)` or `(startPoint: Point)`, not `(Start: Point)` or `(start_point: Point)` |
+| T7  | A tag starts with a lowercase ASCII letter, then has only ASCII letters and digits | A tag is a choice, not a type, and reads apart from types | `circle \| square`, not `Circle \| Square` |
 
 ### Same names
 
