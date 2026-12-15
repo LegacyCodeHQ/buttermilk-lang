@@ -21,11 +21,16 @@ def accepted (text : String) : Bool :=
 
 /-- The text reads, and the checker gives exactly these errors: each an ID, a
 line and column, and what was found. -/
-def refusedWith (text : String) (errors : List (ErrorId × Nat × Nat × String)) : Bool :=
+def refusedWith (text : String) (errors : List (ErrorId × Nat × Nat × Found)) : Bool :=
   match parse text with
   | .ok file =>
-    (check file).map (fun e => (e.id, e.position.line, e.position.column, e.found))
-      == errors.map (fun (id, line, column, found) => (id, line, column, Found.text found))
+    (check file).map (fun e => (e.id, e.position.line, e.position.column, e.found)) == errors
+  | .error _ => false
+
+/-- The text reads, and the checker's errors print as this text. -/
+def printsAs (text : String) (printed : String) : Bool :=
+  match parse text with
+  | .ok file => "\n\n".intercalate ((check file).map Error.render) == printed
   | .error _ => false
 
 -- Accepted names.
@@ -35,17 +40,24 @@ def refusedWith (text : String) (errors : List (ErrorId × Nat × Nat × String)
 #guard accepted "type C: u8"
 #guard accepted "type U8: u8"
 
--- T3: names refused.
-#guard refusedWith "type celsius: u8" [(.T3, 1, 6, "celsius")]
-#guard refusedWith "type 8Bit: u8" [(.T3, 1, 6, "8Bit")]
-#guard refusedWith "type Celsius_C: u8" [(.T3, 1, 6, "Celsius_C")]
-#guard refusedWith "type Celsius-C: u8" [(.T3, 1, 6, "Celsius-C")]
-#guard refusedWith "type Célsius: u8" [(.T3, 1, 6, "Célsius")]
+-- T3: names refused, at the name, naming the character that breaks the rule.
+#guard refusedWith "type celsius: u8" [(.T3, 1, 6, .within 'c' "celsius")]
+#guard refusedWith "type 8Bit: u8" [(.T3, 1, 6, .within '8' "8Bit")]
+#guard refusedWith "type Celsius_C: u8" [(.T3, 1, 6, .within '_' "Celsius_C")]
+#guard refusedWith "type Celsius-C: u8" [(.T3, 1, 6, .within '-' "Celsius-C")]
+#guard refusedWith "type Célsius: u8" [(.T3, 1, 6, .within 'é' "Célsius")]
 
 -- T1: a representation that is not a primitive.
-#guard refusedWith "type Celsius: Kelvin" [(.T1, 1, 15, "Kelvin")]
+#guard refusedWith "type Celsius: Kelvin" [(.T1, 1, 15, .text "Kelvin")]
 
 -- Both rules, in the order they are written.
-#guard refusedWith "type celsius: Kelvin" [(.T3, 1, 6, "celsius"), (.T1, 1, 15, "Kelvin")]
+#guard refusedWith "type celsius: Kelvin"
+  [(.T3, 1, 6, .within 'c' "celsius"), (.T1, 1, 15, .text "Kelvin")]
+
+-- How T3 prints: what is wrong, and the rule, not a suggested name.
+#guard printsAs "type Célsius: u8"
+  "error[T3]: `é` is not an ASCII letter or digit\n  at 1:6\n  found: `é` in `Célsius`\n  write: a name with only ASCII letters and digits"
+#guard printsAs "type celsius: u8"
+  "error[T3]: a type name must start with an uppercase letter\n  at 1:6\n  found: `c` in `celsius`\n  write: a name starting with A–Z"
 
 end ButtermilkTest.Check

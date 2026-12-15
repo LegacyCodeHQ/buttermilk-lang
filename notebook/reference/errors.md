@@ -14,11 +14,24 @@ Each error is typed data with four parts:
 | -------- | --------------------------------------- | ---------------------- |
 | ID       | A stable identifier, never reused       | `P3`                   |
 | Position | The line and column, counted from 1     | `1:14`                 |
-| Found    | What is at that position                | `` `u8` ``, end of file |
-| Fix      | What to write instead                   | `type Celsius: u8`     |
+| Found    | What is at that position, or the character in it that is wrong | `` `u8` ``, end of file, `` `é` in `Célsius` `` |
+| Fix      | What to write instead, or the rule to follow when no single text fits | `type Celsius: u8`, a name with only ASCII letters and digits |
 
 The ID is the error's name: its message may be reworded, but its ID never
 changes. Each ID links to the rule it comes from in this notebook.
+
+The position is where the word starts, even when one character in it is wrong;
+the found part names that character.
+
+A fix is literal text where there is one right answer. Where there is not, such
+as a refused type name, the fix states the rule rather than guessing a name:
+
+```
+error[T3]: `é` is not an ASCII letter or digit
+  at 1:6
+  found: `é` in `Célsius`
+  write: a name with only ASCII letters and digits
+```
 
 ## How an error is printed
 

@@ -42,6 +42,8 @@ def ErrorId.code : ErrorId → String
 inductive Found where
   /-- A word or symbol, as written. -/
   | text (written : String)
+  /-- One character within a word, such as `é` in `Célsius`. -/
+  | within (character : Char) (word : String)
   /-- Nothing: the text ended. -/
   | endOfFile
   deriving DecidableEq, Repr
@@ -73,6 +75,7 @@ error[P3]: expected `:` after the type's name
 def Error.render (e : Error) : String :=
   let found := match e.found with
     | .text written => s!"`{written}`"
+    | .within character word => s!"`{character}` in `{word}`"
     | .endOfFile => "end of file"
   s!"error[{e.id.code}]: {e.message}\n" ++
   s!"  at {e.position.line}:{e.position.column}\n" ++

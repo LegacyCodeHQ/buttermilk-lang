@@ -18,24 +18,38 @@ def isTypeName (name : String) : Bool :=
   | [] => false
 -- #endregion type-name
 
-/-- A name that follows T3, made from a refused one for its fix: only its ASCII
-letters and digits, without leading digits, with the first letter uppercase. -/
-def suggestTypeName (name : String) : String :=
-  match (name.toList.filter Char.isAlphanum).dropWhile Char.isDigit with
-  | first :: rest => String.ofList (first.toUpper :: rest)
-  | [] => "Celsius"
+/-- The first character that breaks T3, and its index in the name. None means the
+name follows T3. -/
+def typeNameBreak? (name : String) : Option (Nat × Char) :=
+  match name.toList with
+  | [] => none
+  | first :: rest =>
+    if !first.isUpper then some (0, first)
+    else
+      match (rest.zipIdx 1).find? (fun (c, _) => !c.isAlphanum) with
+      | some (c, i) => some (i, c)
+      | none => none
+
+/-- The T3 error for a name: at the name, naming the character that breaks the rule. -/
+def typeNameError? (name : String) (position : Position) : Option Error :=
+  (typeNameBreak? name).map fun (index, character) =>
+    if index == 0 then {
+      id := .T3
+      message := "a type name must start with an uppercase letter"
+      position
+      found := .within character name
+      fix := "a name starting with A–Z" }
+    else {
+      id := .T3
+      message := s!"`{character}` is not an ASCII letter or digit"
+      position
+      found := .within character name
+      fix := "a name with only ASCII letters and digits" }
 
 -- #region check
 /-- The errors in one declaration: T3 for its name, then T1 for its representation. -/
 def checkDecl (decl : TypeDecl) : List Error :=
-  let nameErrors : List Error :=
-    if isTypeName decl.name then []
-    else [{
-      id := .T3
-      message := "a type name must start with an uppercase ASCII letter and have only ASCII letters and digits"
-      position := decl.namePosition
-      found := .text decl.name
-      fix := s!"type {suggestTypeName decl.name}: {decl.representation}" }]
+  let nameErrors : List Error := (typeNameError? decl.name decl.namePosition).toList
   let representationErrors : List Error :=
     match Primitive.ofName? decl.representation with
     | some _ => []
