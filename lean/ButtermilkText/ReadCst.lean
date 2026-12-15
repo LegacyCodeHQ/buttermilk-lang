@@ -44,26 +44,32 @@ def _root_.Buttermilk.Position.after (here : Position) (c : Char) : Position :=
   if c == '\n' then { line := here.line + 1, column := 1 }
   else { here with column := here.column + 1 }
 
+/-- Split characters into maximal runs of one kind. A colon is a run on its own. -/
+def runs : List Char → List (LexKind × List Char)
+  | [] => []
+  | c :: cs =>
+    if LexKind.of c == .colon then (.colon, [c]) :: runs cs
+    else
+      let same := fun d => LexKind.of d == LexKind.of c
+      (LexKind.of c, c :: cs.takeWhile same) :: runs (cs.dropWhile same)
+termination_by cs => cs.length
+decreasing_by
+  all_goals simp_wf
+  all_goals
+    have := (List.dropWhile_sublist (l := cs) (p := fun d => LexKind.of d == LexKind.of c)).length_le
+    omega
+
+/-- Give each run its position, and give the position just after the last run. -/
+def place : Position → List (LexKind × List Char) → List Lexeme × Position
+  | here, [] => ([], here)
+  | here, (kind, chars) :: rest =>
+    let (lexemes, done) := place (chars.foldl Position.after here) rest
+    (⟨kind, String.ofList chars, here⟩ :: lexemes, done)
+
 /-- Split text into runs, each with its position, and give the position just after
-the text. Every character belongs to exactly one run; a colon is a run on its own. -/
+the text. Every character belongs to exactly one run. -/
 def lex (text : String) : List Lexeme × Position :=
-  -- `run` is the run being built: its kind, its characters newest first, and its start.
-  let rec go : List Char → Position → Option (LexKind × List Char × Position) →
-      List Lexeme × Position
-    | [], here, none => ([], here)
-    | [], here, some (kind, chars, start) =>
-      ([⟨kind, String.ofList chars.reverse, start⟩], here)
-    | c :: cs, here, run =>
-      let kind := LexKind.of c
-      let next := here.after c
-      match run with
-      | some (runKind, chars, start) =>
-        if runKind == kind && kind != .colon then go cs next (some (kind, c :: chars, start))
-        else
-          let (rest, done) := go cs next (some (kind, [c], here))
-          (⟨runKind, String.ofList chars.reverse, start⟩ :: rest, done)
-      | none => go cs next (some (kind, [c], here))
-  go text.toList { line := 1, column := 1 } none
+  place { line := 1, column := 1 } (runs text.toList)
 -- #endregion lex
 
 -- #region read-cst
