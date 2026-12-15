@@ -1,5 +1,6 @@
 import ButtermilkText.Parse
 import ButtermilkText.Command
+import ButtermilkText.FormatSpec
 
 /-!
 # Buttermilk text

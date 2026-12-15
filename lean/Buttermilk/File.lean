@@ -15,4 +15,12 @@ structure File where
   deriving DecidableEq, Repr
 -- #endregion file
 
+-- #region shape
+/-- What a file means, apart from positions: each declaration's name and
+representation, in order. Formatting moves text, so it changes positions and must
+change nothing else. -/
+def File.shape (file : File) : List (String × String) :=
+  file.decls.map fun decl => (decl.name, decl.representation)
+-- #endregion shape
+
 end Buttermilk
