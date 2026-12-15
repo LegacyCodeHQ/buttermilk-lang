@@ -27,6 +27,32 @@ inductive ErrorId where
   | T3
   /-- No two types have the same name. -/
   | T4
+  /-- A primitive appears only as the whole representation of a single-value type. -/
+  | T2
+  /-- No two parts of a type have the same name. -/
+  | T5
+  /-- A part name starts lowercase, then has only ASCII letters and digits. -/
+  | T6
+  /-- A tag starts lowercase, then has only ASCII letters and digits. -/
+  | T7
+  /-- No two choices of a type have the same tag. -/
+  | T8
+  /-- Every type has at least one value that can be written. -/
+  | T9
+  /-- A part's type must be declared. -/
+  | T10
+  /-- A type with choices has at least two. -/
+  | T11
+  /-- A value name starts lowercase, then has only ASCII letters and digits. -/
+  | V1
+  /-- No two values have the same name. -/
+  | V2
+  /-- A value gives exactly its type's parts, each once, in the declared order. -/
+  | V3
+  /-- A value's type must be declared. -/
+  | V4
+  /-- A value must fit its type. -/
+  | V5
   deriving DecidableEq, Repr
 
 /-- How an ID is written, such as `P3`. -/
@@ -38,6 +64,19 @@ def ErrorId.code : ErrorId → String
   | .T1 => "T1"
   | .T3 => "T3"
   | .T4 => "T4"
+  | .T2 => "T2"
+  | .T5 => "T5"
+  | .T6 => "T6"
+  | .T7 => "T7"
+  | .T8 => "T8"
+  | .T9 => "T9"
+  | .T10 => "T10"
+  | .T11 => "T11"
+  | .V1 => "V1"
+  | .V2 => "V2"
+  | .V3 => "V3"
+  | .V4 => "V4"
+  | .V5 => "V5"
 -- #endregion error-id
 
 -- #region found

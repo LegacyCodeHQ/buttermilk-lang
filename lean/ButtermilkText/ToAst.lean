@@ -21,11 +21,12 @@ def tokenOf (kind : SyntaxKind) (children : List Cst) : Option (String × Positi
     | .node .. => none
 
 /-- The declaration a `typeDecl` node holds. -/
-def declOf : Cst → Option TypeDecl
+def declOf : Cst → Option Decl
   | .node .typeDecl children => do
     let (name, namePosition) ← tokenOf .name children
     let (representation, representationPosition) ← tokenOf .representation children
-    pure { name, namePosition, representation, representationPosition }
+    pure (.type { name := ⟨name, namePosition⟩,
+                  body := .stored ⟨representation, representationPosition⟩ })
   | _ => none
 
 /-- The AST of a file's CST: its declarations, in order, without the whitespace. -/

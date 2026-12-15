@@ -14,7 +14,7 @@ open Buttermilk ButtermilkText
 /-- The text reads as exactly these declarations. -/
 def readsAs (text : String) (decls : List TypeDecl) : Bool :=
   match parse text with
-  | .ok file => file.decls == decls
+  | .ok file => file.decls.length == decls.length && file.types == decls
   | .error _ => false
 
 /-- The text cannot be read, and the error has this ID, position and found text. -/
@@ -31,16 +31,13 @@ def printsAs (text : String) (printed : String) : Bool :=
 
 -- Accepted.
 #guard readsAs "type Celsius: u8"
-  [{ name := "Celsius", namePosition := ⟨1, 6⟩,
-     representation := "u8", representationPosition := ⟨1, 15⟩ }]
+  [{ name := ⟨"Celsius", ⟨1, 6⟩⟩, body := .stored ⟨"u8", ⟨1, 15⟩⟩ }]
 
 -- Accepted: two declarations on separate lines, with long words. Reading must take
 -- time in proportion to the text; this once took minutes.
 #guard readsAs "type Celsius: u8\ntype HTTPServer: Kelvin"
-  [{ name := "Celsius", namePosition := ⟨1, 6⟩,
-     representation := "u8", representationPosition := ⟨1, 15⟩ },
-   { name := "HTTPServer", namePosition := ⟨2, 6⟩,
-     representation := "Kelvin", representationPosition := ⟨2, 18⟩ }]
+  [{ name := ⟨"Celsius", ⟨1, 6⟩⟩, body := .stored ⟨"u8", ⟨1, 15⟩⟩ },
+   { name := ⟨"HTTPServer", ⟨2, 6⟩⟩, body := .stored ⟨"Kelvin", ⟨2, 18⟩⟩ }]
 
 -- P1: a missing `type`.
 #guard refusedWith "Celsius: u8" .P1 1 1 (.text "Celsius")

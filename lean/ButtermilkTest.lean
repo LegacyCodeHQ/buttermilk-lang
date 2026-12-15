@@ -5,6 +5,7 @@ import ButtermilkTest.ReadCst
 import ButtermilkTest.ToAst
 import ButtermilkTest.Format
 import ButtermilkTest.Check
+import ButtermilkTest.CheckRules
 import ButtermilkTest.Command
 import ButtermilkTest.Axioms
 

@@ -4,24 +4,57 @@ import Buttermilk.Position
 /-!
 # Type declarations
 
-`type Celsius: u8` as the parser reads it (notebook: reference/types). The name and
-the representation are kept as written; whether they are allowed (T1, T3) is the
+A type declaration as the parser reads it (notebook: reference/types). A type is
+stored as one primitive, as named parts, or as one of several choices:
+
+```
+type Celsius: u8
+type Point: (x: Meters, y: Meters)
+type Shape: circle(radius: Meters) | square(side: Meters)
+```
+
+Every name is kept as written, with where it starts; whether it is allowed is the
 checker's to decide.
 -/
 
 namespace Buttermilk
 
+-- #region name
+/-- A word as written, and where it starts. -/
+structure Name where
+  text : String
+  position : Position
+  deriving DecidableEq, Repr
+-- #endregion name
+
 -- #region type-decl
-/-- A type declaration, `type name: representation`, as written. -/
+/-- A part of a type, `x: Meters`: its name and its type. -/
+structure PartDecl where
+  name : Name
+  type : Name
+  deriving DecidableEq, Repr
+
+/-- A choice of a type, `circle(radius: Meters)` or `end`: its tag and its parts,
+none when the tag is written alone. -/
+structure ChoiceDecl where
+  tag : Name
+  parts : List PartDecl
+  deriving DecidableEq, Repr
+
+/-- What a type is stored as. -/
+inductive TypeBody where
+  /-- One primitive: `u8`. -/
+  | stored (representation : Name)
+  /-- Named parts: `(x: Meters, y: Meters)`. -/
+  | parts (parts : List PartDecl)
+  /-- One of several choices: `circle(radius: Meters) | square(side: Meters)`. -/
+  | choices (choices : List ChoiceDecl)
+  deriving DecidableEq, Repr
+
+/-- A type declaration, `type Name: body`, as written. -/
 structure TypeDecl where
-  /-- The new type's name, such as `Celsius`. -/
-  name : String
-  /-- Where the name starts. -/
-  namePosition : Position
-  /-- The word after `:`, such as `u8`. -/
-  representation : String
-  /-- Where the representation starts. -/
-  representationPosition : Position
+  name : Name
+  body : TypeBody
   deriving DecidableEq, Repr
 -- #endregion type-decl
 

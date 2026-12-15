@@ -66,9 +66,9 @@ def printsAs (text : String) (printed : String) : Bool :=
 
 -- T3: an empty name, which the parser never gives but the checker still refuses.
 def emptyName : TypeDecl :=
-  { name := "", namePosition := ⟨1, 6⟩, representation := "u8", representationPosition := ⟨1, 8⟩ }
+  { name := ⟨"", ⟨1, 6⟩⟩, body := .stored ⟨"u8", ⟨1, 8⟩⟩ }
 
-#guard (check ⟨[emptyName]⟩).map (·.id) == [.T3]
+#guard (check ⟨[.type emptyName]⟩).map (·.id) == [.T3]
 
 -- T4: each repeat of a name, at its name; the first declaration has no error.
 #guard refusedWith "type Celsius: u8\ntype Kelvin: u8\ntype Celsius: u8"

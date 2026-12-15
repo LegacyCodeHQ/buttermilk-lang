@@ -15,7 +15,7 @@ open Buttermilk ButtermilkText
 /-- Reading the CST and deriving its AST agrees with the parser. -/
 def sameAst (text : String) : Bool :=
   match (readCst text).map Cst.toAst, parse text with
-  | .ok a, .ok b => a == b
+  | .ok a, .ok b => toString (repr a) == toString (repr b)
   | .error a, .error b => a == b
   | _, _ => false
 

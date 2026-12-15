@@ -144,7 +144,9 @@ theorem layout_eq (c : Cst) : c.layout = render c.pairs := by
     rfl
 
 theorem declOf_pair (x : Cst) :
-    (declOf x).map (fun d => (d.name, d.representation)) = pairOf x := by
+    ((declOf x).bind fun
+      | .type { name, body := .stored representation } => some (name.text, representation.text)
+      | _ => none) = pairOf x := by
   rcases x with ⟨k, t, p⟩ | ⟨k, cs⟩
   · simp [declOf, pairOf]
   · cases k <;> simp [declOf, pairOf]
@@ -154,8 +156,8 @@ theorem declOf_pair (x : Cst) :
 theorem shape_toAst (c : Cst) : c.toAst.shape = c.pairs := by
   rcases c with ⟨k, t, p⟩ | ⟨k, cs⟩
   · simp [Cst.toAst, Cst.pairs, File.shape]
-  · cases k <;> simp only [Cst.toAst, Cst.pairs, File.shape, List.map_nil]
-    rw [List.map_filterMap]
+  · cases k <;> simp only [Cst.toAst, Cst.pairs, File.shape, List.filterMap_nil]
+    rw [List.filterMap_filterMap]
     congr 1
     funext x
     exact declOf_pair x
