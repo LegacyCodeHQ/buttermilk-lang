@@ -50,9 +50,13 @@ def printsAs (text : String) (printed : String) : Bool :=
 -- T1: a representation that is not a primitive.
 #guard refusedWith "type Celsius: Kelvin" [(.T1, 1, 15, .text "Kelvin")]
 
--- Both rules, in the order they are written.
+-- Both rules in one declaration: T1 first, then T3.
 #guard refusedWith "type celsius: Kelvin"
-  [(.T3, 1, 6, .within 'c' "celsius"), (.T1, 1, 15, .text "Kelvin")]
+  [(.T1, 1, 15, .text "Kelvin"), (.T3, 1, 6, .within 'c' "celsius")]
+
+-- Across declarations, in the order they are written.
+#guard refusedWith "type celsius: u8\ntype Celsius: Kelvin"
+  [(.T3, 1, 6, .within 'c' "celsius"), (.T1, 2, 15, .text "Kelvin")]
 
 -- How T3 prints: what is wrong, and the rule, not a suggested name.
 #guard printsAs "type Célsius: u8"

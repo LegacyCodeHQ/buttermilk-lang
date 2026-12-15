@@ -39,7 +39,8 @@ def typeNameError? (name : String) (position : Position) : Option Error :=
       | none => none
 
 -- #region check
-/-- The errors in one declaration: T3 for its name, then T1 for its representation. -/
+/-- The errors in one declaration: T1 for its representation first, then T3 for its
+name. A representation the language does not know is the more serious error. -/
 def checkDecl (decl : TypeDecl) : List Error :=
   let nameErrors : List Error := (typeNameError? decl.name decl.namePosition).toList
   let representationErrors : List Error :=
@@ -51,9 +52,10 @@ def checkDecl (decl : TypeDecl) : List Error :=
       position := decl.representationPosition
       found := .text decl.representation
       fix := "u8" }]
-  nameErrors ++ representationErrors
+  representationErrors ++ nameErrors
 
-/-- The errors in a file, in the order they are written. None means it is accepted. -/
+/-- The errors in a file: declaration by declaration, in the order they are written,
+and within each, T1 before T3. None means it is accepted. -/
 def check (file : File) : List Error :=
   file.decls.flatMap checkDecl
 -- #endregion check

@@ -92,7 +92,9 @@ apart from how the checker computes errors:
 
 The checker, in
 [`lean/Buttermilk/Check.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Check.lean),
-gives T3 for a name and T1 for a representation, in the order they are written.
+reports declarations in the order they are written, and within one declaration
+T1 before T3: a representation the language does not know is the more serious
+error.
 Lean proves it accepts exactly the valid files, for every file, not only the
 tested ones:
 

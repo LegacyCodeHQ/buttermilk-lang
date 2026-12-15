@@ -32,7 +32,7 @@ def astCommand (text : String) : Outcome :=
   | .error e => { stdout := "", stderr := e.render, exit := 1 }
 
 /-- `buttermilk check`: nothing when the file is valid; otherwise the reading error
-that stops it, or every rule error, in the order they are written. -/
+that stops it, or every rule error, in the order `check` gives them. -/
 def checkCommand (text : String) : Outcome :=
   match parse text with
   | .error e => { stdout := "", stderr := e.render, exit := 1 }

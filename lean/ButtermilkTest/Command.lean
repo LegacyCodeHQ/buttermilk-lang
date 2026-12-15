@@ -20,12 +20,12 @@ open Buttermilk ButtermilkText
     stderr := "error[P3]: expected `:` after the type's name\n  at 2:13\n  found: `u8`\n  write: type Kelvin: u8",
     exit := 1 }
 
--- Rule errors: every one, in the order written, a blank line between them, exit 1.
+-- Rule errors: every one, T1 before T3, a blank line between them, exit 1.
 #guard checkCommand "type celsius: Kelvin" ==
   { stdout := "",
-    stderr := "error[T3]: a type name must start with an uppercase letter\n  at 1:6\n  found: `c` in `celsius`\n  write: a name starting with A–Z" ++
+    stderr := "error[T1]: a type must be stored as a primitive\n  at 1:15\n  found: `Kelvin`\n  write: u8" ++
       "\n\n" ++
-      "error[T1]: a type must be stored as a primitive\n  at 1:15\n  found: `Kelvin`\n  write: u8",
+      "error[T3]: a type name must start with an uppercase letter\n  at 1:6\n  found: `c` in `celsius`\n  write: a name starting with A–Z",
     exit := 1 }
 
 -- `ast` prints the AST of a file that reads, even one the checker refuses.
