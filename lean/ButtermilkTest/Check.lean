@@ -60,4 +60,10 @@ def printsAs (text : String) (printed : String) : Bool :=
 #guard printsAs "type celsius: u8"
   "error[T3]: a type name must start with an uppercase letter\n  at 1:6\n  found: `c` in `celsius`\n  write: a name starting with A–Z"
 
+-- T3: an empty name, which the parser never gives but the checker still refuses.
+def emptyName : TypeDecl :=
+  { name := "", namePosition := ⟨1, 6⟩, representation := "u8", representationPosition := ⟨1, 8⟩ }
+
+#guard (check ⟨[emptyName]⟩).map (·.id) == [.T3]
+
 end ButtermilkTest.Check

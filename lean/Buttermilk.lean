@@ -3,6 +3,7 @@ import Buttermilk.Type
 import Buttermilk.File
 import Buttermilk.Position
 import Buttermilk.Error
+import Buttermilk.Valid
 import Buttermilk.Check
 
 /-!
