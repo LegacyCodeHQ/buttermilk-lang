@@ -24,6 +24,10 @@ To print a file's AST, or the error that stops it being read:
 cd lean && lake exe buttermilk ast path/to/file
 ```
 
+It exits with 0 when it prints the AST, and with 1 on any failure (a reading
+error, a file that cannot be opened, or wrong arguments), with the reason on
+stderr, as rustc, clang, gcc and tsc do.
+
 ## Layout
 
 | Path        | Holds                                                         |
