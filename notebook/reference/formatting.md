@@ -58,9 +58,14 @@ before the code they are about, over any CST and functions:
 
 Lean proves all four of the real reader, AST and formatter, for every text, in
 [`lean/ButtermilkText/FormatProofs.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/ButtermilkText/FormatProofs.lean):
-`lossless`, `sameAst`, `meaningKept` and `idempotent`. Meaning kept and idempotent
-rest on two facts: every name and representation read from text is a word, with
-no whitespace and no `:`, and words laid out read back as themselves.
+`lossless`, `sameAst`, `meaningKept` and `idempotent`.
+
+None of these proofs reads the grammar. The grammar reads a file's significant
+tokens, words and punctuation, by their kind and text only, and positions are
+attached afterwards. The formatter writes those same tokens with the layout's
+whitespace between them. So meaning kept and idempotent rest on one fact about the
+lexer: the formatted text lexes back into exactly the tokens it was written from.
+A new construct in the grammar leaves these proofs as they are.
 
 What is proved is the text the formatter gives. Rewriting the file, in
 `buttermilk fmt`, is tested.

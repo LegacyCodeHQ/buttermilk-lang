@@ -42,10 +42,15 @@ def sameError (text : String) : Bool :=
 #guard sameError "type Celsius: :"
 #guard sameError "type Celsius: u8\ntype Kelvin u8"
 
--- The tree: whitespace inside a declaration belongs to it, and between
--- declarations to the file.
-#guard (match readCst "type A: u8\n" with
-  | .ok (.node .file [.node .typeDecl [_, _, .token .name "A" _, _, _, _], .token .whitespace "\n" _]) => true
+-- The tree: a node for each declaration; whitespace inside a declaration belongs
+-- to it, and between declarations to the file.
+#guard (match readCst "type A: u8\nlet a: A = 1\n" with
+  | .ok (.node .file [.node .typeDecl [_, _, .token .word "A" _, _, _, _], .token .whitespace "\n" _,
+      .node .valueDecl _, .token .whitespace "\n" _]) => true
   | _ => false)
+
+-- Lossless with the new syntax too.
+#guard lossless "type Point: ( x :Meters,y: Meters )\nlet  p: Point=(x=0 , y = (a = 1))"
+#guard lossless "type Shape:circle(radius: Meters)|square(side:Meters)\n\n"
 
 end ButtermilkTest.ReadCst

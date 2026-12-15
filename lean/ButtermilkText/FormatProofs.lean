@@ -6,29 +6,105 @@ import ButtermilkText.Format
 
 The promises stated in `ButtermilkText/FormatSpec.lean` (notebook:
 reference/formatting), proved of the real reader, AST and formatter.
+
+None of these proofs reads the grammar. The grammar reads significant tokens by
+kind and text only, so Meaning kept and Idempotent rest on one fact about the lexer:
+the layout's text lexes back into the same significant tokens (`lex_printToks`).
 -/
 
 open Buttermilk
 
 namespace ButtermilkText
 
+/-! ## Positions -/
 
-theorem writeAll_append (a b : List Cst) :
-    Cst.writeAll (a ++ b) = Cst.writeAll a ++ Cst.writeAll b := by
+mutual
+theorem Value.mapPositions_comp (g h : Position → Position) :
+    ∀ v : Value, (v.mapPositions g).mapPositions h = v.mapPositions (h ∘ g)
+  | .number _ _ => by simp [Value.mapPositions]
+  | .parts fields _ => by simp [Value.mapPositions, Value.mapFields_comp g h fields]
+  | .tag _ fields => by simp [Value.mapPositions, Value.mapFields_comp g h fields]
+
+theorem Value.mapFields_comp (g h : Position → Position) :
+    ∀ fs : List (Name × Value), Value.mapFields h (Value.mapFields g fs) = Value.mapFields (h ∘ g) fs
+  | [] => by simp [Value.mapFields]
+  | (_, v) :: fs => by
+    simp [Value.mapFields, Value.mapPositions_comp g h v, Value.mapFields_comp g h fs]
+end
+
+theorem Decl.mapPositions_comp (g h : Position → Position) (d : Decl) :
+    (d.mapPositions g).mapPositions h = d.mapPositions (h ∘ g) := by
+  rcases d with ⟨name, body⟩ | ⟨name, type, value⟩
+  · cases body <;> simp [Decl.mapPositions, Name.mapPosition, Function.comp_def]
+  · simp [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp]
+
+/-- Erasing positions forgets every earlier change of positions. -/
+theorem File.erase_mapPositions (file : File) (g : Position → Position) :
+    (file.mapPositions g).erase = file.erase := by
+  simp only [File.erase, File.mapPositions, List.map_map]
+  congr 1
+  apply List.map_congr_left
+  intro d _
+  simp only [Function.comp_apply, Decl.mapPositions_comp]
+  rfl
+
+/-! ## The CST holds the lexemes -/
+
+theorem tokensAll_append (a b : List Cst) :
+    Cst.tokensAll (a ++ b) = Cst.tokensAll a ++ Cst.tokensAll b := by
   induction a with
-  | nil => simp [Cst.writeAll]
-  | cons x xs ih => simp [Cst.writeAll, ih, String.append_assoc]
+  | nil => simp [Cst.tokensAll]
+  | cons x xs ih => simp [Cst.tokensAll, ih]
 
-theorem writeAll_singleton (x : Cst) : Cst.writeAll [x] = x.write := by
-  simp [Cst.writeAll]
+theorem tokens_node (k : NodeKind) (cs : List Cst) : (Cst.node k cs).tokens = Cst.tokensAll cs := by
+  simp [Cst.tokens]
 
-theorem write_node (k : SyntaxKind) (cs : List Cst) :
-    (Cst.node k cs).write = Cst.writeAll cs := by
-  simp [Cst.write]
+theorem tokensAll_singleton (x : Cst) : Cst.tokensAll [x] = x.tokens := by
+  simp [Cst.tokensAll]
 
-theorem write_token (k : SyntaxKind) (t : String) (p : Position) :
-    (Cst.token k t p).write = t := by
-  simp [Cst.write]
+/-- The tokens of an open declaration. -/
+def declTokens : Option (NodeKind × List Cst) → List Lexeme
+  | some (_, d) => Cst.tokensAll d.reverse
+  | none => []
+
+theorem tokens_closeDecl (decl : Option (NodeKind × List Cst)) (file : List Cst) :
+    Cst.tokensAll (closeDecl decl file).reverse = Cst.tokensAll file.reverse ++ declTokens decl := by
+  cases decl with
+  | none => simp [closeDecl, declTokens]
+  | some kd =>
+    obtain ⟨k, d⟩ := kd
+    simp [closeDecl, declTokens, tokensAll_append, tokensAll_singleton, tokens_node]
+
+/-- Grouping keeps every lexeme, in order. -/
+theorem tokens_group : ∀ (ls : List Lexeme) (file : List Cst) (decl : Option (NodeKind × List Cst))
+    (ws : List Cst),
+    Cst.tokensAll (group ls file decl ws) =
+      Cst.tokensAll file.reverse ++ declTokens decl ++ Cst.tokensAll ws.reverse ++ ls
+  | [], file, decl, ws => by
+    simp [group, List.reverse_append, tokensAll_append, tokens_closeDecl]
+  | l :: rest, file, decl, ws => by
+    have hl : (Cst.token l.kind l.text l.position).tokens = [l] := by simp [Cst.tokens]
+    unfold group
+    split
+    · rw [tokens_group rest]
+      simp [List.reverse_cons, tokensAll_append, tokensAll_singleton, hl]
+    · split
+      · rw [tokens_group rest]
+        simp [List.reverse_append, tokensAll_append, tokens_closeDecl, declTokens,
+          tokensAll_singleton, hl, Cst.tokensAll]
+      · split
+        · rw [tokens_group rest]
+          simp [declTokens, List.reverse_cons, List.reverse_append, tokensAll_append,
+            tokensAll_singleton, hl, Cst.tokensAll]
+        · rw [tokens_group rest]
+          simp [declTokens, List.reverse_cons, List.reverse_append, tokensAll_append,
+            tokensAll_singleton, hl, Cst.tokensAll]
+
+/-- A CST built from lexemes has exactly those lexemes as its tokens. -/
+theorem tokens_buildCst (ls : List Lexeme) : (buildCst ls).tokens = ls := by
+  simp [buildCst, tokens_node, tokens_group, declTokens, Cst.tokensAll]
+
+/-! ## Runs -/
 
 /-- The runs hold every character, in order. -/
 theorem runs_flatten (cs : List Char) : ((runs cs).map (·.2)).flatten = cs := by
@@ -50,121 +126,125 @@ theorem place_text (here : Position) (rs : List (LexKind × List Char)) :
     obtain ⟨k, chars⟩ := r
     simp [place, ih, String.ofList_append]
 
-/-- Reading keeps every character: what is read so far, and the runs still to read,
-write back as the text. -/
-theorem readItems_write (endOfText : Position) :
-    ∀ (ls : List Lexeme) (expect : Expect) (file decl out : List Cst),
-      (expect = .typeKeyword → decl = []) →
-      readItems endOfText ls expect file decl = .ok out →
-      Cst.writeAll out =
-        Cst.writeAll file.reverse ++ Cst.writeAll decl.reverse ++ String.join (ls.map (·.text)) := by
-  intro ls
-  induction ls with
-  | nil =>
-    intro expect file decl out hdecl h
-    cases expect <;> simp [readItems] at h
-    subst h
-    simp [hdecl rfl, Cst.writeAll]
-  | cons l rest ih =>
-    intro expect file decl out hdecl h
-    obtain ⟨kind, text, position⟩ := l
-    cases kind <;> cases expect <;> simp only [readItems] at h
-    all_goals (try split at h)
-    all_goals
-      first
-      | (cases h; done)
-      | (have key := ih _ _ _ _ (by intros; first | rfl | simp_all) h
-         rw [key]
-         simp_all [List.reverse_cons, writeAll_append, writeAll_singleton, write_node, write_token, String.append_assoc, Cst.writeAll])
+theorem place_kt (here : Position) (rs : List (LexKind × List Char)) :
+    (place here rs).1.map (fun l => (l.kind, l.text)) = rs.map (fun r => (r.1, String.ofList r.2)) := by
+  induction rs generalizing here with
+  | nil => simp [place]
+  | cons r rs ih => obtain ⟨k, cs⟩ := r; simp [place, ih]
 
--- #region lossless
-/-- Lossless: a CST read from text writes back as exactly that text. -/
-theorem lossless : Lossless readCst Cst.write := by
-  intro text cst h
-  cases hr : readItems (lex text).2 (lex text).1 .typeKeyword [] [] with
-  | error e => simp [readCst, hr, Except.map] at h
-  | ok out =>
-    simp [readCst, hr, Except.map] at h
-    subst h
-    rw [write_node, readItems_write _ _ _ _ _ _ (fun _ => rfl) hr]
-    simp only [List.reverse_nil, Cst.writeAll, String.empty_append]
-    rw [lex, place_text, runs_flatten, String.ofList_toList]
+theorem mem_takeWhile {p : Char → Bool} : ∀ {l : List Char} {x : Char},
+    x ∈ l.takeWhile p → p x = true
+  | [], _, h => by simp at h
+  | a :: l, x, h => by
+    by_cases ha : p a = true
+    · simp [List.takeWhile_cons, ha] at h
+      rcases h with rfl | h
+      · exact ha
+      · exact mem_takeWhile h
+    · simp [List.takeWhile_cons, ha] at h
 
--- #endregion lossless
+/-- A run the lexer would make: non-empty, each character of its kind, and a single
+character when its kind is punctuation. -/
+def RunGood (r : LexKind × List Char) : Prop :=
+  r.2 ≠ [] ∧ (∀ d ∈ r.2, LexKind.of d = r.1) ∧ (r.1.single = true → r.2.length = 1)
 
--- #region same-ast
-/-- Same AST: `parse` reads through the CST, so this holds by its definition. -/
-theorem sameAst : SameAst readCst Cst.toAst := fun _ => rfl
--- #endregion same-ast
+/-- Every run the lexer makes is good. -/
+theorem runs_good_runs (cs : List Char) : ∀ r ∈ runs cs, RunGood r := by
+  induction cs using runs.induct with
+  | case1 => simp [runs]
+  | case2 c cs h ih =>
+    rw [runs]; simp only [h, ↓reduceIte]
+    intro r hr
+    simp only [List.mem_cons] at hr
+    rcases hr with rfl | hr
+    · exact ⟨by simp, by simp, by simp⟩
+    · exact ih r hr
+  | case3 c cs h same ih =>
+    rw [runs]; simp only [h, Bool.false_eq_true, ↓reduceIte]
+    intro r hr
+    simp only [List.mem_cons] at hr
+    rcases hr with rfl | hr
+    · refine ⟨by simp, fun d hd => ?_, fun hs => absurd hs h⟩
+      simp only [List.mem_cons] at hd
+      rcases hd with rfl | hd
+      · rfl
+      · simpa using mem_takeWhile hd
+    · exact ih r hr
 
--- Meaning kept and idempotent rest on two facts: every name and representation
--- read from text is a word (`read_words`), and words in the layout read back as
--- themselves (`read_render`).
-/-- A word: at least one character, each of the kind `lex` reads as a word. -/
-def Word (s : String) : Prop := s.toList ≠ [] ∧ ∀ c ∈ s.toList, LexKind.of c = .word
+/-- A significant token the lexer would make: not whitespace, and a good run. -/
+def TokGood (t : Tok) : Prop := t.1 ≠ .whitespace ∧ RunGood (t.1, t.2.toList)
 
-/-- A declaration's name and representation, if the node is a declaration. -/
-def pairOf : Cst → Option (String × String)
-  | .node .typeDecl children => do
-    let (n, _) ← tokenOf .name children
-    let (r, _) ← tokenOf .representation children
-    pure (n, r)
-  | _ => none
+theorem place_runs_good (here : Position) (rs : List (LexKind × List Char))
+    (h : ∀ r ∈ rs, RunGood r) : ∀ l ∈ (place here rs).1, RunGood (l.kind, l.text.toList) := by
+  induction rs generalizing here with
+  | nil => simp [place]
+  | cons r rs ih =>
+    obtain ⟨k, cs⟩ := r
+    intro l hl
+    simp only [place, List.mem_cons] at hl
+    rcases hl with rfl | hl
+    · simpa [String.toList_ofList] using h (k, cs) (by simp)
+    · exact ih _ (fun r hr => h r (by simp [hr])) l hl
 
-/-- A file's names and representations, in order. -/
-def Cst.pairs : Cst → List (String × String)
-  | .node .file children => children.filterMap pairOf
-  | _ => []
+/-- The significant tokens of lexed text are good. -/
+theorem lex_toks_good (text : String) :
+    ∀ t ∈ (significant (lex text).1).map (fun l => (l.kind, l.text)), TokGood t := by
+  intro t ht
+  simp only [List.mem_map, significant, List.mem_filter] at ht
+  obtain ⟨l, ⟨hl, hk⟩, rfl⟩ := ht
+  exact ⟨by simpa using hk, place_runs_good _ _ (runs_good_runs _) l hl⟩
 
-/-- One declaration in the layout, with its line break. -/
-def declText (p : String × String) : String :=
-  "type" ++ " " ++ p.1 ++ ":" ++ " " ++ p.2 ++ "\n"
+/-! ## The layout lexes back into its tokens -/
 
-/-- Declarations in the layout. -/
-def render (ps : List (String × String)) : String :=
-  String.join (ps.map declText)
+/-- The gap is nothing, a space or a line break. -/
+theorem gap_cases (p n : Tok) : gap p n = "" ∨ gap p n = " " ∨ gap p n = "\n" := by
+  unfold gap
+  repeat' split
+  all_goals simp
 
-theorem layoutDecl_eq (x : Cst) :
-    layoutDecl x = (pairOf x).map fun p => "type" ++ " " ++ p.1 ++ ":" ++ " " ++ p.2 := by
-  rcases x with ⟨k, t, p⟩ | ⟨k, cs⟩
-  · simp [layoutDecl, pairOf]
-  · cases k <;> simp [layoutDecl, pairOf]
-    cases tokenOf .name cs <;> simp
-    cases tokenOf .representation cs <;> simp
+/-- A token as a run. -/
+def tokRun (t : Tok) : LexKind × List Char := (t.1, t.2.toList)
 
-theorem layout_eq (c : Cst) : c.layout = render c.pairs := by
-  rcases c with ⟨k, t, p⟩ | ⟨k, cs⟩
-  · simp [Cst.layout, Cst.pairs, render]
-  · cases k <;> simp only [Cst.layout, Cst.pairs, render, List.map_nil, String.join] <;> try rfl
-    congr 1
-    rw [List.map_filterMap, List.map_filterMap]
-    congr 1
-    funext x
-    rw [layoutDecl_eq, Option.map_map]
-    rfl
+/-- A gap as runs: none when it is empty. -/
+def gapRuns (g : String) : List (LexKind × List Char) :=
+  if g = "" then [] else [(.whitespace, g.toList)]
 
-theorem declOf_pair (x : Cst) :
-    ((declOf x).bind fun
-      | .type { name, body := .stored representation } => some (name.text, representation.text)
-      | _ => none) = pairOf x := by
-  rcases x with ⟨k, t, p⟩ | ⟨k, cs⟩
-  · simp [declOf, pairOf]
-  · cases k <;> simp [declOf, pairOf]
-    cases tokenOf .name cs <;> simp
-    cases tokenOf .representation cs <;> simp
+/-- The runs of the tokens after `prev`, each with its gap, and the final newline. -/
+def afterRuns : Tok → List Tok → List (LexKind × List Char)
+  | _, [] => [(.whitespace, ['\n'])]
+  | prev, next :: rest => gapRuns (gap prev next) ++ tokRun next :: afterRuns next rest
 
-theorem shape_toAst (c : Cst) : c.toAst.shape = c.pairs := by
-  rcases c with ⟨k, t, p⟩ | ⟨k, cs⟩
-  · simp [Cst.toAst, Cst.pairs, File.shape]
-  · cases k <;> simp only [Cst.toAst, Cst.pairs, File.shape, List.filterMap_nil]
-    rw [List.filterMap_filterMap]
-    congr 1
-    funext x
-    exact declOf_pair x
+/-- The runs of tokens in the layout. -/
+def printRuns : List Tok → List (LexKind × List Char)
+  | [] => []
+  | t :: ts => tokRun t :: afterRuns t ts
 
-/-- Runs that are not colons: a non-empty run of one kind, followed by text that
-does not start with that kind, is read as that run. -/
-theorem runs_run (k : LexKind) (hk : k ≠ .colon) (c : Char) (cs rest : List Char)
+theorem gapRuns_flatten (g : String) : ((gapRuns g).map (·.2)).flatten = g.toList := by
+  unfold gapRuns; split <;> simp_all
+
+theorem printAfter_toList : ∀ (prev : Tok) (ts : List Tok),
+    (printAfter prev ts).toList = ((afterRuns prev ts).map (·.2)).flatten
+  | _, [] => by simp [printAfter, afterRuns]
+  | prev, next :: rest => by
+    simp only [printAfter, afterRuns, String.toList_append, List.map_append, List.flatten_append,
+      gapRuns_flatten, List.map_cons, List.flatten_cons, printAfter_toList next rest, tokRun,
+      List.append_assoc]
+
+theorem printToks_toList (ts : List Tok) :
+    (printToks ts).toList = ((printRuns ts).map (·.2)).flatten := by
+  cases ts with
+  | nil => simp [printToks, printRuns]
+  | cons t ts => simp [printToks, printRuns, printAfter_toList, tokRun]
+
+/-- Runs that lex back as themselves: each good, and none but punctuation followed by
+another of its kind. -/
+def Good : List (LexKind × List Char) → Prop
+  | [] => True
+  | r :: rest => RunGood r ∧ (r.1.single = false → ∀ n ∈ rest.head?, n.1 ≠ r.1) ∧ Good rest
+
+/-- A run of one kind that is not punctuation, followed by text that does not start
+with that kind, is read as that run. -/
+theorem runs_run (k : LexKind) (hk : k.single = false) (c : Char) (cs rest : List Char)
     (hc : LexKind.of c = k) (hcs : ∀ d ∈ cs, LexKind.of d = k)
     (hrest : ∀ d ∈ rest.head?, LexKind.of d ≠ k) :
     runs (c :: cs ++ rest) = (k, c :: cs) :: runs rest := by
@@ -184,297 +264,192 @@ theorem runs_run (k : LexKind) (hk : k ≠ .colon) (c : Char) (cs rest : List Ch
     | cons d ds ih => simp_all
   subst hc
   rw [List.cons_append, runs]
-  have : ¬ (LexKind.of c == .colon) = true := by simp [hk]
-  simp only [this, Bool.false_eq_true, ↓reduceIte, htake, hdrop]
+  simp only [hk, Bool.false_eq_true, ↓reduceIte, htake, hdrop]
 
-/-- A colon is a run on its own. -/
-theorem runs_colon (rest : List Char) : runs (':' :: rest) = (.colon, [':']) :: runs rest := by
-  rw [runs]; rfl
-
-/-- Runs the lexer would make: each non-empty and of one kind, a colon run a single
-colon, and no run followed by another of its kind, unless both are colons. -/
-def Good : List (LexKind × List Char) → Prop
-  | [] => True
-  | (k, cs) :: rest =>
-    cs ≠ [] ∧ (∀ d ∈ cs, LexKind.of d = k) ∧ (k = .colon → cs = [':']) ∧
-      (k ≠ .colon → ∀ r ∈ rest.head?, r.1 ≠ k) ∧ Good rest
+/-- A punctuation mark is a run on its own. -/
+theorem runs_single (c : Char) (h : (LexKind.of c).single = true) (rest : List Char) :
+    runs (c :: rest) = (LexKind.of c, [c]) :: runs rest := by
+  rw [runs]; simp [h]
 
 /-- Good runs are read back as themselves. -/
 theorem runs_good : ∀ rs, Good rs → runs (rs.map (·.2)).flatten = rs
   | [], _ => by simp [runs]
-  | (k, cs) :: rest, ⟨hne, hall, hcolon, hnext, hgood⟩ => by
-    by_cases hk : k = .colon
-    · have := hcolon hk
-      subst hk; subst this
-      simp only [List.map_cons, List.flatten_cons, List.cons_append, List.nil_append]
-      rw [runs_colon, runs_good rest hgood]
-    · obtain ⟨c, cs', rfl⟩ := List.exists_cons_of_ne_nil hne
-      simp only [List.map_cons, List.flatten_cons]
-      rw [runs_run k hk c cs' _ (hall c (by simp)) (fun d hd => hall d (by simp [hd]))]
+  | (k, cs) :: rest, ⟨⟨hne, hall, hsingle⟩, hnext, hgood⟩ => by
+    obtain ⟨c, cs', rfl⟩ := List.exists_cons_of_ne_nil hne
+    have hc : LexKind.of c = k := hall c (by simp)
+    cases hk : k.single
+    · simp only [List.map_cons, List.flatten_cons]
+      rw [runs_run k hk c cs' _ hc (fun d hd => hall d (by simp [hd]))]
       · rw [runs_good rest hgood]
       · intro d hd
         match rest, hgood, hnext with
         | [], _, _ => simp at hd
-        | (k2, cs2) :: rest2, ⟨hne2, hall2, _, _, _⟩, hn =>
+        | (k2, cs2) :: rest2, ⟨⟨hne2, hall2, _⟩, _, _⟩, hn =>
           obtain ⟨c2, cs2', rfl⟩ := List.exists_cons_of_ne_nil hne2
           simp at hd
           subst hd
           rw [hall2 _ (by simp)]
           exact hn hk (k2, c2 :: cs2') (by simp)
+    · have hlen := hsingle hk
+      have : cs' = [] := by simpa using hlen
+      subst this
+      simp only [List.map_cons, List.flatten_cons, List.cons_append, List.nil_append]
+      rw [runs_single c (by rw [hc]; exact hk), hc, runs_good rest hgood]
 
-/-- The runs of one declaration in the layout. -/
-def seg (p : String × String) : List (LexKind × List Char) :=
-  [(.word, ['t', 'y', 'p', 'e']), (.whitespace, [' ']), (.word, p.1.toList), (.colon, [':']),
-   (.whitespace, [' ']), (.word, p.2.toList), (.whitespace, ['\n'])]
+/-- With the previous token a word and the gap empty, the next token is no word. -/
+theorem gap_empty_kind (prev next : Tok) (hp : prev.1 = .word) (h : gap prev next = "") :
+    next.1 ≠ .word := by
+  intro hn
+  unfold gap at h
+  simp [hp, hn] at h
+  split at h <;> simp_all
 
-theorem render_toList (ps : List (String × String)) :
-    (render ps).toList = ((ps.flatMap seg).map (·.2)).flatten := by
-  induction ps with
-  | nil => simp [render]
-  | cons p ps ih =>
-    simp only [render, List.map_cons, String.join_cons] at *
-    simp [String.toList_append, ih, declText, seg]
+/-- The layout's runs are good when its tokens are. -/
+theorem good_afterRuns : ∀ (prev : Tok) (ts : List Tok), TokGood prev → (∀ t ∈ ts, TokGood t) →
+    Good (tokRun prev :: afterRuns prev ts)
+  | prev, [], hp, _ => by
+    refine ⟨hp.2, ?_, ⟨by simp, by simp [LexKind.of], by simp [LexKind.single]⟩, by simp, trivial⟩
+    intro _ n hn
+    simp [afterRuns] at hn; subst hn
+    exact fun h => hp.1 (by simpa [tokRun] using h.symm)
+  | prev, next :: rest, hp, hts => by
+    have hn : TokGood next := hts next (by simp)
+    have ih := good_afterRuns next rest hn (fun t ht => hts t (by simp [ht]))
+    simp only [afterRuns]
+    unfold gapRuns
+    split
+    · rename_i hg
+      simp only [List.nil_append]
+      refine ⟨hp.2, ?_, ih⟩
+      intro hs n hnh
+      simp [tokRun] at hnh; subst hnh
+      have hw : prev.1 = .word := by
+        simp only [tokRun] at hs
+        have h1 := hp.1
+        cases h : prev.1 <;> simp_all [LexKind.single]
+      simpa [tokRun, hw] using gap_empty_kind prev next hw hg
+    · rename_i hg
+      simp only [List.cons_append, List.nil_append]
+      have hws : ∀ d ∈ (gap prev next).toList, LexKind.of d = .whitespace := by
+        rcases gap_cases prev next with h | h | h
+        · exact absurd h hg
+        · rw [h]; decide
+        · rw [h]; decide
+      refine ⟨hp.2, ?_, ⟨by simpa using hg, hws, by simp [LexKind.single]⟩, ?_, ih⟩
+      · intro _ r hr; simp at hr; subst hr; exact fun h => hp.1 h.symm
+      · intro _ r hr; simp [tokRun] at hr; subst hr; exact hn.1
 
-theorem segs_head (ps : List (String × String)) : ∀ r ∈ (ps.flatMap seg).head?, r.1 = .word := by
-  cases ps with
-  | nil => simp
-  | cons p ps => simp [seg]
+theorem good_printRuns (ts : List Tok) (h : ∀ t ∈ ts, TokGood t) : Good (printRuns ts) := by
+  cases ts with
+  | nil => trivial
+  | cons t ts => exact good_afterRuns t ts (h t (by simp)) (fun u hu => h u (by simp [hu]))
 
-theorem good_segs (ps : List (String × String)) (h : ∀ p ∈ ps, Word p.1 ∧ Word p.2) :
-    Good (ps.flatMap seg) := by
-  induction ps with
-  | nil => simp [Good]
-  | cons p ps ih =>
-    obtain ⟨⟨hn1, hn2⟩, ⟨hr1, hr2⟩⟩ := h p (by simp)
-    have hrest := ih (fun q hq => h q (by simp [hq]))
-    have hhead := segs_head ps
-    simp only [List.flatMap_cons, seg, List.cons_append, List.nil_append, Good]
-    repeat' constructor
-    all_goals first
-      | decide
-      | assumption
-      | (intro _ r hr; rw [hhead r hr]; decide)
-      | (intro h; exact absurd rfl h)
-      | (intro _ r hr; simp at hr; subst hr; simp)
-      | simp
+theorem map_kt_significant (ls : List Lexeme) :
+    (significant ls).map (fun l => (l.kind, l.text)) =
+      (ls.map (fun l => (l.kind, l.text))).filter (fun t => t.1 != .whitespace) := by
+  induction ls with
+  | nil => simp [significant]
+  | cons l ls ih =>
+    simp only [significant] at ih ⊢
+    by_cases h : l.kind = .whitespace <;> simp [h, ih]
 
-theorem runs_render (ps : List (String × String)) (h : ∀ p ∈ ps, Word p.1 ∧ Word p.2) :
-    runs (render ps).toList = ps.flatMap seg := by
-  rw [render_toList]; exact runs_good _ (good_segs ps h)
+theorem filter_afterRuns : ∀ (prev : Tok) (ts : List Tok), (∀ t ∈ ts, t.1 ≠ .whitespace) →
+    ((afterRuns prev ts).map (fun r => (r.1, String.ofList r.2))).filter (fun t => t.1 != .whitespace) = ts
+  | _, [], _ => by simp [afterRuns]
+  | prev, next :: rest, h => by
+    have hn := h next (by simp)
+    simp only [afterRuns, List.map_append, List.filter_append, List.map_cons, List.filter_cons]
+    rw [filter_afterRuns next rest (fun t ht => h t (by simp [ht]))]
+    unfold gapRuns
+    split <;> simp [tokRun, hn, String.ofList_toList]
 
-theorem place_kt (here : Position) (rs : List (LexKind × List Char)) :
-    (place here rs).1.map (fun l => (l.kind, l.text)) = rs.map (fun r => (r.1, String.ofList r.2)) := by
-  induction rs generalizing here with
-  | nil => simp [place]
-  | cons r rs ih => obtain ⟨k, cs⟩ := r; simp [place, ih]
+/-- The layout's text lexes back into exactly its tokens. -/
+theorem lex_printToks (ts : List Tok) (h : ∀ t ∈ ts, TokGood t) :
+    (significant (lex (printToks ts)).1).map (fun l => (l.kind, l.text)) = ts := by
+  rw [map_kt_significant, lex, printToks_toList, runs_good _ (good_printRuns ts h), place_kt]
+  cases ts with
+  | nil => simp [printRuns]
+  | cons t ts =>
+    have ht := h t (by simp)
+    simp only [printRuns, List.map_cons, List.filter_cons]
+    rw [filter_afterRuns t ts (fun u hu => (h u (by simp [hu])).1)]
+    simp [tokRun, ht.1, String.ofList_toList]
 
-/-- Reading the lexemes of declarations in the layout gives back those declarations. -/
-theorem read_segs (e : Position) : ∀ (ps : List (String × String)) (ls : List Lexeme) (file : List Cst),
-    ls.map (fun l => (l.kind, l.text)) = (ps.flatMap seg).map (fun r => (r.1, String.ofList r.2)) →
-    ∃ out, readItems e ls .typeKeyword file [] = .ok out ∧
-      out.filterMap pairOf = file.reverse.filterMap pairOf ++ ps
-  | [], ls, file, h => by
-    have : ls = [] := by simpa using h
-    subst this
-    exact ⟨file.reverse, by simp [readItems], by simp⟩
-  | p :: ps, ls, file, h => by
-    match ls, h with
-    | ⟨k1, t1, q1⟩ :: ⟨k2, t2, q2⟩ :: ⟨k3, t3, q3⟩ :: ⟨k4, t4, q4⟩ :: ⟨k5, t5, q5⟩ ::
-        ⟨k6, t6, q6⟩ :: ⟨k7, t7, q7⟩ :: rest, h =>
-      simp only [List.flatMap_cons, seg, List.map_cons, List.cons_append, List.nil_append,
-        List.cons.injEq, Prod.mk.injEq, String.ofList_toList] at h
-      obtain ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩,
-        hrest⟩ := h
-      obtain ⟨out, hout, hpairs⟩ := read_segs e ps rest _ hrest
-      refine ⟨out, ?_, ?_⟩
-      · rw [← hout]; rfl
-      · rw [hpairs]
-        simp [List.reverse_cons, List.filterMap_append, pairOf, tokenOf]
-    | [], h => simp [seg] at h
-    | [_], h => simp [seg] at h
-    | [_, _], h => simp [seg] at h
-    | [_, _, _], h => simp [seg] at h
-    | [_, _, _, _], h => simp [seg] at h
-    | [_, _, _, _, _], h => simp [seg] at h
-    | [_, _, _, _, _, _], h => simp [seg] at h
+/-- The significant tokens of lexemes, by kind and text. -/
+abbrev toks (ls : List Lexeme) : List Tok := (significant ls).map fun l => (l.kind, l.text)
 
-theorem mem_takeWhile {p : Char → Bool} : ∀ {l : List Char} {x : Char},
-    x ∈ l.takeWhile p → p x = true
-  | [], _, h => by simp at h
-  | a :: l, x, h => by
-    by_cases ha : p a = true
-    · simp [List.takeWhile_cons, ha] at h
-      rcases h with rfl | h
-      · exact ha
-      · exact mem_takeWhile h
-    · simp [List.takeWhile_cons, ha] at h
+theorem parseTokens_ok_inv (ls : List Lexeme) (e : Position) (f : File)
+    (h : parseTokens ls e = .ok f) :
+    ∃ g r, parseToks (toks ls).toArray = .ok g ∧ f = g.mapPositions r := by
+  unfold parseTokens at h
+  dsimp only at h
+  split at h
+  · rename_i g hg
+    cases h
+    exact ⟨g, _, hg, rfl⟩
+  · cases h
 
-/-- Every run is non-empty, and each of its characters is of its kind. -/
-theorem runs_props (cs : List Char) :
-    ∀ r ∈ runs cs, r.2 ≠ [] ∧ ∀ d ∈ r.2, LexKind.of d = r.1 := by
-  induction cs using runs.induct with
-  | case1 => simp [runs]
-  | case2 c cs h ih =>
-    rw [runs]; simp only [h, ↓reduceIte]
-    intro r hr
-    simp at hr
-    rcases hr with rfl | hr
-    · simp at h; simp [h]
-    · exact ih r hr
-  | case3 c cs h same ih =>
-    rw [runs]; simp only [h, Bool.false_eq_true, ↓reduceIte]
-    intro r hr
-    simp only [List.mem_cons] at hr
-    rcases hr with rfl | hr
-    · refine ⟨by simp, fun d hd => ?_⟩
-      simp only [List.mem_cons] at hd
-      rcases hd with rfl | hd
-      · rfl
-      · simpa using mem_takeWhile hd
-    · exact ih r hr
+theorem parseTokens_ok (ls : List Lexeme) (e : Position) (g : File)
+    (h : parseToks (toks ls).toArray = .ok g) : ∃ r, parseTokens ls e = .ok (g.mapPositions r) := by
+  unfold parseTokens
+  dsimp only
+  simp only [toks] at h
+  rw [h]
+  exact ⟨_, rfl⟩
 
-/-- A lexeme is good when its text is non-empty and each character is of its kind. -/
-def LGood (l : Lexeme) : Prop := l.text.toList ≠ [] ∧ ∀ d ∈ l.text.toList, LexKind.of d = l.kind
+theorem layout_buildCst (ls : List Lexeme) : (buildCst ls).layout = printToks (toks ls) := by
+  simp [Cst.layout, tokens_buildCst, toks]
 
-theorem place_good (here : Position) (rs : List (LexKind × List Char))
-    (h : ∀ r ∈ rs, r.2 ≠ [] ∧ ∀ d ∈ r.2, LexKind.of d = r.1) :
-    ∀ l ∈ (place here rs).1, LGood l := by
-  induction rs generalizing here with
-  | nil => simp [place]
-  | cons r rs ih =>
-    obtain ⟨k, cs⟩ := r
-    intro l hl
-    simp only [place, List.mem_cons] at hl
-    rcases hl with rfl | hl
-    · have := h (k, cs) (by simp)
-      simpa [LGood, String.toList_ofList] using this
-    · exact ih _ (fun r hr => h r (by simp [hr])) l hl
+-- #region lossless
+/-- Lossless: a CST read from text writes back as exactly that text. -/
+theorem lossless : Lossless readCst Cst.write := by
+  intro text cst h
+  unfold readCst at h
+  split at h
+  · cases h
+    rw [Cst.write, tokens_buildCst, lex, place_text, runs_flatten, String.ofList_toList]
+  · cases h
+-- #endregion lossless
 
-theorem lex_good (text : String) : ∀ l ∈ (lex text).1, LGood l :=
-  place_good _ _ (runs_props _)
+-- #region same-ast
+/-- Same AST: `parse` reads through the CST, so this holds by its definition. -/
+theorem sameAst : SameAst readCst Cst.toAst := fun _ => rfl
+-- #endregion same-ast
 
-theorem tokenOf_mem (k : SyntaxKind) (cs : List Cst) (t : String) (q : Position)
-    (h : tokenOf k cs = some (t, q)) : Cst.token k t q ∈ cs := by
-  obtain ⟨a, ha, hf⟩ := List.exists_of_findSome?_eq_some h
-  rcases a with ⟨k', t', q'⟩ | ⟨k', cs'⟩
-  · by_cases hk : k' = k
-    · subst hk; simp at hf; obtain ⟨rfl, rfl⟩ := hf; exact ha
-    · simp [hk] at hf
-  · simp at hf
+/-- What reading text gives: the CST of its lexemes, whose significant tokens the
+grammar reads. -/
+theorem readCst_ok_inv (text : String) (c : Cst) (h : readCst text = .ok c) :
+    c = buildCst (lex text).1 ∧ ∃ g, parseToks (toks (lex text).1).toArray = .ok g := by
+  unfold readCst at h
+  split at h
+  · rename_i f hf
+    cases h
+    obtain ⟨g, _, hg, _⟩ := parseTokens_ok_inv _ _ _ hf
+    exact ⟨rfl, g, hg⟩
+  · cases h
 
-/-- Every declaration among these has words for its name and representation. -/
-def FileWords (xs : List Cst) : Prop :=
-  ∀ x ∈ xs, ∀ p, pairOf x = some p → Word p.1 ∧ Word p.2
+/-- Text whose significant tokens the grammar reads is read, into the CST of its
+lexemes, and its AST is what the grammar gives, with positions resolved. -/
+theorem read_of_toks (text : String) (g : File) (h : parseToks (toks (lex text).1).toArray = .ok g) :
+    readCst text = .ok (buildCst (lex text).1) ∧
+      ∃ r, (buildCst (lex text).1).toAst = g.mapPositions r := by
+  obtain ⟨r, hr⟩ := parseTokens_ok (lex text).1 (lex text).2 g h
+  obtain ⟨r', hr'⟩ := parseTokens_ok (buildCst (lex text).1).tokens ⟨1, 1⟩ g
+    (by rw [tokens_buildCst]; exact h)
+  refine ⟨by unfold readCst; rw [hr], r', ?_⟩
+  unfold Cst.toAst
+  rw [hr']
 
-/-- Every name and representation token among these is a word. -/
-def DeclWords (d : List Cst) : Prop :=
-  ∀ k t q, Cst.token k t q ∈ d → k = .name ∨ k = .representation → Word t
-
-theorem node_words (d : List Cst) (hd : DeclWords d) :
-    ∀ p, pairOf (Cst.node .typeDecl d.reverse) = some p → Word p.1 ∧ Word p.2 := by
-  intro p hp
-  have hd' : DeclWords d.reverse := fun k t q hm hk => hd k t q (by simpa using hm) hk
-  generalize d.reverse = ch at hp hd'
-  simp only [pairOf] at hp
-  cases hn : tokenOf .name ch with
-  | none => simp [hn] at hp
-  | some nv =>
-    obtain ⟨n, nq⟩ := nv
-    cases hr : tokenOf .representation ch with
-    | none => simp [hn, hr] at hp
-    | some rv =>
-      obtain ⟨r, rq⟩ := rv
-      simp [hn, hr] at hp
-      subst hp
-      exact ⟨hd' _ _ _ (tokenOf_mem _ _ _ _ hn) (Or.inl rfl),
-        hd' _ _ _ (tokenOf_mem _ _ _ _ hr) (Or.inr rfl)⟩
-
-theorem decl_nil : DeclWords [] := by intro _ _ _ h; simp at h
-
-theorem decl_cons {d : List Cst} {k : SyntaxKind} {t : String} {q : Position} (hd : DeclWords d)
-    (ht : k = .name ∨ k = .representation → Word t) : DeclWords (Cst.token k t q :: d) := by
-  intro k' t' q' hm hk
-  simp only [List.mem_cons] at hm
-  rcases hm with hm | hm
-  · cases hm; exact ht hk
-  · exact hd k' t' q' hm hk
-
-theorem file_cons_token {f : List Cst} {k : SyntaxKind} {t : String} {q : Position}
-    (hf : FileWords f) : FileWords (Cst.token k t q :: f) := by
-  intro x hx p hp
-  simp only [List.mem_cons] at hx
-  rcases hx with rfl | hx
-  · simp [pairOf] at hp
-  · exact hf x hx p hp
-
-theorem file_cons_node {f : List Cst} {x : Cst} (hf : FileWords f)
-    (hx : ∀ p, pairOf x = some p → Word p.1 ∧ Word p.2) : FileWords (x :: f) := by
-  intro y hy p hp
-  simp only [List.mem_cons] at hy
-  rcases hy with rfl | hy
-  · exact hx p hp
-  · exact hf y hy p hp
-
-theorem readItems_words (e : Position) : ∀ (ls : List Lexeme), (∀ l ∈ ls, LGood l) →
-    ∀ expect file decl out, FileWords file → DeclWords decl →
-    readItems e ls expect file decl = .ok out → FileWords out
-  | [], _, expect, file, decl, out, hf, _, h => by
-    cases expect <;> simp [readItems] at h
-    subst h
-    intro x hx
-    exact hf x (by simpa using hx)
-  | l :: rest, hg, expect, file, decl, out, hf, hd, h => by
-    have hl := hg l (by simp)
-    have hrest : ∀ l ∈ rest, LGood l := fun l' h' => hg l' (by simp [h'])
-    obtain ⟨kind, text, position⟩ := l
-    have hw : kind = .word → Word text := by
-      intro hk; subst hk; exact hl
-    have hno : ∀ {k : SyntaxKind}, k ≠ .name → k ≠ .representation →
-        k = .name ∨ k = .representation → Word text := by
-      intro k h1 h2 hk; rcases hk with hk | hk <;> contradiction
-    cases kind <;> cases expect <;> simp only [readItems] at h
-    all_goals (try split at h)
-    all_goals first
-      | (cases h; done)
-      | (refine readItems_words e rest hrest _ _ _ _ ?_ ?_ h <;> first
-          | exact hf
-          | exact hd
-          | exact decl_nil
-          | exact file_cons_token hf
-          | exact decl_cons hd (fun _ => hw rfl)
-          | exact decl_cons hd (hno (by decide) (by decide))
-          | exact decl_cons decl_nil (hno (by decide) (by decide))
-          | exact file_cons_node hf (node_words _ (decl_cons hd (fun _ => hw rfl))))
-
-/-- Every name and representation read from text is a word. -/
-theorem read_words (text : String) (c : Cst) (h : readCst text = .ok c) :
-    ∀ p ∈ c.pairs, Word p.1 ∧ Word p.2 := by
-  cases hr : readItems (lex text).2 (lex text).1 .typeKeyword [] [] with
-  | error e => simp [readCst, hr, Except.map] at h
-  | ok out =>
-    simp [readCst, hr, Except.map] at h
-    subst h
-    have hw := readItems_words _ _ (lex_good text) _ _ _ _
-      (by intro x hx; simp at hx) decl_nil hr
-    intro p hp
-    simp only [Cst.pairs, List.mem_filterMap] at hp
-    obtain ⟨x, hx, hpx⟩ := hp
-    exact hw x hx p hpx
-
-/-- Words in the layout read back as themselves. -/
-theorem read_render (ps : List (String × String)) (h : ∀ p ∈ ps, Word p.1 ∧ Word p.2) :
-    ∃ c, readCst (render ps) = .ok c ∧ c.pairs = ps := by
-  have hmap : (lex (render ps)).1.map (fun l => (l.kind, l.text)) =
-      (ps.flatMap seg).map (fun r => (r.1, String.ofList r.2)) := by
-    rw [lex, runs_render ps h, place_kt]
-  obtain ⟨out, hout, hpairs⟩ := read_segs (lex (render ps)).2 ps _ [] hmap
-  refine ⟨Cst.node .file out, ?_, ?_⟩
-  · simp [readCst, hout, Except.map]
-  · simp [Cst.pairs, hpairs]
+/-- The formatted text has the same significant tokens as the text. -/
+theorem toks_format (text : String) (c : Cst) (h : readCst text = .ok c) :
+    toks (lex c.layout).1 = toks (lex text).1 := by
+  obtain ⟨rfl, _⟩ := readCst_ok_inv text c h
+  rw [layout_buildCst]
+  exact lex_printToks _ (lex_toks_good text)
 
 -- #region meaning-kept
-/-- Meaning kept: formatted text reads, and has the same names and representations,
-in the same order, as the text it was formatted from. -/
+/-- Meaning kept: formatted text reads, and means what the original meant, apart
+from positions. -/
 theorem meaningKept : MeaningKept format := by
   intro text formatted h
   cases hc : readCst text with
@@ -482,11 +457,15 @@ theorem meaningKept : MeaningKept format := by
   | ok c =>
     simp [format, hc, Except.map] at h
     subst h
-    obtain ⟨c', hc', hpairs⟩ := read_render c.pairs (read_words text c hc)
-    refine ⟨c.toAst, c'.toAst, ?_, ?_, ?_⟩
-    · simp [parse, hc, Except.map]
-    · rw [layout_eq]; simp [parse, hc', Except.map]
-    · rw [shape_toAst, shape_toAst, hpairs]
+    obtain ⟨hcst, g, hg⟩ := readCst_ok_inv text c hc
+    obtain ⟨hread, r, hr⟩ := read_of_toks text g hg
+    have hg' : parseToks (toks (lex c.layout).1).toArray = .ok g := by
+      rw [toks_format text c hc]; exact hg
+    obtain ⟨hread', r', hr'⟩ := read_of_toks c.layout g hg'
+    refine ⟨g.mapPositions r, g.mapPositions r', ?_, ?_, ?_⟩
+    · simp [parse, hread, Except.map, hr]
+    · simp [parse, hread', Except.map, hr']
+    · rw [File.erase_mapPositions, File.erase_mapPositions]
 -- #endregion meaning-kept
 
 -- #region idempotent
@@ -498,9 +477,12 @@ theorem idempotent : Idempotent format := by
   | ok c =>
     simp [format, hc, Except.map] at h
     subst h
-    obtain ⟨c', hc', hpairs⟩ := read_render c.pairs (read_words text c hc)
-    rw [layout_eq]
-    simp [format, hc', Except.map, layout_eq, hpairs]
+    obtain ⟨hcst, g, hg⟩ := readCst_ok_inv text c hc
+    have hg' : parseToks (toks (lex c.layout).1).toArray = .ok g := by
+      rw [toks_format text c hc]; exact hg
+    obtain ⟨hread', _, _⟩ := read_of_toks c.layout g hg'
+    simp only [format, hread', Except.map, layout_buildCst]
+    rw [toks_format text c hc, hcst, layout_buildCst]
 -- #endregion idempotent
 
 end ButtermilkText

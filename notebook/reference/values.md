@@ -117,6 +117,14 @@ parts are written the same way, and every value's type can be read from its line
 without looking anywhere else. Swift and Zig also give a literal its type from its
 context.
 
+## In Lean
+
+Values are part of `Valid`, in
+[`lean/Buttermilk/Valid.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Valid.lean),
+where `Fits` states V3 and V5 for a value at any depth. The checker's
+`check_eq_nil_iff`, shown on [Types](./types#in-lean), covers V1–V5 with T1–T11:
+it accepts exactly the valid files.
+
 ## Not decided yet
 
 - Whether a later version of the language adds values that can change, and how

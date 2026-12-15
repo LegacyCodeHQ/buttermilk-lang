@@ -14,12 +14,12 @@ open Buttermilk ButtermilkText
 def celsius : Cst :=
   .node .file [
     .node .typeDecl [
-      .token .typeKeyword "type" ⟨1, 1⟩,
+      .token .word "type" ⟨1, 1⟩,
       .token .whitespace " " ⟨1, 5⟩,
-      .token .name "Celsius" ⟨1, 6⟩,
+      .token .word "Celsius" ⟨1, 6⟩,
       .token .colon ":" ⟨1, 13⟩,
       .token .whitespace "  " ⟨1, 14⟩,
-      .token .representation "u8" ⟨1, 16⟩],
+      .token .word "u8" ⟨1, 16⟩],
     .token .whitespace "\n" ⟨1, 18⟩]
 
 #guard celsius.write == "type Celsius:  u8\n"

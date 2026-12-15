@@ -165,9 +165,14 @@ Keywords and primitives are lowercase, so no type name can be one.
 ASCII only keeps two names that look the same from being different types, such
 as one spelled with a Latin `C` and one with a Cyrillic `С`.
 
-The parser reads any run of characters other than whitespace and `:` as one
-name, so that a name such as `Célsius` or `Celsius_C` is refused by T3 with its
-reason rather than as unreadable text.
+The parser reads any run of characters other than whitespace and the punctuation
+`:` `,` `(` `)` `|` `=` as one name, so that a name such as `Célsius` or
+`Celsius_C` is refused by T3 with its reason rather than as unreadable text.
+
+### Keywords
+
+`type` and `let` are keywords: they start declarations, and no name may be one
+(P11), as in nearly every language.
 
 ## Primitives
 

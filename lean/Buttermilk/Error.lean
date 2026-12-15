@@ -18,8 +18,22 @@ inductive ErrorId where
   | P2
   /-- Expected `:` after the type's name. -/
   | P3
-  /-- Expected the representation after `:`. -/
+  /-- Expected what follows `:`: what a type is stored as, or a value's type. -/
   | P4
+  /-- Expected `=` after a value's type. -/
+  | P5
+  /-- Expected a value. -/
+  | P6
+  /-- Expected a part's name. -/
+  | P7
+  /-- Expected `:` or `=` after a part's name, or its type. -/
+  | P8
+  /-- Expected `,` or `)` after a part. -/
+  | P9
+  /-- Expected a choice after `|`. -/
+  | P10
+  /-- A keyword used as a name. -/
+  | P11
   /-- The representation must be a primitive. -/
   | T1
   /-- A type name starts with an uppercase ASCII letter, then has only ASCII letters
@@ -61,6 +75,13 @@ def ErrorId.code : ErrorId → String
   | .P2 => "P2"
   | .P3 => "P3"
   | .P4 => "P4"
+  | .P5 => "P5"
+  | .P6 => "P6"
+  | .P7 => "P7"
+  | .P8 => "P8"
+  | .P9 => "P9"
+  | .P10 => "P10"
+  | .P11 => "P11"
   | .T1 => "T1"
   | .T3 => "T3"
   | .T4 => "T4"

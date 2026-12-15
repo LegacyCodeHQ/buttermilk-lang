@@ -29,7 +29,7 @@ from positions. -/
 def MeaningKept (format : String → Except Error String) : Prop :=
   ∀ text formatted, format text = .ok formatted →
     ∃ before after, parse text = .ok before ∧ parse formatted = .ok after ∧
-      after.shape = before.shape
+      after.erase = before.erase
 
 /-- Idempotent: formatting formatted text changes nothing. -/
 def Idempotent (format : String → Except Error String) : Prop :=

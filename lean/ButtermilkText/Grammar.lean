@@ -1,0 +1,217 @@
+import ButtermilkText.Lex
+import Buttermilk.File
+import Buttermilk.Error
+
+/-!
+# The grammar
+
+The significant tokens of a file, words and punctuation without whitespace, read
+into its declarations (notebook: reference/types and reference/values):
+
+```
+file   = { decl }
+decl   = "type" name ":" body
+       | "let" name ":" name "=" value
+body   = name                                  -- a primitive
+       | "(" part { "," part } ")"             -- parts
+       | choice { "|" choice }                 -- choices
+choice = name [ "(" part { "," part } ")" ]
+part   = name ":" name
+value  = number | name [ "(" field { "," field } ")" ] | "(" field { "," field } ")"
+field  = name "=" value
+```
+
+`type` and `let` are keywords, and no name may be one.
+
+The grammar reads tokens by their kind and text only. Each position it records is
+the index of a token, which `parseTokens` then replaces with where that token
+starts, so what a file means never depends on where its tokens are.
+-/
+
+namespace ButtermilkText
+
+open Buttermilk
+
+/-- A significant token: its kind and text. -/
+abbrev Tok := LexKind × String
+
+/-- The keywords, which no name may be. -/
+def isKeyword (text : String) : Bool := text == "type" || text == "let"
+
+/-- A token's index, recorded as a position until `parseTokens` resolves it. -/
+def indexPos (i : Nat) : Position := ⟨0, i⟩
+
+section
+variable (ts : Array Tok)
+
+/-- What is at a token index, for an error. -/
+def foundAt (i : Nat) : Found :=
+  match ts[i]? with
+  | some (_, text) => .text text
+  | none => .endOfFile
+
+/-- An error at a token index. -/
+def errorAt (id : ErrorId) (message fix : String) (i : Nat) : Error :=
+  { id, message, position := indexPos i, found := foundAt ts i, fix }
+
+/-- Whether the token at this index is of this kind. -/
+def isAt (kind : LexKind) (i : Nat) : Bool :=
+  match ts[i]? with
+  | some (k, _) => k == kind
+  | none => false
+
+/-- A name at this index: a word that is not a keyword. -/
+def nameAt (id : ErrorId) (message fix : String) (i : Nat) : Except Error (Name × Nat) :=
+  match ts[i]? with
+  | some (.word, text) =>
+    if isKeyword text then
+      .error (errorAt ts .P11 s!"`{text}` is a keyword, so it cannot be a name"
+        "a name that is not `type` or `let`" i)
+    else .ok (⟨text, indexPos i⟩, i + 1)
+  | _ => .error (errorAt ts id message fix i)
+
+/-- A token of this kind at this index. -/
+def expectAt (kind : LexKind) (id : ErrorId) (message fix : String) (i : Nat) :
+    Except Error Nat :=
+  if isAt ts kind i then .ok (i + 1) else .error (errorAt ts id message fix i)
+
+/-- `name ":" name`. -/
+def partAt (i : Nat) : Except Error (PartDecl × Nat) := do
+  let (name, i) ← nameAt ts .P7 "expected a part's name" "x: Meters" i
+  let i ← expectAt ts .colon .P8 s!"expected `:` after the part `{name.text}`"
+    s!"{name.text}: Meters" i
+  let (type, i) ← nameAt ts .P8 s!"expected the type of the part `{name.text}`"
+    s!"{name.text}: Meters" i
+  .ok ({ name, type }, i)
+
+/-- The rest of `"(" part { "," part } ")"`, after `(`. `fuel` bounds the parts. -/
+def partsAt : Nat → Nat → List PartDecl → Except Error (List PartDecl × Nat)
+  | 0, i, _ => .error (errorAt ts .P9 "expected `)`" ")" i)
+  | fuel + 1, i, acc => do
+    let (part, i) ← partAt ts i
+    if isAt ts .comma i then partsAt fuel (i + 1) (part :: acc)
+    else
+      let i ← expectAt ts .closeParen .P9 "expected `,` or `)` after a part" ", or )" i
+      .ok ((part :: acc).reverse, i)
+
+/-- One choice: a tag, alone or with its parts. -/
+def choiceAt (i : Nat) : Except Error (ChoiceDecl × Nat) := do
+  let (tag, i) ← nameAt ts .P10 "expected a choice" "on | off" i
+  if isAt ts .openParen i then
+    let (parts, i) ← partsAt ts ts.size (i + 1) []
+    .ok ({ tag, parts }, i)
+  else .ok ({ tag, parts := [] }, i)
+
+/-- More choices, each after `|`. -/
+def moreChoicesAt : Nat → Nat → List ChoiceDecl → Except Error (List ChoiceDecl × Nat)
+  | 0, i, acc => .ok (acc.reverse, i)
+  | fuel + 1, i, acc =>
+    if isAt ts .bar i then do
+      let (choice, i) ← choiceAt ts (i + 1)
+      moreChoicesAt fuel i (choice :: acc)
+    else .ok (acc.reverse, i)
+
+/-- What a type is stored as: a primitive, parts, or choices. -/
+def bodyAt (i : Nat) : Except Error (TypeBody × Nat) :=
+  if isAt ts .openParen i then do
+    let (parts, i) ← partsAt ts ts.size (i + 1) []
+    .ok (.parts parts, i)
+  else
+    match ts[i]? with
+    | some (.word, text) =>
+      if isAt ts .openParen (i + 1) || isAt ts .bar (i + 1) then do
+        let (first, j) ← choiceAt ts i
+        let (rest, j) ← moreChoicesAt ts ts.size j []
+        .ok (.choices (first :: rest), j)
+      else if isKeyword text then
+        .error (errorAt ts .P4 "expected what the type is stored as after `:`" "u8" i)
+      else .ok (.stored ⟨text, indexPos i⟩, i + 1)
+    | _ => .error (errorAt ts .P4 "expected what the type is stored as after `:`" "u8" i)
+
+/-- Whether a word is a number: one or more ASCII digits. -/
+def isNumber (text : String) : Bool :=
+  !text.isEmpty && text.toList.all (fun c => '0' ≤ c && c ≤ '9')
+
+mutual
+/-- A value. `fuel` bounds how deeply values nest. -/
+def valueAt : Nat → Nat → Except Error (Value × Nat)
+  | 0, i => .error (errorAt ts .P6 "expected a value" "25" i)
+  | fuel + 1, i =>
+    if isAt ts .openParen i then do
+      let (fields, j) ← fieldsAt fuel ts.size (i + 1) []
+      .ok (.parts fields (indexPos i), j)
+    else
+      match ts[i]? with
+      | some (.word, text) =>
+        if isKeyword text then .error (errorAt ts .P6 "expected a value" "25" i)
+        else if isNumber text then .ok (.number text (indexPos i), i + 1)
+        else if isAt ts .openParen (i + 1) then do
+          let (fields, j) ← fieldsAt fuel ts.size (i + 2) []
+          .ok (.tag ⟨text, indexPos i⟩ fields, j)
+        else .ok (.tag ⟨text, indexPos i⟩ [], i + 1)
+      | _ => .error (errorAt ts .P6 "expected a value" "25" i)
+
+/-- The rest of `"(" field { "," field } ")"`, after `(`. -/
+def fieldsAt : Nat → Nat → Nat → List (Name × Value) → Except Error (List (Name × Value) × Nat)
+  | _, 0, i, _ => .error (errorAt ts .P9 "expected `)`" ")" i)
+  | depth, count + 1, i, acc => do
+    let (name, i) ← nameAt ts .P7 "expected a part's name" "x = 0" i
+    let i ← expectAt ts .equals .P8 s!"expected `=` after the part `{name.text}`"
+      s!"{name.text} = 0" i
+    let (value, i) ← valueAt depth i
+    if isAt ts .comma i then fieldsAt depth count (i + 1) ((name, value) :: acc)
+    else
+      let i ← expectAt ts .closeParen .P9 "expected `,` or `)` after a part" ", or )" i
+      .ok (((name, value) :: acc).reverse, i)
+end
+
+/-- One declaration, at a keyword. -/
+def declAt (i : Nat) : Except Error (Decl × Nat) :=
+  match ts[i]? with
+  | some (.word, "type") => do
+    let (name, i) ← nameAt ts .P2 "expected the type's name after `type`" "type Celsius: u8" (i + 1)
+    let i ← expectAt ts .colon .P3 "expected `:` after the type's name"
+      s!"type {name.text}: {match ts[i]? with | some (.word, w) => w | _ => "u8"}" i
+    let (body, i) ← bodyAt ts i
+    .ok (.type { name, body }, i)
+  | some (.word, "let") => do
+    let (name, i) ← nameAt ts .P2 "expected the value's name after `let`" "let room: Celsius = 25" (i + 1)
+    let i ← expectAt ts .colon .P3 "expected `:` after the value's name"
+      s!"let {name.text}: Celsius = 25" i
+    let (type, i) ← nameAt ts .P4 "expected the value's type after `:`"
+      s!"let {name.text}: Celsius = 25" i
+    let i ← expectAt ts .equals .P5 "expected `=` after the value's type"
+      s!"let {name.text}: {type.text} = 25" i
+    let (value, i) ← valueAt ts ts.size i
+    .ok (.value { name, type, value }, i)
+  | _ => .error (errorAt ts .P1 "expected `type` or `let`" "type Celsius: u8" i)
+
+/-- Declarations from this index to the end. `fuel` bounds them. -/
+def declsAt : Nat → Nat → List Decl → Except Error (List Decl)
+  | 0, _, acc => .ok acc.reverse
+  | fuel + 1, i, acc =>
+    if i < ts.size then do
+      let (decl, j) ← declAt ts i
+      declsAt fuel j (decl :: acc)
+    else .ok acc.reverse
+end
+
+
+/-- Read significant tokens into a file, positions given as token indices. -/
+def parseToks (ts : Array Tok) : Except Error File :=
+  (declsAt ts ts.size 0 []).map fun decls => { decls }
+
+/-- The significant lexemes: no whitespace. -/
+def significant (lexemes : List Lexeme) : List Lexeme :=
+  lexemes.filter (·.kind != .whitespace)
+
+/-- Read lexemes into a file: their significant tokens, by kind and text, with each
+token index then replaced by where that token starts, or `endOfText` past the last. -/
+def parseTokens (lexemes : List Lexeme) (endOfText : Position) : Except Error File :=
+  let sig := significant lexemes
+  let resolve := fun (p : Position) => ((sig[p.column]?).map (·.position)).getD endOfText
+  match parseToks (sig.map fun l => (l.kind, l.text)).toArray with
+  | .ok file => .ok (file.mapPositions resolve)
+  | .error e => .error { e with position := resolve e.position }
+
+end ButtermilkText

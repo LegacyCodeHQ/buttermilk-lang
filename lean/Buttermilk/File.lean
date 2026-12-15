@@ -34,15 +34,43 @@ def File.typeNamed? (file : File) (name : String) : Option TypeDecl :=
   file.types.find? (·.name.text == name)
 -- #endregion file
 
--- #region shape
-/-- What a file means, apart from positions: each declaration's name and
-representation, in order. Formatting moves text, so it changes positions and must
-change nothing else. (While only `type Name: primitive` can be read, this is its
-whole meaning; it grows with the syntax.) -/
-def File.shape (file : File) : List (String × String) :=
-  file.decls.filterMap fun
-    | .type { name, body := .stored representation } => some (name.text, representation.text)
-    | _ => none
--- #endregion shape
+-- #region erase
+mutual
+/-- A value with each position replaced. -/
+def Value.mapPositions (f : Position → Position) : Value → Value
+  | .number text position => .number text (f position)
+  | .parts fields position => .parts (Value.mapFields f fields) (f position)
+  | .tag name fields => .tag ⟨name.text, f name.position⟩ (Value.mapFields f fields)
+
+/-- Parts given with each position replaced. -/
+def Value.mapFields (f : Position → Position) : List (Name × Value) → List (Name × Value)
+  | [] => []
+  | (name, value) :: fields =>
+    (⟨name.text, f name.position⟩, Value.mapPositions f value) :: Value.mapFields f fields
+end
+
+/-- A name with its position replaced. -/
+def Name.mapPosition (f : Position → Position) (name : Name) : Name := ⟨name.text, f name.position⟩
+
+/-- A declaration with each position replaced. -/
+def Decl.mapPositions (f : Position → Position) : Decl → Decl
+  | .type t =>
+    let part := fun (p : PartDecl) => ({ name := p.name.mapPosition f, type := p.type.mapPosition f } : PartDecl)
+    .type { name := t.name.mapPosition f,
+            body := match t.body with
+              | .stored r => .stored (r.mapPosition f)
+              | .parts ps => .parts (ps.map part)
+              | .choices cs => .choices (cs.map fun c => { tag := c.tag.mapPosition f, parts := c.parts.map part }) }
+  | .value v => .value { name := v.name.mapPosition f, type := v.type.mapPosition f,
+                         value := v.value.mapPositions f }
+
+/-- A file with each position replaced. -/
+def File.mapPositions (f : Position → Position) (file : File) : File :=
+  { decls := file.decls.map (Decl.mapPositions f) }
+
+/-- What a file means, apart from positions: every position set to the same place.
+Formatting moves text, so it changes positions and must change nothing else. -/
+def File.erase (file : File) : File := file.mapPositions fun _ => ⟨0, 0⟩
+-- #endregion erase
 
 end Buttermilk

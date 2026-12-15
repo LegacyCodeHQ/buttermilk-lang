@@ -56,12 +56,19 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 
 ### Reading errors
 
-| ID  | Error                                    | Write                |
-| --- | ---------------------------------------- | -------------------- |
-| P1  | Expected `type`                          | `type Celsius: u8`   |
-| P2  | Expected the type's name after `type`    | `type Celsius: u8`   |
-| P3  | Expected `:` after the type's name       | `type Celsius: u8`   |
-| P4  | Expected the representation after `:`    | `type Celsius: u8`   |
+| ID  | Error                                                     | Write                          |
+| --- | --------------------------------------------------------- | ------------------------------ |
+| P1  | Expected `type` or `let`                                  | `type Celsius: u8`             |
+| P2  | Expected a name after `type` or `let`                     | `type Celsius: u8`             |
+| P3  | Expected `:` after the name                               | `type Celsius: u8`             |
+| P4  | Expected what follows `:`: what a type is stored as, or a value's type | `type Celsius: u8`, `let room: Celsius = 25` |
+| P5  | Expected `=` after a value's type                         | `let room: Celsius = 25`       |
+| P6  | Expected a value                                          | `25`, `on`, `(x = 0, y = 0)`   |
+| P7  | Expected a part's name                                    | `(x: Meters)`, `(x = 0)`       |
+| P8  | Expected `:` or `=` after a part's name, or its type      | `x: Meters`, `x = 0`           |
+| P9  | Expected `,` or `)` after a part                          | `(x: Meters, y: Meters)`       |
+| P10 | Expected a choice after `\|`                              | `on \| off`                    |
+| P11 | A keyword used as a name                                  | a name that is not `type` or `let` |
 
 ## Reading stops at the first error
 
