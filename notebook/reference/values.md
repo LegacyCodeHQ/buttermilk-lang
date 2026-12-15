@@ -64,6 +64,8 @@ them apart. The names of a type's parts follow the same rule (Types, T6).
 | V1  | A value name starts with a lowercase ASCII letter, then has only ASCII letters and digits | Values read apart from types, whose names start uppercase | `let room: Celsius = 25`, not `let Room: Celsius = 25` |
 | V2  | No two values have the same name | A name must say which value it means | A different name, or remove the repeat |
 | V3  | A value gives exactly the parts its type declares, each once, in the declared order | There are no default values yet, and one order reads the same everywhere | `(x = 3, y = 0)`, not `(x = 3)`, `(y = 0, x = 3)` or `(x = 3, y = 0, z = 1)` |
+| V4  | A value's type must be declared in the file | A name that no declaration gives means nothing | Declare it, `type Kelvin: u8`, or use a declared type |
+| V5  | A value must fit its type: a number in its range for a single-value type, parts for a type with parts, and one of its tags for a type with choices | A value is checked against its type, and nothing else | `let room: Celsius = 25`, not `256`; `let p: Point = (x = 3, y = 0)`, not `3`; `let l: Light = on`, not `dim` |
 
 As with types (T4), the first declaration of a name is the value, and each later
 declaration with that name gets V2, pointing back to the first. A value and a type

@@ -190,6 +190,7 @@ after it.
 | T7  | A tag starts with a lowercase ASCII letter, then has only ASCII letters and digits | A tag is a choice, not a type, and reads apart from types | `circle \| square`, not `Circle \| Square` |
 | T8  | No two choices of a type have the same tag | A tag must say which choice it means | `on \| off`, not `on \| on` |
 | T9  | Every type has at least one value that can be written | A type with no value can never be used; a recursive type needs a choice that ends it | `step(…, rest: Path) \| end`, not `(next: Node)` |
+| T10 | A part's type must be declared in the file | A name that no declaration gives means nothing | Declare it, `type Kelvin: u8`, or use a declared type |
 
 ### Same names
 
