@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Runs the full gate before every commit: the notebook builds, and the Lean
+# specification builds, its proofs hold, its tests pass, and it assumes no axiom
+# beyond Lean's three standard ones.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
+make check

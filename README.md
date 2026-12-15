@@ -9,11 +9,14 @@ and Node 22 for the notebook.
 
 ```bash
 npm install
+make setup-hooks
 make check
 ```
 
 `make check` builds the notebook, then builds the Lean specification and runs its
-tests. `make notebook-dev` serves the notebook locally.
+tests, including one that fails if anything assumes an axiom beyond Lean's three
+standard ones (`propext`, `Classical.choice`, `Quot.sound`). `make setup-hooks`
+runs it before every commit. `make notebook-dev` serves the notebook locally.
 
 To print a file's AST, or the error that stops it being read:
 
