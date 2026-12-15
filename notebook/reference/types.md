@@ -22,7 +22,7 @@ type Name: primitive
 | Part        | Is                                                          |
 | ----------- | ----------------------------------------------------------- |
 | `type`      | The keyword that starts a type declaration                  |
-| `Name`      | The new type's name                                         |
+| `Name`      | The new type's name, following [T3](#type-names)            |
 | `:`         | "Stored as"                                                 |
 | `primitive` | One of the [primitives](#primitives): `u8` to `u64`, `i8` to `i64`, `f32`, `f64` |
 
@@ -33,13 +33,46 @@ In Rust and TypeScript, `type X = Y` declares an alias: `X` is another name for
 written with `=`. The colon follows Rust's and Swift's `enum E: u8`, where it
 says how the values are stored.
 
+## Type names
+
+A type name starts with an uppercase ASCII letter and continues with ASCII
+letters and digits only:
+
+```
+TypeName = Upper { Upper | Lower | Digit }
+Upper    = A–Z
+Lower    = a–z
+Digit    = 0–9
+```
+
+| Valid        | Invalid     | Why invalid          |
+| ------------ | ----------- | -------------------- |
+| `Celsius`    | `celsius`   | Starts lowercase     |
+| `HTTPServer` | `8Bit`      | Starts with a digit  |
+| `Utf8`       | `Celsius_C` | Has an underscore    |
+| `C`          | `Celsius-C` | Has a hyphen         |
+| `U8`         | `Célsius`   | `é` is not ASCII     |
+
+Keywords and primitives are lowercase, so no type name can be one.
+
+ASCII only keeps two names that look the same from being different types, such
+as one spelled with a Latin `C` and one with a Cyrillic `С`.
+
+The parser reads any run of letters and digits, Unicode included, as one name,
+so that a name such as `Célsius` is refused by T3 with its reason rather than
+as unreadable text.
+
 ## Primitives
 
-| Primitive                 | Page                                                         |
-| ------------------------- | ------------------------------------------------------------ |
-| `u8`, `u16`, `u32`, `u64` | [Unsigned integers](../primitives/unsigned-integers)         |
-| `i8`, `i16`, `i32`, `i64` | [Signed integers](../primitives/signed-integers)             |
-| `f32`, `f64`              | [Floating-point numbers](../primitives/floating-point-numbers) |
+| Primitive                 | Page                                                           | In Lean |
+| ------------------------- | -------------------------------------------------------------- | ------- |
+| `u8`                      | [Unsigned integers](../primitives/unsigned-integers)           | Next    |
+| `u16`, `u32`, `u64`       | [Unsigned integers](../primitives/unsigned-integers)           | Later   |
+| `i8`, `i16`, `i32`, `i64` | [Signed integers](../primitives/signed-integers)               | Later   |
+| `f32`, `f64`              | [Floating-point numbers](../primitives/floating-point-numbers) | Later   |
+
+The Lean specification starts with `u8` alone, and adds each other primitive
+after it.
 
 ## Rules
 
@@ -47,10 +80,11 @@ says how the values are stored.
 | --- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | T1  | The representation must be a primitive                            | A type is stored as something the machine holds directly                                  | `type Celsius: i32`, not `type Celsius: Kelvin` |
 | T2  | A primitive appears only as the representation in a type declaration | A program works with named types; a primitive says only how one is stored             | Declare a type, `type Port: u16`, and use `Port` |
+| T3  | A type name starts with an uppercase ASCII letter, then has only ASCII letters and digits | Types read apart from values and primitives, and look-alike letters cannot make two types | `type Celsius: i32`, not `type celsius: i32` or `type Célsius: i32` |
 
 ## Deferred
 
 - How a type declares its operations and equality.
-- Rules for names: their spelling and uniqueness.
+- Whether two types may have the same name.
 - Types stored as more than one value, and types over only some of a primitive's
   values.
