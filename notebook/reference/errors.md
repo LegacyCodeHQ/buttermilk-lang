@@ -63,6 +63,14 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 | P3  | Expected `:` after the type's name       | `type Celsius: u8`   |
 | P4  | Expected the representation after `:`    | `type Celsius: u8`   |
 
+## Reading stops at the first error
+
+The parser stops at the first reading error and reports only that one. It does
+not recover and read on, so a file that cannot be read has no AST.
+
+**Deferred:** recovering after a reading error, so that one run reports every
+reading error and the AST holds the broken parts as error nodes.
+
 ## In Lean
 
 An error is the data in
