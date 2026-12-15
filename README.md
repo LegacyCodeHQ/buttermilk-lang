@@ -22,7 +22,7 @@ From `lean/`:
 
 ```bash
 lake exe buttermilk ast path/to/file     # the AST, or the reading error that stops it
-lake exe buttermilk check path/to/file   # nothing if valid; else every T1 and T3 error
+lake exe buttermilk check path/to/file   # nothing if valid; else every rule error
 lake exe buttermilk fmt path/to/file     # rewrite the file in the canonical layout
 ```
 
