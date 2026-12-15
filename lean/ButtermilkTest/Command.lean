@@ -25,7 +25,7 @@ open Buttermilk ButtermilkText
   { stdout := "",
     stderr := "error[T3]: a type name must start with an uppercase letter\n  at 1:6\n  found: `c` in `celsius`\n  write: a name starting with A–Z" ++
       "\n\n" ++
-      "error[T1]: a type must be stored as a primitive\n  at 1:15\n  found: `Kelvin`\n  write: type celsius: u8",
+      "error[T1]: a type must be stored as a primitive\n  at 1:15\n  found: `Kelvin`\n  write: u8",
     exit := 1 }
 
 -- `ast` prints the AST of a file that reads, even one the checker refuses.

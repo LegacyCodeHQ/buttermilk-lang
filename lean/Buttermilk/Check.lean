@@ -50,7 +50,7 @@ def checkDecl (decl : TypeDecl) : List Error :=
       message := "a type must be stored as a primitive"
       position := decl.representationPosition
       found := .text decl.representation
-      fix := s!"type {decl.name}: u8" }]
+      fix := "u8" }]
   nameErrors ++ representationErrors
 
 /-- The errors in a file, in the order they are written. None means it is accepted. -/
