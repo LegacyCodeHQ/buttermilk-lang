@@ -42,6 +42,23 @@ formatter works on the CST and writes it back as text in the layout above.
 
 Each promise is a theorem, stated in Lean before the code it is about.
 
+## In Lean
+
+The promises are stated in
+[`lean/ButtermilkText/FormatSpec.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/ButtermilkText/FormatSpec.lean),
+before the code they are about, over any CST and functions:
+
+<<< lean:lean/ButtermilkText/FormatSpec.lean#promises
+
+Lean proves all four of the real reader, AST and formatter, for every text, in
+[`lean/ButtermilkText/FormatProofs.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/ButtermilkText/FormatProofs.lean):
+`lossless`, `sameAst`, `meaningKept` and `idempotent`. Meaning kept and idempotent
+rest on two facts: every name and representation read from text is a word, with
+no whitespace and no `:`, and words laid out read back as themselves.
+
+What is proved is the text the formatter gives. Rewriting the file, in
+`buttermilk fmt`, is tested.
+
 ## Why it is built in
 
 The formatter uses the compiler's own parser, so the two cannot disagree about

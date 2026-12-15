@@ -28,7 +28,7 @@ def layoutDecl : Cst → Option String
   | .node .typeDecl children => do
     let (name, _) ← tokenOf .name children
     let (representation, _) ← tokenOf .representation children
-    pure s!"type {name}: {representation}"
+    pure ("type" ++ " " ++ name ++ ":" ++ " " ++ representation)
   | _ => none
 
 /-- A file's CST in the layout: each declaration on its own line, each line ending in
