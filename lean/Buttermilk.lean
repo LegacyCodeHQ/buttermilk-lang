@@ -1,6 +1,7 @@
 import Buttermilk.Primitive
 import Buttermilk.Type
 import Buttermilk.File
+import Buttermilk.Error
 
 /-!
 # Buttermilk

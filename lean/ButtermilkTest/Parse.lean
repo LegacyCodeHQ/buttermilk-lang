@@ -17,11 +17,17 @@ def readsAs (text : String) (decls : List TypeDecl) : Bool :=
   | .ok file => file.decls == decls
   | .error _ => false
 
-/-- The text cannot be read. -/
-def refused (text : String) : Bool :=
+/-- The text cannot be read, and the error has this ID, position and found text. -/
+def refusedWith (text : String) (id : ErrorId) (line column : Nat) (found : Found) : Bool :=
   match parse text with
   | .ok _ => false
-  | .error _ => true
+  | .error e => e.id == id && e.position == { line, column } && e.found == found
+
+/-- The text cannot be read, and the error prints as this text. -/
+def printsAs (text : String) (printed : String) : Bool :=
+  match parse text with
+  | .ok _ => false
+  | .error e => e.render == printed
 
 -- Accepted.
 #guard readsAs "type Celsius: u8" [{ name := "Celsius", representation := "u8" }]
@@ -32,16 +38,23 @@ def refused (text : String) : Bool :=
   [{ name := "Celsius", representation := "u8" },
    { name := "HTTPServer", representation := "Kelvin" }]
 
--- Refused: a missing `type`.
-#guard refused "Celsius: u8"
+-- P1: a missing `type`.
+#guard refusedWith "Celsius: u8" .P1 1 1 (.text "Celsius")
 
--- Refused: a missing name.
-#guard refused "type : u8"
+-- P2: a missing name.
+#guard refusedWith "type : u8" .P2 1 6 (.text ":")
 
--- Refused: a missing `:`.
-#guard refused "type Celsius u8"
+-- P3: a missing `:`.
+#guard refusedWith "type Celsius u8" .P3 1 14 (.text "u8")
 
--- Refused: a missing representation.
-#guard refused "type Celsius:"
+-- P4: a missing representation, at the end of the text.
+#guard refusedWith "type Celsius:" .P4 1 14 .endOfFile
+
+-- Positions count lines from 1: the error is on the second line.
+#guard refusedWith "type Celsius: u8\ntype Kelvin u8" .P3 2 13 (.text "u8")
+
+-- How an error prints.
+#guard printsAs "type Celsius u8"
+  "error[P3]: expected `:` after the type's name\n  at 1:14\n  found: `u8`\n  write: type Celsius: u8"
 
 end ButtermilkTest.Parse
