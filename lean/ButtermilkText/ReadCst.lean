@@ -5,54 +5,113 @@ import ButtermilkText.Grammar
 # Reading text into a CST
 
 Text to a concrete syntax tree that keeps every character, whitespace included
-(notebook: reference/formatting). The text is lexed into runs; the grammar reads its
-significant tokens, and refuses the text with the first reading error it meets; the
-runs are then grouped into the tree: a node for each declaration, from its keyword
-to its last token, with the whitespace between declarations in the file node.
+(notebook: reference/formatting). The text is lexed into runs, and the grammar reads
+its significant tokens into the AST, or refuses the text with the first reading
+error it meets. The AST says how each declaration is built, so it gives the tree's
+shape: which nodes there are, and which tokens each holds. The runs are then poured
+into that shape, in order.
 -/
 
 namespace ButtermilkText
 
 open Buttermilk
 
+-- #region shape
+/-- The shape of a tree: where its nodes are, and where each significant token goes. -/
+inductive Shape where
+  /-- One significant token. -/
+  | token
+  /-- A node, and the shapes inside it. -/
+  | node (kind : NodeKind) (children : List Shape)
+
+/-- Shapes with a separator token, such as `,` or `|`, between each two. -/
+def sepBy : List Shape → List Shape
+  | [] => []
+  | [s] => [s]
+  | s :: rest => s :: .token :: sepBy rest
+
+/-- `(x: Meters, y: Meters)`. -/
+def partsShape (parts : List PartDecl) : Shape :=
+  .node .parts (.token :: sepBy (parts.map fun _ => .node .part [.token, .token, .token]) ++ [.token])
+
+/-- What follows a type's `:`. -/
+def bodyShape : TypeBody → List Shape
+  | .stored _ => [.token]
+  | .parts parts => [partsShape parts]
+  | .choices choices =>
+    [.node .choices (sepBy (choices.map fun c =>
+      .node .choice (.token :: if c.parts.isEmpty then [] else [partsShape c.parts])))]
+
+mutual
+/-- A value's shape. -/
+def valueShape : Value → Shape
+  | .number _ _ => .token
+  | .parts fields _ => fieldsShape fields
+  | .tag _ fields => .node .tagValue (.token :: if fields.isEmpty then [] else [fieldsShape fields])
+
+/-- `(x = 0, y = 0)`. -/
+def fieldsShape (fields : List (Name × Value)) : Shape :=
+  .node .fields (.token :: sepBy (fieldShapes fields) ++ [.token])
+
+/-- Each `name = value`. -/
+def fieldShapes : List (Name × Value) → List Shape
+  | [] => []
+  | (_, value) :: fields => .node .field [.token, .token, valueShape value] :: fieldShapes fields
+end
+
+/-- A declaration's shape. -/
+def declShape : Decl → Shape
+  | .type t => .node .typeDecl ([.token, .token, .token] ++ bodyShape t.body)
+  | .value v => .node .valueDecl [.token, .token, .token, .token, .token, valueShape v.value]
+-- #endregion shape
+
 -- #region build-cst
-/-- The node kind a keyword starts, if the word is one. -/
-def declKind? (l : Lexeme) : Option NodeKind :=
-  if l.kind == .word then
-    if l.text == "type" then some .typeDecl
-    else if l.text == "let" then some .valueDecl
-    else none
-  else none
+/-- A lexeme as a token. -/
+def Lexeme.toCst (l : Lexeme) : Cst := .token l.kind l.text l.position
 
-/-- The file's children so far, with the open declaration closed into a node. -/
-def closeDecl : Option (NodeKind × List Cst) → List Cst → List Cst
-  | some (kind, decl), file => .node kind decl.reverse :: file
-  | none, file => file
+/-- The whitespace at the start of the lexemes, as tokens, and the rest. -/
+def takeWhitespace : List Lexeme → List Cst × List Lexeme
+  | [] => ([], [])
+  | l :: rest =>
+    if l.kind == .whitespace then
+      let (ws, rest') := takeWhitespace rest
+      (l.toCst :: ws, rest')
+    else ([], l :: rest)
 
-/-- Group lexemes into the file's children. `file`, the open declaration and the
-whitespace since the last significant token are each held newest first. -/
-def group : List Lexeme → List Cst → Option (NodeKind × List Cst) → List Cst → List Cst
-  | [], file, decl, ws => (ws ++ closeDecl decl file).reverse
-  | l :: rest, file, decl, ws =>
-    let tok := Cst.token l.kind l.text l.position
-    if l.kind == .whitespace then group rest file decl (tok :: ws)
-    else match declKind? l with
-      | some kind => group rest (ws ++ closeDecl decl file) (some (kind, [tok])) []
-      | none =>
-        match decl with
-        | some (kind, d) => group rest file (some (kind, tok :: ws ++ d)) []
-        | none => group rest (tok :: ws ++ file) none []
+mutual
+/-- Pour lexemes into a shape: its trees, and the lexemes left over. Whitespace before
+a token or a node goes beside it, in the node around it. -/
+def build : Shape → List Lexeme → List Cst × List Lexeme
+  | .token, lexemes =>
+    match takeWhitespace lexemes with
+    | (ws, l :: rest) => (ws ++ [l.toCst], rest)
+    | (ws, []) => (ws, [])
+  | .node kind children, lexemes =>
+    let (ws, rest) := takeWhitespace lexemes
+    let (trees, rest) := buildAll children rest
+    (ws ++ [.node kind trees], rest)
 
-/-- The CST of lexemes. -/
-def buildCst (lexemes : List Lexeme) : Cst :=
-  .node .file (group lexemes [] none [])
+/-- Pour lexemes into shapes, one after another. -/
+def buildAll : List Shape → List Lexeme → List Cst × List Lexeme
+  | [], lexemes => ([], lexemes)
+  | shape :: shapes, lexemes =>
+    let (trees, rest) := build shape lexemes
+    let (more, rest) := buildAll shapes rest
+    (trees ++ more, rest)
+end
+
+/-- The CST of lexemes, shaped by the file the grammar read from them. Lexemes left
+after the last declaration, whitespace, end the file. -/
+def buildCst (file : File) (lexemes : List Lexeme) : Cst :=
+  let (trees, rest) := buildAll (file.decls.map declShape) lexemes
+  .node .file (trees ++ rest.map Lexeme.toCst)
 -- #endregion build-cst
 
 -- #region read-cst
 /-- Read a file's text into its CST, or the first reading error. -/
 def readCst (text : String) : Except Error Cst :=
   match parseTokens (lex text).1 (lex text).2 with
-  | .ok _ => .ok (buildCst (lex text).1)
+  | .ok file => .ok (buildCst file (lex text).1)
   | .error e => .error e
 -- #endregion read-cst
 

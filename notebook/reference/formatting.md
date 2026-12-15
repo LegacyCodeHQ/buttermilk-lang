@@ -36,7 +36,10 @@ on success and 1 on any failure.
 ## How the formatter works
 
 Text is read into a concrete syntax tree (CST), which keeps every character of
-the text, spaces and line breaks included. The AST is derived from the CST. The
+the text, spaces and line breaks included. The tree is nested as the text is, as
+tree-sitter's is: a node for each declaration, and inside it a node for a type's
+parts and each part, its choices and each choice, and a value's tag, its parts and
+each part. Whitespace before a node belongs to the node around it. The AST is derived from the CST. The
 formatter works on the CST and writes it back as text in the layout above.
 
 | Promise              | Means                                                        |

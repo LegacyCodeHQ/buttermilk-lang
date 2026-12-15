@@ -62,44 +62,60 @@ theorem tokens_node (k : NodeKind) (cs : List Cst) : (Cst.node k cs).tokens = Cs
 theorem tokensAll_singleton (x : Cst) : Cst.tokensAll [x] = x.tokens := by
   simp [Cst.tokensAll]
 
-/-- The tokens of an open declaration. -/
-def declTokens : Option (NodeKind × List Cst) → List Lexeme
-  | some (_, d) => Cst.tokensAll d.reverse
-  | none => []
+theorem tokens_toCst (l : Lexeme) : l.toCst.tokens = [l] := by
+  simp [Lexeme.toCst, Cst.tokens]
 
-theorem tokens_closeDecl (decl : Option (NodeKind × List Cst)) (file : List Cst) :
-    Cst.tokensAll (closeDecl decl file).reverse = Cst.tokensAll file.reverse ++ declTokens decl := by
-  cases decl with
-  | none => simp [closeDecl, declTokens]
-  | some kd =>
-    obtain ⟨k, d⟩ := kd
-    simp [closeDecl, declTokens, tokensAll_append, tokensAll_singleton, tokens_node]
+theorem tokensAll_map_toCst (ls : List Lexeme) : Cst.tokensAll (ls.map Lexeme.toCst) = ls := by
+  induction ls with
+  | nil => simp [Cst.tokensAll]
+  | cons l ls ih => simp [Cst.tokensAll, tokens_toCst, ih]
 
-/-- Grouping keeps every lexeme, in order. -/
-theorem tokens_group : ∀ (ls : List Lexeme) (file : List Cst) (decl : Option (NodeKind × List Cst))
-    (ws : List Cst),
-    Cst.tokensAll (group ls file decl ws) =
-      Cst.tokensAll file.reverse ++ declTokens decl ++ Cst.tokensAll ws.reverse ++ ls
-  | [], file, decl, ws => by
-    simp [group, List.reverse_append, tokensAll_append, tokens_closeDecl]
-  | l :: rest, file, decl, ws => by
-    have hl : (Cst.token l.kind l.text l.position).tokens = [l] := by simp [Cst.tokens]
-    unfold group
+/-- Taking the leading whitespace keeps every lexeme. -/
+theorem takeWhitespace_tokens : ∀ ls : List Lexeme,
+    Cst.tokensAll (takeWhitespace ls).1 ++ (takeWhitespace ls).2 = ls
+  | [] => by simp [takeWhitespace, Cst.tokensAll]
+  | l :: rest => by
+    unfold takeWhitespace
     split
-    · rw [tokens_group rest]
-      simp [List.reverse_cons, tokensAll_append, tokensAll_singleton, hl]
-    · split
-      · rw [tokens_group rest]
-        simp [List.reverse_append, tokensAll_append, tokens_closeDecl, declTokens, hl, Cst.tokensAll]
-      · split
-        · rw [tokens_group rest]
-          simp [declTokens, List.reverse_cons, List.reverse_append, tokensAll_append, hl, Cst.tokensAll]
-        · rw [tokens_group rest]
-          simp [declTokens, List.reverse_cons, List.reverse_append, tokensAll_append, hl, Cst.tokensAll]
+    · have ih := takeWhitespace_tokens rest
+      simp only [Cst.tokensAll, tokens_toCst, List.cons_append, List.nil_append, ih]
+    · simp [Cst.tokensAll]
+
+mutual
+/-- Pouring lexemes into a shape keeps every lexeme, in order. -/
+theorem build_tokens : ∀ (shape : Shape) (ls : List Lexeme),
+    Cst.tokensAll (build shape ls).1 ++ (build shape ls).2 = ls
+  | .token, ls => by
+    have h := takeWhitespace_tokens ls
+    unfold build
+    split
+    · rename_i ws l rest hws
+      rw [hws] at h
+      simp only [tokensAll_append, tokensAll_singleton, tokens_toCst, List.append_assoc,
+        List.singleton_append] at h ⊢
+      exact h
+    · rename_i ws hws
+      rw [hws] at h
+      simpa using h
+  | .node kind children, ls => by
+    have h := takeWhitespace_tokens ls
+    have hc := buildAll_tokens children (takeWhitespace ls).2
+    simp only [build, tokensAll_append, tokensAll_singleton, tokens_node, List.append_assoc, hc, h]
+
+/-- Pouring lexemes into shapes, one after another, keeps every lexeme, in order. -/
+theorem buildAll_tokens : ∀ (shapes : List Shape) (ls : List Lexeme),
+    Cst.tokensAll (buildAll shapes ls).1 ++ (buildAll shapes ls).2 = ls
+  | [], ls => by simp [buildAll, Cst.tokensAll]
+  | shape :: shapes, ls => by
+    have h1 := build_tokens shape ls
+    have h2 := buildAll_tokens shapes (build shape ls).2
+    simp only [buildAll, tokensAll_append, List.append_assoc, h2, h1]
+end
 
 /-- A CST built from lexemes has exactly those lexemes as its tokens. -/
-theorem tokens_buildCst (ls : List Lexeme) : (buildCst ls).tokens = ls := by
-  simp [buildCst, tokens_node, tokens_group, declTokens, Cst.tokensAll]
+theorem tokens_buildCst (file : File) (ls : List Lexeme) : (buildCst file ls).tokens = ls := by
+  simp only [buildCst, tokens_node, tokensAll_append, tokensAll_map_toCst]
+  exact buildAll_tokens _ ls
 
 /-! ## Runs -/
 
@@ -394,7 +410,8 @@ theorem parseTokens_ok (ls : List Lexeme) (e : Position) (g : File)
   rw [h]
   exact ⟨_, rfl⟩
 
-theorem layout_buildCst (ls : List Lexeme) : (buildCst ls).layout = printToks (toks ls) := by
+theorem layout_buildCst (file : File) (ls : List Lexeme) :
+    (buildCst file ls).layout = printToks (toks ls) := by
   simp [Cst.layout, tokens_buildCst, toks]
 
 -- #region lossless
@@ -416,31 +433,32 @@ theorem sameAst : SameAst readCst Cst.toAst := fun _ => rfl
 /-- What reading text gives: the CST of its lexemes, whose significant tokens the
 grammar reads. -/
 theorem readCst_ok_inv (text : String) (c : Cst) (h : readCst text = .ok c) :
-    c = buildCst (lex text).1 ∧ ∃ g, parseToks (toks (lex text).1).toArray = .ok g := by
+    (∃ file, c = buildCst file (lex text).1) ∧ ∃ g, parseToks (toks (lex text).1).toArray = .ok g := by
   unfold readCst at h
   split at h
   · rename_i f hf
     cases h
     obtain ⟨g, _, hg, _⟩ := parseTokens_ok_inv _ _ _ hf
-    exact ⟨rfl, g, hg⟩
+    exact ⟨⟨f, rfl⟩, g, hg⟩
   · cases h
 
-/-- Text whose significant tokens the grammar reads is read, into the CST of its
-lexemes, and its AST is what the grammar gives, with positions resolved. -/
+/-- Text whose significant tokens the grammar reads is read, into a CST of its
+lexemes, whose AST is what the grammar gives, with positions resolved. -/
 theorem read_of_toks (text : String) (g : File) (h : parseToks (toks (lex text).1).toArray = .ok g) :
-    readCst text = .ok (buildCst (lex text).1) ∧
-      ∃ r, (buildCst (lex text).1).toAst = g.mapPositions r := by
+    ∃ file, readCst text = .ok (buildCst file (lex text).1) ∧
+      ∃ r, (buildCst file (lex text).1).toAst = g.mapPositions r := by
   obtain ⟨r, hr⟩ := parseTokens_ok (lex text).1 (lex text).2 g h
-  obtain ⟨r', hr'⟩ := parseTokens_ok (buildCst (lex text).1).tokens ⟨1, 1⟩ g
+  refine ⟨g.mapPositions r, by unfold readCst; rw [hr], ?_⟩
+  obtain ⟨r', hr'⟩ := parseTokens_ok (buildCst (g.mapPositions r) (lex text).1).tokens ⟨1, 1⟩ g
     (by rw [tokens_buildCst]; exact h)
-  refine ⟨by unfold readCst; rw [hr], r', ?_⟩
+  refine ⟨r', ?_⟩
   unfold Cst.toAst
   rw [hr']
 
 /-- The formatted text has the same significant tokens as the text. -/
 theorem toks_format (text : String) (c : Cst) (h : readCst text = .ok c) :
     toks (lex c.layout).1 = toks (lex text).1 := by
-  obtain ⟨rfl, _⟩ := readCst_ok_inv text c h
+  obtain ⟨⟨file, rfl⟩, _⟩ := readCst_ok_inv text c h
   rw [layout_buildCst]
   exact lex_printToks _ (lex_toks_good text)
 
@@ -454,11 +472,11 @@ theorem meaningKept : MeaningKept format := by
   | ok c =>
     simp [format, hc, Except.map] at h
     subst h
-    obtain ⟨hcst, g, hg⟩ := readCst_ok_inv text c hc
-    obtain ⟨hread, r, hr⟩ := read_of_toks text g hg
+    obtain ⟨_, g, hg⟩ := readCst_ok_inv text c hc
+    obtain ⟨file, hread, r, hr⟩ := read_of_toks text g hg
     have hg' : parseToks (toks (lex c.layout).1).toArray = .ok g := by
       rw [toks_format text c hc]; exact hg
-    obtain ⟨hread', r', hr'⟩ := read_of_toks c.layout g hg'
+    obtain ⟨file', hread', r', hr'⟩ := read_of_toks c.layout g hg'
     refine ⟨g.mapPositions r, g.mapPositions r', ?_, ?_, ?_⟩
     · simp [parse, hread, Except.map, hr]
     · simp [parse, hread', Except.map, hr']
@@ -474,10 +492,10 @@ theorem idempotent : Idempotent format := by
   | ok c =>
     simp [format, hc, Except.map] at h
     subst h
-    obtain ⟨hcst, g, hg⟩ := readCst_ok_inv text c hc
+    obtain ⟨⟨file, hcst⟩, g, hg⟩ := readCst_ok_inv text c hc
     have hg' : parseToks (toks (lex c.layout).1).toArray = .ok g := by
       rw [toks_format text c hc]; exact hg
-    obtain ⟨hread', _, _⟩ := read_of_toks c.layout g hg'
+    obtain ⟨file', hread', _, _⟩ := read_of_toks c.layout g hg'
     simp only [format, hread', Except.map, layout_buildCst]
     rw [toks_format text c hc, hcst, layout_buildCst]
 -- #endregion idempotent

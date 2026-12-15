@@ -7,8 +7,10 @@ The CST keeps every character of the text, spaces and line breaks included, so t
 the text can be written back exactly and the formatter can lay it out (notebook:
 reference/formatting). It follows the data model of tree-sitter and rust-analyzer's
 rowan: one generic tree of nodes and tokens, in which whitespace is a token like any
-other. A file node holds a node for each declaration, and the whitespace between
-them; a declaration node holds its tokens, whitespace included.
+other. A file node holds a node for each declaration; a declaration holds its tokens
+and a node for each part, choice and value inside it, nested as written. Whitespace
+belongs to the node it is in: whitespace before a node belongs to the node around
+it.
 -/
 
 namespace ButtermilkText
@@ -24,6 +26,20 @@ inductive NodeKind where
   | typeDecl
   /-- A value declaration, `let name: Type = …`. -/
   | valueDecl
+  /-- A type's parts, `(x: Meters, y: Meters)`. -/
+  | parts
+  /-- One part of a type, `x: Meters`. -/
+  | part
+  /-- A type's choices, `on | off`. -/
+  | choices
+  /-- One choice, `circle(radius: Meters)` or `off`. -/
+  | choice
+  /-- A value written with a tag, `circle(radius = 5)` or `on`. -/
+  | tagValue
+  /-- A value's parts, `(x = 0, y = 0)`. -/
+  | fields
+  /-- One part of a value, `x = 0`. -/
+  | field
   deriving DecidableEq, Repr
 
 /-- A concrete syntax tree: tokens hold the text exactly as written, and nodes group
