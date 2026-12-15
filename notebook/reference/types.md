@@ -57,6 +57,16 @@ type Line: (
 A type declares only what its values are made of. Functions that work on them are
 declared outside it ([Paradigm](../#paradigm)).
 
+## Order
+
+Top-level declarations may come in any order: a type may be used above the line
+that declares it, as in Rust, Go and Elm.
+
+```
+let room: Celsius = 25
+type Celsius: u8
+```
+
 ## Type names
 
 A type name starts with an uppercase ASCII letter and continues with ASCII
