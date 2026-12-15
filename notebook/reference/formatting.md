@@ -20,6 +20,13 @@ type HTTPServer: u8
 | F3   | One declaration per line                               |
 | F4   | The file ends with a single newline; a file with no declarations is empty |
 
+## The command
+
+`buttermilk fmt <file>` rewrites the file in the layout, as `go fmt` and `zig fmt`
+do, and prints nothing. A file already in the layout is not written. A file that
+cannot be read is left as it is, and its reading error is printed. It exits with 0
+on success and 1 on any failure.
+
 ## How the formatter works
 
 Text is read into a concrete syntax tree (CST), which keeps every character of
@@ -46,4 +53,3 @@ configure. Go, Zig and Gleam build their formatters in the same way.
 - Blank lines between declarations. Until this is decided, the formatter removes
   them.
 - Comments, and where they go.
-- Whether `buttermilk fmt` rewrites the file or prints the result.
