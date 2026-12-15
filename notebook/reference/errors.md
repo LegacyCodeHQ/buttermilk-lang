@@ -1,6 +1,6 @@
 # Errors
 
-**Status:** Proposed
+**Status:** Decided
 
 Buttermilk is written by agents first and people second. Every error is written
 for both: an agent can act on it without reading anything else, and a person can

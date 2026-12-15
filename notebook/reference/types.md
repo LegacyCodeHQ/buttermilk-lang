@@ -1,6 +1,6 @@
 # Types
 
-**Status:** Proposed
+**Status:** Decided
 
 A type declaration names a new type and the primitive it is stored as:
 
