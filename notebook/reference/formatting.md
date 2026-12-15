@@ -9,8 +9,11 @@ or the formatter puts it there.
 ## Layout
 
 ```
-type Celsius: u8
-type HTTPServer: u8
+type Meters: u8
+type Point: (x: Meters, y: Meters)
+type Shape: circle(radius: Meters) | square(side: Meters)
+let origin: Point = (x = 0, y = 0)
+let s: Shape = circle(radius = 5)
 ```
 
 | Rule | Layout                                                 |
@@ -19,6 +22,9 @@ type HTTPServer: u8
 | F2   | No space before `:`, and one space after it            |
 | F3   | One declaration per line                               |
 | F4   | The file ends with a single newline; a file with no declarations is empty |
+| F5   | Inside a declaration: no space before `:` or `,` and one after; one space on each side of `\|` and `=`; no space just inside parentheses, and none between a tag and its `(` |
+| F6   | A declaration is never broken across lines, however long it is |
+| F7   | No blank lines: declarations follow one another, line after line |
 
 ## The command
 
@@ -67,6 +73,5 @@ configure. Go, Zig and Gleam build their formatters in the same way.
 
 ## Deferred
 
-- Blank lines between declarations. Until this is decided, the formatter removes
-  them.
 - Comments, and where they go.
+- Breaking a long declaration across lines; Go's formatter never does.
