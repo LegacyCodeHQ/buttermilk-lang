@@ -3,8 +3,9 @@ import ButtermilkText
 /-!
 # The AST from the CST
 
-The AST derived from the CST is the one the parser gives (SameAst), positions
-included, and the same error when the text cannot be read.
+`parse` now reads through the CST, so it gives the AST derived from the CST by
+definition. These cases were first checked against the old token parser, before it
+was removed, and stay as a record of the AST the CST gives.
 -/
 
 namespace ButtermilkTest.ToAst
