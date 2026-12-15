@@ -68,6 +68,11 @@ As with types (T4), the first declaration of a name is the value, and each later
 declaration with that name gets V2, pointing back to the first. A value and a type
 can never share a name, since one starts lowercase and the other uppercase.
 
+## Where values are declared
+
+Values are declared at the top level of a file, beside types. There is nowhere
+else yet: functions come later.
+
 ## Values do not change
 
 A value never changes after it is declared: `room` is 25 for as long as it exists.
@@ -109,4 +114,5 @@ context.
 
 - Whether a later version of the language adds values that can change, and how
   they are marked.
-- Where values may be declared: at the top of a file only, for now.
+- Values declared anywhere other than the top level of a file, once there are
+  functions to declare them in.
