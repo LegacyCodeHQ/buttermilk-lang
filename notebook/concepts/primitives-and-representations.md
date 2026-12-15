@@ -109,6 +109,54 @@ caller that compiled before, as long as the type keeps the same operations.
 `Celsius` that refuses values below absolute zero. That is a subset of $R$, not
 a bijection with it, and comes in a later slice.
 
+## In type theory
+
+`type Celsius: i32` is three ideas at once: a **generative, abstract newtype,
+isomorphic to its representation**.
+
+### Generative: nominal typing
+
+Each declaration creates a fresh type, distinct from every other, even one with
+an identical definition. ML calls this _generativity_. It is why
+$\mathit{Celsius} \neq \mathit{Fahrenheit}$ although both are stored as `i32`.
+
+The opposite is _structural_ typing, as in TypeScript, where two types with the
+same shape are the same type. Buttermilk is nominal.
+
+### Isomorphic: a newtype
+
+$\mathit{wrap}_T$ and $\mathit{unwrap}_T$ undo each other, so
+
+$$
+T \cong R
+$$
+
+$T$ and $R$ have the same values, one for one. Formally, $T$ is an inductive type
+with one constructor and one field, often called a _newtype_, after Haskell's
+keyword for it.
+
+### Abstract: an existential type
+
+Because $\mathit{unwrap}_T$ is visible only inside the type's own definition,
+code elsewhere sees the type and its operations but not its representation.
+Mitchell and Plotkin showed that such an abstract type is an _existential type_:
+
+$$
+\exists R.\; \{\text{the type's operations, written over } R\}
+$$
+
+"There is some representation $R$, and you cannot know which."
+
+Reynolds's _abstraction theorem_, a consequence of parametricity, is what makes
+representation independence hold: since no outside code can depend on which $R$
+it is, changing `i32` to `i64` cannot change what any caller computes, as long as
+the operations agree.
+
+### References
+
+- Mitchell and Plotkin, _Abstract types have existential type_, 1988.
+- Reynolds, _Types, abstraction and parametric polymorphism_, 1983.
+
 ## In Lean
 
 Not written yet. The plan:
@@ -117,6 +165,8 @@ Not written yet. The plan:
 - Each primitive's set of values, using Lean's own `UInt8`–`UInt64`,
   `Int8`–`Int64`, `Float32` and `Float`.
 - `TypeDecl`, a name and the primitive it is represented by.
+- Each declared type as a one-field structure, such as
+  `structure Celsius where val : Int32`, the newtype above.
 - A theorem that two declarations with different names are different types,
   even with the same representation.
 
@@ -126,6 +176,7 @@ Not written yet. The plan:
 | ----------------------- | ------------------------------------------------- |
 | $\mathit{i32}$          | The set of values of the primitive `i32`          |
 | $T \cong R$             | $T$ and $R$ are in bijection                      |
+| $\exists R.; \ldots$ | An abstract type: some representation $R$, unknown outside the type |
 | $\mathit{wrap}_T$, $\mathit{unwrap}_T$ | The bijection a declaration introduces |
 | $\oplus_{R}$            | The machine's addition on primitive $R$           |
 | $\mathbb{Z}/2^N\mathbb{Z}$ | The integers modulo $2^N$                      |
