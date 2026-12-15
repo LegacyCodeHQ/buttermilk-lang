@@ -18,15 +18,17 @@ tests, including one that fails if anything assumes an axiom beyond Lean's three
 standard ones (`propext`, `Classical.choice`, `Quot.sound`). `make setup-hooks`
 runs it before every commit. `make notebook-dev` serves the notebook locally.
 
-To print a file's AST, or the error that stops it being read:
+From `lean/`:
 
 ```bash
-cd lean && lake exe buttermilk ast path/to/file
+lake exe buttermilk ast path/to/file     # the AST, or the reading error that stops it
+lake exe buttermilk check path/to/file   # nothing if valid; else every T1 and T3 error
 ```
 
-It exits with 0 when it prints the AST, and with 1 on any failure (a reading
-error, a file that cannot be opened, or wrong arguments), with the reason on
-stderr, as rustc, clang, gcc and tsc do.
+Each exits with 0 on success and with 1 on any failure (an error in the file, a
+file that cannot be opened, or wrong arguments), with the reason on stderr, as
+rustc, clang, gcc and tsc do. Reading stops at the first reading error; `check`
+then reports every rule error at once.
 
 ## Layout
 
