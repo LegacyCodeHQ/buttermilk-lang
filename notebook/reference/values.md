@@ -68,6 +68,11 @@ As with types (T4), the first declaration of a name is the value, and each later
 declaration with that name gets V2, pointing back to the first. A value and a type
 can never share a name, since one starts lowercase and the other uppercase.
 
+## Values do not change
+
+A value never changes after it is declared: `room` is 25 for as long as it exists.
+Elm and Roc work the same way, and Rust does unless a value is marked `mut`.
+
 ## Types with several parts
 
 A type may hold several named parts. Its value names each part with `=`, in
@@ -102,5 +107,6 @@ context.
 
 ## Not decided yet
 
-- Whether a value can change after it is declared.
+- Whether a later version of the language adds values that can change, and how
+  they are marked.
 - Where values may be declared: at the top of a file only, for now.
