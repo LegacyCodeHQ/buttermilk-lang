@@ -13,3 +13,8 @@ name = "ButtermilkText"
 # Each test is a claim Lean checks while it builds this library.
 [[lean_lib]]
 name = "ButtermilkTest"
+
+# The `buttermilk` command.
+[[lean_exe]]
+name = "buttermilk"
+root = "Main"

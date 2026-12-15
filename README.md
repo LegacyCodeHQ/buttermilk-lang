@@ -15,6 +15,12 @@ make check
 `make check` builds the notebook, then builds the Lean specification and runs its
 tests. `make notebook-dev` serves the notebook locally.
 
+To print a file's AST, or the error that stops it being read:
+
+```bash
+cd lean && lake exe buttermilk ast path/to/file
+```
+
 ## Layout
 
 | Path        | Holds                                                         |
