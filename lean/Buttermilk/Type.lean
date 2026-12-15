@@ -1,4 +1,5 @@
 import Buttermilk.Primitive
+import Buttermilk.Position
 
 /-!
 # Type declarations
@@ -15,8 +16,12 @@ namespace Buttermilk
 structure TypeDecl where
   /-- The new type's name, such as `Celsius`. -/
   name : String
+  /-- Where the name starts. -/
+  namePosition : Position
   /-- The word after `:`, such as `u8`. -/
   representation : String
+  /-- Where the representation starts. -/
+  representationPosition : Position
   deriving DecidableEq, Repr
 -- #endregion type-decl
 

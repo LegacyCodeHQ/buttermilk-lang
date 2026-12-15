@@ -1,3 +1,5 @@
+import Buttermilk.Position
+
 /-!
 # Errors
 
@@ -27,14 +29,6 @@ def ErrorId.code : ErrorId → String
   | .P3 => "P3"
   | .P4 => "P4"
 -- #endregion error-id
-
--- #region position
-/-- A place in the text: its line and column, both counted from 1. -/
-structure Position where
-  line : Nat
-  column : Nat
-  deriving DecidableEq, Repr
--- #endregion position
 
 -- #region found
 /-- What is at an error's position. -/

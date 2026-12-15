@@ -74,9 +74,10 @@ def errorAt (id : ErrorId) (message fix : String) (tokens : List Token)
 /-- Read declarations from tokens: each is `type`, a name, `:`, and a representation. -/
 def parseDecls (endOfText : Position) : List Token → Except Error (List TypeDecl)
   | [] => .ok []
-  | ⟨.word "type", _⟩ :: ⟨.word name, _⟩ :: ⟨.colon, _⟩ :: ⟨.word representation, _⟩ :: rest => do
+  | ⟨.word "type", _⟩ :: ⟨.word name, namePosition⟩ :: ⟨.colon, _⟩ ::
+      ⟨.word representation, representationPosition⟩ :: rest => do
     let decls ← parseDecls endOfText rest
-    .ok ({ name, representation } :: decls)
+    .ok ({ name, namePosition, representation, representationPosition } :: decls)
   | ⟨.word "type", _⟩ :: ⟨.word name, _⟩ :: ⟨.colon, _⟩ :: rest =>
     .error (errorAt .P4 "expected the representation after `:`"
       s!"type {name}: u8" rest endOfText)
