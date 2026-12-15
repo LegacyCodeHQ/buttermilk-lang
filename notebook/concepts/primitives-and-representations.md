@@ -176,7 +176,7 @@ Not written yet. The plan:
 | ----------------------- | ------------------------------------------------- |
 | $\mathit{i32}$          | The set of values of the primitive `i32`          |
 | $T \cong R$             | $T$ and $R$ are in bijection                      |
-| $\exists R.; \ldots$ | An abstract type: some representation $R$, unknown outside the type |
+| $\exists R.\; \ldots$ | An abstract type: some representation $R$, unknown outside the type |
 | $\mathit{wrap}_T$, $\mathit{unwrap}_T$ | The bijection a declaration introduces |
 | $\oplus_{R}$            | The machine's addition on primitive $R$           |
 | $\mathbb{Z}/2^N\mathbb{Z}$ | The integers modulo $2^N$                      |
