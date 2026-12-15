@@ -1,0 +1,48 @@
+# Formatting
+
+**Status:** Decided
+
+Every Buttermilk file has one canonical layout. The formatter is part of the
+compiler, `buttermilk fmt`, and has no options: a file is either in this layout
+or the formatter puts it there.
+
+## Layout
+
+```
+type Celsius: u8
+type HTTPServer: u8
+```
+
+| Rule | Layout                                                 |
+| ---- | ------------------------------------------------------ |
+| F1   | One space after `type`                                 |
+| F2   | No space before `:`, and one space after it            |
+| F3   | One declaration per line                               |
+| F4   | The file ends with a single newline                    |
+
+## How the formatter works
+
+Text is read into a concrete syntax tree (CST), which keeps every character of
+the text, spaces and line breaks included. The AST is derived from the CST. The
+formatter works on the CST and writes it back as text in the layout above.
+
+| Promise              | Means                                                        |
+| -------------------- | ------------------------------------------------------------ |
+| Lossless             | A CST written back as text, unformatted, is the original text |
+| Same AST             | The AST derived from the CST is the one the parser gives     |
+| Meaning kept         | A formatted file has the same AST, apart from positions      |
+| Idempotent           | Formatting a formatted file changes nothing                  |
+
+Each promise is a theorem, stated in Lean before the code it is about.
+
+## Why it is built in
+
+The formatter uses the compiler's own parser, so the two cannot disagree about
+the syntax, and an agent needs one tool, with one style and nothing to
+configure. Go, Zig and Gleam build their formatters in the same way.
+
+## Deferred
+
+- Blank lines between declarations.
+- Comments, and where they go.
+- Whether `buttermilk fmt` rewrites the file or prints the result.

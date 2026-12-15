@@ -70,7 +70,11 @@ export default defineConfig({
       },
       {
         text: "Language reference",
-        items: [page("Types", "/reference/types"), page("Errors", "/reference/errors")],
+        items: [
+          page("Types", "/reference/types"),
+          page("Errors", "/reference/errors"),
+          page("Formatting", "/reference/formatting"),
+        ],
       },
       {
         text: "Primitives",
