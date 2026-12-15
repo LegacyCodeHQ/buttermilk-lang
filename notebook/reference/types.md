@@ -107,6 +107,7 @@ after it.
 | T3  | A type name starts with an uppercase ASCII letter, then has only ASCII letters and digits | Types read apart from values and primitives, and look-alike letters cannot make two types | `type Celsius: i32`, not `type celsius: i32` or `type Célsius: i32` |
 | T4  | No two types have the same name                                   | A name must say which type it means                                                       | A different name, or remove the repeat          |
 | T5  | No two parts of a type have the same name                         | A part's name must say which part it means, in the type and in every value                | `(x: Meters, y: Meters)`, not `(x: Meters, x: Meters)` |
+| T6  | A part name starts with a lowercase ASCII letter, then has only ASCII letters and digits | Parts and values read apart from types, whose names start uppercase | `(start: Point)` or `(startPoint: Point)`, not `(Start: Point)` or `(start_point: Point)` |
 
 ### Same names
 
@@ -189,5 +190,4 @@ positions and the wording of errors are tested, not proved.
 ## Deferred
 
 - How a type declares its operations and equality.
-- How a part's name is spelled.
 - Types over only some of a primitive's values.

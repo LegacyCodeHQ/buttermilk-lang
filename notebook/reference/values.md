@@ -39,6 +39,30 @@ rather than being worked out from it. No inference is needed.
 
 A literal with no context to give it a type is an error.
 
+## Value names
+
+A value name starts with a lowercase ASCII letter and continues with ASCII letters
+and digits, in camel case where it has several words:
+
+```
+ValueName = Lower { Upper | Lower | Digit }
+```
+
+| Valid             | Invalid            | Why invalid         |
+| ----------------- | ------------------ | ------------------- |
+| `room`            | `Room`             | Starts uppercase    |
+| `roomTemperature` | `room_temperature` | Has an underscore   |
+| `x2`              | `2x`               | Starts with a digit |
+
+A type's name starts uppercase and a value's lowercase, so the first letter tells
+them apart. The names of a type's parts follow the same rule (Types, T6).
+
+## Rules
+
+| ID  | Rule                                                                                  | Why                                                  | Write instead                           |
+| --- | ------------------------------------------------------------------------------------- | ---------------------------------------------------- | --------------------------------------- |
+| V1  | A value name starts with a lowercase ASCII letter, then has only ASCII letters and digits | Values read apart from types, whose names start uppercase | `let room: Celsius = 25`, not `let Room: Celsius = 25` |
+
 ## Types with several parts
 
 A type may hold several named parts. Its value names each part with `=`, in
@@ -73,6 +97,6 @@ context.
 
 ## Not decided yet
 
-- The rules for value names, and whether two values may share a name.
+- Whether two values may share a name.
 - Whether a value can change after it is declared.
 - Where values may be declared: at the top of a file only, for now.
