@@ -1,5 +1,6 @@
 import Buttermilk
 import ButtermilkTest.Parse
+import ButtermilkTest.Check
 
 /-!
 # Buttermilk tests

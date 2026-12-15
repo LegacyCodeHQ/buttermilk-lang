@@ -20,6 +20,11 @@ inductive ErrorId where
   | P3
   /-- Expected the representation after `:`. -/
   | P4
+  /-- The representation must be a primitive. -/
+  | T1
+  /-- A type name starts with an uppercase ASCII letter, then has only ASCII letters
+  and digits. -/
+  | T3
   deriving DecidableEq, Repr
 
 /-- How an ID is written, such as `P3`. -/
@@ -28,6 +33,8 @@ def ErrorId.code : ErrorId → String
   | .P2 => "P2"
   | .P3 => "P3"
   | .P4 => "P4"
+  | .T1 => "T1"
+  | .T3 => "T3"
 -- #endregion error-id
 
 -- #region found
