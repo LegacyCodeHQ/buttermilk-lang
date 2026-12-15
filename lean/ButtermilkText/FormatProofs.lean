@@ -90,15 +90,12 @@ theorem tokens_group : ∀ (ls : List Lexeme) (file : List Cst) (decl : Option (
       simp [List.reverse_cons, tokensAll_append, tokensAll_singleton, hl]
     · split
       · rw [tokens_group rest]
-        simp [List.reverse_append, tokensAll_append, tokens_closeDecl, declTokens,
-          tokensAll_singleton, hl, Cst.tokensAll]
+        simp [List.reverse_append, tokensAll_append, tokens_closeDecl, declTokens, hl, Cst.tokensAll]
       · split
         · rw [tokens_group rest]
-          simp [declTokens, List.reverse_cons, List.reverse_append, tokensAll_append,
-            tokensAll_singleton, hl, Cst.tokensAll]
+          simp [declTokens, List.reverse_cons, List.reverse_append, tokensAll_append, hl, Cst.tokensAll]
         · rw [tokens_group rest]
-          simp [declTokens, List.reverse_cons, List.reverse_append, tokensAll_append,
-            tokensAll_singleton, hl, Cst.tokensAll]
+          simp [declTokens, List.reverse_cons, List.reverse_append, tokensAll_append, hl, Cst.tokensAll]
 
 /-- A CST built from lexemes has exactly those lexemes as its tokens. -/
 theorem tokens_buildCst (ls : List Lexeme) : (buildCst ls).tokens = ls := by
@@ -137,11 +134,11 @@ theorem mem_takeWhile {p : Char → Bool} : ∀ {l : List Char} {x : Char},
   | [], _, h => by simp at h
   | a :: l, x, h => by
     by_cases ha : p a = true
-    · simp [List.takeWhile_cons, ha] at h
+    · simp [ha] at h
       rcases h with rfl | h
       · exact ha
       · exact mem_takeWhile h
-    · simp [List.takeWhile_cons, ha] at h
+    · simp [ha] at h
 
 /-- A run the lexer would make: non-empty, each character of its kind, and a single
 character when its kind is punctuation. -/

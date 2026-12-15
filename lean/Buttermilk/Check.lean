@@ -525,11 +525,11 @@ theorem writableFrom_sound (file : File) : ∀ (known : List String),
   induction known using writableFrom.induct file with
   | case1 known added hadded =>
     intro hknown
-    rw [writableFrom]; refine (if_pos hadded).symm ▸ ?_
+    rw [writableFrom]; refine (ite_eq_left hadded).symm ▸ ?_
     exact hknown
   | case2 known added hne ih =>
     intro hknown
-    rw [writableFrom]; refine (if_neg hne).symm ▸ ?_
+    rw [writableFrom]; refine (ite_eq_right hne).symm ▸ ?_
     apply ih
     intro m hm
     rcases List.mem_append.mp hm with hm | hm
@@ -546,7 +546,7 @@ theorem writableFrom_closed (file : File) : ∀ (known : List String),
   intro known
   induction known using writableFrom.induct file with
   | case1 known added hadded =>
-    rw [writableFrom]; refine (if_pos hadded).symm ▸ ?_
+    rw [writableFrom]; refine (ite_eq_left hadded).symm ▸ ?_
     refine ⟨fun m hm => hm, fun n hn hout => ?_⟩
     cases hc : canWrite file known n
     · rfl
@@ -556,7 +556,7 @@ theorem writableFrom_closed (file : File) : ∀ (known : List String),
       rw [hadded] at this
       simp at this
   | case2 known added hne ih =>
-    rw [writableFrom]; refine (if_neg hne).symm ▸ ?_
+    rw [writableFrom]; refine (ite_eq_right hne).symm ▸ ?_
     exact ⟨fun m hm => ih.1 m (List.mem_append_left _ hm), ih.2⟩
 
 /-- A name is found writable exactly when its type is writable (T9). -/
@@ -615,7 +615,7 @@ theorem fitErrors_eq_nil_iff (file : File) : ∀ (v : Value) (name : String),
           cases hf with
           | number hn' hb hp hnum hle =>
             rw [hn] at hn'; cases hn'; cases hb
-            rw [if_pos]
+            rw [ite_eq_left]
             simp only [Bool.and_eq_true, decide_eq_true_eq]
             exact ⟨⟨⟨(isPrimitive_iff _).mpr hp, by simpa using hnum.1⟩,
               by simpa using hnum.2⟩, hle⟩
