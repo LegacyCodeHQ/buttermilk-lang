@@ -68,6 +68,14 @@ export default defineConfig({
         text: "Concepts",
         items: [page("Primitives and representations", "/concepts/primitives-and-representations")],
       },
+      {
+        text: "Primitives",
+        items: [
+          page("Unsigned integers", "/primitives/unsigned-integers"),
+          page("Signed integers", "/primitives/signed-integers"),
+          page("Floating-point numbers", "/primitives/floating-point-numbers"),
+        ],
+      },
     ],
     outline: { level: [2, 3] },
   },

@@ -63,41 +63,12 @@ So even equality is a choice a float-based type has to make.
 
 ## What can go wrong
 
-Each failure is discussed for `u8` first, the smallest primitive, and decided
-on its own.
+Each family of primitives fails in its own ways, and each failure is decided on
+its own page:
 
-| #   | Failure                | Example                               | Status   |
-| --- | ---------------------- | ------------------------------------- | -------- |
-| 1   | Addition overflow      | `255 + 1`                             | Decided  |
-| 2   | Subtraction underflow  | `0 - 1`                               | Open     |
-| 3   | Multiplication overflow | `16 * 16`                            | Open     |
-| 4   | Division by zero       | `x / 0`, `x % 0`                      | Open     |
-| 5   | Shift too far          | `x << 8`                              | Open     |
-| 6   | Narrowing conversion   | `300`, `-1`, `3.7` or NaN to a `u8`   | Open     |
-| 7   | Literal out of range   | `let x: u8 = 256`                     | Open     |
-
-### 1. Addition overflow
-
-The same expression, `255 + 1` on a `u8`, gives different answers elsewhere:
-
-| Language | Result                                                              |
-| -------- | ------------------------------------------------------------------- |
-| C        | `0`, silently: widened to `int`, summed to `256`, cut back when stored |
-| Java     | No unsigned byte; `byte` is $-128$ to $127$                         |
-| Go       | `0`, silently                                                       |
-| Rust     | A crash in debug builds, `0` in release builds                      |
-| Swift    | A crash                                                             |
-| Zig      | A crash in safe builds, undefined in fast builds                    |
-
-**Decided:** Buttermilk does what Rust does. In a debug build, overflow stops the
-program with an error. In a release build, the sum wraps: $255 \oplus_{u8} 1 = 0$.
-The answer is never undefined.
-
-**Deferred:**
-
-- A type choosing its own overflow behaviour, such as always failing or
-  clamping, comes later.
-- What a debug build and a release build are is not defined yet.
+- [Unsigned integers](../primitives/unsigned-integers)
+- [Signed integers](../primitives/signed-integers)
+- [Floating-point numbers](../primitives/floating-point-numbers)
 
 ## A named type over a representation
 
