@@ -10,7 +10,7 @@ are stored.
 | In mathematics                                          | In programming                              |
 | ------------------------------------------------------- | ------------------------------------------- |
 | A finite set of values, $\mathit{i32}$                  | A primitive, `i32`                          |
-| A new set $\mathit{Celsius}$ in bijection with it       | `type Celsius = i32`                        |
+| A new set $\mathit{Celsius}$ in bijection with it       | `type Celsius: i32`                        |
 | The bijection $\mathit{wrap} : \mathit{i32} \to \mathit{Celsius}$ | Making a `Celsius` from its representation |
 | Its inverse, $\mathit{unwrap}$                          | Reading the representation, inside the type only |
 | $\mathit{Celsius} \neq \mathit{Fahrenheit}$, though both are copies of $\mathit{i32}$ | Two named types never mix |
@@ -73,7 +73,7 @@ its own page:
 ## A named type over a representation
 
 ::: info Definition
-A declaration `type T = R` introduces a new set $T$ and a bijection
+A declaration `type T: R` introduces a new set $T$ and a bijection
 
 $$
 \mathit{wrap}_T : R \to T, \qquad \mathit{unwrap}_T : T \to R
@@ -88,7 +88,7 @@ Three things follow.
 1. **Same values, same size.** $T$ has exactly as many values as $R$, stored the
    same way. At runtime $\mathit{wrap}$ and $\mathit{unwrap}$ do nothing, so a
    named type costs nothing.
-2. **Nominal, not structural.** `type Celsius = i32` and `type Fahrenheit = i32`
+2. **Nominal, not structural.** `type Celsius: i32` and `type Fahrenheit: i32`
    are two different sets. Having the same representation does not make them
    the same type.
 3. **Nothing is inherited.** The declaration gives only the bijection. A

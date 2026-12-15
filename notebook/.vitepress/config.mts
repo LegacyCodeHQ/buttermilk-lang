@@ -69,6 +69,10 @@ export default defineConfig({
         items: [page("Primitives and representations", "/concepts/primitives-and-representations")],
       },
       {
+        text: "Language reference",
+        items: [page("Types", "/reference/types")],
+      },
+      {
         text: "Primitives",
         items: [
           page("Unsigned integers", "/primitives/unsigned-integers"),
