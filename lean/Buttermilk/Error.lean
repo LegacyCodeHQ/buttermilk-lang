@@ -25,6 +25,8 @@ inductive ErrorId where
   /-- A type name starts with an uppercase ASCII letter, then has only ASCII letters
   and digits. -/
   | T3
+  /-- No two types have the same name. -/
+  | T4
   deriving DecidableEq, Repr
 
 /-- How an ID is written, such as `P3`. -/
@@ -35,6 +37,7 @@ def ErrorId.code : ErrorId → String
   | .P4 => "P4"
   | .T1 => "T1"
   | .T3 => "T3"
+  | .T4 => "T4"
 -- #endregion error-id
 
 -- #region found

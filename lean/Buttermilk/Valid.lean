@@ -29,9 +29,10 @@ so far. -/
 def ValidDecl (decl : TypeDecl) : Prop :=
   ValidTypeName decl.name ∧ decl.representation = "u8"
 
-/-- A file is valid when every declaration in it is. -/
+/-- A file is valid when every declaration in it is, and no two declarations have the
+same name (T4). Names are compared exactly, so `Celsius` and `CELSIUS` differ. -/
 def Valid (file : File) : Prop :=
-  ∀ decl ∈ file.decls, ValidDecl decl
+  (∀ decl ∈ file.decls, ValidDecl decl) ∧ (file.decls.map TypeDecl.name).Nodup
 -- #endregion valid
 
 end Buttermilk

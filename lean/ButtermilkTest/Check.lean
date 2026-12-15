@@ -70,4 +70,24 @@ def emptyName : TypeDecl :=
 
 #guard (check ⟨[emptyName]⟩).map (·.id) == [.T3]
 
+-- T4: each repeat of a name, at its name; the first declaration has no error.
+#guard refusedWith "type Celsius: u8\ntype Kelvin: u8\ntype Celsius: u8"
+  [(.T4, 3, 6, .text "Celsius")]
+
+-- A name declared three times: both repeats point back to the first.
+#guard refusedWith "type Celsius: u8\ntype Celsius: u8\ntype Celsius: u8"
+  [(.T4, 2, 6, .text "Celsius"), (.T4, 3, 6, .text "Celsius")]
+#guard printsAs "type Celsius: u8\ntype Celsius: u8\ntype Celsius: u8"
+  ("error[T4]: `Celsius` is already declared at 1:6\n  at 2:6\n  found: `Celsius`\n  write: a different name, or remove this declaration" ++
+   "\n\n" ++
+   "error[T4]: `Celsius` is already declared at 1:6\n  at 3:6\n  found: `Celsius`\n  write: a different name, or remove this declaration")
+
+-- Names are case-sensitive.
+#guard accepted "type Celsius: u8\ntype CELSIUS: u8"
+
+-- The order within one declaration: T1, then T3, then T4.
+#guard refusedWith "type celsius: u8\ntype celsius: Kelvin"
+  [(.T3, 1, 6, .within 'c' "celsius"),
+   (.T1, 2, 15, .text "Kelvin"), (.T3, 2, 6, .within 'c' "celsius"), (.T4, 2, 6, .text "celsius")]
+
 end ButtermilkTest.Check
