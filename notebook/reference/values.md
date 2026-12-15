@@ -63,6 +63,7 @@ them apart. The names of a type's parts follow the same rule (Types, T6).
 | --- | ------------------------------------------------------------------------------------- | ---------------------------------------------------- | --------------------------------------- |
 | V1  | A value name starts with a lowercase ASCII letter, then has only ASCII letters and digits | Values read apart from types, whose names start uppercase | `let room: Celsius = 25`, not `let Room: Celsius = 25` |
 | V2  | No two values have the same name | A name must say which value it means | A different name, or remove the repeat |
+| V3  | A value gives exactly the parts its type declares, each once, in the declared order | There are no default values yet, and one order reads the same everywhere | `(x = 3, y = 0)`, not `(x = 3)`, `(y = 0, x = 3)` or `(x = 3, y = 0, z = 1)` |
 
 As with types (T4), the first declaration of a name is the value, and each later
 declaration with that name gets V2, pointing back to the first. A value and a type
@@ -89,6 +90,10 @@ type Point: (x: Meters, y: Meters)
 
 let origin: Point = (x = 0, y = 0)
 ```
+
+A value gives every part, in the order the type declares them (V3). There are no
+default values yet, so no part can be left out; Swift, too, takes parts in their
+declared order.
 
 Each part takes its type from the type's declaration: `x` is a `Meters`, so `0` is
 read as a `Meters`. Parts nest the same way:
