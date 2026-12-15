@@ -45,4 +45,18 @@ inductive Cst where
   deriving Repr
 -- #endregion cst
 
+-- #region write
+mutual
+/-- A CST written back as text: every token's text, in order. -/
+def Cst.write : Cst → String
+  | .token _ text _ => text
+  | .node _ children => Cst.writeAll children
+
+/-- Trees written back as text, one after another. -/
+def Cst.writeAll : List Cst → String
+  | [] => ""
+  | tree :: trees => tree.write ++ Cst.writeAll trees
+end
+-- #endregion write
+
 end ButtermilkText
