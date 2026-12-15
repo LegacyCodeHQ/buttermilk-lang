@@ -62,6 +62,11 @@ them apart. The names of a type's parts follow the same rule (Types, T6).
 | ID  | Rule                                                                                  | Why                                                  | Write instead                           |
 | --- | ------------------------------------------------------------------------------------- | ---------------------------------------------------- | --------------------------------------- |
 | V1  | A value name starts with a lowercase ASCII letter, then has only ASCII letters and digits | Values read apart from types, whose names start uppercase | `let room: Celsius = 25`, not `let Room: Celsius = 25` |
+| V2  | No two values have the same name | A name must say which value it means | A different name, or remove the repeat |
+
+As with types (T4), the first declaration of a name is the value, and each later
+declaration with that name gets V2, pointing back to the first. A value and a type
+can never share a name, since one starts lowercase and the other uppercase.
 
 ## Types with several parts
 
@@ -97,6 +102,5 @@ context.
 
 ## Not decided yet
 
-- Whether two values may share a name.
 - Whether a value can change after it is declared.
 - Where values may be declared: at the top of a file only, for now.
