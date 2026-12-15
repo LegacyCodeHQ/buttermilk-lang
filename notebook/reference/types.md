@@ -43,7 +43,8 @@ type Point: (x: Meters, y: Meters)
 ```
 
 Read it as "a `Point` is stored as an `x`, which is a `Meters`, and a `y`, which is a
-`Meters`". The colon after the name means "stored as", as in `type Celsius: u8`,
+`Meters`". Each part is a declared type, never a primitive (T2), so a
+`Celsius` cannot be put where a `Meters` belongs. The colon after the name means "stored as", as in `type Celsius: u8`,
 and each part's colon means "has type". A long declaration may wrap:
 
 ```
@@ -102,7 +103,7 @@ after it.
 | ID  | Rule                                                              | Why                                                                                       | Write instead                                   |
 | --- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | T1  | The representation must be a primitive                            | A type is stored as something the machine holds directly                                  | `type Celsius: i32`, not `type Celsius: Kelvin` |
-| T2  | A primitive appears only as the representation in a type declaration | A program works with named types; a primitive says only how one is stored             | Declare a type, `type Port: u16`, and use `Port` |
+| T2  | A primitive appears only as the whole representation of a single-value type, never as a part | A program works with named types; a primitive says only how one is stored. A part typed `u8` would take any `u8` at all: a temperature, a port or a count | Declare a type, `type Meters: u8`, and write `x: Meters`, not `x: u8` |
 | T3  | A type name starts with an uppercase ASCII letter, then has only ASCII letters and digits | Types read apart from values and primitives, and look-alike letters cannot make two types | `type Celsius: i32`, not `type celsius: i32` or `type Célsius: i32` |
 | T4  | No two types have the same name                                   | A name must say which type it means                                                       | A different name, or remove the repeat          |
 
