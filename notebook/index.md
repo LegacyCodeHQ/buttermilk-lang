@@ -8,6 +8,12 @@ a Lean specification checks that the rules hold.
 It is a reference, organized by concept. Each page says what is true now; a
 decision that changes is updated in place.
 
+## Paradigm
+
+Buttermilk keeps data and behaviour apart, as Rust, Elm, Roc and Blood do. A type
+declares only what its values are made of; functions, declared outside it, work
+on those values. There are no classes and no inheritance.
+
 ## How a page reads
 
 - **Concepts** pages each explain one idea the language rests on and the
