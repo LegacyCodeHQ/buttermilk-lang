@@ -4,7 +4,7 @@
 
 A type declaration names a new type and the primitive it is stored as:
 
-```
+```bm
 type Celsius: i32
 ```
 
@@ -15,7 +15,7 @@ gives the meaning.
 
 ## Syntax
 
-```
+```bm
 type Name: primitive
 ```
 
@@ -37,7 +37,7 @@ says how the values are stored.
 
 A type may be stored as several named parts, in parentheses:
 
-```
+```bm
 type Meters: u8
 type Point: (x: Meters, y: Meters)
 ```
@@ -47,7 +47,7 @@ Read it as "a `Point` is stored as an `x`, which is a `Meters`, and a `y`, which
 `Celsius` cannot be put where a `Meters` belongs. The colon after the name means "stored as", as in `type Celsius: u8`,
 and each part's colon means "has type". A long declaration may wrap:
 
-```
+```bm
 type Line: (
   start: Point,
   end: Point
@@ -62,7 +62,7 @@ declared outside it ([Paradigm](../#paradigm)).
 A type may instead be one of several choices, separated by `|`, read as "or". Each
 choice has a tag, and may have parts:
 
-```
+```bm
 type Visibility: public | private
 type Shape: circle(radius: Meters) | square(side: Meters)
 ```
@@ -73,7 +73,7 @@ the single choice `u9`.
 
 A value names one tag, and gives its parts with `=`, as any value does:
 
-```
+```bm
 let v: Visibility = public
 let s: Shape = circle(radius = 5)
 ```
@@ -86,7 +86,7 @@ which also separate choices with `|`.
 Two choices may have the same parts; their tags tell them apart, never their
 shape:
 
-```
+```bm
 type Edge: width(size: Meters) | height(size: Meters)
 
 let a: Edge = width(size = 3)
@@ -97,7 +97,7 @@ Two types may use the same tag. A value's type comes from its annotation, so the
 annotation says whose tag it is, and nothing needs to be written to say so, as
 Rust's `Light::On` does:
 
-```
+```bm
 type Light: on | off
 type Switch: on | off
 
@@ -116,13 +116,19 @@ a type, so it never starts uppercase. Swift spells its cases the same way.
 A type may contain itself, directly or through other types, as long as some value
 of it can be written: a choice must end the chain.
 
-```
-type Path: step(distance: Meters, rest: Path) | end    allowed: `end` ends it
-type Node: (next: Node)                                 refused: no value can be written
-type Loop: left(next: Loop) | right(next: Loop)         refused: every choice needs a Loop
+```bm
+type Path: step(distance: Meters, rest: Path) | end
+type Node: (next: Node)
+type Loop: left(next: Loop) | right(next: Loop)
 ```
 
-```
+| Type   | Is                                   |
+| ------ | ------------------------------------ |
+| `Path` | Allowed: `end` ends it               |
+| `Node` | Refused: no value can be written     |
+| `Loop` | Refused: every choice needs a `Loop` |
+
+```bm
 let walk: Path = step(distance = 3, rest = step(distance = 4, rest = end))
 ```
 
@@ -135,7 +141,7 @@ for the same reason: it would have infinite size.
 Top-level declarations may come in any order: a type may be used above the line
 that declares it, as in Rust, Go and Elm.
 
-```
+```bm
 let room: Celsius = 25
 type Celsius: u8
 ```
@@ -210,12 +216,19 @@ are two different names.
 The first declaration of a name is the type. Each later declaration with that name
 gets T4, at its name, pointing back to the first:
 
-```
-type Celsius: u8      no error
+```bm
+type Celsius: u8
 type Kelvin: u8
-type Celsius: u8      T4: already declared at 1:6
-type Celsius: u8      T4: already declared at 1:6
+type Celsius: u8
+type Celsius: u8
 ```
+
+| Line | Gets                         |
+| ---- | ---------------------------- |
+| 1    | No error                     |
+| 2    | No error                     |
+| 3    | T4: already declared at 1:6  |
+| 4    | T4: already declared at 1:6  |
 
 ```
 error[T4]: `Celsius` is already declared at 1:6
@@ -233,7 +246,7 @@ Declarations are reported in the order they are written. Within one declaration,
 an unknown representation comes first, then a badly formed name, then a name
 already used:
 
-```
+```bm
 type celsius: u8
 type celsius: Kelvin
 ```

@@ -8,7 +8,7 @@ or the formatter puts it there.
 
 ## Layout
 
-```
+```bm
 type Meters: u8
 type Point: (x: Meters, y: Meters)
 type Shape: circle(radius: Meters) | square(side: Meters)

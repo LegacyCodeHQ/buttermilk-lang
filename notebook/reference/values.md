@@ -4,7 +4,7 @@
 
 A value declaration names a value of a type, an instance of it:
 
-```
+```bm
 type Celsius: u8
 
 let room: Celsius = 25
@@ -14,7 +14,7 @@ Read it as "`room` is a `Celsius`, and its value is 25".
 
 ## Syntax
 
-```
+```bm
 let name: Type = value
 ```
 
@@ -86,7 +86,7 @@ Elm and Roc work the same way, and Rust does unless a value is marked `mut`.
 A type may hold several named parts. Its value names each part with `=`, in
 parentheses:
 
-```
+```bm
 type Meters: u8
 type Point: (x: Meters, y: Meters)
 
@@ -100,7 +100,7 @@ declared order.
 Each part takes its type from the type's declaration: `x` is a `Meters`, so `0` is
 read as a `Meters`. Parts nest the same way:
 
-```
+```bm
 let line: Line = (start = (x = 0, y = 0), end = (x = 5, y = 5))
 ```
 
