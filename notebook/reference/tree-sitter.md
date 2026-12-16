@@ -1,0 +1,49 @@
+# Tree-sitter grammar
+
+**Status:** Decided
+
+Buttermilk files end in `.bm`. Editors read them with a tree-sitter grammar, in
+[`tree-sitter-buttermilk/`](https://github.com/LegacyCodeHQ/buttermilk-lang/tree/main/tree-sitter-buttermilk),
+for highlighting and structure. The grammar decides nothing about the language:
+the Lean reader is the language, and the grammar follows it.
+
+## The promise
+
+| Promise     | Means                                                                   |
+| ----------- | ----------------------------------------------------------------------- |
+| Same files  | The grammar reads without error exactly the files that `buttermilk ast` reads |
+| Same shape  | A file the grammar reads has the nodes the [CST](./formatting#how-the-formatter-works) has: a declaration, a type's parts and each part, its choices and each choice, and a value's tag, its parts and each part |
+
+Same files is tested, not proved. `make check` runs every example in the
+grammar's corpus, and many more texts written from the grammar's tokens, through
+both `buttermilk ast` and `tree-sitter parse`, and fails on any text that one
+reads and the other does not. A text is read when `buttermilk ast` exits with 0,
+and when `tree-sitter parse` finds no `ERROR` or `MISSING` node in it.
+
+Same shape is tested by the corpus alone: each example in it states the tree the
+grammar must give.
+
+## Reading the same text
+
+The grammar reads text as [the Lean lexer](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/ButtermilkText/Lex.lean)
+does, so these follow it exactly:
+
+- Whitespace is a space, a tab, a carriage return or a line feed, and nothing
+  else. Any other character, a non-breaking space included, belongs to a word.
+- A word is a run of characters that are not whitespace or one of `: , ( ) | =`.
+- `type` and `let` are keywords, and no name may be one. A word that only
+  contains one, such as `typed`, is a name.
+- A number is a word of ASCII digits and nothing else. `12a` is a name.
+
+## How it grows
+
+The grammar is written one construct at a time, in the order the reader gained
+them, and each construct's texts join the check as it is added. `make check`
+tests only the constructs the grammar has so far.
+
+## Deferred
+
+- What the grammar does with text it cannot read. Tree-sitter recovers from
+  errors in its own way, so only whether a text is read is compared, never the
+  error.
+- Highlighting queries.
