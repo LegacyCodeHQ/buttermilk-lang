@@ -38,6 +38,14 @@ nothing.
 
 A file that cannot be read has no names until it can; its reading error is shown.
 
+## Errors
+
+A saved `.bm` file's [name](./files) is checked as well (N1), and its error is
+shown at the start of the file, where it covers nothing. Unlike `buttermilk check`,
+which stops at that error, the server also shows the text's own errors: a file
+being written is worth checking before it is renamed. A document not yet saved
+has no name to check.
+
 ## In Lean
 
 `Buttermilk/Names.lean` lists every name in a file with the declaration it refers
