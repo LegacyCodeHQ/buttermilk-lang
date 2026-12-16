@@ -21,7 +21,7 @@ Buttermilk has no `main` and no printing yet, so the program prints every
 top-level value, in the order the file declares them, written as Buttermilk
 values:
 
-```
+```bm
 let a: Meters = 3
 let b: Meters = a + 4
 let p: Point = (x = a, y = b)
@@ -37,7 +37,7 @@ p = (x = 3, y = 7)
 
 ## What it becomes
 
-```
+```bm
 type Meters: u8
 op Meters: +
 type Point: (x: Meters, y: Meters)
@@ -70,7 +70,7 @@ const o: Point = Point_plus({ x: a, y: 1 as Meters }, { x: 2 as Meters, y: 2 as 
 
 A type with choices is a union, each choice marked by `$tag`:
 
-```
+```bm
 type Shape: circle(radius: Meters) | dot
 let s: Shape = circle(radius = 5)
 let d: Shape = dot

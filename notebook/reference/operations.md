@@ -5,7 +5,7 @@
 A type has no operations until it declares them. An `op` line says which
 operations a type allows:
 
-```bm unread
+```bm
 type Meters: u8
 op Meters: +, -
 
@@ -21,7 +21,7 @@ For now the operations are `+` and `-`. Equality comes later.
 A type backed by a primitive takes the primitive's own operations, with the
 short form:
 
-```bm unread
+```bm
 op Meters: +, -
 ```
 
@@ -31,7 +31,7 @@ the same as in Rust: a debug build panics, and a release build wraps
 
 A type with parts defines each operation on its own line:
 
-```bm unread
+```bm
 type Point: (x: Meters, y: Meters)
 op Point: + (p, q) = (x = p.x + q.x, y = p.y + q.y)
 op Point: - (p, q) = (x = p.x - q.x, y = p.y - q.y)
