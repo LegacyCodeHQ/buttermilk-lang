@@ -23,7 +23,7 @@ def main (args : List String) : IO UInt32 := do
       if !(check file).isEmpty then
         IO.eprintln (renderAll (check file)); pure 2
       else
-        match IR.runIR (IR.lower file) with
+        match IR.runIR (IR.lower ((System.FilePath.mk path).fileName.getD path) file) with
         | some (lines, code) =>
           for line in lines do IO.println line
           -- The OS keeps the lowest 8 bits, as Node and Go do.

@@ -13,7 +13,7 @@ target is a separate tool that turns the IR into its language.
 | 1  | Our own IR, defined in Lean, close to Buttermilk: a domain model keeps its nominal types, parts, choices, operations and needs |
 | 2  | Written as JSON, which every language reads |
 | 3  | Everything explicit: every value carries its type, every name says what it refers to (a top-level value, a local of `main`, or a parameter), and every `+` says whose operation it is and whether it is the primitive's own |
-| 4  | Versioned: the file says `"version": "-50"`, and a target refuses a version it does not know |
+| 4  | Versioned: the file says `"version": "0.0.0"`, and a target refuses a version it does not know. It was `"-50"` until the IR recorded its source |
 | 5  | Buttermilk's names, exactly: each target renames what clashes in its own language |
 | 6  | Source positions on every declaration and step, so a target can point back to the `.bm` line |
 | 7  | Top-level values in dependency order, each after what it uses |
@@ -21,6 +21,7 @@ target is a separate tool that turns the IR into its language.
 | 9  | Services are declared with their name and operations, even the built-in `Console` |
 | 10 | Two meanings, one theorem: `Runs` for Buttermilk, `RunsIR` for the IR, and lowering keeps one equal to the other |
 | 11 | `buttermilk ir <file>` writes the IR; each target is its own tool in its own language, in `targets/<name>` of this repository |
+| 12 | The IR records its source file's name, without its directory, such as `"source": "points.bm"`, so a target can name what it writes after it, such as Go's package. The same file gives the same IR from any directory |
 
 ## The format
 
@@ -33,7 +34,8 @@ buttermilk ir meters.bm > meters.json
 
 ```json
 {
-  "version": "-50",
+  "version": "0.0.0",
+  "source": "meters.bm",
   "types": [{ "name": "Meters", "at": { "line": 1, "column": 6 }, "stored": "int" }],
   "operations": [{ "type": "Meters", "op": "+", "at": { "line": 2, "column": 12 }, "primitive": true }],
   "services": [],
@@ -76,3 +78,8 @@ the same lines and exit with the same code.
 The proof shows that every step of running the source has a matching step in the
 IR (`evaluates_lower`), and that the IR runs only one way (`runsStepsIR_det`); with
 `valid_runs`, the two runs are the same.
+
+## Not decided yet
+
+- How the version goes up after `0.0.0`: decided at the next change to the IR's
+  shape.

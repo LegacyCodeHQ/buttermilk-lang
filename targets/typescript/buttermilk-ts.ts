@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 
 /** The IR version this target reads. */
-const VERSION = "-50";
+const VERSION = "0.0.0";
 
 type At = { line: number; column: number };
 type Op = "+" | "-";
@@ -35,6 +35,7 @@ type Step =
   | { service: string; operation: string; at: At; argument: Expr };
 type Program = {
   version: string;
+  source: string;
   types: TypeDecl[];
   operations: Operation[];
   services: { name: string; builtin: boolean; operations: { name: string; takes: string; returns: string }[] }[];

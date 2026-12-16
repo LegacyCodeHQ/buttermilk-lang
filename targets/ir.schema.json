@@ -2,10 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/LegacyCodeHQ/buttermilk-lang/targets/ir.schema.json",
   "title": "Buttermilk IR",
-  "description": "What `buttermilk ir` writes and every target reads (notebook: targets/ir). Version -50: unstable, and a target refuses any version it does not know.",
+  "description": "What `buttermilk ir` writes and every target reads (notebook: targets/ir). Version 0.0.0; a target refuses any version it does not know.",
   "type": "object",
   "required": [
     "version",
+    "source",
     "types",
     "operations",
     "services",
@@ -15,7 +16,12 @@
   "additionalProperties": false,
   "properties": {
     "version": {
-      "const": "-50"
+      "const": "0.0.0"
+    },
+    "source": {
+      "description": "The name of the file it was lowered from, without its directory, such as `points.bm`.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[^/]*)?$"
     },
     "types": {
       "type": "array",

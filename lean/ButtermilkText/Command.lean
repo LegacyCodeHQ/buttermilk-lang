@@ -63,7 +63,7 @@ def irCommand (name text : String) : Outcome :=
   | .error e => { stdout := "", stderr := e.render, exit := 1 }
   | .ok file =>
     match check file with
-    | [] => { stdout := (programJson (IR.lower file)).pretty, stderr := "", exit := 0 }
+    | [] => { stdout := (programJson (IR.lower name file)).pretty, stderr := "", exit := 0 }
     | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
 -- #endregion commands
 

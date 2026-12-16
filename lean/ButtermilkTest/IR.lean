@@ -15,7 +15,7 @@ open Buttermilk Buttermilk.IR ButtermilkText
 /-- The IR of text that reads and checks. -/
 def ir (text : String) : Option Program :=
   match parse text with
-  | .ok file => if (check file).isEmpty then some (lower file) else none
+  | .ok file => if (check file).isEmpty then some (lower "points.bm" file) else none
   | .error _ => none
 
 /-- The IR of text as JSON. -/
@@ -30,12 +30,12 @@ def meters := "type Meters: int\nop Meters: +\n"
 -- Names say what they refer to, and `+` says whose operation it is.
 #guard irJson (meters ++ "let a: Meters = 1\nlet b: Meters = a + 2") ==
   "{\"main\":null,\"operations\":[{\"at\":{\"column\":12,\"line\":2},\"op\":\"+\",\"primitive\":true,\"type\":\"Meters\"}]," ++
-  "\"services\":[],\"types\":[{\"at\":{\"column\":6,\"line\":1},\"builtin\":false,\"name\":\"Meters\",\"stored\":\"int\"}," ++
+  "\"services\":[],\"source\":\"points.bm\",\"types\":[{\"at\":{\"column\":6,\"line\":1},\"builtin\":false,\"name\":\"Meters\",\"stored\":\"int\"}," ++
   "{\"at\":null,\"builtin\":true,\"name\":\"ExitCode\",\"stored\":\"int\"}]," ++
   "\"values\":[{\"at\":{\"column\":5,\"line\":3},\"name\":\"a\",\"type\":\"Meters\",\"value\":{\"number\":1,\"type\":\"Meters\"}}," ++
   "{\"at\":{\"column\":5,\"line\":4},\"name\":\"b\",\"type\":\"Meters\",\"value\":{\"call\":\"+\",\"kind\":\"primitive\"," ++
   "\"left\":{\"kind\":\"value\",\"ref\":\"a\",\"type\":\"Meters\"},\"right\":{\"number\":2,\"type\":\"Meters\"},\"type\":\"Meters\"}}]," ++
-  "\"version\":\"-50\"}"
+  "\"version\":\"0.0.0\"}"
 
 -- A name alone that is a tag becomes a tag; a local hides a top-level value.
 #guard (irJson "type Light: on | off\nlet l: Light = on").contains "\"tag\":\"on\""

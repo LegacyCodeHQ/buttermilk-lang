@@ -99,7 +99,7 @@ def mainJson (m : Main) : Json :=
 
 /-- A program. -/
 def programJson (p : Program) : Json :=
-  Json.mkObj [("version", p.version),
+  Json.mkObj [("version", p.version), ("source", p.source),
     ("types", Json.arr (p.types.map typeJson).toArray),
     ("operations", Json.arr (p.operations.map opDeclJson).toArray),
     ("services", Json.arr (p.services.map serviceJson).toArray),

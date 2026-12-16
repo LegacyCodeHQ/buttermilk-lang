@@ -130,7 +130,9 @@ structure Main where
 
 /-- A program, as the IR gives it. -/
 structure Program where
-  version : String := "-50"
+  version : String := "0.0.0"
+  /-- The name of the file it was lowered from, such as `points.bm`. -/
+  source : String
   types : List TypeDecl
   operations : List OpDecl
   services : List Service
@@ -276,9 +278,10 @@ def lowerMain (file : File) (m : MainDecl) : Main :=
     exitCode := lowerExit file [] m.steps m.returnValue }
 
 /-- A valid file's IR. -/
-def lower (file : File) : Program :=
+def lower (source : String) (file : File) : Program :=
   let main := file.mains.head?.map (lowerMain file)
-  { types := file.types.map (lowerType false) ++ builtinTypes.map (lowerType true),
+  { source,
+    types := file.types.map (lowerType false) ++ builtinTypes.map (lowerType true),
     operations := file.ops.flatMap (lowerOp file),
     services := builtinServices.filter fun s =>
       (main.map fun m => m.needs.contains s.name).getD false,
@@ -507,6 +510,9 @@ theorem runStepsIR_sound (p : Program) (exit : Expr) : ∀ (env : List (String �
 -- #endregion run-ir
 
 -- #region lower-proof
+-- The file's name, which lowering only records.
+variable {source : String}
+
 /-- In a list whose keys are all different, one key means one element. -/
 theorem inj_of_nodup_map {α β : Type} {f : α → β} :
     ∀ {l : List α}, (l.map f).Nodup → ∀ {a b : α}, a ∈ l → b ∈ l → f a = f b → a = b
@@ -570,7 +576,7 @@ theorem valueOrder_complete (file : File) (hnd : (file.values.map (·.name.text)
 
 /-- The IR finds a top-level value by name as the file does. -/
 theorem lower_values_find (file : File) (hnd : (file.values.map (·.name.text)).Nodup) (n : String) :
-    (lower file).values.find? (·.name == n) =
+    (lower source file).values.find? (·.name == n) =
       (file.values.find? (·.name.text == n)).map (lowerValueDecl file) := by
   simp only [lower, List.find?_map]
   have : ((fun v : ValueDecl => v.name == n) ∘ lowerValueDecl file) =
@@ -581,7 +587,7 @@ theorem lower_values_find (file : File) (hnd : (file.values.map (·.name.text)).
 
 /-- The IR finds a type's defined operation as the file does. -/
 theorem lower_definedOp (file : File) (type : String) (op : Op) :
-    (lower file).definedOp? type op = (file.definedOp? type op).map fun x =>
+    (lower source file).definedOp? type op = (file.definedOp? type op).map fun x =>
       (x.1.text, x.2.1.text, lowerValue file .param [(x.1.text, type), (x.2.1.text, type)] x.2.2 type) := by
   simp only [Program.definedOp?, lower, File.definedOp?]
   induction file.ops with
@@ -660,7 +666,7 @@ mutual
 theorem evaluates_lower (file : File) (hv : Valid file) :
     ∀ {env : List (String × Result)} {v : Value} {type : String} {r : Result},
     Evaluates file env v type r → ∀ (kind : RefKind) (names : List (String × String)),
-    kind ≠ .value → ScopeOK names env → EvalIR (lower file) env (lowerValue file kind names v type) r
+    kind ≠ .value → ScopeOK names env → EvalIR (lower source file) env (lowerValue file kind names v type) r
   | _, _, _, _, .number, kind, names, _, _ => by simp only [lowerValue]; exact .number
   | _, _, _, _, .parts hf, kind, names, hk, hs => by
     simp only [lowerValue]; exact .parts (evaluatesFields_lower file hv hf kind names hk hs)
@@ -694,7 +700,7 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
     | some _ => rw [hn] at hsome; cases hsome
     | none =>
       simp only [hw, Option.map_some, Option.getD_some]
-      have hfind := lower_values_find file hv.2.2.2.2.1 head.text
+      have hfind := lower_values_find (source := source) file hv.2.2.2.2.1 head.text
       rw [hw, Option.map_some] at hfind
       have hinner := evaluates_lower file hv hev .local [] (by simp) (fun n => by simp)
       exact lowerParts_eval file _ env parts _ _ _ r (.value hfind hinner) hp
@@ -708,7 +714,7 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
       kind, names, hk, hs => by
     have hstored := definedOp_not_stored file hv type sym.op _ hdef
     simp only [lowerValue, hstored, Bool.false_eq_true, ↓reduceIte]
-    have hd := lower_definedOp file type sym.op
+    have hd := lower_definedOp (source := source) file type sym.op
     rw [hdef, Option.map_some] at hd
     refine .defined hd (evaluates_lower file hv hl kind names hk hs)
       (evaluates_lower file hv hr kind names hk hs) ?_
@@ -722,7 +728,7 @@ theorem evaluatesFields_lower (file : File) (hv : Valid file) :
       {results : List (String × Result)},
     EvaluatesFields file env fields types results → ∀ (kind : RefKind) (names : List (String × String)),
     kind ≠ .value → ScopeOK names env →
-      EvalFieldsIR (lower file) env (lowerFields file kind names fields types) results
+      EvalFieldsIR (lower source file) env (lowerFields file kind names fields types) results
   | _, _, _, _, .nil, _, _, _, _ => by simp only [lowerFields]; exact .nil
   | _, _, _, _, .cons he hrest, kind, names, hk, hs => by
     simp only [lowerFields]
@@ -733,7 +739,7 @@ end
 /-- Lowering keeps what `Console.print` prints. -/
 theorem prints_lower (file : File) (hv : Valid file) {env : List (String × Result)} {v : Value}
     {r : Result} (h : Prints file env v r) (names : List (String × String)) (hs : ScopeOK names env) :
-    EvalIR (lower file) env (lowerPrint file names v) r := by
+    EvalIR (lower source file) env (lowerPrint file names v) r := by
   cases h with
   | @«local» head _ _ _ hl hp =>
     simp only [lowerPrint, lowerName]
@@ -750,7 +756,7 @@ theorem prints_lower (file : File) (hv : Valid file) {env : List (String × Resu
     | some _ => rw [hn] at hsome; cases hsome
     | none =>
       simp only [hw, Option.map_some, Option.getD_some]
-      have hfind := lower_values_find file hv.2.2.2.2.1 head.text
+      have hfind := lower_values_find (source := source) file hv.2.2.2.2.1 head.text
       rw [hw, Option.map_some] at hfind
       exact lowerParts_eval file _ env _ _ _ _ r
         (.value hfind (evaluates_lower file hv hev .local [] (by simp) (fun n => by simp))) hp
@@ -761,7 +767,7 @@ theorem runsSteps_lower (file : File) (hv : Valid file) (returnValue : Value) :
       {code : Int},
     RunsSteps file returnValue env steps lines code → ∀ (names : List (String × String)),
     ScopeOK names env →
-      RunsStepsIR (lower file) (lowerExit file names steps returnValue) env
+      RunsStepsIR (lower source file) (lowerExit file names steps returnValue) env
         (lowerSteps file names steps) lines code
   | _, _, _, _, .nil he, names, hs => .nil (evaluates_lower file hv he .local names (by simp) hs)
   | _, _, _, _, .bind he hrest, names, hs => by
@@ -823,17 +829,17 @@ theorem runsStepsIR_det {p : Program} {exit : Expr} :
 -- #region lower-preserves
 /-- Lowering keeps the meaning: a valid file's `main` and its IR's `main` print the
 same lines and exit with the same code. -/
-theorem lower_preserves (file : File) (hv : Valid file) (m : MainDecl) (hm : m ∈ file.mains)
+theorem lower_preserves (source : String) (file : File) (hv : Valid file) (m : MainDecl) (hm : m ∈ file.mains)
     (lines : List Result) (code : Int) :
-    Runs file m lines code ↔ RunsIR (lower file) lines code := by
+    Runs file m lines code ↔ RunsIR (lower source file) lines code := by
   have hone : file.mains = [m] := by
     have hlen := hv.2.2.2.2.2.2.2.2.2
     match h : file.mains, hm with
     | [x], hx => simp at hx; rw [hx]
     | [], hx => cases hx
     | _ :: _ :: _, _ => rw [h] at hlen; simp at hlen
-  have hmain : (lower file).main = some (lowerMain file m) := by simp [lower, hone]
-  have forward : ∀ lines code, Runs file m lines code → RunsIR (lower file) lines code :=
+  have hmain : (lower source file).main = some (lowerMain file m) := by simp [lower, hone]
+  have forward : ∀ lines code, Runs file m lines code → RunsIR (lower source file) lines code :=
     fun lines code h =>
       ⟨lowerMain file m, hmain, runsSteps_lower file hv m.returnValue h [] (fun n => by simp)⟩
   refine ⟨forward lines code, fun h => ?_⟩

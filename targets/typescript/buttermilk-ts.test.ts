@@ -12,7 +12,7 @@ const plus = { type: "Meters", op: "+" as const, at, primitive: true as const };
 const num = (n: number) => ({ number: n, type: "Meters" });
 const ref = (name: string, kind: "value" | "local" | "param" = "value", type = "Meters") => ({ ref: name, kind, type });
 const program = (over: object) => ({
-  version: "-50", types: [meters], operations: [plus], services: [], values: [], main: null, ...over,
+  version: "0.0.0", source: "points.bm", types: [meters], operations: [plus], services: [], values: [], main: null, ...over,
 });
 const print = (argument: object) => ({ service: "Console", operation: "print", at, argument });
 const lines = (text: string) => text.split("\n");
