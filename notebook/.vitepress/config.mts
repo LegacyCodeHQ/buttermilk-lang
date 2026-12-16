@@ -73,6 +73,7 @@ export default defineConfig({
         items: [
           page("Types", "/reference/types"),
           page("Values", "/reference/values"),
+          page("Operations", "/reference/operations"),
           page("Errors", "/reference/errors"),
           page("Formatting", "/reference/formatting"),
         ],

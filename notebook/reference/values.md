@@ -25,7 +25,7 @@ let name: Type = value
 | `:`     | "Is a", as in `type Celsius: u8`            |
 | `Type`  | The value's type; it is always written      |
 | `=`     | "Holds"                                     |
-| `value` | A literal of that type                      |
+| `value` | A value of that type: a literal, or one built from other values ([Operations](./operations)) |
 
 ## A literal takes its type from where it is written
 
