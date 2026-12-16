@@ -1,9 +1,10 @@
 // The TypeScript target (notebook: targets/typescript): for every example, what
 // `buttermilk ts` writes passes `tsc --strict`, and running it with Node prints
-// exactly what `buttermilk eval` gives, the Lean evaluator's results. The Lean
-// evaluator is the language, so a difference is the transpiler's to fix.
+// exactly what `buttermilk-reference` prints, the Lean evaluator running `main`,
+// and exits with the same code. The Lean evaluator is the language, so a
+// difference is the transpiler's to fix.
 //
-// Usage: node check.mjs <path to the buttermilk executable>
+// Usage: node check.mjs <path to buttermilk> <path to buttermilk-reference>
 
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
@@ -18,10 +19,21 @@ const here = new URL(".", import.meta.url).pathname;
 const require = createRequire(import.meta.url);
 const typescript = join(require.resolve("typescript/package.json"), "..");
 const tsc = join(typescript, require("typescript/package.json").bin.tsc);
-const buttermilk = process.argv[2];
-if (!buttermilk) {
-  console.error("usage: node check.mjs <path to the buttermilk executable>");
+const [buttermilk, reference] = process.argv.slice(2);
+if (!buttermilk || !reference) {
+  console.error("usage: node check.mjs <path to buttermilk> <path to buttermilk-reference>");
   process.exit(2);
+}
+
+// What a program prints, and its exit code, whether or not it exits with 0.
+async function outcome(file, args) {
+  try {
+    const { stdout } = await run(file, args);
+    return { stdout, code: 0 };
+  } catch (e) {
+    if (typeof e.code !== "number") throw e;
+    return { stdout: e.stdout, code: e.code };
+  }
 }
 
 const examples = readdirSync(join(here, "examples")).filter((f) => f.endsWith(".bm")).sort();
@@ -46,14 +58,15 @@ try {
     failed++;
   }
 
-  // Every program prints what the Lean evaluator gives.
+  // Every program prints what the Lean evaluator gives, and exits with its code.
   for (const { example, path, program } of programs) {
-    const expected = (await run(buttermilk, ["eval", path])).stdout;
-    const actual = (await run(process.execPath, [program])).stdout;
-    if (actual === expected) {
-      console.log(`✓ ${example}`);
+    const expected = await outcome(reference, [path]);
+    const actual = await outcome(process.execPath, [program]);
+    if (actual.stdout === expected.stdout && actual.code === expected.code) {
+      console.log(`✓ ${example} (exit ${actual.code})`);
     } else {
-      console.error(`✗ ${example}\n--- buttermilk eval\n${expected}--- node\n${actual}`);
+      console.error(`✗ ${example}\n--- buttermilk-reference (exit ${expected.code})\n${expected.stdout}` +
+        `--- node (exit ${actual.code})\n${actual.stdout}`);
       failed++;
     }
   }
@@ -62,4 +75,4 @@ try {
 }
 
 if (failed > 0) process.exit(1);
-console.log(`node and buttermilk eval agree on ${examples.length} examples, and tsc accepts them`);
+console.log(`node and buttermilk-reference agree on ${examples.length} examples, and tsc accepts them`);

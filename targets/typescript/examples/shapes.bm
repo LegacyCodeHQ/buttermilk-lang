@@ -7,3 +7,10 @@ let s: Shape = circle(radius = r + 3)
 let q: Shape = square(side = 4)
 let d: Shape = dot
 let l: Light = on
+fn main(): ExitCode needs { Console } {
+  Console.print(s)
+  Console.print(q)
+  Console.print(d)
+  Console.print(l)
+  return 0
+}

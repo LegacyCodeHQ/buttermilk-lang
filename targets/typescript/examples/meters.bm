@@ -5,3 +5,10 @@ let a: Meters = 3
 let b: Meters = 4
 let back: Meters = a - b
 let chain: Meters = 1 + 2 + 3 - 4 + 5
+fn main(): ExitCode needs { Console } {
+  Console.print(total)
+  Console.print(back)
+  let more: Meters = chain + a
+  Console.print(more)
+  return 0
+}

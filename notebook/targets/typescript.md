@@ -12,28 +12,45 @@ node meters.ts
 ```
 
 `buttermilk ts` checks the file first. With errors, it prints them and exits 1, as
-`buttermilk check` does; otherwise it writes the TypeScript to standard output.
-Recent Node runs a `.ts` file directly.
+`buttermilk check` does. A file without `main` has nothing to run, so it gets
+"no `main` to run" and exits 1. Otherwise it writes the TypeScript to standard
+output. Recent Node runs a `.ts` file directly.
 
 ## What the program does
 
-Buttermilk has no `main` and no printing yet, so the program prints every
-top-level value, in the order the file declares them, written as Buttermilk
-values:
+The program runs `main` ([Dependencies and effects](../reference/effects)), gives
+it Node's console, and exits with `main`'s exit code:
 
 ```bm
+type Meters: u8
+op Meters: +
 let a: Meters = 3
-let b: Meters = a + 4
-let p: Point = (x = a, y = b)
+fn main(): ExitCode needs { Console } {
+  let b: Meters = a + 4
+  Console.print(b)
+  return 0
+}
 ```
 
-prints
+prints `7` and exits with 0. `main` becomes a function, `$main`, that takes each
+service it needs; the last lines give it the real one:
 
+```ts
+type $Console = { readonly print: (value: unknown) => void };
+
+function $main(Console: $Console): number {
+  const b: Meters = Meters_plus(a, 4 as Meters);
+  Console.print(b);
+  return 0;
+}
+
+declare const process: { exitCode: number };
+process.exitCode = $main({ print: (value) => console.log($show(value)) });
 ```
-a = 3
-b = 7
-p = (x = 3, y = 7)
-```
+
+`Console.print` writes a value as Buttermilk does: `3`, `(x = 3, y = 7)`,
+`circle(radius = 5)`. `$` cannot appear in a Buttermilk name, so `$main`, `$show`
+and `$Console` clash with nothing, not even a value named `main`.
 
 ## What it becomes
 
@@ -92,8 +109,7 @@ clashes with a part.
 
 A value may use one declared after it, but TypeScript's `const` cannot be used
 before its line. The `const` lines come in an order where each value follows what
-it uses, the order O8's dependencies give. Printing still follows the file's
-order. Types and functions stay in the file's order: TypeScript does not mind
+it uses, the order O8's dependencies give. Types and functions stay in the file's order: TypeScript does not mind
 where those are declared.
 
 ## Names
@@ -123,8 +139,11 @@ a number, its parts, or one of its tags. The range of `u8` waits for overflow.
 `Evaluates` says what a value is. The evaluator that computes it, `evalValue`, is
 proved sound (`evalValue_sound`): whatever it gives is what `Evaluates` says.
 
+Running `main` is `Runs`, and every valid `main` runs (`valid_runs`, on
+[Dependencies and effects](../reference/effects#in-lean)).
+
 TypeScript is not proved: the tests run `tsc` on what `buttermilk ts` writes, run
-it with Node, and compare what it prints with what the Lean evaluator gives.
-`buttermilk eval <file>` prints the Lean evaluator's results the way the program
-prints them, so the two can be compared line for line. `make typescript` does this
-for every file in `targets/typescript/examples`, and runs as part of `make check`.
+it with Node, and compare what it prints and its exit code with the Lean evaluator
+running `main`. That runner, `buttermilk-reference`, is for tests only: users run a
+program through its target. `make typescript` does this for every file in
+`targets/typescript/examples`, and runs as part of `make check`.

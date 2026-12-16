@@ -9,3 +9,11 @@ let step: Point = (x = 2, y = 3)
 let moved: Point = origin + step + step - (x = 1, y = 1)
 let line: Line = (start = origin, end = moved)
 let height: Meters = line.end.y - line.start.y
+fn main(): ExitCode needs { Console } {
+  Console.print(moved)
+  Console.print(line)
+  Console.print(line.end.x)
+  let height: Meters = moved.y - step.y
+  Console.print(height)
+  return 3
+}

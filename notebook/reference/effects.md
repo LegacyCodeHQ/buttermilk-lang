@@ -28,7 +28,7 @@ starts with one simple example, printing, and adapts as it goes.
 ## Printing
 
 - `Console` is built in, as `u8` is.
-- It can print a value of any type, written as `buttermilk eval` writes values:
+- It can print a value of any type, written as Buttermilk writes values:
   `3`, `(x = 3, y = 7)`, `circle(radius = 5)`.
 - Printing returns `Unit`: it finishes, with nothing useful to give back, as
   Kotlin's `Unit` and Haskell's `()`. It is not `Nothing`, which never returns.

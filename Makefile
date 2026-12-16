@@ -23,9 +23,10 @@ tree-sitter:
 	npm run tree-sitter:check
 
 # Transpiles every example in targets/typescript/examples, type-checks it with `tsc --strict`,
-# runs it with Node, and fails if it prints anything but what `buttermilk eval` gives.
+# runs it with Node, and fails if it prints or exits differently from the Lean evaluator
+# running `main` (`buttermilk-reference`).
 typescript:
-	cd lean && lake build buttermilk
+	cd lean && lake build buttermilk buttermilk-reference
 	npm run typescript:check
 
 # Tests the Cursor and VS Code extension's coloring.

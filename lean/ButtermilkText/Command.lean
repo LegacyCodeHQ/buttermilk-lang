@@ -1,7 +1,6 @@
 import Buttermilk.Check
 import ButtermilkText.Parse
 import ButtermilkText.TypeScript
-import Buttermilk.Eval
 
 /-!
 # What the commands say
@@ -42,24 +41,18 @@ def checkCommand (text : String) : Outcome :=
     match check file with
     | [] => { stdout := "", stderr := "", exit := 0 }
     | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
-/-- `buttermilk ts`: the file as a TypeScript program, when it is valid; otherwise
-what `buttermilk check` prints. -/
+/-- `buttermilk ts`: the file as a TypeScript program that runs its `main`, when it is
+valid and has one; otherwise what `buttermilk check` prints, or that there is no
+`main` to run. -/
 def tsCommand (text : String) : Outcome :=
   match parse text with
   | .error e => { stdout := "", stderr := e.render, exit := 1 }
   | .ok file =>
     match check file with
-    | [] => { stdout := typescript file, stderr := "", exit := 0 }
-    | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
-
-/-- `buttermilk eval`: what each value is, as the Lean evaluator gives it, printed as
-the TypeScript program prints it; otherwise what `buttermilk check` prints. -/
-def evalCommand (text : String) : Outcome :=
-  match parse text with
-  | .error e => { stdout := "", stderr := e.render, exit := 1 }
-  | .ok file =>
-    match check file with
-    | [] => { stdout := "\n".intercalate (evaluateLines file), stderr := "", exit := 0 }
+    | [] =>
+      match typescript file with
+      | some program => { stdout := program, stderr := "", exit := 0 }
+      | none => { stdout := "", stderr := "error: no `main` to run: add `fn main(): ExitCode { return 0 }`", exit := 1 }
     | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
 -- #endregion commands
 
