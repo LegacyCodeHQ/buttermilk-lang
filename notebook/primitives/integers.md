@@ -46,6 +46,7 @@ in every target and in the reference.
 
 ## Overflow
 
-Not decided yet. The Lean evaluator works with whole numbers, and the examples
-stay within the range of an `int`. Once overflow is decided, each target can
-follow it: Go's `int32` wraps, TypeScript's `number` does not.
+Left to each target's language for now, to be revisited: Go's `int32` wraps, so
+`2147483647 + 1` is `-2147483648`, while TypeScript's `number` and the Lean
+evaluator's whole numbers give `2147483648`. The examples stay within the range of
+an `int`, where every target agrees.

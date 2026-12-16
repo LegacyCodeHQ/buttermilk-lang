@@ -127,7 +127,7 @@ own `Map`, as it would in a script.
 
 ## Overflow
 
-Not handled yet: a number is TypeScript's, and the tests keep sums within the range of an `int`.
+Left to TypeScript for now, to be revisited: a number is TypeScript's, which does not wrap ([Integers](../primitives/integers#overflow)). The tests keep sums within the range of an `int`.
 
 ## In Lean
 

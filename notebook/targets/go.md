@@ -102,4 +102,4 @@ running it: `make go`, part of `make check`, for every example in
 
 ## Not decided yet
 
-- Overflow: a sum is Go's `int32`, which wraps; the examples stay within range.
+- Overflow: left to Go for now, whose `int32` wraps ([Integers](../primitives/integers#overflow)).
