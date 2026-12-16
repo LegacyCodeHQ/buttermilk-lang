@@ -40,7 +40,7 @@
   },
   "scripts": {
     "build": "npm run wasm -w tree-sitter-buttermilk && node scripts/build.mjs",
-    "test": "npm run build && node --test test/",
+    "test": "npm run build && node --test 'test/*.test.mjs'",
     "package": "npm run test && vsce package --no-dependencies --skip-license --out buttermilk.vsix"
   },
   "devDependencies": {
