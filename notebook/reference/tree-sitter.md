@@ -15,8 +15,9 @@ the Lean reader is the language, and the grammar follows it.
 | Same shape  | A file the grammar reads has the nodes the [CST](./formatting#how-the-formatter-works) has: a declaration, a type's parts and each part, its choices and each choice, and a value's tag, its parts and each part |
 
 Same files is tested, not proved. `make check` runs every example in the
-grammar's corpus, and many more texts written from the grammar's tokens, through
-both `buttermilk ast` and `tree-sitter parse`, and fails on any text that one
+grammar's corpus, every `.bm` file in the repository, every `bm` example in this
+notebook, and many more texts written from the grammar's tokens, through both
+`buttermilk ast` and `tree-sitter parse`, and fails on any text that one
 reads and the other does not. A text is read when `buttermilk ast` exits with 0,
 and when `tree-sitter parse` finds no `ERROR` or `MISSING` node in it.
 

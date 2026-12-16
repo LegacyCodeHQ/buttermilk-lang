@@ -1,6 +1,7 @@
 // Same files (notebook: reference/tree-sitter): the grammar reads without error
-// exactly the texts that `buttermilk ast` reads. Every corpus example, and many
-// texts written from the grammar's tokens, go through both; any text that one
+// exactly the texts that `buttermilk ast` reads. Every corpus example, every `.bm`
+// file and `bm` notebook example in the repository, and many texts written from
+// the grammar's tokens, go through both; any text that one
 // reads and the other does not fails the check. The Lean reader is the language,
 // so it is never wrong here: a difference is the grammar's to fix.
 //
@@ -143,6 +144,21 @@ function corpus() {
   return texts;
 }
 
+// The Buttermilk written elsewhere in the repository: every `.bm` file git tracks,
+// and every notebook example marked `bm` (not `bm unread`, which the Lean reader
+// does not read yet).
+async function repository() {
+  const root = join(here, "..");
+  const { stdout } = await run("git", ["ls-files", "--", "*.bm", "notebook/*.md"], { cwd: root });
+  const texts = [];
+  for (const file of stdout.split("\n").filter(Boolean)) {
+    const text = readFileSync(join(root, file), "utf8");
+    if (file.endsWith(".bm")) texts.push(text);
+    else for (const m of text.matchAll(/^```bm\n([\s\S]*?)^```$/gm)) texts.push(m[1]);
+  }
+  return texts;
+}
+
 // Whether `buttermilk ast` reads each file, a few at a time.
 async function leanReads(paths) {
   const reads = new Array(paths.length);
@@ -183,7 +199,8 @@ async function treeSitterReads(paths, dir) {
 
 const seed = Number(process.env.CONFORM_SEED ?? 1);
 const count = Number(process.env.CONFORM_COUNT ?? 3000);
-const texts = [...new Set([...corpus(), ...exhaustive(), ...generated(seed, count)])];
+const written = await repository();
+const texts = [...new Set([...corpus(), ...written, ...exhaustive(), ...generated(seed, count)])];
 
 const dir = mkdtempSync(join(tmpdir(), "buttermilk-conform-"));
 try {
@@ -196,7 +213,9 @@ try {
   const differ = texts.flatMap((text, i) => (lean[i] === tree[i] ? [] : [{ text, lean: lean[i] }]));
   const read = lean.filter(Boolean).length;
   if (differ.length === 0) {
-    console.log(`tree-sitter and buttermilk ast agree on ${texts.length} texts (${read} read, seed ${seed})`);
+    console.log(
+      `tree-sitter and buttermilk ast agree on ${texts.length} texts (${read} read, ${written.length} from the repository, seed ${seed})`,
+    );
   } else {
     console.error(`tree-sitter and buttermilk ast disagree on ${differ.length} of ${texts.length} texts (seed ${seed}):`);
     for (const { text, lean } of differ.slice(0, 20)) {
