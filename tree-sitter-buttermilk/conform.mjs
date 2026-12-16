@@ -32,7 +32,20 @@ const constructs = [
   (r) => ["type", name(r), ":", ...parts(r)],
   // body = choice { "|" choice };  choice = name [ "(" part { "," part } ")" ]
   (r) => ["type", name(r), ":", ...sep(r, "|", () => [name(r), ...(r.int(2) ? parts(r) : [])])],
+  // decl = "let" name ":" name "=" value
+  (r) => ["let", name(r), ":", name(r), "=", ...value(r, 3)],
 ];
+
+// value = number | name [ "(" field { "," field } ")" ] | "(" field { "," field } ")"
+// field = name "=" value. `depth` bounds how deeply values nest.
+function value(r, depth) {
+  const fields = () => ["(", ...sep(r, ",", () => [name(r), "=", ...value(r, depth - 1)]), ")"];
+  const kind = depth > 0 ? r.int(4) : r.int(2);
+  if (kind === 0) return [r.pick(["0", "25", "256", "007"])];
+  if (kind === 1) return [name(r)];
+  if (kind === 2) return [name(r), ...fields()];
+  return fields();
+}
 
 // "(" part { "," part } ")";  part = name ":" name
 function parts(r) {
@@ -46,7 +59,7 @@ function sep(r, mark, one) {
 }
 
 // Every word and mark the constructs write, and some they never do, for mutations.
-const tokens = ["type", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|"];
+const tokens = ["type", "let", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "="];
 
 // What goes between tokens. An empty one joins two words into one.
 const gaps = [" ", " ", " ", "\n", "\t", "\r\n", "  ", ""];

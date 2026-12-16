@@ -22,14 +22,14 @@ export default grammar({
 
   // No name may be a keyword, wherever it is.
   reserved: {
-    global: () => ["type"],
+    global: () => ["type", "let"],
   },
 
   rules: {
     // file = { decl }
     file: ($) => repeat($._decl),
 
-    _decl: ($) => $.type_decl,
+    _decl: ($) => choice($.type_decl, $.value_decl),
 
     // decl = "type" name ":" body
     type_decl: ($) => seq("type", field("name", $.name), ":", field("body", $._body)),
@@ -47,6 +47,23 @@ export default grammar({
     choice: ($) => seq(field("tag", $.name), optional(field("parts", $.parts))),
 
     _choice_with_parts: ($) => seq(field("tag", $.name), field("parts", $.parts)),
+
+    // decl = "let" name ":" name "=" value
+    value_decl: ($) =>
+      seq("let", field("name", $.name), ":", field("type", $.name), "=", field("value", $._value)),
+
+    // value = number | name [ "(" field { "," field } ")" ] | "(" field { "," field } ")"
+    _value: ($) => choice($.number, $.tag_value, $.fields),
+
+    tag_value: ($) => seq(field("tag", $.name), optional(field("fields", $.fields))),
+
+    fields: ($) => seq("(", commaSep1($.field), ")"),
+
+    // field = name "=" value
+    field: ($) => seq(field("name", $.name), "=", field("value", $._value)),
+
+    // A word of ASCII digits and nothing else; a longer word, such as `12a`, is a name.
+    number: () => /[0-9]+/,
 
     parts: ($) => seq("(", commaSep1($.part), ")"),
 
