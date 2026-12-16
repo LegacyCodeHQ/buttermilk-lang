@@ -12,16 +12,23 @@ into its declarations (notebook: reference/types and reference/values):
 file   = { decl }
 decl   = "type" name ":" body
        | "let" name ":" name "=" value
+       | "op" name ":" opSym { "," opSym }                       -- short form
+       | "op" name ":" opSym "(" name "," name ")" "=" value     -- defined form
 body   = name                                  -- a primitive
        | "(" part { "," part } ")"             -- parts
        | choice { "|" choice }                 -- choices
 choice = name [ "(" part { "," part } ")" ]
 part   = name ":" name
-value  = number | name [ "(" field { "," field } ")" ] | "(" field { "," field } ")"
+opSym  = "+" | "-"
+value  = term { opSym term }                   -- read left to right
+term   = number
+       | name "(" field { "," field } ")"      -- a tag with parts
+       | name { "." name }                     -- a name, a tag, or a part of one
+       | "(" field { "," field } ")"
 field  = name "=" value
 ```
 
-`type` and `let` are keywords, and no name may be one.
+`type`, `let` and `op` are keywords, and no name may be one.
 
 The grammar reads tokens by their kind and text only. Each position it records is
 the index of a token, which `parseTokens` then replaces with where that token
@@ -36,7 +43,7 @@ open Buttermilk
 abbrev Tok := LexKind × String
 
 /-- The keywords, which no name may be. -/
-def isKeyword (text : String) : Bool := text == "type" || text == "let"
+def isKeyword (text : String) : Bool := text == "type" || text == "let" || text == "op"
 
 /-- A token's index, recorded as a position until `parseTokens` resolves it. -/
 def indexPos (i : Nat) : Position := ⟨0, i⟩
@@ -66,7 +73,7 @@ def nameAt (id : ErrorId) (message fix : String) (i : Nat) : Except Error (Name 
   | some (.word, text) =>
     if isKeyword text then
       .error (errorAt ts .P11 s!"`{text}` is a keyword, so it cannot be a name"
-        "a name that is not `type` or `let`" i)
+        "a name that is not `type`, `let` or `op`" i)
     else .ok (⟨text, indexPos i⟩, i + 1)
   | _ => .error (errorAt ts id message fix i)
 
@@ -132,29 +139,82 @@ def bodyAt (i : Nat) : Except Error (TypeBody × Nat) :=
 def isNumber (text : String) : Bool :=
   !text.isEmpty && text.toList.all (fun c => '0' ≤ c && c ≤ '9')
 
+/-- An operation, `+` or `-`, at this index. -/
+def opSymAt (i : Nat) : Except Error (OpSym × Nat) :=
+  match ts[i]? with
+  | some (.plus, _) => .ok (⟨.plus, indexPos i⟩, i + 1)
+  | some (.minus, _) => .ok (⟨.minus, indexPos i⟩, i + 1)
+  | _ => .error (errorAt ts .P12 "expected an operation, `+` or `-`" "+" i)
+
+/-- More operations, each after `,`. -/
+def moreOpsAt : Nat → Nat → List OpSym → Except Error (List OpSym × Nat)
+  | 0, i, acc => .ok (acc.reverse, i)
+  | fuel + 1, i, acc =>
+    if isAt ts .comma i then do
+      let (op, i) ← opSymAt ts (i + 1)
+      moreOpsAt fuel i (op :: acc)
+    else .ok (acc.reverse, i)
+
+/-- The parts a name follows, each after `.`. -/
+def pathAt : Nat → Nat → List Name → Except Error (List Name × Nat)
+  | 0, i, acc => .ok (acc.reverse, i)
+  | fuel + 1, i, acc =>
+    if isAt ts .dot i then do
+      let (part, i) ← nameAt ts .P16 "expected a part's name after `.`" "p.x" (i + 1)
+      pathAt fuel i (part :: acc)
+    else .ok (acc.reverse, i)
+
+/-- The operation at this index, if it is `+` or `-`. -/
+def opAt? (i : Nat) : Option Op :=
+  match ts[i]? with
+  | some (.plus, _) => some .plus
+  | some (.minus, _) => some .minus
+  | _ => none
+
 mutual
-/-- A value. `fuel` bounds how deeply values nest. -/
+/-- A value: terms joined by `+` and `-`, read left to right. `depth` bounds how
+deeply values nest. -/
 def valueAt : Nat → Nat → Except Error (Value × Nat)
   | 0, i => .error (errorAt ts .P6 "expected a value" "25" i)
-  | fuel + 1, i =>
-    if isAt ts .openParen i then do
-      let (fields, j) ← fieldsAt fuel ts.size (i + 1) []
-      .ok (.parts fields (indexPos i), j)
-    else
-      match ts[i]? with
-      | some (.word, text) =>
-        if isKeyword text then .error (errorAt ts .P6 "expected a value" "25" i)
-        else if isNumber text then .ok (.number text (indexPos i), i + 1)
-        else if isAt ts .openParen (i + 1) then do
-          let (fields, j) ← fieldsAt fuel ts.size (i + 2) []
-          .ok (.tag ⟨text, indexPos i⟩ fields, j)
-        else .ok (.tag ⟨text, indexPos i⟩ [], i + 1)
-      | _ => .error (errorAt ts .P6 "expected a value" "25" i)
+  | depth + 1, i => do
+    let (left, j) ← termAt depth i
+    chainAt depth ts.size left j
+termination_by depth _ => (4 * depth, 0)
+
+/-- After a value so far, each further `+ term` or `- term`. -/
+def chainAt (depth : Nat) : Nat → Value → Nat → Except Error (Value × Nat)
+  | 0, left, i => .ok (left, i)
+  | count + 1, left, i =>
+    match opAt? ts i with
+    | some op => do
+      let (right, j) ← termAt depth (i + 1)
+      chainAt depth count (.binary ⟨op, indexPos i⟩ left right) j
+    | none => .ok (left, i)
+termination_by count _ _ => (4 * depth + 3, count)
+
+/-- One term: a number, a tag with parts, a name and the parts it follows, or parts. -/
+def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
+  if isAt ts .openParen i then do
+    let (fields, j) ← fieldsAt depth ts.size (i + 1) []
+    .ok (.parts fields (indexPos i), j)
+  else
+    match ts[i]? with
+    | some (.word, text) =>
+      if isKeyword text then .error (errorAt ts .P6 "expected a value" "25" i)
+      else if isNumber text then .ok (.number text (indexPos i), i + 1)
+      else if isAt ts .openParen (i + 1) then do
+        let (fields, j) ← fieldsAt depth ts.size (i + 2) []
+        .ok (.tag ⟨text, indexPos i⟩ fields, j)
+      else do
+        let (parts, j) ← pathAt ts ts.size (i + 1) []
+        .ok (.path ⟨text, indexPos i⟩ parts, j)
+    | _ => .error (errorAt ts .P6 "expected a value" "25" i)
+termination_by (4 * depth + 2, 0)
 
 /-- The rest of `"(" field { "," field } ")"`, after `(`. -/
-def fieldsAt : Nat → Nat → Nat → List (Name × Value) → Except Error (List (Name × Value) × Nat)
-  | _, 0, i, _ => .error (errorAt ts .P9 "expected `)`" ")" i)
-  | depth, count + 1, i, acc => do
+def fieldsAt (depth : Nat) : Nat → Nat → List (Name × Value) → Except Error (List (Name × Value) × Nat)
+  | 0, i, _ => .error (errorAt ts .P9 "expected `)`" ")" i)
+  | count + 1, i, acc => do
     let (name, i) ← nameAt ts .P7 "expected a part's name" "x = 0" i
     let i ← expectAt ts .equals .P8 s!"expected `=` after the part `{name.text}`"
       s!"{name.text} = 0" i
@@ -163,6 +223,7 @@ def fieldsAt : Nat → Nat → Nat → List (Name × Value) → Except Error (Li
     else
       let i ← expectAt ts .closeParen .P9 "expected `,` or `)` after a part" ", or )" i
       .ok (((name, value) :: acc).reverse, i)
+termination_by count _ _ => (4 * depth + 1, count)
 end
 
 /-- One declaration, at a keyword. -/
@@ -184,7 +245,26 @@ def declAt (i : Nat) : Except Error (Decl × Nat) :=
       s!"let {name.text}: {type.text} = 25" i
     let (value, i) ← valueAt ts ts.size i
     .ok (.value { name, type, value }, i)
-  | _ => .error (errorAt ts .P1 "expected `type` or `let`" "type Celsius: u8" i)
+  | some (.word, "op") => do
+    let (type, i) ← nameAt ts .P2 "expected the type's name after `op`" "op Meters: +" (i + 1)
+    let i ← expectAt ts .colon .P3 "expected `:` after the type's name" s!"op {type.text}: +" i
+    let (first, i) ← opSymAt ts i
+    if isAt ts .openParen i then do
+      let (left, i) ← nameAt ts .P13 "expected a parameter's name"
+        s!"op {type.text}: {first.op.symbol} (a, b) = …" (i + 1)
+      let i ← expectAt ts .comma .P14 "expected `,` after the first parameter"
+        s!"({left.text}, b)" i
+      let (right, i) ← nameAt ts .P13 "expected a parameter's name" s!"({left.text}, b)" i
+      let i ← expectAt ts .closeParen .P14 "expected `)` after the second parameter"
+        s!"({left.text}, {right.text})" i
+      let i ← expectAt ts .equals .P15 "expected `=` after the parameters"
+        s!"({left.text}, {right.text}) = …" i
+      let (body, i) ← valueAt ts ts.size i
+      .ok (.op { type, form := .defined first left right body }, i)
+    else do
+      let (rest, i) ← moreOpsAt ts ts.size i []
+      .ok (.op { type, form := .short (first :: rest) }, i)
+  | _ => .error (errorAt ts .P1 "expected `type`, `let` or `op`" "type Celsius: u8" i)
 
 /-- Declarations from this index to the end. `fuel` bounds them. -/
 def declsAt : Nat → Nat → List Decl → Except Error (List Decl)

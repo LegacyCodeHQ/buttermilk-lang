@@ -44,7 +44,7 @@ def printsAs (text : String) (printed : String) : Bool :=
 #guard refusedWith "type celsius: u8" [(.T3, 1, 6, .within 'c' "celsius")]
 #guard refusedWith "type 8Bit: u8" [(.T3, 1, 6, .within '8' "8Bit")]
 #guard refusedWith "type Celsius_C: u8" [(.T3, 1, 6, .within '_' "Celsius_C")]
-#guard refusedWith "type Celsius-C: u8" [(.T3, 1, 6, .within '-' "Celsius-C")]
+#guard refusedWith "type Celsius$C: u8" [(.T3, 1, 6, .within '$' "Celsius$C")]
 #guard refusedWith "type Célsius: u8" [(.T3, 1, 6, .within 'é' "Célsius")]
 
 -- T1: a representation that is not a primitive.

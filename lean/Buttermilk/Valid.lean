@@ -3,8 +3,8 @@ import Buttermilk.File
 /-!
 # Valid files
 
-What the language accepts, stated as the rules in the notebook (reference/types
-and reference/values), apart from how the checker computes it. `check_eq_nil_iff` in
+What the language accepts, stated as the rules in the notebook (reference/types,
+reference/values and reference/operations), apart from how the checker computes it. `check_eq_nil_iff` in
 `Buttermilk/Check.lean` proves the checker accepts exactly these files.
 -/
 
@@ -78,52 +78,198 @@ def ValidTypeDecl (file : File) (t : TypeDecl) : Prop :=
 def IsNumeral (text : String) : Prop :=
   text.toList ≠ [] ∧ ∀ c ∈ text.toList, '0' ≤ c ∧ c ≤ '9'
 
+/-- The type of a name in scope: a parameter of the `op` being defined, from `env`,
+or else a top-level value. -/
+def nameType (file : File) (env : List (String × String)) (name : String) : Option String :=
+  match env.lookup name with
+  | some type => some type
+  | none => (file.values.find? (·.name.text == name)).map (·.type.text)
+
+/-- The type reached by following parts from a type: `Point` then `x` is `Meters`. -/
+def followParts (file : File) : String → List Name → Option String
+  | type, [] => some type
+  | type, part :: parts =>
+    match file.typeNamed? type with
+    | some { body := .parts ps, .. } =>
+      match ps.find? (·.name.text == part.text) with
+      | some p => followParts file p.type.text parts
+      | none => none
+    | _ => none
+
+/-- The choice of this tag, when the type of this name has choices. -/
+def choiceOf? (file : File) (type tag : String) : Option ChoiceDecl :=
+  match file.typeNamed? type with
+  | some { body := .choices choices, .. } => choices.find? (·.tag.text == tag)
+  | _ => none
+
+/-- O4: the type declares this operation, on some `op` line. -/
+def Declares (file : File) (type : String) (op : Op) : Prop :=
+  ∃ d ∈ file.ops, d.type.text = type ∧ op ∈ d.symbols.map (·.op)
+
 mutual
-/-- V3 and V5: the value fits the type of this name. A number fits a type stored as
-`u8` when it is at most 255; parts fit a type with parts when they are its parts, in
-order, each fitting its type; a tag fits a type with choices when it is one of its
-tags, with that choice's parts, in order, each fitting its type. -/
-inductive Fits (file : File) : Value → String → Prop where
+/-- V3, V5, O4, O6, O7 and O9: the value fits the type of this name, with `env` the
+parameters in scope. A number fits a type stored as `u8` when it is at most 255;
+parts fit a type with parts when they are its parts, in order, each fitting its
+type; a tag fits a type with choices when it is one of its tags, with that choice's
+parts, in order, each fitting its type. A name alone is a tag when the type has a
+choice of that tag; otherwise it is a name in scope, and with the parts it follows,
+it must have the type. A sum or difference fits a type that declares the operation
+when both sides fit it. -/
+inductive Fits (file : File) (env : List (String × String)) : Value → String → Prop where
   | number {text : String} {position : Position} {name : String} {t : TypeDecl}
       {representation : Name} :
       file.typeNamed? name = some t → t.body = .stored representation →
       IsPrimitive representation.text → IsNumeral text → text.toNat! ≤ 255 →
-      Fits file (.number text position) name
+      Fits file env (.number text position) name
   | parts {fields : List (Name × Value)} {position : Position} {name : String} {t : TypeDecl}
       {parts : List PartDecl} :
-      file.typeNamed? name = some t → t.body = .parts parts → FitsParts file fields parts →
-      Fits file (.parts fields position) name
+      file.typeNamed? name = some t → t.body = .parts parts → FitsParts file env fields parts →
+      Fits file env (.parts fields position) name
   | tag {tag : Name} {fields : List (Name × Value)} {name : String} {t : TypeDecl}
       {choices : List ChoiceDecl} {choice : ChoiceDecl} :
       file.typeNamed? name = some t → t.body = .choices choices →
-      choices.find? (·.tag.text == tag.text) = some choice → FitsParts file fields choice.parts →
-      Fits file (.tag tag fields) name
+      choices.find? (·.tag.text == tag.text) = some choice → FitsParts file env fields choice.parts →
+      Fits file env (.tag tag fields) name
+  | tagAlone {tag : Name} {name : String} {choice : ChoiceDecl} :
+      choiceOf? file name tag.text = some choice → choice.parts = [] →
+      Fits file env (.path tag []) name
+  | path {head : Name} {parts : List Name} {name type : String} :
+      (parts = [] → choiceOf? file name head.text = none) →
+      nameType file env head.text = some type → followParts file type parts = some name →
+      Fits file env (.path head parts) name
+  | binary {op : OpSym} {left right : Value} {name : String} :
+      Declares file name op.op → Fits file env left name → Fits file env right name →
+      Fits file env (.binary op left right) name
 
 /-- The parts given are the parts declared, in order, each fitting its type. -/
-inductive FitsParts (file : File) : List (Name × Value) → List PartDecl → Prop where
-  | nil : FitsParts file [] []
+inductive FitsParts (file : File) (env : List (String × String)) :
+    List (Name × Value) → List PartDecl → Prop where
+  | nil : FitsParts file env [] []
   | cons {name : Name} {value : Value} {fields : List (Name × Value)} {part : PartDecl}
       {parts : List PartDecl} :
-      name.text = part.name.text → Fits file value part.type.text →
-      FitsParts file fields parts → FitsParts file ((name, value) :: fields) (part :: parts)
+      name.text = part.name.text → Fits file env value part.type.text →
+      FitsParts file env fields parts → FitsParts file env ((name, value) :: fields) (part :: parts)
 end
 
 /-- A value declaration: a valid name (V1), a type that is no primitive (T2) and is
 declared (V4), and a value that fits it (V3, V5). -/
 def ValidValueDecl (file : File) (v : ValueDecl) : Prop :=
   ValidLowerName v.name.text ∧ ¬ IsPrimitive v.type.text ∧
-    (file.typeNamed? v.type.text).isSome ∧ Fits file v.value v.type.text
+    (file.typeNamed? v.type.text).isSome ∧ Fits file [] v.value v.type.text
+
+/-- What an `op` line's type allows (O2): the short form on a type stored as a
+primitive, the defined form on a type with parts, and no form on a type with
+choices. -/
+def FormFits : TypeBody → OpForm → Prop
+  | .stored _, .short _ => True
+  | .parts _, .defined .. => True
+  | _, _ => False
+
+/-- The parameters of a defined operation (O5): valid names, not the same, and not
+the name of a top-level value. -/
+def ValidParams (file : File) (left right : Name) : Prop :=
+  ValidLowerName left.text ∧ ValidLowerName right.text ∧ left.text ≠ right.text ∧
+    ∀ v ∈ file.values, v.name.text ≠ left.text ∧ v.name.text ≠ right.text
+
+/-- An `op` line: its type is declared (O1) and allows its form (O2); a defined
+operation has valid parameters (O5), and its result, with both parameters of the
+type, fits the type. -/
+def ValidOpDecl (file : File) (d : OpDecl) : Prop :=
+  ∃ t, file.typeNamed? d.type.text = some t ∧ FormFits t.body d.form ∧
+    match d.form with
+    | .short _ => True
+    | .defined _ left right body =>
+      ValidParams file left right ∧
+        Fits file [(left.text, d.type.text), (right.text, d.type.text)] body d.type.text
+
+/-- Each type's operations, as declared on every `op` line, in order. -/
+def File.declaredOps (file : File) : List (String × Op) :=
+  file.ops.flatMap fun d => d.symbols.map fun o => (d.type.text, o.op)
+
+/-- What a value or a defined operation is worked out from. -/
+inductive Node where
+  /-- The top-level value of this name. -/
+  | value (name : String)
+  /-- The operation a type defines. -/
+  | op (type : String) (op : Op)
+  deriving DecidableEq, Repr
+
+mutual
+/-- What a value depends on, given the type it must have and the parameters in
+scope: each top-level value it names, and each operation it uses. -/
+def Value.deps (file : File) (params : List String) : Value → String → List Node
+  | .number .., _ => []
+  | .parts fields _, type =>
+    let partType := fun (part : String) =>
+      match file.typeNamed? type with
+      | some { body := .parts ps, .. } => ((ps.find? (·.name.text == part)).map (·.type.text)).getD ""
+      | _ => ""
+    Value.fieldDeps file params partType fields
+  | .tag tg fields, type =>
+    let partType := fun (part : String) =>
+      match choiceOf? file type tg.text with
+      | some c => ((c.parts.find? (·.name.text == part)).map (·.type.text)).getD ""
+      | none => ""
+    Value.fieldDeps file params partType fields
+  | .path head names, type =>
+    if params.contains head.text then []
+    else if names.isEmpty && (choiceOf? file type head.text).isSome then []
+    else [.value head.text]
+  | .binary sym left right, type =>
+    .op type sym.op :: (Value.deps file params left type ++ Value.deps file params right type)
+
+/-- What given parts depend on, each at its part's type. -/
+def Value.fieldDeps (file : File) (params : List String) (partType : String → String) :
+    List (Name × Value) → List Node
+  | [] => []
+  | (name, value) :: fields =>
+    Value.deps file params value (partType name.text) ++
+      Value.fieldDeps file params partType fields
+end
+
+/-- What a node depends on: the value's own, or the defined operation's result's.
+A node that nothing declares depends on nothing. -/
+def Node.deps (file : File) : Node → List Node
+  | .value name =>
+    match file.values.find? (·.name.text == name) with
+    | some v => v.value.deps file [] v.type.text
+    | none => []
+  | .op type wanted =>
+    match file.ops.findSome? fun d =>
+        match d.form with
+        | .defined o left right body =>
+          if d.type.text == type && o.op == wanted then some (left, right, body) else none
+        | .short _ => none with
+    | some (left, right, body) => body.deps file [left.text, right.text] type
+    | none => []
+
+/-- The nodes a file declares: its values, then its defined operations. -/
+def File.nodes (file : File) : List Node :=
+  file.values.map (fun v => .value v.name.text) ++
+    file.ops.filterMap fun d =>
+      match d.form with
+      | .defined o _ _ _ => some (.op d.type.text o.op)
+      | .short _ => none
+
+/-- `a` is one of what `b` depends on. -/
+def DependsOn (file : File) (a b : Node) : Prop := a ∈ b.deps file
 
 /-- A file is valid when every type declaration is (T1–T3, T5–T8, T10, T11), every
 type has a value that can be written (T9), no two types share a name (T4), every
-value declaration is valid (V1, V3–V5), and no two values share a name (V2). Names
-are compared exactly, so `Celsius` and `CELSIUS` differ. -/
+value declaration is valid (V1, V3–V5, O4, O6, O7, O9), no two values share a name
+(V2), every `op` line is valid (O1, O2, O5), no type declares an operation twice
+(O3), and nothing depends on itself (O8): every value and defined operation is
+reached by following what it depends on only finitely often. Names are compared
+exactly, so `Celsius` and `CELSIUS` differ. -/
 def Valid (file : File) : Prop :=
   (∀ t ∈ file.types, ValidTypeDecl file t) ∧
     (∀ t ∈ file.types, Writable file t.name.text) ∧
     (file.types.map (·.name.text)).Nodup ∧
     (∀ v ∈ file.values, ValidValueDecl file v) ∧
-    (file.values.map (·.name.text)).Nodup
+    (file.values.map (·.name.text)).Nodup ∧
+    (∀ d ∈ file.ops, ValidOpDecl file d) ∧
+    file.declaredOps.Nodup ∧
+    ∀ n ∈ file.nodes, Acc (DependsOn file) n
 -- #endregion valid
 
 end Buttermilk

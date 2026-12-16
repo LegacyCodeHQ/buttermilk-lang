@@ -55,6 +55,10 @@ A value can be more than a literal:
 | A difference   | `a - b`          | The type's `-`                        |
 | A literal      | `a + 1`          | Takes its type from context, as always |
 
+A name alone is a tag when the expected type has a choice of that tag, so
+`let l: Light = on` is the tag `on`, even when a value is also named `on`.
+Otherwise it is a declared value.
+
 A chain is read left to right, as in Rust: `a + b - c` is `(a + b) - c`. There
 are no parentheses yet.
 
@@ -80,6 +84,55 @@ Values can be declared in any order, so a value can refer to one declared later.
 As with types and values, the error for a repeat points at the second
 occurrence. In `op Meters: +, +` that is the second `+`; with two
 `op Point: +` lines it is the second line's `+`.
+
+## Order of errors
+
+Errors come declaration by declaration, in the order they are written. Within an
+`op` line: an unknown type (O1), then the wrong form (O2), then its parameters (O5)
+and its result. After every declaration come the operations declared twice (O3),
+then the loops (O8): one error for each loop, at the loop's first value in the
+file, naming the whole loop:
+
+```
+error[O8]: `a` depends on itself: a → b → a
+  at 3:5
+  found: `a`
+  write: break the loop, so that one of these does not depend on the others
+```
+
+A value's sum is not worked out yet, so `let a: Meters = 200 + 100` is accepted;
+the overflow comes when the value is computed.
+
+## Reading
+
+```
+op     = "op" name ":" opSym { "," opSym }
+       | "op" name ":" opSym "(" name "," name ")" "=" value
+opSym  = "+" | "-"
+value  = term { opSym term }
+term   = number | name "(" fields ")" | name { "." name } | "(" fields ")"
+```
+
+`op` is a keyword. `+`, `-` and `.` are punctuation, so `p.x` and `a+b` are each
+three tokens. There are no negative literals: `-1` is an error (P6). The reading
+errors are P12–P16 ([Errors](./errors#reading-errors)).
+
+## Layout
+
+`buttermilk fmt` writes one space on each side of `+` and `-`, none around `.`,
+and an `op` line as `op Meters: +, -` or `op Point: + (p, q) = …`
+([Formatting](./formatting), F5).
+
+## In Lean
+
+The rules are part of `Valid`, in
+[`lean/Buttermilk/Valid.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Valid.lean):
+`Fits` gives O4, O6, O7 and O9 for a value at any depth, `ValidOpDecl` gives O1,
+O2 and O5, `declaredOps` being free of repeats gives O3, and O8 says every value
+and defined operation is accessible (Lean's `Acc`) under `DependsOn`: following
+what it depends on always ends. The checker's `check_eq_nil_iff`, shown on
+[Types](./types#in-lean), covers these with every other rule: it accepts exactly
+the valid files.
 
 ## Not decided yet
 

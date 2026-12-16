@@ -9,6 +9,7 @@ A value declaration as the parser reads it (notebook: reference/values):
 let room: Celsius = 25
 let origin: Point = (x = 0, y = 0)
 let s: Shape = circle(radius = 5)
+let total: Meters = a + p.x - 1
 ```
 
 A value is written with no type of its own; it takes its type from the declaration.
@@ -17,6 +18,25 @@ A value is written with no type of its own; it takes its type from the declarati
 namespace Buttermilk
 
 -- #region value
+/-- An operation a type can declare (notebook: reference/operations). -/
+inductive Op where
+  /-- `+` -/
+  | plus
+  /-- `-` -/
+  | minus
+  deriving DecidableEq, Repr
+
+/-- How an operation is written. -/
+def Op.symbol : Op → String
+  | .plus => "+"
+  | .minus => "-"
+
+/-- An operation as written, and where. -/
+structure OpSym where
+  op : Op
+  position : Position
+  deriving DecidableEq, Repr
+
 /-- A value, as written. -/
 inductive Value where
   /-- A number: `25`. -/
@@ -25,6 +45,11 @@ inductive Value where
   | parts (parts : List (Name × Value)) (position : Position)
   /-- A tag, alone, `on`, or with its parts, `circle(radius = 5)`. -/
   | tag (tag : Name) (parts : List (Name × Value))
+  /-- A name, `a`, or a part of one, `p.x` or `line.start.x`. A name alone may also
+  be a tag, such as `on`, when the type has a choice of that tag. -/
+  | path (name : Name) (parts : List Name)
+  /-- A sum or difference, `a + b` or `a - b`. -/
+  | binary (op : OpSym) (left right : Value)
   deriving Repr
 
 /-- Where a value starts. -/
@@ -32,6 +57,8 @@ def Value.position : Value → Position
   | .number _ position => position
   | .parts _ position => position
   | .tag name _ => name.position
+  | .path name _ => name.position
+  | .binary _ left _ => left.position
 
 /-- A value declaration, `let name: Type = value`, as written. -/
 structure ValueDecl where
@@ -39,6 +66,27 @@ structure ValueDecl where
   type : Name
   value : Value
   deriving Repr
+
+/-- What an `op` line declares. -/
+inductive OpForm where
+  /-- The short form, `op Meters: +, -`: the primitive's own operations. -/
+  | short (ops : List OpSym)
+  /-- The defined form, `op Point: + (p, q) = (x = p.x + q.x, y = p.y + q.y)`: one
+  operation, its two parameters, and its result. -/
+  | defined (op : OpSym) (left right : Name) (body : Value)
+  deriving Repr
+
+/-- An operation declaration, `op Type: …`, as written. -/
+structure OpDecl where
+  type : Name
+  form : OpForm
+  deriving Repr
+
+/-- The operations an `op` line declares, in order. -/
+def OpDecl.symbols (d : OpDecl) : List OpSym :=
+  match d.form with
+  | .short ops => ops
+  | .defined op _ _ _ => [op]
 -- #endregion value
 
 end Buttermilk

@@ -5,11 +5,14 @@ import Buttermilk.Valid
 /-!
 # Checking a file
 
-Which declarations the language accepts (notebook: reference/types and
-reference/values): T1–T11 and V1–V5. Errors come declaration by declaration, in the
-order they are written. Within a type: what it is stored as, then its name (T3),
-then whether it can be written (T9), then a repeated name (T4). Within a value: its
-type and value, then its name (V1), then a repeated name (V2).
+Which declarations the language accepts (notebook: reference/types,
+reference/values and reference/operations): T1–T11, V1–V5 and O1–O9. Errors come
+declaration by declaration, in the order they are written. Within a type: what it is
+stored as, then its name (T3), then whether it can be written (T9), then a repeated
+name (T4). Within a value: its type and value, then its name (V1), then a repeated
+name (V2). Within an `op` line: its type (O1), then its form (O2), then its
+parameters (O5) and result. Then each operation declared twice (O3), then each
+loop (O8).
 -/
 
 namespace Buttermilk
@@ -154,7 +157,7 @@ def bodyErrors (file : File) (t : TypeDecl) : List Error :=
 
 -- #region writable
 /-- Adding names not yet known, from a list of names, leaves fewer of them unknown. -/
-theorem unknown_shrinks (names known added : List String)
+theorem unknown_shrinks {α : Type} [DecidableEq α] (names known added : List α)
     (hsub : ∀ x ∈ added, x ∈ names ∧ known.contains x = false) (hne : added ≠ []) :
     (names.filter (fun n => !(known ++ added).contains n)).length <
       (names.filter (fun n => !known.contains n)).length := by
@@ -203,9 +206,47 @@ def writable (file : File) : List String := writableFrom file []
 -- #endregion writable
 
 -- #region values
+/-- Whether the type declares this operation (O4). -/
+def declares (file : File) (type : String) (op : Op) : Bool :=
+  file.ops.any fun d => d.type.text == type && d.symbols.any (·.op == op)
+
+/-- A name and the parts it follows, as written: `p.x`. -/
+def pathText (head : Name) (parts : List Name) : String :=
+  parts.foldl (fun text part => text ++ "." ++ part.text) head.text
+
+/-- The errors in following parts from a type, to a value that must have the type
+`expected` (O7, O9). `head` and `parts` are the whole path, for the message. -/
+def followErrors (file : File) (head : Name) (whole : List Name) (expected : String) :
+    String → List Name → List Error
+  | type, [] =>
+    if type == expected then [] else [{
+      id := .O9
+      message := s!"`{pathText head whole}` is a `{type}`, not a `{expected}`"
+      position := head.position
+      found := .text (pathText head whole)
+      fix := s!"a value of type `{expected}`" }]
+  | type, part :: parts =>
+    match file.typeNamed? type with
+    | some { body := .parts ps, .. } =>
+      match ps.find? (·.name.text == part.text) with
+      | some p => followErrors file head whole expected p.type.text parts
+      | none => [{
+          id := .O7
+          message := s!"a `{type}` has no part `{part.text}`"
+          position := part.position
+          found := .text part.text
+          fix := s!"one of the parts of `{type}`: {", ".intercalate (ps.map (·.name.text))}" }]
+    | _ => [{
+        id := .O7
+        message := s!"a `{type}` has no parts, so it has no part `{part.text}`"
+        position := part.position
+        found := .text part.text
+        fix := s!"`{pathText head (whole.take (whole.length - parts.length - 1))}` alone" }]
+
 mutual
-/-- The errors in a value given the type of this name (V3, V5). -/
-def fitErrors (file : File) : Value → String → List Error
+/-- The errors in a value given the type of this name and the parameters in scope
+(V3, V5, O4, O6, O7, O9). -/
+def fitErrors (file : File) (env : List (String × String)) : Value → String → List Error
   | .number text position, name =>
     let doesNotFit : List Error := [{
       id := .V5
@@ -221,7 +262,7 @@ def fitErrors (file : File) : Value → String → List Error
     | _ => doesNotFit
   | .parts fields position, name =>
     match file.typeNamed? name with
-    | some { body := .parts parts, .. } => fieldsErrors file fields parts position
+    | some { body := .parts parts, .. } => fieldsErrors file env fields parts position
     | _ => [{
         id := .V5
         message := s!"a `{name}` is not written with parts"
@@ -232,7 +273,7 @@ def fitErrors (file : File) : Value → String → List Error
     match file.typeNamed? name with
     | some { body := .choices choices, .. } =>
       match choices.find? (·.tag.text == tag.text) with
-      | some choice => fieldsErrors file fields choice.parts tag.position
+      | some choice => fieldsErrors file env fields choice.parts tag.position
       | none => [{
           id := .V5
           message := s!"`{tag.text}` is not a choice of `{name}`"
@@ -245,14 +286,61 @@ def fitErrors (file : File) : Value → String → List Error
         position := tag.position
         found := .text tag.text
         fix := s!"a value a `{name}` can hold" }]
+  | .path head parts, name =>
+    let named : List Error :=
+      match nameType file env head.text with
+      | some type => followErrors file head parts name type parts
+      | none =>
+        match file.typeNamed? name with
+        | some { body := .choices _, .. } =>
+          if parts.isEmpty then [{
+            id := .V5
+            message := s!"`{head.text}` is not a choice of `{name}`, or a declared value"
+            position := head.position
+            found := .text head.text
+            fix := s!"one of the choices of `{name}`" }]
+          else [{
+            id := .O6
+            message := s!"`{head.text}` is not a declared value"
+            position := head.position
+            found := .text head.text
+            fix := s!"declare it, `let {head.text}: {name} = …`, or use a declared value" }]
+        | _ => [{
+            id := .O6
+            message := s!"`{head.text}` is not a declared value"
+            position := head.position
+            found := .text head.text
+            fix := s!"declare it, `let {head.text}: {name} = …`, or use a declared value" }]
+    if parts.isEmpty then
+      match choiceOf? file name head.text with
+      | some choice =>
+        match choice.parts with
+        | [] => []
+        | part :: _ => [{
+            id := .V3
+            message := s!"the part `{part.name.text}` is missing"
+            position := head.position
+            found := .text head.text
+            fix := s!"`{head.text}({part.name.text} = …)`, every part in order" }]
+      | none => named
+    else named
+  | .binary op left right, name =>
+    (if declares file name op.op then [] else [{
+      id := .O4
+      message := s!"`{name}` does not declare `{op.op.symbol}`"
+      position := op.position
+      found := .text op.op.symbol
+      fix := s!"add `op {name}: {op.op.symbol}`" }]) ++
+      fitErrors file env left name ++ fitErrors file env right name
 
 /-- The errors in parts given for the parts declared: the same names, in order, each
 value fitting its part's type (V3, V5). -/
-def fieldsErrors (file : File) : List (Name × Value) → List PartDecl → Position → List Error
+def fieldsErrors (file : File) (env : List (String × String)) :
+    List (Name × Value) → List PartDecl → Position → List Error
   | [], [], _ => []
   | (given, value) :: fields, part :: parts, position =>
     if given.text == part.name.text then
-      fitErrors file value part.type.text ++ fieldsErrors file fields parts position
+      fitErrors file env value part.type.text ++ fieldsErrors file env fields parts position
     else [{
       id := .V3
       message := s!"expected the part `{part.name.text}` here"
@@ -288,9 +376,166 @@ def valueErrors (file : File) (v : ValueDecl) : List Error :=
       position := v.type.position
       found := .text v.type.text
       fix := s!"declare it, `type {v.type.text}: u8`, or use a declared type" }]
-    else fitErrors file v.value v.type.text) ++
+    else fitErrors file [] v.value v.type.text) ++
   (lowerNameError? .V1 "a value name" v.name.text v.name.position).toList
 -- #endregion values
+
+-- #region ops
+/-- The errors in a parameter's name (O5): its form, then whether a top-level value
+already has it. -/
+def paramErrors (file : File) (param : Name) : List Error :=
+  (lowerNameError? .O5 "a parameter name" param.text param.position).toList ++
+    (if file.values.any (·.name.text == param.text) then [{
+      id := .O5
+      message := s!"`{param.text}` is already a top-level value"
+      position := param.position
+      found := .text param.text
+      fix := "a name no top-level value has" }] else [])
+
+/-- The errors in an `op` line (O1, O2, O5, and its result's): its type, then
+whether the type allows its form, then its parameters and result. -/
+def opErrors (file : File) (d : OpDecl) : List Error :=
+  match file.typeNamed? d.type.text with
+  | none => [{
+      id := .O1
+      message := s!"`{d.type.text}` is not a declared type"
+      position := d.type.position
+      found := .text d.type.text
+      fix := s!"declare it, `type {d.type.text}: u8`, or use a declared type" }]
+  | some t =>
+    match t.body, d.form with
+    | .stored _, .short _ => []
+    | .parts _, .defined _ left right body =>
+      paramErrors file left ++ paramErrors file right ++
+        (if left.text == right.text then [{
+          id := .O5
+          message := s!"`{right.text}` is already the first parameter"
+          position := right.position
+          found := .text right.text
+          fix := "a different name for each parameter" }] else []) ++
+        fitErrors file [(left.text, d.type.text), (right.text, d.type.text)] body d.type.text
+    | .stored _, .defined op .. => [{
+        id := .O2
+        message := s!"`{d.type.text}` is stored as a primitive, so it takes the short form"
+        position := d.type.position
+        found := .text d.type.text
+        fix := s!"op {d.type.text}: {op.op.symbol}" }]
+    | .parts _, .short ops => [{
+        id := .O2
+        message := s!"`{d.type.text}` has parts, so each operation is defined"
+        position := d.type.position
+        found := .text d.type.text
+        fix := s!"op {d.type.text}: {(ops.head?.map (·.op.symbol)).getD "+"} (a, b) = (…)" }]
+    | .choices _, _ => [{
+        id := .O2
+        message := s!"`{d.type.text}` has choices, and a type with choices has no operations yet"
+        position := d.type.position
+        found := .text d.type.text
+        fix := "remove this line" }]
+
+/-- Each operation as declared: its type, the operation, and where it is written. -/
+def File.opSyms (file : File) : List ((String × Op) × Position) :=
+  file.ops.flatMap fun d => d.symbols.map fun o => ((d.type.text, o.op), o.position)
+
+/-- An operation a type declares again (O3), each after its first. -/
+def opRepeats : List ((String × Op) × Position) → List ((String × Op) × Position) → List Error
+  | _, [] => []
+  | seen, ((type, op), position) :: rest =>
+    match seen.find? (·.1 == (type, op)) with
+    | some (_, first) =>
+      { id := .O3
+        message := s!"`{type}` already declares `{op.symbol}` at {first.line}:{first.column}"
+        position
+        found := .text op.symbol
+        fix := s!"remove this `{op.symbol}`" } :: opRepeats seen rest
+    | none => opRepeats (seen ++ [((type, op), position)]) rest
+-- #endregion ops
+
+-- #region cycles
+/-- Whether a node can be worked out given the nodes in `known`: everything it
+depends on is known, or depends on nothing. -/
+def canResolve (file : File) (known : List Node) (n : Node) : Bool :=
+  (n.deps file).all fun d => known.contains d || (d.deps file).isEmpty
+
+/-- The file's nodes that can be worked out: from those in `known`, add every node
+that can be worked out given them, until none is added. -/
+def resolvedFrom (file : File) (known : List Node) : List Node :=
+  let added := file.nodes.filter (fun n => !known.contains n && canResolve file known n)
+  if added = [] then known else resolvedFrom file (known ++ added)
+termination_by file.nodes.filter (fun n => !known.contains n) |>.length
+decreasing_by
+  apply unknown_shrinks _ _ _ _ (by assumption)
+  intro x hx
+  simp only [List.mem_filter, Bool.and_eq_true, Bool.not_eq_true'] at hx
+  exact ⟨hx.1, hx.2.1⟩
+
+/-- The file's nodes that do not depend on themselves (O8). -/
+def resolved (file : File) : List Node := resolvedFrom file []
+
+/-- How a node is written in a message: a value's name, or `+` of `Point`. -/
+def Node.show : Node → String
+  | .value name => name
+  | .op type o => s!"`{o.symbol}` of {type}"
+
+/-- Where a node is declared. -/
+def Node.position (file : File) : Node → Position
+  | .value name => ((file.values.find? (·.name.text == name)).map (·.name.position)).getD ⟨1, 1⟩
+  | .op type wanted =>
+    ((file.ops.findSome? fun d =>
+      match d.form with
+      | .defined o .. => if d.type.text == type && o.op == wanted then some o.position else none
+      | .short _ => none)).getD ⟨1, 1⟩
+
+/-- From a node that cannot be worked out, follow what it depends on that cannot be
+worked out either, until a node comes back: the loop, starting where it first
+appears in the file. -/
+def findLoop (file : File) (unresolved : List Node) (start : Node) : List Node :=
+  let next := fun (n : Node) =>
+    (n.deps file).find? fun d => unresolved.contains d && !(d.deps file).isEmpty
+  let rec walk : Nat → Node → List Node → List Node
+    | 0, _, path => path
+    | fuel + 1, n, path =>
+      match path.idxOf? n with
+      | some i => path.drop i
+      | none =>
+        match next n with
+        | some d => walk fuel d (path ++ [n])
+        | none => path ++ [n]
+  let loop := walk (file.nodes.length + 1) start []
+  let firstIndex := fun (n : Node) => (file.nodes.idxOf? n).getD file.nodes.length
+  match loop.zipIdx.foldl (fun best (n, i) =>
+      match best with
+      | some (m, _) => if firstIndex n < firstIndex m then some (n, i) else best
+      | none => some (n, i)) none with
+  | some (_, i) => loop.drop i ++ loop.take i
+  | none => [start]
+
+/-- The O8 error for a loop. -/
+def loopError (file : File) (loop : List Node) : Error :=
+  let first := loop.head?.getD (.value "")
+  let names := loop.map (·.show) ++ [first.show]
+  { id := .O8
+    message := s!"`{first.show}` depends on itself: {" → ".intercalate names}"
+    position := first.position file
+    found := .text (match first with | .value name => name | .op _ o => o.symbol)
+    fix := "break the loop, so that one of these does not depend on the others" }
+
+/-- Loops not already seen. -/
+def newLoops : List (List Node) → List (List Node) → List (List Node)
+  | _, [] => []
+  | seen, loop :: loops =>
+    if seen.contains loop then newLoops seen loops else loop :: newLoops (loop :: seen) loops
+
+/-- The O8 errors: one for each loop among the nodes that cannot be worked out. -/
+def loopErrors (file : File) : List Error :=
+  let done := resolved file
+  let unresolved := file.nodes.filter (fun n => !done.contains n)
+  match unresolved with
+  | [] => []
+  | n :: rest =>
+    let first := findLoop file unresolved n
+    (first :: newLoops [first] (rest.map (findLoop file unresolved))).map (loopError file)
+-- #endregion cycles
 
 -- #region check
 /-- A type declaration's own errors: what it is stored as, then its name (T3), then,
@@ -315,11 +560,15 @@ def checkDecls (file : File) (writableNames : List String) :
   | types, values, .value v :: decls =>
     valueErrors file v ++ repeatError .V2 "declaration" values v.name ++
       checkDecls file writableNames types (addSeen values v.name) decls
+  | types, values, .op d :: decls =>
+    opErrors file d ++ checkDecls file writableNames types values decls
 
-/-- The errors in a file, declaration by declaration, in the order they are written.
-None means it is accepted. -/
+/-- The errors in a file: declaration by declaration, in the order they are written,
+then each operation a type declares twice (O3), then each loop (O8). None means it
+is accepted. -/
 def check (file : File) : List Error :=
-  checkDecls file (writable file) [] [] file.decls
+  checkDecls file (writable file) [] [] file.decls ++ opRepeats [] file.opSyms ++
+    loopErrors file
 -- #endregion check
 
 -- #region check-correct
@@ -587,10 +836,39 @@ theorem mem_writable_iff (file : File) (name : String) :
         List.contains_iff_mem] at hc
       exact hc c hc' (fun part hp => by simpa using ih part hp)
 
--- The checker finds no error in a value exactly when it fits its type (V3, V5).
+/-- Following parts gives no error exactly when it reaches the type expected. -/
+theorem followErrors_eq_nil_iff (file : File) (head : Name) (whole : List Name)
+    (expected : String) : ∀ (type : String) (parts : List Name),
+    followErrors file head whole expected type parts = [] ↔
+      followParts file type parts = some expected
+  | type, [] => by
+    simp only [followErrors, followParts, Option.some.injEq]
+    by_cases h : type = expected <;> simp [h]
+  | type, part :: parts => by
+    simp only [followErrors, followParts]
+    cases ht : file.typeNamed? type with
+    | none => simp
+    | some t =>
+      obtain ⟨tn, body⟩ := t
+      cases body with
+      | parts ps =>
+        simp only
+        cases hp : ps.find? (·.name.text == part.text) with
+        | none => simp
+        | some p => exact followErrors_eq_nil_iff file head whole expected p.type.text parts
+      | stored _ => simp
+      | choices _ => simp
+
+/-- `declares` is the specification's `Declares`. -/
+theorem declares_iff (file : File) (type : String) (op : Op) :
+    declares file type op = true ↔ Declares file type op := by
+  simp [declares, Declares]
+
+-- The checker finds no error in a value exactly when it fits its type (V3, V5, O4,
+-- O6, O7, O9).
 mutual
-theorem fitErrors_eq_nil_iff (file : File) : ∀ (v : Value) (name : String),
-    fitErrors file v name = [] ↔ Fits file v name
+theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀ (v : Value)
+    (name : String), fitErrors file env v name = [] ↔ Fits file env v name
   | .number text position, name => by
     unfold fitErrors
     cases hn : file.typeNamed? name with
@@ -636,7 +914,7 @@ theorem fitErrors_eq_nil_iff (file : File) : ∀ (v : Value) (name : String),
       cases body with
       | parts ps =>
         simp only
-        rw [fieldsErrors_eq_nil_iff file fields ps position]
+        rw [fieldsErrors_eq_nil_iff file env fields ps position]
         constructor
         · intro h; exact .parts hn rfl h
         · intro hf
@@ -667,7 +945,7 @@ theorem fitErrors_eq_nil_iff (file : File) : ∀ (v : Value) (name : String),
           | tag hn' hb hc' _ => rw [hn] at hn'; cases hn'; cases hb; simp_all
         | some choice =>
           simp only
-          rw [fieldsErrors_eq_nil_iff file fields choice.parts tag.position]
+          rw [fieldsErrors_eq_nil_iff file env fields choice.parts tag.position]
           constructor
           · intro h; exact .tag hn rfl hc h
           · intro hf
@@ -680,16 +958,94 @@ theorem fitErrors_eq_nil_iff (file : File) : ∀ (v : Value) (name : String),
       | parts ps =>
         simp only [reduceCtorEq, false_iff]
         intro hf; cases hf; simp_all
+  | .path head parts, name => by
+    have named : ∀ (h : parts = [] → choiceOf? file name head.text = none),
+        (match nameType file env head.text with
+          | some type => followErrors file head parts name type parts
+          | none =>
+            match file.typeNamed? name with
+            | some { body := .choices _, .. } =>
+              if parts.isEmpty then [{
+                id := .V5
+                message := s!"`{head.text}` is not a choice of `{name}`, or a declared value"
+                position := head.position
+                found := .text head.text
+                fix := s!"one of the choices of `{name}`" }]
+              else [{
+                id := .O6
+                message := s!"`{head.text}` is not a declared value"
+                position := head.position
+                found := .text head.text
+                fix := s!"declare it, `let {head.text}: {name} = …`, or use a declared value" }]
+            | _ => [{
+                id := .O6
+                message := s!"`{head.text}` is not a declared value"
+                position := head.position
+                found := .text head.text
+                fix := s!"declare it, `let {head.text}: {name} = …`, or use a declared value" }]
+          : List Error) = [] ↔ Fits file env (.path head parts) name := by
+      intro hnot
+      cases ht : nameType file env head.text with
+      | some type =>
+        simp only
+        rw [followErrors_eq_nil_iff]
+        constructor
+        · intro hf; exact .path hnot ht hf
+        · intro hf
+          cases hf with
+          | tagAlone hc _ => rw [hnot rfl] at hc; cases hc
+          | path _ ht' hf' => rw [ht] at ht'; cases ht'; exact hf'
+      | none =>
+        simp only
+        constructor
+        · intro h; split at h <;> (try split at h) <;> simp at h
+        · intro hf
+          cases hf with
+          | tagAlone hc _ => rw [hnot rfl] at hc; cases hc
+          | path _ ht' _ => rw [ht] at ht'; cases ht'
+    unfold fitErrors
+    cases parts with
+    | nil =>
+      simp only [List.isEmpty_nil, ↓reduceIte]
+      cases hc : choiceOf? file name head.text with
+      | some choice =>
+        simp only
+        cases hp : choice.parts with
+        | nil => simp only [true_iff]; exact .tagAlone hc hp
+        | cons part _ =>
+          simp only [reduceCtorEq, false_iff]
+          intro hf
+          cases hf with
+          | tagAlone hc' hp' => rw [hc] at hc'; cases hc'; rw [hp] at hp'; cases hp'
+          | path hnot _ _ => rw [hnot rfl] at hc; cases hc
+      | none => exact named (fun _ => hc)
+    | cons p ps =>
+      simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
+      exact named (fun h => by cases h)
+  | .binary op left right, name => by
+    unfold fitErrors
+    rw [List.append_eq_nil_iff, List.append_eq_nil_iff, fitErrors_eq_nil_iff file env left,
+      fitErrors_eq_nil_iff file env right]
+    constructor
+    · rintro ⟨⟨hd, hl⟩, hr⟩
+      have : declares file name op.op = true := by
+        cases h : declares file name op.op
+        · simp [h] at hd
+        · rfl
+      exact .binary ((declares_iff _ _ _).mp this) hl hr
+    · intro hf
+      cases hf with
+      | binary hd hl hr => simp [(declares_iff _ _ _).mpr hd, hl, hr]
 
-theorem fieldsErrors_eq_nil_iff (file : File) : ∀ (fields : List (Name × Value))
-    (parts : List PartDecl) (position : Position),
-    fieldsErrors file fields parts position = [] ↔ FitsParts file fields parts
+theorem fieldsErrors_eq_nil_iff (file : File) (env : List (String × String)) :
+    ∀ (fields : List (Name × Value)) (parts : List PartDecl) (position : Position),
+    fieldsErrors file env fields parts position = [] ↔ FitsParts file env fields parts
   | [], [], _ => by simp [fieldsErrors]; exact .nil
   | (given, value) :: fields, part :: parts, position => by
     unfold fieldsErrors
     by_cases hname : (given.text == part.name.text) = true
     · simp only [hname, ↓reduceIte, List.append_eq_nil_iff,
-        fitErrors_eq_nil_iff file value, fieldsErrors_eq_nil_iff file fields parts position]
+        fitErrors_eq_nil_iff file env value, fieldsErrors_eq_nil_iff file env fields parts position]
       constructor
       · rintro ⟨h1, h2⟩; exact .cons (by simpa using hname) h1 h2
       · intro hf; cases hf with | cons _ h1 h2 => exact ⟨h1, h2⟩
@@ -698,7 +1054,6 @@ theorem fieldsErrors_eq_nil_iff (file : File) : ∀ (fields : List (Name × Valu
   | [], _ :: _, _ => by simp [fieldsErrors]; intro hf; cases hf
   | _ :: _, [], _ => by simp [fieldsErrors]; intro hf; cases hf
 end
-
 
 /-- The checker finds no error in a value declaration exactly when it is valid. -/
 theorem valueErrors_eq_nil_iff (file : File) (v : ValueDecl) :
@@ -717,6 +1072,197 @@ theorem valueErrors_eq_nil_iff (file : File) (v : ValueDecl) :
     · have hs : ¬ (file.typeNamed? v.type.text).isSome := fun h => hd ((isDeclared_iff _ _).mpr h)
       simp [hd, hs]
 
+/-- The checker finds no error in a parameter's name exactly when it is valid and
+no top-level value has it. -/
+theorem paramErrors_eq_nil_iff (file : File) (param : Name) :
+    paramErrors file param = [] ↔
+      ValidLowerName param.text ∧ ∀ v ∈ file.values, v.name.text ≠ param.text := by
+  unfold paramErrors
+  rw [List.append_eq_nil_iff, Option.toList_eq_nil_iff, lowerNameError?_eq_none_iff]
+  by_cases h : file.values.any (·.name.text == param.text) = true
+  · obtain ⟨v, hv, heq⟩ := List.any_eq_true.mp h
+    simp only [h, ↓reduceIte, reduceCtorEq, and_false, false_iff, not_and]
+    intro _ hall
+    exact hall v hv (by simpa using heq)
+  · simp only [h, Bool.false_eq_true, ↓reduceIte, and_true]
+    simp only [List.any_eq_true, beq_iff_eq, not_exists, not_and] at h
+    exact ⟨fun hn => ⟨hn, h⟩, fun ⟨hn, _⟩ => hn⟩
+
+/-- The checker finds no error in an `op` line exactly when it is valid. -/
+theorem opErrors_eq_nil_iff (file : File) (d : OpDecl) :
+    opErrors file d = [] ↔ ValidOpDecl file d := by
+  unfold opErrors ValidOpDecl
+  cases ht : file.typeNamed? d.type.text with
+  | none => simp
+  | some t =>
+    obtain ⟨tn, body⟩ := t
+    obtain ⟨dtype, form⟩ := d
+    cases body <;> cases form <;>
+      simp [FormFits, List.append_eq_nil_iff, paramErrors_eq_nil_iff, fitErrors_eq_nil_iff,
+        ValidParams]
+    constructor
+    · rintro ⟨⟨hl, hlv⟩, ⟨hr, hrv⟩, hne, hf⟩
+      exact ⟨⟨hl, hr, hne, fun v hv => ⟨hlv v hv, hrv v hv⟩⟩, hf⟩
+    · rintro ⟨⟨hl, hr, hne, hv⟩, hf⟩
+      exact ⟨⟨hl, fun v h => (hv v h).1⟩, ⟨hr, fun v h => (hv v h).2⟩, hne, hf⟩
+
+/-- No operation is declared twice exactly when the operations, after those already
+seen, are all different and none was seen. -/
+theorem opRepeats_eq_nil_iff : ∀ (seen rest : List ((String × Op) × Position)),
+    opRepeats seen rest = [] ↔
+      (rest.map (·.1)).Nodup ∧ ∀ x ∈ rest, ∀ y ∈ seen, y.1 ≠ x.1
+  | seen, [] => by simp [opRepeats]
+  | seen, ((type, op), position) :: rest => by
+    unfold opRepeats
+    cases h : seen.find? (·.1 == (type, op)) with
+    | some y =>
+      simp only [reduceCtorEq, false_iff, not_and]
+      intro _ hall
+      exact hall ((type, op), position) (by simp) y (List.mem_of_find?_eq_some h)
+        (by simpa using List.find?_some h)
+    | none =>
+      simp only
+      rw [opRepeats_eq_nil_iff]
+      have hnone := List.find?_eq_none.mp h
+      simp only [List.map_cons, List.nodup_cons, List.mem_map, List.forall_mem_cons,
+        List.mem_append, List.mem_singleton]
+      constructor
+      · rintro ⟨hnd, hall⟩
+        refine ⟨⟨?_, hnd⟩, fun y hy => by simpa using hnone y hy, fun x hx y hy => hall x hx y (Or.inl hy)⟩
+        rintro ⟨x, hx, heq⟩
+        exact hall x hx _ (Or.inr rfl) heq.symm
+      · rintro ⟨⟨hnot, hnd⟩, _, hall⟩
+        refine ⟨hnd, fun x hx y hy => ?_⟩
+        rcases hy with hy | rfl
+        · exact hall x hx y hy
+        · intro heq; exact hnot ⟨x, hx, heq.symm⟩
+
+/-- What `canResolve` finds can be worked out depends on itself nowhere, when all it
+is given does not. -/
+theorem canResolve_sound (file : File) (known : List Node)
+    (hknown : ∀ m ∈ known, Acc (DependsOn file) m) (n : Node)
+    (h : canResolve file known n = true) : Acc (DependsOn file) n := by
+  refine Acc.intro n fun a ha => ?_
+  unfold canResolve at h
+  have := List.all_eq_true.mp h a ha
+  simp only [Bool.or_eq_true, List.contains_iff_mem, List.isEmpty_iff] at this
+  rcases this with hk | hnil
+  · exact hknown a hk
+  · exact Acc.intro a fun b hb => by
+      unfold DependsOn at hb; rw [hnil] at hb; cases hb
+
+/-- Everything `resolvedFrom` finds depends on itself nowhere, when all it starts
+from does not. -/
+theorem resolvedFrom_sound (file : File) : ∀ (known : List Node),
+    (∀ m ∈ known, Acc (DependsOn file) m) →
+      ∀ n ∈ resolvedFrom file known, Acc (DependsOn file) n := by
+  intro known
+  induction known using resolvedFrom.induct file with
+  | case1 known added hadded =>
+    intro hknown
+    rw [resolvedFrom]; refine (ite_eq_left hadded).symm ▸ ?_
+    exact hknown
+  | case2 known added hne ih =>
+    intro hknown
+    rw [resolvedFrom]; refine (ite_eq_right hne).symm ▸ ?_
+    apply ih
+    intro m hm
+    rcases List.mem_append.mp hm with hm | hm
+    · exact hknown m hm
+    · simp only [added, List.mem_filter, Bool.and_eq_true] at hm
+      exact canResolve_sound file known hknown m hm.2.2
+
+/-- What `resolvedFrom` gives contains what it starts from, and every node of the file
+it leaves out cannot be worked out given it. -/
+theorem resolvedFrom_closed (file : File) : ∀ (known : List Node),
+    (∀ m ∈ known, m ∈ resolvedFrom file known) ∧
+      ∀ n ∈ file.nodes, n ∉ resolvedFrom file known →
+        canResolve file (resolvedFrom file known) n = false := by
+  intro known
+  induction known using resolvedFrom.induct file with
+  | case1 known added hadded =>
+    rw [resolvedFrom]; refine (ite_eq_left hadded).symm ▸ ?_
+    refine ⟨fun m hm => hm, fun n hn hout => ?_⟩
+    cases hc : canResolve file known n
+    · rfl
+    · have : n ∈ added := by
+        simp only [added, List.mem_filter, Bool.and_eq_true, Bool.not_eq_true']
+        exact ⟨hn, by simpa using hout, hc⟩
+      rw [hadded] at this
+      simp at this
+  | case2 known added hne ih =>
+    rw [resolvedFrom]; refine (ite_eq_right hne).symm ▸ ?_
+    exact ⟨fun m hm => ih.1 m (List.mem_append_left _ hm), ih.2⟩
+
+/-- A node that depends on something is declared in the file. -/
+theorem mem_nodes_of_deps (file : File) (n : Node) (h : n.deps file ≠ []) : n ∈ file.nodes := by
+  unfold File.nodes
+  rw [List.mem_append]
+  cases n with
+  | value name =>
+    simp only [Node.deps] at h
+    cases hv : file.values.find? (·.name.text == name) with
+    | none => rw [hv] at h; exact absurd rfl h
+    | some v =>
+      left
+      have hname : v.name.text = name := by simpa using List.find?_some hv
+      exact List.mem_map.mpr ⟨v, List.mem_of_find?_eq_some hv, by rw [hname]⟩
+  | op type wanted =>
+    simp only [Node.deps] at h
+    split at h
+    · rename_i x hx
+      right
+      obtain ⟨d, hd, hfd⟩ := List.exists_of_findSome?_eq_some hx
+      rw [List.mem_filterMap]
+      refine ⟨d, hd, ?_⟩
+      split at hfd
+      · rename_i o _ _ _ hform
+        split at hfd
+        · rename_i hc
+          simp only [Bool.and_eq_true, beq_iff_eq] at hc
+          rw [hc.1, hc.2]
+        · cases hfd
+      · cases hfd
+    · exact absurd rfl h
+
+/-- A node of the file is found to be worked out exactly when it does not depend on
+itself (O8). -/
+theorem mem_resolved_iff (file : File) (n : Node) (hn : n ∈ file.nodes) :
+    n ∈ resolved file ↔ Acc (DependsOn file) n := by
+  unfold resolved
+  constructor
+  · exact resolvedFrom_sound file [] (by simp) n
+  · intro h
+    induction h with
+    | intro n _ ih =>
+      refine Classical.byContradiction fun hout => ?_
+      have hc := (resolvedFrom_closed file []).2 n hn hout
+      simp only [canResolve, List.all_eq_false, Bool.or_eq_true, List.contains_iff_mem,
+        List.isEmpty_iff, not_or] at hc
+      obtain ⟨d, hd, hnot, hne⟩ := hc
+      exact hnot (ih d hd (mem_nodes_of_deps file d hne))
+
+/-- The checker finds no loop exactly when every node of the file is worked out. -/
+theorem loopErrors_eq_nil_iff (file : File) :
+    loopErrors file = [] ↔ ∀ n ∈ file.nodes, n ∈ resolved file := by
+  unfold loopErrors
+  dsimp only
+  split
+  · rename_i h
+    simp only [true_iff]
+    intro n hn
+    have := List.filter_eq_nil_iff.mp h n hn
+    simpa using this
+  · rename_i n rest h
+    simp only [List.map_cons, reduceCtorEq, false_iff]
+    have hm : n ∈ file.nodes.filter (fun n => !(resolved file).contains n) := by
+      rw [h]; simp
+    simp only [List.mem_filter, Bool.not_eq_true'] at hm
+    intro hall
+    have := List.contains_iff_mem.mpr (hall n hm.1)
+    rw [hm.2] at this
+    cases this
+
 /-- The checker finds no error in a type declaration exactly when it is valid and its
 type can be written. -/
 theorem typeErrors_eq_nil_iff (file : File) (w : List String) (t : TypeDecl) :
@@ -729,14 +1275,16 @@ theorem typeErrors_eq_nil_iff (file : File) (w : List String) (t : TypeDecl) :
   | cons e es => simp
 
 /-- Over declarations, the checker finds no error exactly when it finds none among
-the types, and none among the values, each walked on its own. -/
+the types, none among the values, each walked on its own, and none in an `op`
+line. -/
 theorem checkDecls_eq_nil_iff (file : File) (w : List String) :
     ∀ (types values : List (String × Position)) (decls : List Decl),
       checkDecls file w types values decls = [] ↔
         walk (·.name) (typeErrors file w) .T4 "declaration" types
-            (decls.filterMap fun | .type t => some t | .value _ => none) = [] ∧
+            (decls.filterMap fun | .type t => some t | _ => none) = [] ∧
           walk (·.name) (valueErrors file) .V2 "declaration" values
-            (decls.filterMap fun | .value v => some v | .type _ => none) = []
+            (decls.filterMap fun | .value v => some v | _ => none) = [] ∧
+          ∀ d ∈ decls.filterMap (fun | .op d => some d | _ => none), opErrors file d = []
   | _, _, [] => by simp [checkDecls, walk]
   | types, values, .type t :: decls => by
     simp only [checkDecls, List.filterMap_cons, walk, List.append_eq_nil_iff,
@@ -744,20 +1292,35 @@ theorem checkDecls_eq_nil_iff (file : File) (w : List String) :
   | types, values, .value v :: decls => by
     simp only [checkDecls, List.filterMap_cons, walk, List.append_eq_nil_iff,
       checkDecls_eq_nil_iff file w types _ decls, and_assoc, and_left_comm]
+  | types, values, .op d :: decls => by
+    simp only [checkDecls, List.filterMap_cons, List.append_eq_nil_iff,
+      checkDecls_eq_nil_iff file w types values decls, List.forall_mem_cons]
+    constructor
+    · rintro ⟨h1, h2, h3, h4⟩; exact ⟨h2, h3, h1, h4⟩
+    · rintro ⟨h2, h3, h1, h4⟩; exact ⟨h1, h2, h3, h4⟩
+
+/-- Each operation as declared, without where it is written, is what the file
+declares. -/
+theorem opSyms_map (file : File) : file.opSyms.map (·.1) = file.declaredOps := by
+  simp [File.opSyms, File.declaredOps, List.map_flatMap, Function.comp_def]
 
 -- #region check-eq-nil-iff
 /-- The checker accepts a file exactly when it is valid: it reports no error for a
 valid file, and at least one for every file that is not. -/
 theorem check_eq_nil_iff (file : File) : check file = [] ↔ Valid file := by
   unfold check Valid
-  rw [checkDecls_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff]
-  simp only [File.types, File.values, typeErrors_eq_nil_iff, valueErrors_eq_nil_iff,
-    mem_writable_iff, List.not_mem_nil, false_implies, implies_true, and_true]
-  constructor
-  · rintro ⟨⟨hts, hnt⟩, hvs, hnv⟩
-    exact ⟨fun t ht => (hts t ht).1, fun t ht => (hts t ht).2, hnt, hvs, hnv⟩
-  · rintro ⟨hts, hw, hnt, hvs, hnv⟩
-    exact ⟨⟨fun t ht => ⟨hts t ht, hw t ht⟩, hnt⟩, hvs, hnv⟩
+  rw [List.append_eq_nil_iff, List.append_eq_nil_iff, checkDecls_eq_nil_iff, walk_eq_nil_iff,
+    walk_eq_nil_iff, opRepeats_eq_nil_iff, opSyms_map, loopErrors_eq_nil_iff]
+  simp only [File.types, File.values, File.ops, typeErrors_eq_nil_iff, valueErrors_eq_nil_iff,
+    opErrors_eq_nil_iff, mem_writable_iff, List.not_mem_nil, false_implies, implies_true,
+    and_true]
+  have hnodes : (∀ n ∈ file.nodes, n ∈ resolved file) ↔
+      ∀ n ∈ file.nodes, Acc (DependsOn file) n :=
+    ⟨fun h n hn => (mem_resolved_iff file n hn).mp (h n hn),
+      fun h n hn => (mem_resolved_iff file n hn).mpr (h n hn)⟩
+  rw [hnodes]
+  simp only [imp_and, forall_and, and_assoc]
+  exact Iff.rfl
 -- #endregion check-eq-nil-iff
 -- #endregion check-correct
 

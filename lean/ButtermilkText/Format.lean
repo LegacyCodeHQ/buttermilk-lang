@@ -13,7 +13,7 @@ place of the whitespace that was written:
 | F2   | No space before `:`, and one space after it                             |
 | F3   | One declaration per line                                                |
 | F4   | The file ends with a single newline; a file with no declarations is empty |
-| F5   | No space before `,` or `)` or after `(`; none between a tag and its `(`; one space elsewhere |
+| F5   | No space before `,` or `)` or after `(`; none between a tag and its `(`; none around `.`; one space elsewhere |
 | F6   | A declaration is never broken across lines                              |
 | F7   | No blank lines                                                          |
 
@@ -29,7 +29,7 @@ open Buttermilk
 def gap (prev next : Tok) : String :=
   if next.1 == .word && isKeyword next.2 then "\n"
   else if next.1 == .colon || next.1 == .comma || next.1 == .closeParen then ""
-  else if prev.1 == .openParen then ""
+  else if prev.1 == .openParen || prev.1 == .dot || next.1 == .dot then ""
   else if next.1 == .openParen && prev.1 == .word then ""
   else " "
 

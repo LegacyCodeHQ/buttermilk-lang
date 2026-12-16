@@ -34,6 +34,16 @@ inductive ErrorId where
   | P10
   /-- A keyword used as a name. -/
   | P11
+  /-- Expected an operation, `+` or `-`. -/
+  | P12
+  /-- Expected a parameter's name. -/
+  | P13
+  /-- Expected `,` or `)` in an operation's parameters. -/
+  | P14
+  /-- Expected `=` after an operation's parameters. -/
+  | P15
+  /-- Expected a part's name after `.`. -/
+  | P16
   /-- The representation must be a primitive. -/
   | T1
   /-- A type name starts with an uppercase ASCII letter, then has only ASCII letters
@@ -67,6 +77,25 @@ inductive ErrorId where
   | V4
   /-- A value must fit its type. -/
   | V5
+  /-- An `op` line names a declared type. -/
+  | O1
+  /-- The short form is for a type stored as a primitive, the defined form for a type
+  with parts; a type with choices has no operations yet. -/
+  | O2
+  /-- A type declares each operation at most once. -/
+  | O3
+  /-- `+` or `-` is used only on a type that declares it. -/
+  | O4
+  /-- Parameter names start lowercase, differ, and are no top-level value's name. -/
+  | O5
+  /-- A name in a value is a declared value, or a parameter in an `op` body. -/
+  | O6
+  /-- A part access names a part of the value's type. -/
+  | O7
+  /-- A value or operation does not depend on itself. -/
+  | O8
+  /-- A name or part has the type its context expects. -/
+  | O9
   deriving DecidableEq, Repr
 
 /-- How an ID is written, such as `P3`. -/
@@ -82,6 +111,11 @@ def ErrorId.code : ErrorId → String
   | .P9 => "P9"
   | .P10 => "P10"
   | .P11 => "P11"
+  | .P12 => "P12"
+  | .P13 => "P13"
+  | .P14 => "P14"
+  | .P15 => "P15"
+  | .P16 => "P16"
   | .T1 => "T1"
   | .T3 => "T3"
   | .T4 => "T4"
@@ -98,6 +132,15 @@ def ErrorId.code : ErrorId → String
   | .V3 => "V3"
   | .V4 => "V4"
   | .V5 => "V5"
+  | .O1 => "O1"
+  | .O2 => "O2"
+  | .O3 => "O3"
+  | .O4 => "O4"
+  | .O5 => "O5"
+  | .O6 => "O6"
+  | .O7 => "O7"
+  | .O8 => "O8"
+  | .O9 => "O9"
 -- #endregion error-id
 
 -- #region found

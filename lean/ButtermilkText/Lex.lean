@@ -29,6 +29,12 @@ inductive LexKind where
   | bar
   /-- `=` -/
   | equals
+  /-- `+` -/
+  | plus
+  /-- `-` -/
+  | minus
+  /-- `.` -/
+  | dot
   /-- A run of spaces, tabs and line breaks. -/
   | whitespace
   deriving DecidableEq, Repr
@@ -48,6 +54,9 @@ def LexKind.of (c : Char) : LexKind :=
   else if c == ')' then .closeParen
   else if c == '|' then .bar
   else if c == '=' then .equals
+  else if c == '+' then .plus
+  else if c == '-' then .minus
+  else if c == '.' then .dot
   else if c.isWhitespace then .whitespace
   else .word
 

@@ -18,12 +18,20 @@ namespace ButtermilkText
 
 /-! ## Positions -/
 
+theorem Value.mapNames_comp (g h : Position → Position) :
+    ∀ ns : List Name, Value.mapNames h (Value.mapNames g ns) = Value.mapNames (h ∘ g) ns
+  | [] => by simp [Value.mapNames]
+  | _ :: ns => by simp [Value.mapNames, Value.mapNames_comp g h ns]
+
 mutual
 theorem Value.mapPositions_comp (g h : Position → Position) :
     ∀ v : Value, (v.mapPositions g).mapPositions h = v.mapPositions (h ∘ g)
   | .number _ _ => by simp [Value.mapPositions]
   | .parts fields _ => by simp [Value.mapPositions, Value.mapFields_comp g h fields]
   | .tag _ fields => by simp [Value.mapPositions, Value.mapFields_comp g h fields]
+  | .path _ names => by simp [Value.mapPositions, Value.mapNames_comp g h names]
+  | .binary _ left right => by
+    simp [Value.mapPositions, Value.mapPositions_comp g h left, Value.mapPositions_comp g h right]
 
 theorem Value.mapFields_comp (g h : Position → Position) :
     ∀ fs : List (Name × Value), Value.mapFields h (Value.mapFields g fs) = Value.mapFields (h ∘ g) fs
@@ -34,9 +42,11 @@ end
 
 theorem Decl.mapPositions_comp (g h : Position → Position) (d : Decl) :
     (d.mapPositions g).mapPositions h = d.mapPositions (h ∘ g) := by
-  rcases d with ⟨name, body⟩ | ⟨name, type, value⟩
+  rcases d with ⟨name, body⟩ | ⟨name, type, value⟩ | ⟨type, form⟩
   · cases body <;> simp [Decl.mapPositions, Name.mapPosition, Function.comp_def]
   · simp [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp]
+  · cases form <;> simp [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp,
+      Function.comp_def]
 
 /-- Erasing positions forgets every earlier change of positions. -/
 theorem File.erase_mapPositions (file : File) (g : Position → Position) :

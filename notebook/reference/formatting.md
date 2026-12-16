@@ -22,7 +22,7 @@ let s: Shape = circle(radius = 5)
 | F2   | No space before `:`, and one space after it            |
 | F3   | One declaration per line                               |
 | F4   | The file ends with a single newline; a file with no declarations is empty |
-| F5   | Inside a declaration: no space before `:` or `,` and one after; one space on each side of `\|` and `=`; no space just inside parentheses, and none between a tag and its `(` |
+| F5   | Inside a declaration: no space before `:` or `,` and one after; one space on each side of `\|`, `=`, `+` and `-`; no space just inside parentheses, none between a tag and its `(`, and none around `.` |
 | F6   | A declaration is never broken across lines, however long it is |
 | F7   | No blank lines: declarations follow one another, line after line |
 

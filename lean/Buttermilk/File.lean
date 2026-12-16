@@ -14,6 +14,7 @@ namespace Buttermilk
 inductive Decl where
   | type (decl : TypeDecl)
   | value (decl : ValueDecl)
+  | op (decl : OpDecl)
   deriving Repr
 
 /-- A Buttermilk file: its declarations, in order. -/
@@ -23,11 +24,15 @@ structure File where
 
 /-- The file's type declarations, in order. -/
 def File.types (file : File) : List TypeDecl :=
-  file.decls.filterMap fun | .type t => some t | .value _ => none
+  file.decls.filterMap fun | .type t => some t | _ => none
 
 /-- The file's value declarations, in order. -/
 def File.values (file : File) : List ValueDecl :=
-  file.decls.filterMap fun | .value v => some v | .type _ => none
+  file.decls.filterMap fun | .value v => some v | _ => none
+
+/-- The file's operation declarations, in order. -/
+def File.ops (file : File) : List OpDecl :=
+  file.decls.filterMap fun | .op d => some d | _ => none
 
 /-- The first type declared with this name, if any. -/
 def File.typeNamed? (file : File) (name : String) : Option TypeDecl :=
@@ -35,12 +40,20 @@ def File.typeNamed? (file : File) (name : String) : Option TypeDecl :=
 -- #endregion file
 
 -- #region erase
+/-- Names with each position replaced. -/
+def Value.mapNames (f : Position → Position) : List Name → List Name
+  | [] => []
+  | name :: names => ⟨name.text, f name.position⟩ :: Value.mapNames f names
+
 mutual
 /-- A value with each position replaced. -/
 def Value.mapPositions (f : Position → Position) : Value → Value
   | .number text position => .number text (f position)
   | .parts fields position => .parts (Value.mapFields f fields) (f position)
   | .tag name fields => .tag ⟨name.text, f name.position⟩ (Value.mapFields f fields)
+  | .path name names => .path ⟨name.text, f name.position⟩ (Value.mapNames f names)
+  | .binary sym left right =>
+    .binary ⟨sym.op, f sym.position⟩ (Value.mapPositions f left) (Value.mapPositions f right)
 
 /-- Parts given with each position replaced. -/
 def Value.mapFields (f : Position → Position) : List (Name × Value) → List (Name × Value)
@@ -63,6 +76,13 @@ def Decl.mapPositions (f : Position → Position) : Decl → Decl
               | .choices cs => .choices (cs.map fun c => { tag := c.tag.mapPosition f, parts := c.parts.map part }) }
   | .value v => .value { name := v.name.mapPosition f, type := v.type.mapPosition f,
                          value := v.value.mapPositions f }
+  | .op d =>
+    let sym := fun (o : OpSym) => ({ op := o.op, position := f o.position } : OpSym)
+    .op { type := d.type.mapPosition f,
+          form := match d.form with
+            | .short ops => .short (ops.map sym)
+            | .defined o left right body =>
+              .defined (sym o) (left.mapPosition f) (right.mapPosition f) (body.mapPositions f) }
 
 /-- A file with each position replaced. -/
 def File.mapPositions (f : Position → Position) (file : File) : File :=

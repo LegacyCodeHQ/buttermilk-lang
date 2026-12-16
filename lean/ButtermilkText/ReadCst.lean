@@ -48,6 +48,8 @@ def valueShape : Value → Shape
   | .number _ _ => .token
   | .parts fields _ => fieldsShape fields
   | .tag _ fields => .node .tagValue (.token :: if fields.isEmpty then [] else [fieldsShape fields])
+  | .path _ parts => if parts.isEmpty then .token else .node .path (.token :: parts.flatMap fun _ => [.token, .token])
+  | .binary _ left right => .node .binary [valueShape left, .token, valueShape right]
 
 /-- `(x = 0, y = 0)`. -/
 def fieldsShape (fields : List (Name × Value)) : Shape :=
@@ -63,6 +65,12 @@ end
 def declShape : Decl → Shape
   | .type t => .node .typeDecl ([.token, .token, .token] ++ bodyShape t.body)
   | .value v => .node .valueDecl [.token, .token, .token, .token, .token, valueShape v.value]
+  | .op d =>
+    .node .opDecl ([.token, .token, .token] ++
+      match d.form with
+      | .short ops => sepBy (ops.map fun _ => .token)
+      | .defined _ _ _ body =>
+        [.token, .node .params [.token, .token, .token, .token, .token], .token, valueShape body])
 -- #endregion shape
 
 -- #region build-cst

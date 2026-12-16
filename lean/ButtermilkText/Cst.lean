@@ -26,6 +26,14 @@ inductive NodeKind where
   | typeDecl
   /-- A value declaration, `let name: Type = …`. -/
   | valueDecl
+  /-- An operation declaration, `op Type: …`. -/
+  | opDecl
+  /-- An operation's parameters, `(p, q)`. -/
+  | params
+  /-- A name and the parts it follows, `p.x`. -/
+  | path
+  /-- A sum or difference, `a + b`. -/
+  | binary
   /-- A type's parts, `(x: Meters, y: Meters)`. -/
   | parts
   /-- One part of a type, `x: Meters`. -/
