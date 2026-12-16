@@ -50,6 +50,9 @@ export default defineConfig({
     codeTransformers: [buttermilk.transformer],
   },
   vite: {
+    // `make check` builds the notebook into dist while a dev server may be
+    // running; watching it would reload every page on each build.
+    server: { watch: { ignored: ["**/.vitepress/dist/**"] } },
     plugins: [
       {
         // The sidebar is built with the config, so a page changing status
