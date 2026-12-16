@@ -37,10 +37,12 @@ typescript:
 	npm run typescript:check
 
 # Tests the Cursor and VS Code extension: its coloring, and its errors and
-# formatting against the real `buttermilk` command.
+# formatting against the real `buttermilk` command. Checks the Zed extension's
+# queries, and reports drift in the grammar it pins.
 editors:
 	cd lean && lake build buttermilk
 	npm run vscode:test
+	node editors/zed/check.mjs
 
 check: notebook lean tree-sitter typescript editors
 

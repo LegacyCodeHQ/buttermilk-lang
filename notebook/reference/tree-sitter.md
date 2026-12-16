@@ -81,7 +81,12 @@ so a node they name that the grammar no longer has fails it.
 ## In editors
 
 Editors that read tree-sitter, such as Zed, Neovim and Helix, use the grammar
-and its queries as they are. Cursor and VS Code color with TextMate grammars,
+and its queries as they are. They build it from its generated parser, `src/`,
+which is committed; `make check` fails if it is not what `grammar.js` generates.
+The Zed extension in
+[`editors/zed/`](https://github.com/LegacyCodeHQ/buttermilk-lang/tree/main/editors/zed)
+pins the grammar at a commit, and `make check` reports when the grammar has
+changed since. Cursor and VS Code color with TextMate grammars,
 not tree-sitter, so the extension in
 [`editors/vscode/`](https://github.com/LegacyCodeHQ/buttermilk-lang/tree/main/editors/vscode)
 runs the same grammar and queries, built to WebAssembly, and gives the editor

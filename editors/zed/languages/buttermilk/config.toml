@@ -1,0 +1,7 @@
+name = "Buttermilk"
+grammar = "buttermilk"
+path_suffixes = ["bm"]
+brackets = [
+  { start = "(", end = ")", close = true, newline = false },
+  { start = "{", end = "}", close = true, newline = true },
+]

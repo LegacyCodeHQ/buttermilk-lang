@@ -1,0 +1,14 @@
+id = "buttermilk"
+name = "Buttermilk"
+version = "0.0.1"
+schema_version = 1
+authors = ["Legacy Code Headquarters (OPC) Private Limited"]
+description = "Buttermilk language support: coloring from its tree-sitter grammar."
+repository = "https://github.com/LegacyCodeHQ/buttermilk-lang"
+
+# Zed builds the grammar from its generated src/ at this commit. make editors
+# reports when the grammar has changed since.
+[grammars.buttermilk]
+repository = "https://github.com/LegacyCodeHQ/buttermilk-lang"
+commit = "06bfe41ff27a5199fad07e46f9f694a966cd7d30"
+path = "tree-sitter-buttermilk"
