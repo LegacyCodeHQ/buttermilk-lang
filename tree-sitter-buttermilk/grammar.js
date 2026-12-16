@@ -9,6 +9,9 @@
 // Lean's Char.isWhitespace: a space, a tab, a carriage return or a line feed.
 const WHITESPACE = /[ \t\r\n]/;
 
+// One or more of a rule, a comma between each two, and none after the last.
+const commaSep1 = (rule) => seq(rule, repeat(seq(",", rule)));
+
 export default grammar({
   name: "buttermilk",
 
@@ -31,8 +34,24 @@ export default grammar({
     // decl = "type" name ":" body
     type_decl: ($) => seq("type", field("name", $.name), ":", field("body", $._body)),
 
-    // body = name   -- a primitive
-    _body: ($) => $.name,
+    // body = name                       -- a primitive
+    //      | "(" part { "," part } ")"   -- parts
+    //      | choice { "|" choice }       -- choices
+    // A name alone is a primitive; it is a choice when parts or `|` follow it.
+    _body: ($) => choice($.name, $.parts, $.choices),
+
+    choices: ($) =>
+      choice(seq($.choice, repeat1(seq("|", $.choice))), alias($._choice_with_parts, $.choice)),
+
+    // choice = name [ "(" part { "," part } ")" ]
+    choice: ($) => seq(field("tag", $.name), optional(field("parts", $.parts))),
+
+    _choice_with_parts: ($) => seq(field("tag", $.name), field("parts", $.parts)),
+
+    parts: ($) => seq("(", commaSep1($.part), ")"),
+
+    // part = name ":" name
+    part: ($) => seq(field("name", $.name), ":", field("type", $.name)),
 
     // A word: a run of characters that are not whitespace or punctuation.
     name: () => /[^ \t\r\n:,()|=]+/,

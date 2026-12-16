@@ -28,10 +28,25 @@ const name = (r) => r.pick(["A", "u8", "Meters", "typed", "x1", "12a", "é"]);
 const constructs = [
   // decl = "type" name ":" body;  body = name
   (r) => ["type", name(r), ":", name(r)],
+  // body = "(" part { "," part } ")";  part = name ":" name
+  (r) => ["type", name(r), ":", ...parts(r)],
+  // body = choice { "|" choice };  choice = name [ "(" part { "," part } ")" ]
+  (r) => ["type", name(r), ":", ...sep(r, "|", () => [name(r), ...(r.int(2) ? parts(r) : [])])],
 ];
 
+// "(" part { "," part } ")";  part = name ":" name
+function parts(r) {
+  return ["(", ...sep(r, ",", () => [name(r), ":", name(r)]), ")"];
+}
+
+// One to three of something, a mark between each two.
+function sep(r, mark, one) {
+  const items = Array.from({ length: 1 + r.int(3) }, one);
+  return items.flatMap((item, i) => (i === 0 ? item : [mark, ...item]));
+}
+
 // Every word and mark the constructs write, and some they never do, for mutations.
-const tokens = ["type", "A", "u8", "typed", "12", "12a", "é", "a b", ":"];
+const tokens = ["type", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|"];
 
 // What goes between tokens. An empty one joins two words into one.
 const gaps = [" ", " ", " ", "\n", "\t", "\r\n", "  ", ""];
