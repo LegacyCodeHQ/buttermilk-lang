@@ -1,6 +1,6 @@
 # Primitives and representations
 
-**Status:** Proposed
+**Status:** Decided
 
 A primitive is a value the machine works with directly: an 8-bit unsigned
 integer, a 64-bit float. In Buttermilk a primitive is never a type a program
