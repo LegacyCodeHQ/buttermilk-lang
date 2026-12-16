@@ -1,7 +1,7 @@
-.PHONY: help lean notebook notebook-dev tree-sitter typescript check setup-hooks
+.PHONY: help lean notebook notebook-dev tree-sitter typescript editors check setup-hooks
 
 help:
-	@echo "lean notebook notebook-dev tree-sitter typescript check setup-hooks"
+	@echo "lean notebook notebook-dev tree-sitter typescript editors check setup-hooks"
 
 # Builds the specification and runs its tests; fails if a proof does not hold.
 lean:
@@ -25,7 +25,11 @@ typescript:
 	cd lean && lake build buttermilk
 	node typescript/check.mjs lean/.lake/build/bin/buttermilk
 
-check: notebook lean tree-sitter typescript
+# Tests the Cursor and VS Code extension's coloring.
+editors:
+	npm run vscode:test
+
+check: notebook lean tree-sitter typescript editors
 
 # Runs `make check` before every commit.
 setup-hooks:

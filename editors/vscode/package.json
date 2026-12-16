@@ -1,0 +1,41 @@
+{
+  "name": "buttermilk",
+  "displayName": "Buttermilk",
+  "description": "Buttermilk language support: coloring from the tree-sitter grammar.",
+  "version": "0.0.1",
+  "publisher": "legacycodehq",
+  "license": "UNLICENSED",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LegacyCodeHQ/buttermilk-lang.git",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "main": "./src/extension.cjs",
+  "activationEvents": [],
+  "contributes": {
+    "languages": [
+      {
+        "id": "buttermilk",
+        "aliases": [
+          "Buttermilk"
+        ],
+        "extensions": [
+          ".bm"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[buttermilk]": {
+        "editor.semanticHighlighting.enabled": true
+      }
+    }
+  }
+}

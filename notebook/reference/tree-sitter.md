@@ -53,6 +53,16 @@ name alone in a value, such as `on`, may be a tag or a value, and the grammar
 cannot tell which, so it is left uncolored. `make check` runs the queries on a sample,
 so a node they name that the grammar no longer has fails it.
 
+## In editors
+
+Editors that read tree-sitter, such as Zed, Neovim and Helix, use the grammar
+and its queries as they are. Cursor and VS Code color with TextMate grammars,
+not tree-sitter, so the extension in
+[`editors/vscode/`](https://github.com/LegacyCodeHQ/buttermilk-lang/tree/main/editors/vscode)
+runs the same grammar and queries, built to WebAssembly, and gives the editor
+what each piece is as semantic tokens, in place of a second grammar. `make check`
+tests the tokens it gives.
+
 ## In this notebook
 
 The notebook colors its `bm` examples with the same grammar and queries, built to

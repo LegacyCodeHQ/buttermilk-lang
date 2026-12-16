@@ -40,6 +40,7 @@ then reports every rule error at once.
 | ----------- | ------------------------------------------------------------- |
 | `notebook/` | The design notebook: concepts, decisions and the reference    |
 | `lean/`     | The specification (`Buttermilk/`) and its tests (`ButtermilkTest/`) |
+| `editors/vscode/` | The Cursor and VS Code extension, which colors `.bm` files with the grammar (`npm run vscode:package`) |
 | `tree-sitter-buttermilk/` | The tree-sitter grammar for `.bm` files, its corpus (`test/corpus/`) and the check that it reads what Lean reads (`conform.mjs`) |
 
 ## Changing the language

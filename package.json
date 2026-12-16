@@ -10,9 +10,12 @@
     "notebook:build": "npm run tree-sitter:wasm && vitepress build notebook",
     "notebook:preview": "vitepress preview notebook",
     "tree-sitter:wasm": "cd tree-sitter-buttermilk && tree-sitter generate && tree-sitter build --wasm -o tree-sitter-buttermilk.wasm",
+    "vscode:test": "npm run tree-sitter:wasm && node editors/vscode/scripts/build.mjs && node --test editors/vscode/test/",
+    "vscode:package": "npm run vscode:test && cd editors/vscode && vsce package --no-dependencies --skip-license --out buttermilk.vsix",
     "tree-sitter:check": "cd tree-sitter-buttermilk && tree-sitter generate && tree-sitter test --config-path config.json && tree-sitter query --config-path config.json -p . queries/highlights.scm test/sample.bm > /dev/null && node conform.mjs ../lean/.lake/build/bin/buttermilk"
   },
   "devDependencies": {
+    "@vscode/vsce": "4.1.1",
     "markdown-it-mathjax3": "4.3.2",
     "tree-sitter-cli": "0.27.3",
     "typescript": "7.0.2",
