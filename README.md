@@ -51,6 +51,7 @@ together by `npm install` at the root.
 | `editors/zed/`            | Zed extension          | Coloring in Zed from the grammar, pinned to a commit (`make editors` reports drift), and `buttermilk lsp` for everything else |
 | `targets/conformance/`    | `buttermilk-conformance` | The examples every target runs, and the check that their IR matches `targets/ir.schema.json` |
 | `targets/typescript/`     | `buttermilk-typescript` | `buttermilk-ts`, the TypeScript target, and the check that what it writes type-checks and runs as the Lean reference says |
+| `targets/go/`             | Go module              | `buttermilk-go`, the Go target, and the check that what it writes passes `go vet` and runs as the Lean reference says (`check.sh`) |
 
 From the root, `npm run <script> -w <project>` runs one project's script, and
 `make` runs them together:
@@ -63,6 +64,7 @@ From the root, `npm run <script> -w <project>` runs one project's script, and
 | `make tree-sitter-strict` | The same, failing on any drift                    |
 | `make conformance` | The IR of every example, against `targets/ir.schema.json`   |
 | `make typescript`  | `buttermilk-ts`, then every example through it, against the reference |
+| `make go`          | `buttermilk-go`'s tests, then every example through it in both modes, against the reference and `targets/go/expected/` |
 | `make editors`     | The extension's tests; `npm run vscode:package` builds `editors/vscode/buttermilk.vsix` |
 | `make check`       | All of them                                                 |
 

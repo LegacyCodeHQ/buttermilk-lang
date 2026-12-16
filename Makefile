@@ -1,10 +1,10 @@
-.PHONY: help lean notebook notebook-dev tree-sitter tree-sitter-strict typescript editors check setup-hooks
+.PHONY: help lean notebook notebook-dev tree-sitter tree-sitter-strict conformance typescript go editors check setup-hooks
 
 # Each JavaScript project is an npm workspace (package.json lists them) with its own
 # scripts; these targets run them, and `check` runs every project's checks.
 
 help:
-	@echo "lean notebook notebook-dev tree-sitter tree-sitter-strict conformance typescript editors check setup-hooks"
+	@echo "lean notebook notebook-dev tree-sitter tree-sitter-strict conformance typescript go editors check setup-hooks"
 
 # Builds the specification and runs its tests; fails if a proof does not hold.
 lean:
@@ -42,6 +42,13 @@ typescript:
 	cd lean && lake build buttermilk buttermilk-reference
 	npm run typescript:check
 
+# Writes every example in targets/conformance/examples as Go, in normal and test
+# mode; `go vet` checks both, test mode must print and exit as the Lean evaluator
+# running `main` does (`buttermilk-reference`), and normal mode as expected/ holds.
+go:
+	cd lean && lake build buttermilk buttermilk-reference
+	targets/go/check.sh lean/.lake/build/bin/buttermilk lean/.lake/build/bin/buttermilk-reference
+
 # Tests the Cursor and VS Code extension: its coloring, and its errors and
 # formatting against the real `buttermilk` command. Tests `buttermilk lsp` as an
 # editor sees it. Checks the Zed extension's queries, and reports drift in the
@@ -52,7 +59,7 @@ editors:
 	node --test editors/lsp.test.mjs
 	node editors/zed/check.mjs
 
-check: notebook lean tree-sitter conformance typescript editors
+check: notebook lean tree-sitter conformance typescript go editors
 
 # Runs `make check` before every commit.
 setup-hooks:
