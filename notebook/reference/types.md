@@ -177,7 +177,7 @@ The parser reads any run of characters other than whitespace and the punctuation
 
 ### Keywords
 
-`type`, `let` and `op` are keywords: they start declarations, and no name may be one
+`type`, `let`, `op`, `fn`, `needs` and `return` are keywords, and no name may be one
 (P11), as in nearly every language.
 
 ## Primitives

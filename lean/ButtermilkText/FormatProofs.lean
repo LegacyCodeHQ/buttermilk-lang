@@ -42,11 +42,16 @@ end
 
 theorem Decl.mapPositions_comp (g h : Position → Position) (d : Decl) :
     (d.mapPositions g).mapPositions h = d.mapPositions (h ∘ g) := by
-  rcases d with ⟨name, body⟩ | ⟨name, type, value⟩ | ⟨type, form⟩
+  rcases d with ⟨name, body⟩ | ⟨name, type, value⟩ | ⟨type, form⟩ | ⟨name, result, needs, steps, rv⟩
   · cases body <;> simp [Decl.mapPositions, Name.mapPosition, Function.comp_def]
   · simp [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp]
   · cases form <;> simp [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp,
       Function.comp_def]
+  · simp only [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp, List.map_map]
+    congr 2
+    apply List.map_congr_left
+    intro st _
+    cases st <;> simp [Value.mapPositions_comp]
 
 /-- Erasing positions forgets every earlier change of positions. -/
 theorem File.erase_mapPositions (file : File) (g : Position → Position) :
@@ -219,8 +224,9 @@ theorem lex_toks_good (text : String) :
 
 /-! ## The layout lexes back into its tokens -/
 
-/-- The gap is nothing, a space or a line break. -/
-theorem gap_cases (p n : Tok) : gap p n = "" ∨ gap p n = " " ∨ gap p n = "\n" := by
+/-- The gap is nothing, a space, a line break, or a line break and an indent. -/
+theorem gap_cases (c : FmtCtx) (p n : Tok) :
+    gap c p n = "" ∨ gap c p n = " " ∨ gap c p n = "\n" ∨ gap c p n = "\n  " := by
   unfold gap
   repeat' split
   all_goals simp
@@ -233,24 +239,25 @@ def gapRuns (g : String) : List (LexKind × List Char) :=
   if g = "" then [] else [(.whitespace, g.toList)]
 
 /-- The runs of the tokens after `prev`, each with its gap, and the final newline. -/
-def afterRuns : Tok → List Tok → List (LexKind × List Char)
-  | _, [] => [(.whitespace, ['\n'])]
-  | prev, next :: rest => gapRuns (gap prev next) ++ tokRun next :: afterRuns next rest
+def afterRuns : FmtCtx → Tok → List Tok → List (LexKind × List Char)
+  | _, _, [] => [(.whitespace, ['\n'])]
+  | c, prev, next :: rest =>
+    gapRuns (gap c prev next) ++ tokRun next :: afterRuns (c.step prev next) next rest
 
 /-- The runs of tokens in the layout. -/
 def printRuns : List Tok → List (LexKind × List Char)
   | [] => []
-  | t :: ts => tokRun t :: afterRuns t ts
+  | t :: ts => tokRun t :: afterRuns {} t ts
 
 theorem gapRuns_flatten (g : String) : ((gapRuns g).map (·.2)).flatten = g.toList := by
   unfold gapRuns; split <;> simp_all
 
-theorem printAfter_toList : ∀ (prev : Tok) (ts : List Tok),
-    (printAfter prev ts).toList = ((afterRuns prev ts).map (·.2)).flatten
-  | _, [] => by simp [printAfter, afterRuns]
-  | prev, next :: rest => by
+theorem printAfter_toList : ∀ (c : FmtCtx) (prev : Tok) (ts : List Tok),
+    (printAfter c prev ts).toList = ((afterRuns c prev ts).map (·.2)).flatten
+  | _, _, [] => by simp [printAfter, afterRuns]
+  | c, prev, next :: rest => by
     simp only [printAfter, afterRuns, String.toList_append, List.map_append, List.flatten_append,
-      gapRuns_flatten, List.map_cons, List.flatten_cons, printAfter_toList next rest, tokRun,
+      gapRuns_flatten, List.map_cons, List.flatten_cons, printAfter_toList _ next rest, tokRun,
       List.append_assoc]
 
 theorem printToks_toList (ts : List Tok) :
@@ -320,24 +327,25 @@ theorem runs_good : ∀ rs, Good rs → runs (rs.map (·.2)).flatten = rs
       rw [runs_single c (by rw [hc]; exact hk), hc, runs_good rest hgood]
 
 /-- With the previous token a word and the gap empty, the next token is no word. -/
-theorem gap_empty_kind (prev next : Tok) (hp : prev.1 = .word) (h : gap prev next = "") :
+theorem gap_empty_kind (c : FmtCtx) (prev next : Tok) (hp : prev.1 = .word) (h : gap c prev next = "") :
     next.1 ≠ .word := by
   intro hn
   unfold gap at h
   simp [hp, hn] at h
-  split at h <;> simp_all
+  repeat' split at h
+  all_goals simp_all
 
 /-- The layout's runs are good when its tokens are. -/
-theorem good_afterRuns : ∀ (prev : Tok) (ts : List Tok), TokGood prev → (∀ t ∈ ts, TokGood t) →
-    Good (tokRun prev :: afterRuns prev ts)
-  | prev, [], hp, _ => by
+theorem good_afterRuns : ∀ (c : FmtCtx) (prev : Tok) (ts : List Tok), TokGood prev →
+    (∀ t ∈ ts, TokGood t) → Good (tokRun prev :: afterRuns c prev ts)
+  | _, prev, [], hp, _ => by
     refine ⟨hp.2, ?_, ⟨by simp, by simp [LexKind.of], by simp [LexKind.single]⟩, by simp, trivial⟩
     intro _ n hn
     simp [afterRuns] at hn; subst hn
     exact fun h => hp.1 (by simpa [tokRun] using h.symm)
-  | prev, next :: rest, hp, hts => by
+  | c, prev, next :: rest, hp, hts => by
     have hn : TokGood next := hts next (by simp)
-    have ih := good_afterRuns next rest hn (fun t ht => hts t (by simp [ht]))
+    have ih := good_afterRuns (c.step prev next) next rest hn (fun t ht => hts t (by simp [ht]))
     simp only [afterRuns]
     unfold gapRuns
     split
@@ -350,12 +358,13 @@ theorem good_afterRuns : ∀ (prev : Tok) (ts : List Tok), TokGood prev → (∀
         simp only [tokRun] at hs
         have h1 := hp.1
         cases h : prev.1 <;> simp_all [LexKind.single]
-      simpa [tokRun, hw] using gap_empty_kind prev next hw hg
+      simpa [tokRun, hw] using gap_empty_kind c prev next hw hg
     · rename_i hg
       simp only [List.cons_append, List.nil_append]
-      have hws : ∀ d ∈ (gap prev next).toList, LexKind.of d = .whitespace := by
-        rcases gap_cases prev next with h | h | h
+      have hws : ∀ d ∈ (gap c prev next).toList, LexKind.of d = .whitespace := by
+        rcases gap_cases c prev next with h | h | h | h
         · exact absurd h hg
+        · rw [h]; decide
         · rw [h]; decide
         · rw [h]; decide
       refine ⟨hp.2, ?_, ⟨by simpa using hg, hws, by simp [LexKind.single]⟩, ?_, ih⟩
@@ -365,7 +374,7 @@ theorem good_afterRuns : ∀ (prev : Tok) (ts : List Tok), TokGood prev → (∀
 theorem good_printRuns (ts : List Tok) (h : ∀ t ∈ ts, TokGood t) : Good (printRuns ts) := by
   cases ts with
   | nil => trivial
-  | cons t ts => exact good_afterRuns t ts (h t (by simp)) (fun u hu => h u (by simp [hu]))
+  | cons t ts => exact good_afterRuns {} t ts (h t (by simp)) (fun u hu => h u (by simp [hu]))
 
 theorem map_kt_significant (ls : List Lexeme) :
     (significant ls).map (fun l => (l.kind, l.text)) =
@@ -376,13 +385,13 @@ theorem map_kt_significant (ls : List Lexeme) :
     simp only [significant] at ih ⊢
     by_cases h : l.kind = .whitespace <;> simp [h, ih]
 
-theorem filter_afterRuns : ∀ (prev : Tok) (ts : List Tok), (∀ t ∈ ts, t.1 ≠ .whitespace) →
-    ((afterRuns prev ts).map (fun r => (r.1, String.ofList r.2))).filter (fun t => t.1 != .whitespace) = ts
-  | _, [], _ => by simp [afterRuns]
-  | prev, next :: rest, h => by
+theorem filter_afterRuns : ∀ (c : FmtCtx) (prev : Tok) (ts : List Tok), (∀ t ∈ ts, t.1 ≠ .whitespace) →
+    ((afterRuns c prev ts).map (fun r => (r.1, String.ofList r.2))).filter (fun t => t.1 != .whitespace) = ts
+  | _, _, [], _ => by simp [afterRuns]
+  | c, prev, next :: rest, h => by
     have hn := h next (by simp)
     simp only [afterRuns, List.map_append, List.filter_append, List.map_cons, List.filter_cons]
-    rw [filter_afterRuns next rest (fun t ht => h t (by simp [ht]))]
+    rw [filter_afterRuns _ next rest (fun t ht => h t (by simp [ht]))]
     unfold gapRuns
     split <;> simp [tokRun, hn, String.ofList_toList]
 
@@ -395,7 +404,7 @@ theorem lex_printToks (ts : List Tok) (h : ∀ t ∈ ts, TokGood t) :
   | cons t ts =>
     have ht := h t (by simp)
     simp only [printRuns, List.map_cons, List.filter_cons]
-    rw [filter_afterRuns t ts (fun u hu => (h u (by simp [hu])).1)]
+    rw [filter_afterRuns {} t ts (fun u hu => (h u (by simp [hu])).1)]
     simp [tokRun, ht.1, String.ofList_toList]
 
 /-- The significant tokens of lexemes, by kind and text. -/

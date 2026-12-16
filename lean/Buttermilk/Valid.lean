@@ -70,9 +70,14 @@ inductive Writable (file : File) : String → Prop where
       file.typeNamed? name = some t → t.body = .choices choices → choice ∈ choices →
       (∀ part ∈ choice.parts, Writable file part.type.text) → Writable file name
 
-/-- A type declaration: a valid name (T3) and a valid body. -/
+/-- The names built into the language (notebook: reference/effects), which no type
+may take (M12). -/
+def builtinNames : List String := ["Console", "ExitCode", "Unit"]
+
+/-- A type declaration: a valid name (T3) that is not built in (M12), and a valid
+body. -/
 def ValidTypeDecl (file : File) (t : TypeDecl) : Prop :=
-  ValidTypeName t.name.text ∧ ValidBody file t.body
+  ValidTypeName t.name.text ∧ t.name.text ∉ builtinNames ∧ ValidBody file t.body
 
 /-- A number literal: one or more ASCII digits. -/
 def IsNumeral (text : String) : Prop :=
@@ -165,11 +170,10 @@ def FormFits : TypeBody → OpForm → Prop
   | .parts _, .defined .. => True
   | _, _ => False
 
-/-- The parameters of a defined operation (O5): valid names, not the same, and not
-the name of a top-level value. -/
-def ValidParams (file : File) (left right : Name) : Prop :=
-  ValidLowerName left.text ∧ ValidLowerName right.text ∧ left.text ≠ right.text ∧
-    ∀ v ∈ file.values, v.name.text ≠ left.text ∧ v.name.text ≠ right.text
+/-- The parameters of a defined operation (O5): valid names, and not the same. A
+parameter may hide a top-level value of the same name. -/
+def ValidParams (left right : Name) : Prop :=
+  ValidLowerName left.text ∧ ValidLowerName right.text ∧ left.text ≠ right.text
 
 /-- An `op` line: its type is declared (O1) and allows its form (O2); a defined
 operation has valid parameters (O5), and its result, with both parameters of the
@@ -179,7 +183,7 @@ def ValidOpDecl (file : File) (d : OpDecl) : Prop :=
     match d.form with
     | .short _ => True
     | .defined _ left right body =>
-      ValidParams file left right ∧
+      ValidParams left right ∧
         Fits file [(left.text, d.type.text), (right.text, d.type.text)] body d.type.text
 
 /-- Each type's operations, as declared on every `op` line, in order. -/
@@ -262,12 +266,49 @@ def File.nodes (file : File) : List Node :=
 /-- `a` is one of what `b` depends on. -/
 def DependsOn (file : File) (a b : Node) : Prop := a ∈ b.deps file
 
+/-- What `Console.print` takes (M9): a name in scope, or a part of one. -/
+def PrintArg (file : File) (env : List (String × String)) : Value → Prop
+  | .path head parts => ∃ type, nameType file env head.text = some type ∧
+      (followParts file type parts).isSome
+  | _ => False
+
+/-- `main`'s steps, in order, with `needs` its needs and `env` the values it has
+declared so far. A value's name is valid (V1) and not one `main` has already
+declared (M11), though it may hide a top-level value; its type is declared and no
+primitive (T2, V4); and its value fits it, seeing only the values declared before
+it. A call is to `Console` (M4), which `main` needs (M6), and its operation is
+`print` (M8), of a name or part (M9). -/
+def ValidSteps (file : File) (needs : List String) : List (String × String) → List Step → Prop
+  | _, [] => True
+  | env, .bind name type value :: steps =>
+    ValidLowerName name.text ∧ name.text ∉ env.map (·.1) ∧ ¬ IsPrimitive type.text ∧
+      (file.typeNamed? type.text).isSome ∧ Fits file env value type.text ∧
+      ValidSteps file needs ((name.text, type.text) :: env) steps
+  | env, .call service operation argument :: steps =>
+    service.text = "Console" ∧ service.text ∈ needs ∧ operation.text = "print" ∧
+      PrintArg file env argument ∧ ValidSteps file needs env steps
+
+/-- An exit code (M13): a number from 0 to 255. -/
+def IsExitCode : Value → Prop
+  | .number text _ => IsNumeral text ∧ text.toNat! ≤ 255
+  | _ => False
+
+/-- `main`: named `main` (M1), returning `ExitCode` (M3), needing only `Console`
+(M4), each need once (M5) and each used (M7), with valid steps, returning an exit
+code (M13). -/
+def ValidMain (file : File) (m : MainDecl) : Prop :=
+  m.name.text = "main" ∧ m.result.text = "ExitCode" ∧
+    (∀ n ∈ m.needs, n.text = "Console") ∧ (m.needs.map (·.text)).Nodup ∧
+    (∀ n ∈ m.needs, ∃ s ∈ m.steps, s.service? = some n.text) ∧
+    ValidSteps file (m.needs.map (·.text)) [] m.steps ∧ IsExitCode m.returnValue
+
 /-- A file is valid when every type declaration is (T1–T3, T5–T8, T10, T11), every
 type has a value that can be written (T9), no two types share a name (T4), every
 value declaration is valid (V1, V3–V5, O4, O6, O7, O9), no two values share a name
 (V2), every `op` line is valid (O1, O2, O5), no type declares an operation twice
-(O3), and nothing depends on itself (O8): every value and defined operation is
-reached by following what it depends on only finitely often. Names are compared
+(O3), nothing depends on itself (O8): every value and defined operation is
+reached by following what it depends on only finitely often, and there is at most
+one `main` (M2), which is valid (M1, M3–M13). Names are compared
 exactly, so `Celsius` and `CELSIUS` differ. -/
 def Valid (file : File) : Prop :=
   (∀ t ∈ file.types, ValidTypeDecl file t) ∧
@@ -277,7 +318,9 @@ def Valid (file : File) : Prop :=
     (file.values.map (·.name.text)).Nodup ∧
     (∀ d ∈ file.ops, ValidOpDecl file d) ∧
     file.declaredOps.Nodup ∧
-    ∀ n ∈ file.nodes, Acc (DependsOn file) n
+    (∀ n ∈ file.nodes, Acc (DependsOn file) n) ∧
+    (∀ m ∈ file.mains, ValidMain file m) ∧
+    file.mains.length ≤ 1
 -- #endregion valid
 
 end Buttermilk

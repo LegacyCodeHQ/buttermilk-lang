@@ -18,3 +18,8 @@ name = "ButtermilkTest"
 [[lean_exe]]
 name = "buttermilk"
 root = "Main"
+
+# Runs a file's `main` with the Lean evaluator, for comparing targets in tests.
+[[lean_exe]]
+name = "buttermilk-reference"
+root = "Reference"

@@ -55,12 +55,13 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 | `T`    | Types            | [Types](./types#rules)             |
 | `V`    | Values           | [Values](./values#rules)           |
 | `O`    | Operations       | [Operations](./operations#rules)   |
+| `M`    | `main`           | [Dependencies and effects](./effects#rules) |
 
 ### Reading errors
 
 | ID  | Error                                                     | Write                          |
 | --- | --------------------------------------------------------- | ------------------------------ |
-| P1  | Expected `type`, `let` or `op`                            | `type Celsius: u8`             |
+| P1  | Expected `type`, `let`, `op` or `fn`                      | `type Celsius: u8`             |
 | P2  | Expected a name after `type`, `let` or `op`               | `type Celsius: u8`             |
 | P3  | Expected `:` after the name                               | `type Celsius: u8`             |
 | P4  | Expected what follows `:`: what a type is stored as, or a value's type | `type Celsius: u8`, `let room: Celsius = 25` |
@@ -70,12 +71,18 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 | P8  | Expected `:` or `=` after a part's name, or its type      | `x: Meters`, `x = 0`           |
 | P9  | Expected `,` or `)` after a part                          | `(x: Meters, y: Meters)`       |
 | P10 | Expected a choice after `\|`                              | `on \| off`                    |
-| P11 | A keyword used as a name                                  | a name that is not `type`, `let` or `op` |
+| P11 | A keyword used as a name                                  | a name that is not a keyword   |
 | P12 | Expected an operation, `+` or `-`                         | `op Meters: +, -`              |
 | P13 | Expected a parameter's name                               | `op Point: + (p, q) = …`       |
 | P14 | Expected `,` or `)` in an operation's parameters          | `(p, q)`                       |
 | P15 | Expected `=` after an operation's parameters              | `(p, q) = …`                   |
 | P16 | Expected a part's name after `.`                          | `p.x`                          |
+| P17 | Expected `()` after a function's name                     | `fn main()`                    |
+| P18 | Expected `{`, a service, `,` or `}` in a function's needs | `needs { Console }`            |
+| P19 | Expected `{` to start a function's body                   | `fn main(): ExitCode { … }`    |
+| P20 | Expected a step: `let`, a call, or `return`               | `Console.print(a)`             |
+| P21 | Expected `.`, an operation, `(` or `)` in a call          | `Console.print(a)`             |
+| P22 | Expected `}` after `return` and its value                 | `return 0 }`                   |
 
 ## Reading stops at the first error
 

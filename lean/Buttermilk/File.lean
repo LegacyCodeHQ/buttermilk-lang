@@ -15,6 +15,7 @@ inductive Decl where
   | type (decl : TypeDecl)
   | value (decl : ValueDecl)
   | op (decl : OpDecl)
+  | main (decl : MainDecl)
   deriving Repr
 
 /-- A Buttermilk file: its declarations, in order. -/
@@ -33,6 +34,10 @@ def File.values (file : File) : List ValueDecl :=
 /-- The file's operation declarations, in order. -/
 def File.ops (file : File) : List OpDecl :=
   file.decls.filterMap fun | .op d => some d | _ => none
+
+/-- The file's functions, in order: `main`, the only one so far. -/
+def File.mains (file : File) : List MainDecl :=
+  file.decls.filterMap fun | .main m => some m | _ => none
 
 /-- The first type declared with this name, if any. -/
 def File.typeNamed? (file : File) (name : String) : Option TypeDecl :=
@@ -83,6 +88,14 @@ def Decl.mapPositions (f : Position → Position) : Decl → Decl
             | .short ops => .short (ops.map sym)
             | .defined o left right body =>
               .defined (sym o) (left.mapPosition f) (right.mapPosition f) (body.mapPositions f) }
+
+  | .main m =>
+    .main { name := m.name.mapPosition f, result := m.result.mapPosition f,
+            needs := m.needs.map (Name.mapPosition f),
+            steps := m.steps.map fun
+              | .bind n t v => .bind (n.mapPosition f) (t.mapPosition f) (v.mapPositions f)
+              | .call s o a => .call (s.mapPosition f) (o.mapPosition f) (a.mapPositions f),
+            returnValue := m.returnValue.mapPositions f }
 
 /-- A file with each position replaced. -/
 def File.mapPositions (f : Position → Position) (file : File) : File :=

@@ -1,8 +1,6 @@
 # Dependencies and effects
 
-**Status:** Proposed
-
-The concepts are decided; the syntax is not. Examples below are sketches.
+**Status:** Decided
 
 ## The goal
 
@@ -65,11 +63,69 @@ starts with one simple example, printing, and adapts as it goes.
 ## Running
 
 A file with `main` transpiles to a program that runs `main` and exits with its
-exit code. The program that printed every value goes away; `buttermilk eval` still
-prints every value.
+exit code; the program that printed every value goes away. Users run a program
+through its target only. The Lean evaluator stays as what a program means, and a
+test-only runner, `buttermilk-reference`, runs `main` with it so the targets can be
+compared against it.
+
+## Syntax
+
+```
+let a: Meters = 3
+
+fn main(): ExitCode needs { Console } {
+  let total: Meters = a + 1
+  Console.print(total)
+  return 0
+}
+```
+
+| Part | Is |
+| ---- | -- |
+| `fn` | The keyword that starts a function, as in Blood and Rust |
+| `main()` | The function's name; it takes nothing |
+| `: ExitCode` | What it returns: `:` means "has type", as everywhere |
+| `needs { Console }` | The services it needs, in braces as in Blood; left out when it needs none |
+| `Console.print(total)` | A call, naming the service every time, as Blood does |
+| `return 0` | The exit code, always the last step |
+
+`fn`, `needs` and `return` are keywords. Steps are one per line, without `;`.
+
+## Rules
+
+| ID  | Rule |
+| --- | ---- |
+| M1  | The only function is `main` |
+| M2  | A file has at most one `main` |
+| M3  | `main` returns `ExitCode` |
+| M4  | A need, or a call, names a service: `Console` is the only one |
+| M5  | A function needs each service once |
+| M6  | A call uses a service the function needs |
+| M7  | A function uses every service it needs |
+| M8  | A call names an operation of its service: `print` is the only one |
+| M9  | `Console.print` takes a name or a part of one |
+| M10 | A value in `main` is used only after it is declared |
+| M11 | `main` declares each value once |
+| M12 | A type does not take a built-in name: `Console`, `ExitCode` or `Unit` |
+| M13 | An exit code is a number from 0 to 255 |
+
+Within `main`, errors come in order: its name, its result, its needs, its steps in
+order, its exit code, then each need it does not use. A second `main` (M2) is
+reported after every declaration.
+
+## In Lean
+
+`ValidMain` in
+[`lean/Buttermilk/Valid.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Valid.lean)
+states M1–M13, and `check_eq_nil_iff` still proves the checker accepts exactly the
+valid files. `Runs` says what running `main` prints and its exit code, and the
+theorem is that every valid `main` runs:
+
+<<< lean:lean/Buttermilk/Eval.lean#valid-runs
 
 ## Not decided yet
 
-- The syntax of all of the above.
 - Services a program declares itself, and functions other than `main`.
+- Namespaces or aliases, so a file can use a name that is built in, such as
+  `ExitCode`.
 - Failures, `fails` in Blood.

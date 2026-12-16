@@ -381,16 +381,9 @@ def valueErrors (file : File) (v : ValueDecl) : List Error :=
 -- #endregion values
 
 -- #region ops
-/-- The errors in a parameter's name (O5): its form, then whether a top-level value
-already has it. -/
-def paramErrors (file : File) (param : Name) : List Error :=
-  (lowerNameError? .O5 "a parameter name" param.text param.position).toList ++
-    (if file.values.any (·.name.text == param.text) then [{
-      id := .O5
-      message := s!"`{param.text}` is already a top-level value"
-      position := param.position
-      found := .text param.text
-      fix := "a name no top-level value has" }] else [])
+/-- The errors in a parameter's name (O5). A parameter may hide a top-level value. -/
+def paramErrors (param : Name) : List Error :=
+  (lowerNameError? .O5 "a parameter name" param.text param.position).toList
 
 /-- The errors in an `op` line (O1, O2, O5, and its result's): its type, then
 whether the type allows its form, then its parameters and result. -/
@@ -406,7 +399,7 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
     match t.body, d.form with
     | .stored _, .short _ => []
     | .parts _, .defined _ left right body =>
-      paramErrors file left ++ paramErrors file right ++
+      paramErrors left ++ paramErrors right ++
         (if left.text == right.text then [{
           id := .O5
           message := s!"`{right.text}` is already the first parameter"
@@ -537,12 +530,187 @@ def loopErrors (file : File) : List Error :=
     (first :: newLoops [first] (rest.map (findLoop file unresolved))).map (loopError file)
 -- #endregion cycles
 
+-- #region main
+/-- Following parts from a type, to any type (O7). -/
+def followAnyErrors (file : File) (head : Name) (whole : List Name) :
+    String → List Name → List Error
+  | _, [] => []
+  | type, part :: parts =>
+    match file.typeNamed? type with
+    | some { body := .parts ps, .. } =>
+      match ps.find? (·.name.text == part.text) with
+      | some p => followAnyErrors file head whole p.type.text parts
+      | none => [{
+          id := .O7
+          message := s!"a `{type}` has no part `{part.text}`"
+          position := part.position
+          found := .text part.text
+          fix := s!"one of the parts of `{type}`: {", ".intercalate (ps.map (·.name.text))}" }]
+    | _ => [{
+        id := .O7
+        message := s!"a `{type}` has no parts, so it has no part `{part.text}`"
+        position := part.position
+        found := .text part.text
+        fix := s!"`{pathText head (whole.take (whole.length - parts.length - 1))}` alone" }]
+
+/-- The errors in what `Console.print` is given (M9, O6, O7). -/
+def printArgErrors (file : File) (env : List (String × String)) : Value → List Error
+  | .path head parts =>
+    match nameType file env head.text with
+    | some type => followAnyErrors file head parts type parts
+    | none => [{
+        id := .O6
+        message := s!"`{head.text}` is not a declared value"
+        position := head.position
+        found := .text head.text
+        fix := s!"declare it first, `let {head.text}: Type = …`, or use a declared value" }]
+  | v => [{
+      id := .M9
+      message := "`Console.print` takes a name or a part of one"
+      position := v.position
+      found := .text (match v with | .number text _ => text | _ => "(")
+      fix := "name the value first, `let name: Type = …`, then print `name`" }]
+
+/-- An error for a name no value had yet, when `main` declares it later: M10 in
+place of O6. -/
+def laterError (later : List Name) (e : Error) : Error :=
+  match e.id, e.found with
+  | .O6, .text name =>
+    match later.find? (·.text == name) with
+    | some decl => { e with
+        id := .M10
+        message := s!"`{name}` is declared later in `main`, at {decl.position.line}:{decl.position.column}"
+        fix := s!"move `let {name}` before this line" }
+    | none => e
+  | _, _ => e
+
+/-- The names `main` declares in these steps. -/
+def boundNames (steps : List Step) : List Name :=
+  steps.filterMap fun | .bind name .. => some name | .call .. => none
+
+/-- The errors in `main`'s steps, in order, with `needs` its needs and `env` the
+values it has declared so far (V1, M11, T2, V4, the value's own, M4, M6, M8, M9,
+M10). -/
+def stepsErrors (file : File) (needs : List String) :
+    List (String × String) → List Step → List Error
+  | _, [] => []
+  | env, .bind name type value :: steps =>
+    (lowerNameError? .V1 "a value name" name.text name.position).toList ++
+      (if (env.map (·.1)).contains name.text then [{
+        id := .M11
+        message := s!"`{name.text}` is already declared in `main`"
+        position := name.position
+        found := .text name.text
+        fix := "a different name" }] else []) ++
+      (if isPrimitive type.text then [{
+          id := .T2
+          message := "a value's type must be a declared type, not a primitive"
+          position := type.position
+          found := .text type.text
+          fix := "a declared type, such as `Celsius` for `type Celsius: u8`" }]
+        else if !isDeclared file type.text then [{
+          id := .V4
+          message := s!"`{type.text}` is not a declared type"
+          position := type.position
+          found := .text type.text
+          fix := s!"declare it, `type {type.text}: u8`, or use a declared type" }]
+        else (fitErrors file env value type.text).map (laterError (boundNames steps))) ++
+      stepsErrors file needs ((name.text, type.text) :: env) steps
+  | env, .call service operation argument :: steps =>
+    (if service.text != "Console" then [{
+        id := .M4
+        message := s!"`{service.text}` is not a service: `Console` is the only one"
+        position := service.position
+        found := .text service.text
+        fix := "Console" }]
+      else if !needs.contains service.text then [{
+        id := .M6
+        message := s!"`main` uses `{service.text}` but does not need it"
+        position := service.position
+        found := .text service.text
+        fix := s!"add it: `needs \{ {service.text} }`" }]
+      else []) ++
+      (if operation.text != "print" then [{
+        id := .M8
+        message := s!"`{service.text}` has no operation `{operation.text}`: `print` is the only one"
+        position := operation.position
+        found := .text operation.text
+        fix := "print" }] else []) ++
+      (printArgErrors file env argument).map (laterError (boundNames steps)) ++
+      stepsErrors file needs env steps
+
+/-- A need's own error (M4): it is a service. -/
+def needErrors (need : Name) : List Error :=
+  if need.text == "Console" then [] else [{
+    id := .M4
+    message := s!"`{need.text}` is not a service: `Console` is the only one"
+    position := need.position
+    found := .text need.text
+    fix := "Console" }]
+
+/-- The errors in `main`, in order: its name (M1), its result (M3), its needs (M4,
+M5), its steps, its exit code (M13), then each need it does not use (M7). -/
+def mainErrors (file : File) (m : MainDecl) : List Error :=
+  (if m.name.text == "main" then [] else [{
+    id := .M1
+    message := s!"`{m.name.text}` is not `main`: `main` is the only function so far"
+    position := m.name.position
+    found := .text m.name.text
+    fix := "main" }]) ++
+  (if m.result.text == "ExitCode" then [] else [{
+    id := .M3
+    message := s!"`main` returns `ExitCode`, not `{m.result.text}`"
+    position := m.result.position
+    found := .text m.result.text
+    fix := "ExitCode" }]) ++
+  walk id needErrors .M5 "need" [] m.needs ++
+  stepsErrors file (m.needs.map (·.text)) [] m.steps ++
+  (match m.returnValue with
+    | .number text _ =>
+      if text.toList != [] && text.toList.all (fun c => '0' ≤ c && c ≤ '9') && text.toNat! ≤ 255
+      then [] else [{
+        id := .M13
+        message := s!"`{text}` is not an exit code: an exit code is a number from 0 to 255"
+        position := m.returnValue.position
+        found := .text text
+        fix := "return 0" }]
+    | v => [{
+        id := .M13
+        message := "an exit code is a number from 0 to 255"
+        position := v.position
+        found := .text (match v with | .path head _ => head.text | _ => "(")
+        fix := "return 0" }]) ++
+  (m.needs.filter fun n => !m.steps.any (·.service? == some n.text)).map fun n => {
+    id := .M7
+    message := s!"`main` needs `{n.text}` but never uses it"
+    position := n.position
+    found := .text n.text
+    fix := s!"remove `{n.text}` from `needs`" }
+
+/-- Each `main` after the first (M2). -/
+def mainRepeats (file : File) : List Error :=
+  match file.mains with
+  | [] => []
+  | first :: rest => rest.map fun m => {
+      id := .M2
+      message := s!"`main` is already declared at {first.name.position.line}:{first.name.position.column}"
+      position := m.name.position
+      found := .text m.name.text
+      fix := "remove this `main`" }
+-- #endregion main
+
 -- #region check
 /-- A type declaration's own errors: what it is stored as, then its name (T3), then,
 when what it is stored as is valid, whether it can be written (T9). -/
 def typeErrors (file : File) (writableNames : List String) (t : TypeDecl) : List Error :=
   let body := bodyErrors file t
   body ++ (typeNameError? t.name.text t.name.position).toList ++
+    (if builtinNames.contains t.name.text then [{
+      id := .M12
+      message := s!"`{t.name.text}` is built in, so a type cannot take its name"
+      position := t.name.position
+      found := .text t.name.text
+      fix := "a different name" }] else []) ++
     (if body.isEmpty && !writableNames.contains t.name.text then [{
       id := .T9
       message := s!"no value of `{t.name.text}` can be written: it always needs another"
@@ -562,13 +730,15 @@ def checkDecls (file : File) (writableNames : List String) :
       checkDecls file writableNames types (addSeen values v.name) decls
   | types, values, .op d :: decls =>
     opErrors file d ++ checkDecls file writableNames types values decls
+  | types, values, .main m :: decls =>
+    mainErrors file m ++ checkDecls file writableNames types values decls
 
 /-- The errors in a file: declaration by declaration, in the order they are written,
 then each operation a type declares twice (O3), then each loop (O8). None means it
 is accepted. -/
 def check (file : File) : List Error :=
   checkDecls file (writable file) [] [] file.decls ++ opRepeats [] file.opSyms ++
-    loopErrors file
+    loopErrors file ++ mainRepeats file
 -- #endregion check
 
 -- #region check-correct
@@ -1072,21 +1242,11 @@ theorem valueErrors_eq_nil_iff (file : File) (v : ValueDecl) :
     · have hs : ¬ (file.typeNamed? v.type.text).isSome := fun h => hd ((isDeclared_iff _ _).mpr h)
       simp [hd, hs]
 
-/-- The checker finds no error in a parameter's name exactly when it is valid and
-no top-level value has it. -/
-theorem paramErrors_eq_nil_iff (file : File) (param : Name) :
-    paramErrors file param = [] ↔
-      ValidLowerName param.text ∧ ∀ v ∈ file.values, v.name.text ≠ param.text := by
+/-- The checker finds no error in a parameter's name exactly when it is valid. -/
+theorem paramErrors_eq_nil_iff (param : Name) :
+    paramErrors param = [] ↔ ValidLowerName param.text := by
   unfold paramErrors
-  rw [List.append_eq_nil_iff, Option.toList_eq_nil_iff, lowerNameError?_eq_none_iff]
-  by_cases h : file.values.any (·.name.text == param.text) = true
-  · obtain ⟨v, hv, heq⟩ := List.any_eq_true.mp h
-    simp only [h, ↓reduceIte, reduceCtorEq, and_false, false_iff, not_and]
-    intro _ hall
-    exact hall v hv (by simpa using heq)
-  · simp only [h, Bool.false_eq_true, ↓reduceIte, and_true]
-    simp only [List.any_eq_true, beq_iff_eq, not_exists, not_and] at h
-    exact ⟨fun hn => ⟨hn, h⟩, fun ⟨hn, _⟩ => hn⟩
+  rw [Option.toList_eq_nil_iff, lowerNameError?_eq_none_iff]
 
 /-- The checker finds no error in an `op` line exactly when it is valid. -/
 theorem opErrors_eq_nil_iff (file : File) (d : OpDecl) :
@@ -1099,12 +1259,7 @@ theorem opErrors_eq_nil_iff (file : File) (d : OpDecl) :
     obtain ⟨dtype, form⟩ := d
     cases body <;> cases form <;>
       simp [FormFits, List.append_eq_nil_iff, paramErrors_eq_nil_iff, fitErrors_eq_nil_iff,
-        ValidParams]
-    constructor
-    · rintro ⟨⟨hl, hlv⟩, ⟨hr, hrv⟩, hne, hf⟩
-      exact ⟨⟨hl, hr, hne, fun v hv => ⟨hlv v hv, hrv v hv⟩⟩, hf⟩
-    · rintro ⟨⟨hl, hr, hne, hv⟩, hf⟩
-      exact ⟨⟨hl, fun v h => (hv v h).1⟩, ⟨hr, fun v h => (hv v h).2⟩, hne, hf⟩
+        ValidParams, and_assoc]
 
 /-- No operation is declared twice exactly when the operations, after those already
 seen, are all different and none was seen. -/
@@ -1270,9 +1425,174 @@ theorem typeErrors_eq_nil_iff (file : File) (w : List String) (t : TypeDecl) :
   unfold typeErrors ValidTypeDecl
   simp only [List.append_eq_nil_iff, Option.toList_eq_nil_iff, typeNameError?_eq_none_iff]
   rw [← bodyErrors_eq_nil_iff]
+  have hb' : (if builtinNames.contains t.name.text then [({
+      id := .M12
+      message := s!"`{t.name.text}` is built in, so a type cannot take its name"
+      position := t.name.position
+      found := .text t.name.text
+      fix := "a different name" } : Error)] else []) = [] ↔ t.name.text ∉ builtinNames := by
+    by_cases h : builtinNames.contains t.name.text = true
+    · simp only [h, ↓reduceIte, reduceCtorEq, false_iff, Decidable.not_not]
+      exact List.contains_iff_mem.mp h
+    · simp only [h, Bool.false_eq_true, ↓reduceIte, true_iff]
+      exact fun hm => h (List.contains_iff_mem.mpr hm)
+  rw [hb']
   cases hb : bodyErrors file t with
-  | nil => simp
+  | nil => simp [and_assoc]
   | cons e es => simp
+
+/-- Following parts gives no error exactly when it reaches some type. -/
+theorem followAnyErrors_eq_nil_iff (file : File) (head : Name) (whole : List Name) :
+    ∀ (type : String) (parts : List Name),
+    followAnyErrors file head whole type parts = [] ↔ (followParts file type parts).isSome
+  | _, [] => by simp [followAnyErrors, followParts]
+  | type, part :: parts => by
+    simp only [followAnyErrors, followParts]
+    cases ht : file.typeNamed? type with
+    | none => simp
+    | some t =>
+      obtain ⟨tn, body⟩ := t
+      cases body with
+      | parts ps =>
+        simp only
+        cases hp : ps.find? (·.name.text == part.text) with
+        | none => simp
+        | some p => exact followAnyErrors_eq_nil_iff file head whole p.type.text parts
+      | stored _ => simp
+      | choices _ => simp
+
+/-- The checker finds no error in what `Console.print` is given exactly when it is
+a name in scope or a part of one. -/
+theorem printArgErrors_eq_nil_iff (file : File) (env : List (String × String)) (v : Value) :
+    printArgErrors file env v = [] ↔ PrintArg file env v := by
+  cases v with
+  | path head parts =>
+    simp only [printArgErrors, PrintArg]
+    cases hn : nameType file env head.text with
+    | none => simp
+    | some type => simp [followAnyErrors_eq_nil_iff]
+  | number => simp [printArgErrors, PrintArg]
+  | parts => simp [printArgErrors, PrintArg]
+  | tag => simp [printArgErrors, PrintArg]
+  | binary => simp [printArgErrors, PrintArg]
+
+/-- The checker finds no error in `main`'s steps exactly when they are valid. -/
+theorem stepsErrors_eq_nil_iff (file : File) (needs : List String) :
+    ∀ (env : List (String × String)) (steps : List Step),
+    stepsErrors file needs env steps = [] ↔ ValidSteps file needs env steps
+  | _, [] => by simp [stepsErrors, ValidSteps]
+  | env, .bind name type value :: steps => by
+    simp only [stepsErrors, ValidSteps, List.append_eq_nil_iff, Option.toList_eq_nil_iff,
+      lowerNameError?_eq_none_iff, stepsErrors_eq_nil_iff file needs _ steps]
+    have hdup : (if (env.map (·.1)).contains name.text then [({
+        id := .M11
+        message := s!"`{name.text}` is already declared in `main`"
+        position := name.position
+        found := .text name.text
+        fix := "a different name" } : Error)] else []) = [] ↔ name.text ∉ env.map (·.1) := by
+      by_cases h : (env.map (·.1)).contains name.text = true
+      · simp only [h, ↓reduceIte, reduceCtorEq, false_iff, Decidable.not_not]
+        exact List.contains_iff_mem.mp h
+      · simp only [h, Bool.false_eq_true, ↓reduceIte, true_iff]
+        exact fun hm => h (List.contains_iff_mem.mpr hm)
+    rw [hdup]
+    by_cases hp : isPrimitive type.text = true
+    · have := (isPrimitive_iff _).mp hp
+      simp [hp, this]
+    · have hnp : ¬ IsPrimitive type.text := fun h => hp ((isPrimitive_iff _).mpr h)
+      simp only [hp, Bool.false_eq_true, ↓reduceIte]
+      by_cases hd : isDeclared file type.text = true
+      · have hs := (isDeclared_iff _ _).mp hd
+        simp only [hd, Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.map_eq_nil_iff,
+          fitErrors_eq_nil_iff]
+        simp [hnp, hs, and_assoc]
+      · have hs : ¬ (file.typeNamed? type.text).isSome := fun h => hd ((isDeclared_iff _ _).mpr h)
+        simp [hd, hs]
+  | env, .call service operation argument :: steps => by
+    simp only [stepsErrors, ValidSteps, List.append_eq_nil_iff, List.map_eq_nil_iff,
+      printArgErrors_eq_nil_iff, stepsErrors_eq_nil_iff file needs env steps]
+    by_cases hs : service.text = "Console"
+    · by_cases hn : needs.contains service.text = true
+      · have hm := List.contains_iff_mem.mp hn
+        by_cases ho : operation.text = "print" <;> simp [hs, ho, and_assoc] at hm ⊢ <;> exact hm
+      · have hm : service.text ∉ needs := fun h => hn (List.contains_iff_mem.mpr h)
+        rw [hs] at hm
+        simp [hs, hm]
+    · simp [hs]
+
+/-- The checker finds no error in a need exactly when it is `Console`. -/
+theorem needErrors_eq_nil_iff (need : Name) : needErrors need = [] ↔ need.text = "Console" := by
+  unfold needErrors
+  by_cases h : need.text = "Console" <;> simp [h]
+
+/-- The checker finds no error in `main` exactly when it is valid. -/
+theorem mainErrors_eq_nil_iff (file : File) (m : MainDecl) :
+    mainErrors file m = [] ↔ ValidMain file m := by
+  unfold mainErrors ValidMain
+  simp only [List.append_eq_nil_iff, walk_eq_nil_iff, needErrors_eq_nil_iff,
+    stepsErrors_eq_nil_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff, List.not_mem_nil,
+    false_implies, implies_true, and_true, id]
+  have hname : (if m.name.text == "main" then [] else [({
+      id := .M1
+      message := s!"`{m.name.text}` is not `main`: `main` is the only function so far"
+      position := m.name.position
+      found := .text m.name.text
+      fix := "main" } : Error)]) = [] ↔ m.name.text = "main" := by
+    by_cases h : m.name.text = "main" <;> simp [h]
+  have hresult : (if m.result.text == "ExitCode" then [] else [({
+      id := .M3
+      message := s!"`main` returns `ExitCode`, not `{m.result.text}`"
+      position := m.result.position
+      found := .text m.result.text
+      fix := "ExitCode" } : Error)]) = [] ↔ m.result.text = "ExitCode" := by
+    by_cases h : m.result.text = "ExitCode" <;> simp [h]
+  have hcode : (match m.returnValue with
+      | .number text _ =>
+        if text.toList != [] && text.toList.all (fun c => '0' ≤ c && c ≤ '9') && text.toNat! ≤ 255
+        then [] else [({
+          id := .M13
+          message := s!"`{text}` is not an exit code: an exit code is a number from 0 to 255"
+          position := m.returnValue.position
+          found := .text text
+          fix := "return 0" } : Error)]
+      | v => [{
+          id := .M13
+          message := "an exit code is a number from 0 to 255"
+          position := v.position
+          found := .text (match v with | .path head _ => head.text | _ => "(")
+          fix := "return 0" }]) = [] ↔ IsExitCode m.returnValue := by
+    cases m.returnValue with
+    | number text _ =>
+      simp only [IsExitCode, IsNumeral]
+      split
+      · rename_i hc
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+        obtain ⟨⟨hne, hall⟩, hle⟩ := hc
+        simp only [true_iff]
+        exact ⟨⟨by simpa using hne, by simpa using hall⟩, hle⟩
+      · rename_i hc
+        simp only [reduceCtorEq, false_iff]
+        rintro ⟨⟨hne, hall⟩, hle⟩
+        exact hc (by simp_all)
+    | _ => simp [IsExitCode]
+  rw [hname, hresult, hcode]
+  have hused : (∀ n ∈ m.needs, ¬ (!m.steps.any (·.service? == some n.text)) = true) ↔
+      ∀ n ∈ m.needs, ∃ s ∈ m.steps, s.service? = some n.text := by
+    simp
+  rw [hused]
+  simp only [and_assoc]
+  constructor
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7⟩
+    exact ⟨h1, h2, h3, h4, h7, h5, h6⟩
+  · rintro ⟨h1, h2, h3, h4, h7, h5, h6⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h7⟩
+
+/-- No second `main` exactly when there is at most one. -/
+theorem mainRepeats_eq_nil_iff (file : File) : mainRepeats file = [] ↔ file.mains.length ≤ 1 := by
+  unfold mainRepeats
+  cases file.mains with
+  | nil => simp
+  | cons first rest => simp
 
 /-- Over declarations, the checker finds no error exactly when it finds none among
 the types, none among the values, each walked on its own, and none in an `op`
@@ -1284,7 +1604,8 @@ theorem checkDecls_eq_nil_iff (file : File) (w : List String) :
             (decls.filterMap fun | .type t => some t | _ => none) = [] ∧
           walk (·.name) (valueErrors file) .V2 "declaration" values
             (decls.filterMap fun | .value v => some v | _ => none) = [] ∧
-          ∀ d ∈ decls.filterMap (fun | .op d => some d | _ => none), opErrors file d = []
+          (∀ d ∈ decls.filterMap (fun | .op d => some d | _ => none), opErrors file d = []) ∧
+          ∀ m ∈ decls.filterMap (fun | .main m => some m | _ => none), mainErrors file m = []
   | _, _, [] => by simp [checkDecls, walk]
   | types, values, .type t :: decls => by
     simp only [checkDecls, List.filterMap_cons, walk, List.append_eq_nil_iff,
@@ -1296,8 +1617,14 @@ theorem checkDecls_eq_nil_iff (file : File) (w : List String) :
     simp only [checkDecls, List.filterMap_cons, List.append_eq_nil_iff,
       checkDecls_eq_nil_iff file w types values decls, List.forall_mem_cons]
     constructor
-    · rintro ⟨h1, h2, h3, h4⟩; exact ⟨h2, h3, h1, h4⟩
-    · rintro ⟨h2, h3, h1, h4⟩; exact ⟨h1, h2, h3, h4⟩
+    · rintro ⟨h1, h2, h3, h4, h5⟩; exact ⟨h2, h3, ⟨h1, h4⟩, h5⟩
+    · rintro ⟨h2, h3, ⟨h1, h4⟩, h5⟩; exact ⟨h1, h2, h3, h4, h5⟩
+  | types, values, .main m :: decls => by
+    simp only [checkDecls, List.filterMap_cons, List.append_eq_nil_iff,
+      checkDecls_eq_nil_iff file w types values decls, List.forall_mem_cons]
+    constructor
+    · rintro ⟨h1, h2, h3, h4, h5⟩; exact ⟨h2, h3, h4, h1, h5⟩
+    · rintro ⟨h2, h3, h4, h1, h5⟩; exact ⟨h1, h2, h3, h4, h5⟩
 
 /-- Each operation as declared, without where it is written, is what the file
 declares. -/
@@ -1309,18 +1636,23 @@ theorem opSyms_map (file : File) : file.opSyms.map (·.1) = file.declaredOps := 
 valid file, and at least one for every file that is not. -/
 theorem check_eq_nil_iff (file : File) : check file = [] ↔ Valid file := by
   unfold check Valid
-  rw [List.append_eq_nil_iff, List.append_eq_nil_iff, checkDecls_eq_nil_iff, walk_eq_nil_iff,
-    walk_eq_nil_iff, opRepeats_eq_nil_iff, opSyms_map, loopErrors_eq_nil_iff]
-  simp only [File.types, File.values, File.ops, typeErrors_eq_nil_iff, valueErrors_eq_nil_iff,
-    opErrors_eq_nil_iff, mem_writable_iff, List.not_mem_nil, false_implies, implies_true,
-    and_true]
+  rw [List.append_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff,
+    checkDecls_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, opRepeats_eq_nil_iff, opSyms_map,
+    loopErrors_eq_nil_iff, mainRepeats_eq_nil_iff]
+  simp only [File.types, File.values, File.ops, File.mains, typeErrors_eq_nil_iff,
+    valueErrors_eq_nil_iff, opErrors_eq_nil_iff, mainErrors_eq_nil_iff, mem_writable_iff,
+    List.not_mem_nil, false_implies, implies_true, and_true]
   have hnodes : (∀ n ∈ file.nodes, n ∈ resolved file) ↔
       ∀ n ∈ file.nodes, Acc (DependsOn file) n :=
     ⟨fun h n hn => (mem_resolved_iff file n hn).mp (h n hn),
       fun h n hn => (mem_resolved_iff file n hn).mpr (h n hn)⟩
   rw [hnodes]
   simp only [imp_and, forall_and, and_assoc]
-  exact Iff.rfl
+  constructor
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h8, h9, h7, h10⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h8, h9, h7, h10⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
 -- #endregion check-eq-nil-iff
 -- #endregion check-correct
 

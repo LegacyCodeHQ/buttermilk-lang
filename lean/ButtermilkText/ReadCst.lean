@@ -61,6 +61,11 @@ def fieldShapes : List (Name × Value) → List Shape
   | (_, value) :: fields => .node .field [.token, .token, valueShape value] :: fieldShapes fields
 end
 
+/-- A step's shape. -/
+def stepShape : Step → Shape
+  | .bind _ _ value => .node .letStep [.token, .token, .token, .token, .token, valueShape value]
+  | .call _ _ argument => .node .callStep [.token, .token, .token, .token, valueShape argument, .token]
+
 /-- A declaration's shape. -/
 def declShape : Decl → Shape
   | .type t => .node .typeDecl ([.token, .token, .token] ++ bodyShape t.body)
@@ -71,6 +76,12 @@ def declShape : Decl → Shape
       | .short ops => sepBy (ops.map fun _ => .token)
       | .defined _ _ _ body =>
         [.token, .node .params [.token, .token, .token, .token, .token], .token, valueShape body])
+  | .main m =>
+    .node .fnDecl ([.token, .token, .token, .token, .token, .token] ++
+      (if m.needs.isEmpty then []
+       else [.node .needs ([.token, .token] ++ sepBy (m.needs.map fun _ => .token) ++ [.token])]) ++
+      [.node .body ([.token] ++ m.steps.map stepShape ++
+        [.node .returnStep [.token, valueShape m.returnValue], .token])])
 -- #endregion shape
 
 -- #region build-cst

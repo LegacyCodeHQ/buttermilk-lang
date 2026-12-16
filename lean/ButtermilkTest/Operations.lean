@@ -73,10 +73,11 @@ def pointPlus := "op Point: + (p, q) = (x = p.x + q.x, y = p.y + q.y)\n"
   [(.O4, 3, 19, .text "+")]
 #guard errors "type Meters: u8\nop Meters: +\nlet a: Meters = 1\nlet b: Meters = a - a" ==
   [(.O4, 4, 19, .text "-")]
--- O5: parameters that are the same, badly formed, or a top-level value's name.
+-- O5: parameters that are the same, or badly formed.
 #guard checks (meters ++ point ++ "op Point: + (p, p) = p") == [.O5]
 #guard checks (meters ++ point ++ "op Point: + (P, q) = q") == [.O5]
-#guard checks (meters ++ point ++ pointPlus ++ "let p: Point = (x = 0, y = 0)") == [.O5]
+-- A parameter may hide a top-level value of the same name.
+#guard checks (meters ++ point ++ pointPlus ++ "let p: Point = (x = 0, y = 0)") == []
 -- O6: a name that is no declared value.
 #guard errors (meters ++ "let a: Meters = c + 1") == [(.O6, 3, 17, .text "c")]
 -- O7: a part the type does not have, or a part of a type without parts.

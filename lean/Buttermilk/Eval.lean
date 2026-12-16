@@ -272,6 +272,108 @@ theorem evalFields_sound (file : File) (fuel : Nat) (env : List (String × Resul
 termination_by fields => (fuel, 1, fields.length)
 end
 
+-- #region runs
+/-- What `Console.print` prints: the value of a name in scope, or a part of one. A
+name is `main`'s own value, or else a top-level value. -/
+inductive Prints (file : File) : List (String × Result) → Value → Result → Prop where
+  | local {env : List (String × Result)} {head : Name} {parts : List Name} {r result : Result} :
+      env.lookup head.text = some r → r.project parts = some result →
+      Prints file env (.path head parts) result
+  | value {env : List (String × Result)} {head : Name} {parts : List Name} {v : ValueDecl}
+      {r result : Result} :
+      env.lookup head.text = none → file.values.find? (·.name.text == head.text) = some v →
+      Evaluates file [] v.value v.type.text r → r.project parts = some result →
+      Prints file env (.path head parts) result
+
+/-- `RunsSteps file env steps lines`: running the steps, with `main`'s own values so
+far in `env`, prints `lines`, in order. -/
+inductive RunsSteps (file : File) : List (String × Result) → List Step → List Result → Prop where
+  | nil {env : List (String × Result)} : RunsSteps file env [] []
+  | bind {env : List (String × Result)} {name type : Name} {value : Value} {steps : List Step}
+      {r : Result} {lines : List Result} :
+      Evaluates file env value type.text r → RunsSteps file ((name.text, r) :: env) steps lines →
+      RunsSteps file env (.bind name type value :: steps) lines
+  | call {env : List (String × Result)} {service operation : Name} {argument : Value}
+      {steps : List Step} {r : Result} {lines : List Result} :
+      Prints file env argument r → RunsSteps file env steps lines →
+      RunsSteps file env (.call service operation argument :: steps) (r :: lines)
+
+/-- Running `main` prints `lines` and exits with `code`. -/
+def Runs (file : File) (m : MainDecl) (lines : List Result) (code : Nat) : Prop :=
+  RunsSteps file [] m.steps lines ∧ ∃ text position, m.returnValue = .number text position ∧
+    code = text.toNat!
+-- #endregion runs
+
+-- #region run
+/-- What `Console.print` prints, worked out. -/
+def printValue (file : File) (env : List (String × Result)) : Value → Option Result
+  | .path head parts =>
+    match env.lookup head.text with
+    | some r => r.project parts
+    | none =>
+      match file.values.find? (·.name.text == head.text) with
+      | some v => (evalValue file evalFuel [] v.value v.type.text).bind (·.project parts)
+      | none => none
+  | _ => none
+
+/-- The lines running these steps prints, worked out. -/
+def runSteps (file : File) : List (String × Result) → List Step → Option (List Result)
+  | _, [] => some []
+  | env, .bind name type value :: steps =>
+    match evalValue file evalFuel env value type.text with
+    | some r => runSteps file ((name.text, r) :: env) steps
+    | none => none
+  | env, .call _ _ argument :: steps =>
+    match printValue file env argument, runSteps file env steps with
+    | some r, some lines => some (r :: lines)
+    | _, _ => none
+
+/-- What running the file's `main` prints, each line as Buttermilk writes a value,
+and its exit code; none for a file without `main`. -/
+def runMain (file : File) : Option (List String × Nat) :=
+  match file.mains with
+  | m :: _ =>
+    match runSteps file [] m.steps, m.returnValue with
+    | some lines, .number text _ => some (lines.map Result.show, text.toNat!)
+    | _, _ => none
+  | [] => none
+
+/-- What `printValue` gives is what is printed. -/
+theorem printValue_sound (file : File) (env : List (String × Result)) (v : Value) (r : Result)
+    (h : printValue file env v = some r) : Prints file env v r := by
+  cases v with
+  | path head parts =>
+    simp only [printValue] at h
+    split at h
+    · rename_i r0 hl; exact .local hl h
+    · rename_i hl
+      split at h
+      · rename_i w hw
+        simp only [Option.bind_eq_some_iff] at h
+        obtain ⟨r0, hr0, hp⟩ := h
+        exact .value hl hw (evalValue_sound file _ [] w.value w.type.text r0 hr0) hp
+      · cases h
+  | _ => simp [printValue] at h
+
+/-- What `runSteps` gives is what running the steps prints. -/
+theorem runSteps_sound (file : File) : ∀ (env : List (String × Result)) (steps : List Step)
+    (lines : List Result), runSteps file env steps = some lines → RunsSteps file env steps lines
+  | _, [], lines, h => by simp only [runSteps, Option.some.injEq] at h; subst h; exact .nil
+  | env, .bind name type value :: steps, lines, h => by
+    simp only [runSteps] at h
+    split at h
+    · rename_i r hr
+      exact .bind (evalValue_sound file _ env value type.text r hr) (runSteps_sound file _ steps lines h)
+    · cases h
+  | env, .call service operation argument :: steps, lines, h => by
+    simp only [runSteps] at h
+    split at h
+    · rename_i r rest hr hrest
+      simp only [Option.some.injEq] at h; subst h
+      exact .call (printValue_sound file env argument r hr) (runSteps_sound file env steps rest hrest)
+    · cases h
+-- #endregion run
+
 -- #region evaluates-proof
 /-- A node whose value is something with its type's shape: a top-level value, or a
 defined operation, for any arguments of its type's shape. -/
@@ -471,7 +573,7 @@ end
 always ends. -/
 theorem valid_acc (file : File) (hv : Valid file) (n : Node) : Acc (DependsOn file) n := by
   by_cases hn : n ∈ file.nodes
-  · exact hv.2.2.2.2.2.2.2 n hn
+  · exact hv.2.2.2.2.2.2.2.1 n hn
   · have : n.deps file = [] := by
       refine Classical.byContradiction fun h => hn (mem_nodes_of_deps file n h)
     exact Acc.intro n fun a ha => by unfold DependsOn at ha; rw [this] at ha; cases ha
@@ -529,6 +631,64 @@ theorem valid_evaluates (file : File) (hv : Valid file) :
   exact fits_evaluates file hv [] [] ⟨fun _ => by simp, fun _ _ h => by simp at h⟩ hfit
     (fun d _ => valid_nodeOK file hv d)
 -- #endregion valid-evaluates
+
+/-- Steps that are valid, with `main`'s values so far matching their types, run. -/
+theorem steps_run (file : File) (hv : Valid file) (needs : List String) :
+    ∀ (steps : List Step) (env : List (String × String)) (envR : List (String × Result)),
+    EnvOK file env envR → ValidSteps file needs env steps → ∃ lines, RunsSteps file envR steps lines
+  | [], _, _, _, _ => ⟨[], .nil⟩
+  | .bind name type value :: steps, env, envR, he, hs => by
+    obtain ⟨_, _, _, _, hfit, hrest⟩ := hs
+    obtain ⟨r, her, hsr⟩ := fits_evaluates file hv env envR he hfit (fun d _ => valid_nodeOK file hv d)
+    have he' : EnvOK file ((name.text, type.text) :: env) ((name.text, r) :: envR) := by
+      refine ⟨fun n => ?_, fun n ty h => ?_⟩
+      · simp only [List.lookup_cons]
+        split <;> simp [he.1 n]
+      · simp only [List.lookup_cons] at h ⊢
+        split at h
+        · cases h; exact ⟨r, by simp_all, hsr⟩
+        · rename_i hne
+          obtain ⟨r', hr', hs'⟩ := he.2 n ty h
+          exact ⟨r', by simp [hr'], hs'⟩
+    obtain ⟨lines, hl⟩ := steps_run file hv needs steps _ _ he' hrest
+    exact ⟨lines, .bind her hl⟩
+  | .call service operation argument :: steps, env, envR, he, hs => by
+    obtain ⟨_, _, _, harg, hrest⟩ := hs
+    obtain ⟨lines, hl⟩ := steps_run file hv needs steps env envR he hrest
+    cases argument with
+    | path head parts =>
+      obtain ⟨type, hnt, hf⟩ := harg
+      obtain ⟨target, ht⟩ := Option.isSome_iff_exists.mp hf
+      cases hlk : env.lookup head.text with
+      | some ty =>
+        have : type = ty := by simp [nameType, hlk] at hnt; exact hnt.symm
+        subst this
+        obtain ⟨r0, hr0, hs0⟩ := he.2 _ _ hlk
+        obtain ⟨r, hr, _⟩ := project_shape file parts r0 _ target hs0 ht
+        exact ⟨r :: lines, .call (.local hr0 hr) hl⟩
+      | none =>
+        simp only [nameType, hlk, Option.map_eq_some_iff] at hnt
+        obtain ⟨w, hw, hwt⟩ := hnt
+        obtain ⟨r0, hr0, hs0⟩ := valid_nodeOK file hv (.value head.text) w hw
+        rw [hwt] at hs0
+        obtain ⟨r, hr, _⟩ := project_shape file parts r0 _ target hs0 ht
+        exact ⟨r :: lines, .call (.value ((he.1 _).mp hlk) hw hr0 hr) hl⟩
+    | number => cases harg
+    | parts => cases harg
+    | tag => cases harg
+    | binary => cases harg
+
+-- #region valid-runs
+/-- Every valid file's `main` runs: it prints its lines and exits with its code. -/
+theorem valid_runs (file : File) (hv : Valid file) :
+    ∀ m ∈ file.mains, ∃ lines code, Runs file m lines code := by
+  intro m hm
+  obtain ⟨_, _, _, _, _, hsteps, hcode⟩ := hv.2.2.2.2.2.2.2.2.1 m hm
+  obtain ⟨lines, hl⟩ := steps_run file hv _ m.steps [] [] ⟨fun _ => by simp, fun _ _ h => by simp at h⟩ hsteps
+  cases hr : m.returnValue with
+  | number text position => exact ⟨lines, text.toNat!, hl, text, position, hr, rfl⟩
+  | _ => rw [hr] at hcode; cases hcode
+-- #endregion valid-runs
 -- #endregion evaluates-proof
 
 end Buttermilk

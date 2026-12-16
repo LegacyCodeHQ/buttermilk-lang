@@ -44,6 +44,18 @@ inductive ErrorId where
   | P15
   /-- Expected a part's name after `.`. -/
   | P16
+  /-- Expected `()` after a function's name. -/
+  | P17
+  /-- Expected `{`, a service, `,` or `}` in a function's needs. -/
+  | P18
+  /-- Expected `{` to start a function's body. -/
+  | P19
+  /-- Expected a step: `let`, a call such as `Console.print(a)`, or `return`. -/
+  | P20
+  /-- Expected `.`, an operation, `(` or `)` in a call. -/
+  | P21
+  /-- Expected `}` after `return` and its value. -/
+  | P22
   /-- The representation must be a primitive. -/
   | T1
   /-- A type name starts with an uppercase ASCII letter, then has only ASCII letters
@@ -96,6 +108,32 @@ inductive ErrorId where
   | O8
   /-- A name or part has the type its context expects. -/
   | O9
+  /-- The only function is `main`. -/
+  | M1
+  /-- A file has at most one `main`. -/
+  | M2
+  /-- `main` returns `ExitCode`. -/
+  | M3
+  /-- A need, or a call, names a service: `Console` is the only one. -/
+  | M4
+  /-- A function needs each service once. -/
+  | M5
+  /-- A call uses a service the function needs. -/
+  | M6
+  /-- A function uses every service it needs. -/
+  | M7
+  /-- A call names an operation of its service: `print` is the only one. -/
+  | M8
+  /-- `Console.print` takes a name or a part of one. -/
+  | M9
+  /-- A value in `main` is used only after it is declared. -/
+  | M10
+  /-- `main` declares each value once. -/
+  | M11
+  /-- A type does not take a built-in name: `Console`, `ExitCode` or `Unit`. -/
+  | M12
+  /-- An exit code is a number from 0 to 255. -/
+  | M13
   deriving DecidableEq, Repr
 
 /-- How an ID is written, such as `P3`. -/
@@ -116,6 +154,12 @@ def ErrorId.code : ErrorId → String
   | .P14 => "P14"
   | .P15 => "P15"
   | .P16 => "P16"
+  | .P17 => "P17"
+  | .P18 => "P18"
+  | .P19 => "P19"
+  | .P20 => "P20"
+  | .P21 => "P21"
+  | .P22 => "P22"
   | .T1 => "T1"
   | .T3 => "T3"
   | .T4 => "T4"
@@ -141,6 +185,19 @@ def ErrorId.code : ErrorId → String
   | .O7 => "O7"
   | .O8 => "O8"
   | .O9 => "O9"
+  | .M1 => "M1"
+  | .M2 => "M2"
+  | .M3 => "M3"
+  | .M4 => "M4"
+  | .M5 => "M5"
+  | .M6 => "M6"
+  | .M7 => "M7"
+  | .M8 => "M8"
+  | .M9 => "M9"
+  | .M10 => "M10"
+  | .M11 => "M11"
+  | .M12 => "M12"
+  | .M13 => "M13"
 -- #endregion error-id
 
 -- #region found

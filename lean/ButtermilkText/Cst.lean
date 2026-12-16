@@ -34,6 +34,18 @@ inductive NodeKind where
   | path
   /-- A sum or difference, `a + b`. -/
   | binary
+  /-- A function, `fn main(): ExitCode needs { Console } { … }`. -/
+  | fnDecl
+  /-- What a function needs, `needs { Console }`. -/
+  | needs
+  /-- A function's body, `{ … }`. -/
+  | body
+  /-- A value a function declares, `let total: Meters = a + 1`. -/
+  | letStep
+  /-- A call, `Console.print(total)`. -/
+  | callStep
+  /-- `return 0`. -/
+  | returnStep
   /-- A type's parts, `(x: Meters, y: Meters)`. -/
   | parts
   /-- One part of a type, `x: Meters`. -/

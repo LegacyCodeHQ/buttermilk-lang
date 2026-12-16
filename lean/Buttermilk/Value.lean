@@ -87,6 +87,33 @@ def OpDecl.symbols (d : OpDecl) : List OpSym :=
   match d.form with
   | .short ops => ops
   | .defined op _ _ _ => [op]
+/-- One step of a function's body, run in order. -/
+inductive Step where
+  /-- `let name: Type = value`: a value of the function's own. -/
+  | bind (name : Name) (type : Name) (value : Value)
+  /-- `Service.operation(value)`: a call, such as `Console.print(a)`. -/
+  | call (service : Name) (operation : Name) (argument : Value)
+  deriving Repr
+
+/-- The service a step calls, if it is a call. -/
+def Step.service? : Step → Option String
+  | .call service _ _ => some service.text
+  | .bind .. => none
+
+/-- `fn main(): ExitCode needs { Console } { steps; return value }`, as written
+(notebook: reference/effects). -/
+structure MainDecl where
+  /-- The function's name, `main`. -/
+  name : Name
+  /-- Its result type, `ExitCode`. -/
+  result : Name
+  /-- The services it needs. -/
+  needs : List Name
+  /-- Its steps, in order. -/
+  steps : List Step
+  /-- What it returns. -/
+  returnValue : Value
+  deriving Repr
 -- #endregion value
 
 end Buttermilk

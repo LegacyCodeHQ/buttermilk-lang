@@ -25,6 +25,7 @@ let s: Shape = circle(radius = 5)
 | F5   | Inside a declaration: no space before `:` or `,` and one after; one space on each side of `\|`, `=`, `+` and `-`; no space just inside parentheses, none between a tag and its `(`, and none around `.` |
 | F6   | A declaration is never broken across lines, however long it is |
 | F7   | No blank lines: declarations follow one another, line after line |
+| F8   | In a function's body, each step on its own line, indented two spaces, and `}` on its own line |
 
 ## The command
 
