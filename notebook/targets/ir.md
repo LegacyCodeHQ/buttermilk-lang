@@ -22,6 +22,48 @@ target is a separate tool that turns the IR into its language.
 | 10 | Two meanings, one theorem: `Runs` for Buttermilk, `RunsIR` for the IR, and lowering keeps one equal to the other |
 | 11 | `buttermilk ir <file>` writes the IR; each target is its own tool in its own language, in `targets/<name>` of this repository |
 
+## The format
+
+`buttermilk ir meters.bm` writes JSON; `targets/ir.schema.json` describes it, and
+`make conformance` checks every example's IR against it.
+
+```
+buttermilk ir meters.bm > meters.json
+```
+
+```json
+{
+  "version": "-50",
+  "types": [{ "name": "Meters", "at": { "line": 1, "column": 6 }, "stored": "u8" }],
+  "operations": [{ "type": "Meters", "op": "+", "at": { "line": 2, "column": 12 }, "primitive": true }],
+  "services": [],
+  "values": [
+    { "name": "a", "type": "Meters", "at": { "line": 3, "column": 5 },
+      "value": { "number": 1, "type": "Meters" } },
+    { "name": "b", "type": "Meters", "at": { "line": 4, "column": 5 },
+      "value": { "call": "+", "kind": "primitive", "type": "Meters",
+                 "left": { "ref": "a", "kind": "value", "type": "Meters" },
+                 "right": { "number": 2, "type": "Meters" } } }
+  ],
+  "main": null
+}
+```
+
+| A value | Is |
+| ------- | -- |
+| `{ "number", "type" }` | A number of that type |
+| `{ "parts", "type" }` | Named parts, each `{ "name", "value" }` |
+| `{ "tag", "parts", "type" }` | A tag of a type with choices, with its parts |
+| `{ "ref", "kind", "type" }` | A name: `kind` is `value`, `local` or `param` |
+| `{ "part", "of", "type" }` | A part of a value |
+| `{ "call", "kind", "type", "left", "right" }` | `+` or `-`: `kind` is `primitive` or `defined` |
+
+A step of `main` is `{ "let", "type", "at", "value" }` or
+`{ "service", "operation", "at", "argument" }`.
+
+The reference runner, `buttermilk-reference`, lowers a file and runs its IR with
+the Lean evaluator, `runIR`, which is proved sound against `RunsIR`.
+
 ## In Lean
 
 The IR, `lower`, and `RunsIR` are in

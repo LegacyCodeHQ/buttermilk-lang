@@ -4,8 +4,9 @@ import Buttermilk
 /-!
 # The reference runner, for tests only
 
-`buttermilk-reference <file>` runs a valid file's `main` with the Lean evaluator:
-it prints each line `Console.print` prints and exits with `main`'s exit code. The
+`buttermilk-reference <file>` lowers a valid file to its IR and runs the IR's
+`main` with the Lean evaluator, as targets run it: it prints each line
+`Console.print` prints and exits with `main`'s exit code. The
 TypeScript target is compared against it (`make typescript`). It is not one of
 `buttermilk`'s commands: users run a program through its target.
 -/
@@ -22,7 +23,7 @@ def main (args : List String) : IO UInt32 := do
       if !(check file).isEmpty then
         IO.eprintln (renderAll (check file)); pure 2
       else
-        match runMain file with
+        match IR.runIR (IR.lower file) with
         | some (lines, code) =>
           for line in lines do IO.println line
           pure code.toUInt32

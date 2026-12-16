@@ -15,6 +15,7 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const here = new URL(".", import.meta.url).pathname;
+const examplesDir = join(here, "..", "conformance", "examples");
 // tsc from this project's `typescript`, wherever npm installed it.
 const require = createRequire(import.meta.url);
 const typescript = join(require.resolve("typescript/package.json"), "..");
@@ -36,14 +37,14 @@ async function outcome(file, args) {
   }
 }
 
-const examples = readdirSync(join(here, "examples")).filter((f) => f.endsWith(".bm")).sort();
+const examples = readdirSync(examplesDir).filter((f) => f.endsWith(".bm")).sort();
 const out = mkdtempSync(join(tmpdir(), "buttermilk-ts-"));
 let failed = 0;
 
 try {
   const programs = [];
   for (const example of examples) {
-    const path = join(here, "examples", example);
+    const path = join(examplesDir, example);
     const program = join(out, example.replace(/\.bm$/, ".ts"));
     writeFileSync(program, (await run(buttermilk, ["ts", path])).stdout);
     programs.push({ example, path, program });

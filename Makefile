@@ -4,7 +4,7 @@
 # scripts; these targets run them, and `check` runs every project's checks.
 
 help:
-	@echo "lean notebook notebook-dev tree-sitter tree-sitter-strict typescript editors check setup-hooks"
+	@echo "lean notebook notebook-dev tree-sitter tree-sitter-strict conformance typescript editors check setup-hooks"
 
 # Builds the specification and runs its tests; fails if a proof does not hold.
 lean:
@@ -29,7 +29,13 @@ tree-sitter-strict:
 	cd lean && lake build buttermilk buttermilk-shape
 	npm run tree-sitter:check-strict
 
-# Transpiles every example in targets/typescript/examples, type-checks it with `tsc --strict`,
+# Checks that the IR of every example in targets/conformance/examples matches
+# targets/ir.schema.json.
+conformance:
+	cd lean && lake build buttermilk
+	npm run conformance:check
+
+# Transpiles every example in targets/conformance/examples, type-checks it with `tsc --strict`,
 # runs it with Node, and fails if it prints or exits differently from the Lean evaluator
 # running `main` (`buttermilk-reference`).
 typescript:
@@ -44,7 +50,7 @@ editors:
 	npm run vscode:test
 	node editors/zed/check.mjs
 
-check: notebook lean tree-sitter typescript editors
+check: notebook lean tree-sitter conformance typescript editors
 
 # Runs `make check` before every commit.
 setup-hooks:

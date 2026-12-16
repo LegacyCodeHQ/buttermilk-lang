@@ -341,6 +341,142 @@ def RunsIR (p : Program) (lines : List Result) (code : Nat) : Prop :=
   ∃ m, p.main = some m ∧ RunsStepsIR p [] m.steps lines ∧ code = m.exitCode
 -- #endregion runs-ir
 
+-- #region run-ir
+mutual
+/-- What an IR value is, worked out with at most `fuel` steps of depth. -/
+def evalExpr (p : Program) : Nat → List (String × Result) → Expr → Option Result
+  | 0, _, _ => none
+  | _ + 1, _, .number n _ => some (.number n)
+  | fuel + 1, env, .parts _ fields => (evalFieldsIR p fuel env fields).map .parts
+  | fuel + 1, env, .tag _ tg fields => (evalFieldsIR p fuel env fields).map (.tag tg)
+  | _ + 1, env, .ref .local name _ => env.lookup name
+  | _ + 1, env, .ref .param name _ => env.lookup name
+  | fuel + 1, _, .ref .value name _ =>
+    match p.values.find? (·.name == name) with
+    | some v => evalExpr p fuel [] v.value
+    | none => none
+  | fuel + 1, env, .part base name _ =>
+    match evalExpr p fuel env base with
+    | some (.parts fields) => fields.lookup name
+    | _ => none
+  | fuel + 1, env, .call _ op .primitive left right =>
+    match evalExpr p fuel env left, evalExpr p fuel env right with
+    | some (.number a), some (.number b) =>
+      some (.number (match op with | .plus => a + b | .minus => a - b))
+    | _, _ => none
+  | fuel + 1, env, .call type op .defined left right =>
+    match evalExpr p fuel env left, evalExpr p fuel env right, p.definedOp? type op with
+    | some a, some b, some (l, r, body) => evalExpr p fuel [(l, a), (r, b)] body
+    | _, _, _ => none
+termination_by fuel => (fuel, 0, 0)
+
+/-- What IR parts are. -/
+def evalFieldsIR (p : Program) (fuel : Nat) (env : List (String × Result)) :
+    List (String × Expr) → Option (List (String × Result))
+  | [] => some []
+  | (name, e) :: fields =>
+    match evalExpr p fuel env e, evalFieldsIR p fuel env fields with
+    | some r, some rs => some ((name, r) :: rs)
+    | _, _ => none
+termination_by fields => (fuel, 1, fields.length)
+end
+
+/-- The lines running IR steps prints. -/
+def runStepsIR (p : Program) : List (String × Result) → List Step → Option (List Result)
+  | _, [] => some []
+  | env, .bind name _ _ value :: steps =>
+    match evalExpr p evalFuel env value with
+    | some r => runStepsIR p ((name, r) :: env) steps
+    | none => none
+  | env, .call _ _ _ argument :: steps =>
+    match evalExpr p evalFuel env argument, runStepsIR p env steps with
+    | some r, some lines => some (r :: lines)
+    | _, _ => none
+
+/-- What running the program's `main` prints, each line as Buttermilk writes a value,
+and its exit code; none for a program without `main`. -/
+def runIR (p : Program) : Option (List String × Nat) :=
+  match p.main with
+  | some m => (runStepsIR p [] m.steps).map fun lines => (lines.map Result.show, m.exitCode)
+  | none => none
+
+mutual
+/-- What `evalExpr` gives is what the IR value is. -/
+theorem evalExpr_sound (p : Program) : ∀ (fuel : Nat) (env : List (String × Result)) (e : Expr)
+    (r : Result), evalExpr p fuel env e = some r → EvalIR p env e r
+  | 0, _, _, _, h => by simp [evalExpr] at h
+  | _ + 1, _, .number .., r, h => by
+    simp only [evalExpr, Option.some.injEq] at h; subst h; exact .number
+  | fuel + 1, env, .parts _ fields, r, h => by
+    simp only [evalExpr, Option.map_eq_some_iff] at h
+    obtain ⟨rs, hrs, rfl⟩ := h
+    exact .parts (evalFieldsIR_sound p fuel env fields rs hrs)
+  | fuel + 1, env, .tag _ _ fields, r, h => by
+    simp only [evalExpr, Option.map_eq_some_iff] at h
+    obtain ⟨rs, hrs, rfl⟩ := h
+    exact .tag (evalFieldsIR_sound p fuel env fields rs hrs)
+  | _ + 1, _, .ref .local .., _, h => by simp only [evalExpr] at h; exact .scoped (by simp) h
+  | _ + 1, _, .ref .param .., _, h => by simp only [evalExpr] at h; exact .scoped (by simp) h
+  | fuel + 1, _, .ref .value name _, r, h => by
+    simp only [evalExpr] at h
+    split at h
+    · rename_i v hv; exact .value hv (evalExpr_sound p fuel [] v.value r h)
+    · cases h
+  | fuel + 1, env, .part base name _, r, h => by
+    simp only [evalExpr] at h
+    split at h
+    · rename_i fields hb; exact .part (evalExpr_sound p fuel env base _ hb) h
+    · cases h
+  | fuel + 1, env, .call _ op .primitive left right, r, h => by
+    simp only [evalExpr] at h
+    split at h
+    · rename_i a b ha hb
+      simp only [Option.some.injEq] at h; subst h
+      exact .primitive (evalExpr_sound p fuel env left _ ha) (evalExpr_sound p fuel env right _ hb)
+    · cases h
+  | fuel + 1, env, .call type op .defined left right, r, h => by
+    simp only [evalExpr] at h
+    split at h
+    · rename_i a b l rr body ha hb hd
+      exact .defined hd (evalExpr_sound p fuel env left a ha) (evalExpr_sound p fuel env right b hb)
+        (evalExpr_sound p fuel _ body r h)
+    · cases h
+termination_by fuel => (fuel, 0, 0)
+
+/-- What `evalFieldsIR` gives is what the IR parts are. -/
+theorem evalFieldsIR_sound (p : Program) (fuel : Nat) (env : List (String × Result)) :
+    ∀ (fields : List (String × Expr)) (rs : List (String × Result)),
+    evalFieldsIR p fuel env fields = some rs → EvalFieldsIR p env fields rs
+  | [], rs, h => by simp only [evalFieldsIR, Option.some.injEq] at h; subst h; exact .nil
+  | (name, e) :: fields, rs, h => by
+    simp only [evalFieldsIR] at h
+    split at h
+    · rename_i r rs' hr hrs
+      simp only [Option.some.injEq] at h; subst h
+      exact .cons (evalExpr_sound p fuel env e r hr) (evalFieldsIR_sound p fuel env fields rs' hrs)
+    · cases h
+termination_by fields => (fuel, 1, fields.length)
+end
+
+/-- What `runStepsIR` gives is what running the steps prints. -/
+theorem runStepsIR_sound (p : Program) : ∀ (env : List (String × Result)) (steps : List Step)
+    (lines : List Result), runStepsIR p env steps = some lines → RunsStepsIR p env steps lines
+  | _, [], lines, h => by simp only [runStepsIR, Option.some.injEq] at h; subst h; exact .nil
+  | env, .bind name _ _ value :: steps, lines, h => by
+    simp only [runStepsIR] at h
+    split at h
+    · rename_i r hr
+      exact .bind (evalExpr_sound p _ env value r hr) (runStepsIR_sound p _ steps lines h)
+    · cases h
+  | env, .call _ _ _ argument :: steps, lines, h => by
+    simp only [runStepsIR] at h
+    split at h
+    · rename_i r rest hr hrest
+      simp only [Option.some.injEq] at h; subst h
+      exact .call (evalExpr_sound p _ env argument r hr) (runStepsIR_sound p env steps rest hrest)
+    · cases h
+-- #endregion run-ir
+
 -- #region lower-proof
 /-- In a list whose keys are all different, one key means one element. -/
 theorem inj_of_nodup_map {α β : Type} {f : α → β} :

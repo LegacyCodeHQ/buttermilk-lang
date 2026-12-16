@@ -1,0 +1,61 @@
+import ButtermilkText
+import Buttermilk
+
+/-!
+# The IR
+
+What lowering gives (notebook: targets/ir): everything explicit, values in
+dependency order, and the same run as the source.
+-/
+
+namespace ButtermilkTest.IR
+
+open Buttermilk Buttermilk.IR ButtermilkText
+
+/-- The IR of text that reads and checks. -/
+def ir (text : String) : Option Program :=
+  match parse text with
+  | .ok file => if (check file).isEmpty then some (lower file) else none
+  | .error _ => none
+
+/-- The IR of text as JSON. -/
+def irJson (text : String) : String := ((ir text).map (programJson · |>.compress)).getD "none"
+
+def meters := "type Meters: u8\nop Meters: +\n"
+
+-- Values come in dependency order.
+#guard ((ir (meters ++ "let total: Meters = a + b\nlet a: Meters = 1\nlet b: Meters = 2")).map
+  (·.values.map (·.name))) == some ["a", "b", "total"]
+
+-- Names say what they refer to, and `+` says whose operation it is.
+#guard irJson (meters ++ "let a: Meters = 1\nlet b: Meters = a + 2") ==
+  "{\"main\":null,\"operations\":[{\"at\":{\"column\":12,\"line\":2},\"op\":\"+\",\"primitive\":true,\"type\":\"Meters\"}]," ++
+  "\"services\":[],\"types\":[{\"at\":{\"column\":6,\"line\":1},\"name\":\"Meters\",\"stored\":\"u8\"}]," ++
+  "\"values\":[{\"at\":{\"column\":5,\"line\":3},\"name\":\"a\",\"type\":\"Meters\",\"value\":{\"number\":1,\"type\":\"Meters\"}}," ++
+  "{\"at\":{\"column\":5,\"line\":4},\"name\":\"b\",\"type\":\"Meters\",\"value\":{\"call\":\"+\",\"kind\":\"primitive\"," ++
+  "\"left\":{\"kind\":\"value\",\"ref\":\"a\",\"type\":\"Meters\"},\"right\":{\"number\":2,\"type\":\"Meters\"},\"type\":\"Meters\"}}]," ++
+  "\"version\":\"-50\"}"
+
+-- A name alone that is a tag becomes a tag; a local hides a top-level value.
+#guard (irJson "type Light: on | off\nlet l: Light = on").contains "\"tag\":\"on\""
+#guard (irJson (meters ++ "let a: Meters = 1\nfn main(): ExitCode needs { Console } {\n" ++
+  "  let a: Meters = 2\n  Console.print(a)\n  return 0\n}")).contains
+  "\"argument\":{\"kind\":\"local\",\"ref\":\"a\",\"type\":\"Meters\"}"
+-- Parameters, and a defined operation.
+#guard (irJson (meters ++ "type Point: (x: Meters, y: Meters)\nop Point: + (p, q) = (x = p.x + q.x, y = q.y)")).contains
+  "\"of\":{\"kind\":\"param\",\"ref\":\"p\",\"type\":\"Point\"}"
+-- Services `main` needs are declared, with their operations.
+#guard (irJson "type M: u8\nlet a: M = 1\nfn main(): ExitCode needs { Console } {\n  Console.print(a)\n  return 0\n}").contains
+  "\"services\":[{\"builtin\":true,\"name\":\"Console\",\"operations\":[{\"name\":\"print\",\"returns\":\"Unit\",\"takes\":\"any\"}]}]"
+
+-- Running the IR prints what running the source prints.
+def program := meters ++ "type Point: (x: Meters, y: Meters)\nop Point: + (p, q) = (x = p.x + q.x, y = p.y + q.y)\n" ++
+  "let o: Point = (x = 1, y = 2) + (x = 3, y = 4)\n" ++
+  "fn main(): ExitCode needs { Console } {\n  let s: Meters = o.x + o.y\n  Console.print(o)\n  Console.print(s)\n  return 5\n}"
+#guard ((ir program).bind runIR) == some (["(x = 4, y = 6)", "10"], 5)
+#guard (match parse program with | .ok f => runMain f | .error _ => none) == some (["(x = 4, y = 6)", "10"], 5)
+
+-- `buttermilk ir` refuses a file with errors.
+#guard (irCommand "type Meters: u8\nlet a: Meters = 300").exit == 1
+
+end ButtermilkTest.IR

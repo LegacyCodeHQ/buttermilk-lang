@@ -1,0 +1,109 @@
+import Lean.Data.Json
+import Buttermilk.IR
+
+/-!
+# The IR as JSON
+
+What `buttermilk ir` writes (notebook: targets/ir): the IR of a checked file, as
+JSON every target can read. `targets/ir.schema.json` describes the same shape.
+-/
+
+namespace ButtermilkText
+
+open Lean (Json)
+open Buttermilk.IR
+open Buttermilk (Op)
+
+-- #region ir-json
+/-- A source position. -/
+def atJson (a : At) : Json := Json.mkObj [("line", a.line), ("column", a.column)]
+
+/-- `+` or `-`. -/
+def opJson : Op → Json
+  | .plus => "+"
+  | .minus => "-"
+
+/-- What a name refers to. -/
+def refKindJson : RefKind → String
+  | .value => "value"
+  | .local => "local"
+  | .param => "param"
+
+/-- Named parts of a type: each part's name and type. -/
+def partsJson (parts : List (String × String)) : Json :=
+  Json.arr (parts.map fun (name, type) => Json.mkObj [("name", name), ("type", type)]).toArray
+
+mutual
+/-- An IR value. -/
+def exprJson : Expr → Json
+  | .number n type => Json.mkObj [("number", n), ("type", type)]
+  | .parts type fields => Json.mkObj [("parts", fieldsJson fields), ("type", type)]
+  | .tag type tag fields => Json.mkObj [("tag", tag), ("parts", fieldsJson fields), ("type", type)]
+  | .ref kind name type => Json.mkObj [("ref", name), ("kind", refKindJson kind), ("type", type)]
+  | .part base name type => Json.mkObj [("part", name), ("of", exprJson base), ("type", type)]
+  | .call type op kind left right =>
+    Json.mkObj [("call", opJson op),
+      ("kind", match kind with | .primitive => "primitive" | .defined => "defined"),
+      ("type", type), ("left", exprJson left), ("right", exprJson right)]
+
+/-- Given parts: each part's name and value. -/
+def fieldsJson : List (String × Expr) → Json
+  | fields => Json.arr (fieldsList fields).toArray
+
+/-- Given parts, one by one. -/
+def fieldsList : List (String × Expr) → List Json
+  | [] => []
+  | (name, e) :: fields => Json.mkObj [("name", name), ("value", exprJson e)] :: fieldsList fields
+end
+
+/-- A type. -/
+def typeJson (t : TypeDecl) : Json :=
+  Json.mkObj ([("name", Json.str t.name), ("at", atJson t.at_)] ++
+    match t.body with
+    | .stored primitive => [("stored", Json.str primitive)]
+    | .parts parts => [("parts", partsJson parts)]
+    | .choices choices => [("choices", Json.arr (choices.map fun (tag, parts) =>
+        Json.mkObj [("tag", tag), ("parts", partsJson parts)]).toArray)])
+
+/-- An operation. -/
+def opDeclJson (d : OpDecl) : Json :=
+  Json.mkObj ([("type", Json.str d.type), ("op", opJson d.op), ("at", atJson d.at_)] ++
+    match d.body with
+    | .primitive => [("primitive", Json.bool true)]
+    | .defined left right body =>
+      [("left", Json.str left), ("right", Json.str right), ("body", exprJson body)])
+
+/-- A service and its operations. -/
+def serviceJson (s : Service) : Json :=
+  Json.mkObj [("name", s.name), ("builtin", s.builtin),
+    ("operations", Json.arr (s.operations.map fun o =>
+      Json.mkObj [("name", o.name), ("takes", o.takes), ("returns", o.returns)]).toArray)]
+
+/-- A top-level value. -/
+def valueJson (v : ValueDecl) : Json :=
+  Json.mkObj [("name", v.name), ("type", v.type), ("at", atJson v.at_), ("value", exprJson v.value)]
+
+/-- One of `main`'s steps. -/
+def stepJson : Step → Json
+  | .bind name type at_ value =>
+    Json.mkObj [("let", name), ("type", type), ("at", atJson at_), ("value", exprJson value)]
+  | .call service operation at_ argument =>
+    Json.mkObj [("service", service), ("operation", operation), ("at", atJson at_),
+      ("argument", exprJson argument)]
+
+/-- `main`. -/
+def mainJson (m : Main) : Json :=
+  Json.mkObj [("at", atJson m.at_), ("needs", Json.arr (m.needs.map Json.str).toArray),
+    ("steps", Json.arr (m.steps.map stepJson).toArray), ("exitCode", m.exitCode)]
+
+/-- A program. -/
+def programJson (p : Program) : Json :=
+  Json.mkObj [("version", p.version),
+    ("types", Json.arr (p.types.map typeJson).toArray),
+    ("operations", Json.arr (p.operations.map opDeclJson).toArray),
+    ("services", Json.arr (p.services.map serviceJson).toArray),
+    ("values", Json.arr (p.values.map valueJson).toArray),
+    ("main", match p.main with | some m => mainJson m | none => Json.null)]
+-- #endregion ir-json
+
+end ButtermilkText

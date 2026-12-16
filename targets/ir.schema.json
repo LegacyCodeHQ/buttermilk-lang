@@ -1,0 +1,218 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/LegacyCodeHQ/buttermilk-lang/targets/ir.schema.json",
+  "title": "Buttermilk IR",
+  "description": "What `buttermilk ir` writes and every target reads (notebook: targets/ir). Version -50: unstable, and a target refuses any version it does not know.",
+  "type": "object",
+  "required": ["version", "types", "operations", "services", "values", "main"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": "-50" },
+    "types": { "type": "array", "items": { "$ref": "#/$defs/type" } },
+    "operations": { "type": "array", "items": { "$ref": "#/$defs/operation" } },
+    "services": { "type": "array", "items": { "$ref": "#/$defs/service" } },
+    "values": {
+      "description": "Top-level values, each after the values it uses.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/value" }
+    },
+    "main": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/main" }] }
+  },
+  "$defs": {
+    "name": { "type": "string" },
+    "at": {
+      "description": "Where a declaration or step starts in the .bm file.",
+      "type": "object",
+      "required": ["line", "column"],
+      "additionalProperties": false,
+      "properties": {
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "op": { "enum": ["+", "-"] },
+    "partTypes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "type"],
+        "additionalProperties": false,
+        "properties": { "name": { "$ref": "#/$defs/name" }, "type": { "$ref": "#/$defs/name" } }
+      }
+    },
+    "type": {
+      "type": "object",
+      "required": ["name", "at"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "at": { "$ref": "#/$defs/at" },
+        "stored": { "description": "The primitive it is stored as.", "type": "string" },
+        "parts": { "$ref": "#/$defs/partTypes" },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["tag", "parts"],
+            "additionalProperties": false,
+            "properties": { "tag": { "$ref": "#/$defs/name" }, "parts": { "$ref": "#/$defs/partTypes" } }
+          }
+        }
+      },
+      "additionalProperties": false,
+      "oneOf": [{ "required": ["stored"] }, { "required": ["parts"] }, { "required": ["choices"] }]
+    },
+    "operation": {
+      "type": "object",
+      "required": ["type", "op", "at"],
+      "properties": {
+        "type": { "$ref": "#/$defs/name" },
+        "op": { "$ref": "#/$defs/op" },
+        "at": { "$ref": "#/$defs/at" },
+        "primitive": { "description": "The primitive's own operation, from the short form.", "const": true },
+        "left": { "$ref": "#/$defs/name" },
+        "right": { "$ref": "#/$defs/name" },
+        "body": { "$ref": "#/$defs/expr" }
+      },
+      "additionalProperties": false,
+      "oneOf": [{ "required": ["primitive"] }, { "required": ["left", "right", "body"] }]
+    },
+    "service": {
+      "type": "object",
+      "required": ["name", "builtin", "operations"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "builtin": { "type": "boolean" },
+        "operations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "takes", "returns"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "$ref": "#/$defs/name" },
+              "takes": { "type": "string" },
+              "returns": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "value": {
+      "type": "object",
+      "required": ["name", "type", "at", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "type": { "$ref": "#/$defs/name" },
+        "at": { "$ref": "#/$defs/at" },
+        "value": { "$ref": "#/$defs/expr" }
+      }
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "value"],
+        "additionalProperties": false,
+        "properties": { "name": { "$ref": "#/$defs/name" }, "value": { "$ref": "#/$defs/expr" } }
+      }
+    },
+    "expr": {
+      "description": "A value, with its type.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["number", "type"],
+          "additionalProperties": false,
+          "properties": { "number": { "type": "integer", "minimum": 0 }, "type": { "$ref": "#/$defs/name" } }
+        },
+        {
+          "type": "object",
+          "required": ["parts", "type"],
+          "additionalProperties": false,
+          "properties": { "parts": { "$ref": "#/$defs/fields" }, "type": { "$ref": "#/$defs/name" } }
+        },
+        {
+          "type": "object",
+          "required": ["tag", "parts", "type"],
+          "additionalProperties": false,
+          "properties": {
+            "tag": { "$ref": "#/$defs/name" },
+            "parts": { "$ref": "#/$defs/fields" },
+            "type": { "$ref": "#/$defs/name" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["ref", "kind", "type"],
+          "additionalProperties": false,
+          "properties": {
+            "ref": { "$ref": "#/$defs/name" },
+            "kind": { "enum": ["value", "local", "param"] },
+            "type": { "$ref": "#/$defs/name" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["part", "of", "type"],
+          "additionalProperties": false,
+          "properties": {
+            "part": { "$ref": "#/$defs/name" },
+            "of": { "$ref": "#/$defs/expr" },
+            "type": { "$ref": "#/$defs/name" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["call", "kind", "type", "left", "right"],
+          "additionalProperties": false,
+          "properties": {
+            "call": { "$ref": "#/$defs/op" },
+            "kind": { "enum": ["primitive", "defined"] },
+            "type": { "$ref": "#/$defs/name" },
+            "left": { "$ref": "#/$defs/expr" },
+            "right": { "$ref": "#/$defs/expr" }
+          }
+        }
+      ]
+    },
+    "step": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["let", "type", "at", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "let": { "$ref": "#/$defs/name" },
+            "type": { "$ref": "#/$defs/name" },
+            "at": { "$ref": "#/$defs/at" },
+            "value": { "$ref": "#/$defs/expr" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["service", "operation", "at", "argument"],
+          "additionalProperties": false,
+          "properties": {
+            "service": { "$ref": "#/$defs/name" },
+            "operation": { "$ref": "#/$defs/name" },
+            "at": { "$ref": "#/$defs/at" },
+            "argument": { "$ref": "#/$defs/expr" }
+          }
+        }
+      ]
+    },
+    "main": {
+      "type": "object",
+      "required": ["at", "needs", "steps", "exitCode"],
+      "additionalProperties": false,
+      "properties": {
+        "at": { "$ref": "#/$defs/at" },
+        "needs": { "type": "array", "items": { "$ref": "#/$defs/name" } },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/step" } },
+        "exitCode": { "type": "integer", "minimum": 0, "maximum": 255 }
+      }
+    }
+  }
+}

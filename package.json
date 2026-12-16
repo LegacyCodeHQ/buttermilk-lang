@@ -9,7 +9,8 @@
     "notebook",
     "tree-sitter-buttermilk",
     "editors/vscode",
-    "targets/typescript"
+    "targets/typescript",
+    "targets/conformance"
   ],
   "scripts": {
     "notebook:dev": "npm run dev -w buttermilk-notebook",
@@ -20,7 +21,8 @@
     "tree-sitter:check-strict": "npm run check:strict -w tree-sitter-buttermilk",
     "vscode:test": "npm run test -w buttermilk",
     "vscode:package": "npm run package -w buttermilk",
-    "typescript:check": "npm run check -w buttermilk-typescript"
+    "typescript:check": "npm run check -w buttermilk-typescript",
+    "conformance:check": "npm run check -w buttermilk-conformance"
   },
   "overrides": {
     "css-what": "8.1.0",

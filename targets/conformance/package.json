@@ -1,0 +1,12 @@
+{
+  "name": "buttermilk-conformance",
+  "private": true,
+  "type": "module",
+  "description": "Checks that the IR of every example matches targets/ir.schema.json.",
+  "scripts": {
+    "check": "node check.mjs ../../lean/.lake/build/bin/buttermilk"
+  },
+  "devDependencies": {
+    "ajv": "^8.20.0"
+  }
+}

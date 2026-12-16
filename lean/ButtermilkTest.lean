@@ -10,6 +10,7 @@ import ButtermilkTest.Grammar
 import ButtermilkTest.Operations
 import ButtermilkTest.Eval
 import ButtermilkTest.Main
+import ButtermilkTest.IR
 import ButtermilkTest.TypeScript
 import ButtermilkTest.Command
 import ButtermilkTest.Axioms

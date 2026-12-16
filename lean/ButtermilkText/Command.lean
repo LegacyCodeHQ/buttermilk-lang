@@ -1,6 +1,7 @@
 import Buttermilk.Check
 import ButtermilkText.Parse
 import ButtermilkText.TypeScript
+import ButtermilkText.IRJson
 
 /-!
 # What the commands say
@@ -53,6 +54,15 @@ def tsCommand (text : String) : Outcome :=
       match typescript file with
       | some program => { stdout := program, stderr := "", exit := 0 }
       | none => { stdout := "", stderr := "error: no `main` to run: add `fn main(): ExitCode { return 0 }`", exit := 1 }
+    | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
+/-- `buttermilk ir`: the file's IR as JSON, when it is valid; otherwise what
+`buttermilk check` prints. -/
+def irCommand (text : String) : Outcome :=
+  match parse text with
+  | .error e => { stdout := "", stderr := e.render, exit := 1 }
+  | .ok file =>
+    match check file with
+    | [] => { stdout := (programJson (IR.lower file)).pretty, stderr := "", exit := 0 }
     | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
 -- #endregion commands
 
