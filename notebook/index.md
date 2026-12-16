@@ -23,8 +23,8 @@ on those values. There are no classes and no inheritance.
   to write instead.
 - Buttermilk examples are marked `bm`, and colored by the
   [tree-sitter grammar](./reference/tree-sitter), as an editor colors them. The
-  notebook does not build if the grammar does not read an example, so an example
-  is always Buttermilk that the language reads. An example of syntax that is
+  `make check` fails if Lean does not read an example, so an example is always
+  Buttermilk that the language reads. An example of syntax that is
   decided but not yet specified in Lean is marked `bm unread`, and is not checked.
 - Each page states every claim in plain words first. Where a claim is specified
   in Lean, the relevant definitions and proofs follow for readers who want to

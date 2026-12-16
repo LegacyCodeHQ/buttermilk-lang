@@ -14,15 +14,34 @@ the Lean reader is the language, and the grammar follows it.
 | Same files  | The grammar reads without error exactly the files that `buttermilk ast` reads |
 | Same shape  | A file the grammar reads has the nodes the [CST](./formatting#how-the-formatter-works) has: a declaration, a type's parts and each part, its choices and each choice, and a value's tag, its parts and each part |
 
-Same files is tested, not proved. `make check` runs every example in the
-grammar's corpus, every `.bm` file in the repository, every `bm` example in this
-notebook, and many more texts written from the grammar's tokens, through both
-`buttermilk ast` and `tree-sitter parse`, and fails on any text that one
-reads and the other does not. A text is read when `buttermilk ast` exits with 0,
-and when `tree-sitter parse` finds no `ERROR` or `MISSING` node in it.
+Same files is tested, not proved. The check runs every example in the grammar's
+corpus, every `.bm` file in the repository, every `bm` example in this notebook,
+and many more texts written from the grammar's tokens, through both
+`buttermilk ast` and `tree-sitter parse`. A text is read when `buttermilk ast`
+exits with 0, and when `tree-sitter parse` finds no `ERROR` or `MISSING` node in
+it.
 
 Same shape is tested by the corpus alone: each example in it states the tree the
 grammar must give.
+
+## Drift
+
+The language changes first, in Lean, and the grammar follows; while it has not,
+the two have drifted. Drift does not stop `make check`, so a change to the
+language is never held back by tooling that has not caught up. `make check`
+reports it instead, in two parts:
+
+| Part      | Says                                                                  |
+| --------- | --------------------------------------------------------------------- |
+| Inventory | The keywords, punctuation and CST node kinds that Lean has and the grammar does not, or the other way round |
+| Texts     | The texts one reads and the other does not, the shortest first, and each `.bm` file or `bm` example among them by name |
+
+`make tree-sitter-strict` fails on any drift, to show that a gap is closed.
+
+What is wrong on its own still stops `make check`, whatever the other reader
+does: a corpus example whose tree is not the one it states, and a `.bm` file or
+`bm` example that `buttermilk ast` does not read, since an example must be
+Buttermilk.
 
 ## Reading the same text
 
@@ -70,9 +89,9 @@ tests the tokens it gives.
 
 The notebook colors its `bm` examples with the same grammar and queries, built to
 WebAssembly, in place of a second grammar for the page renderer. An example the
-grammar does not read stops the build, unless it is marked `bm unread`: syntax
-decided here that the Lean reader does not read yet. Such an example is colored only as far as the grammar
-reads it.
+grammar does not read yet is drift: the build warns, and colors it only as far as
+the grammar reads it. An example of syntax decided here that the Lean reader does
+not read yet is marked `bm unread`, and is neither checked nor warned about.
 
 ## Deferred
 
