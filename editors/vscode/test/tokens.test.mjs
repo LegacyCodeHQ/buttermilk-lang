@@ -61,6 +61,16 @@ test("main, the services it needs, and its steps", () => {
   );
 });
 
+test("a negative number is one number, not a minus and a number", () => {
+  assert.deepEqual(shown("let a: M = b - -3"), [
+    "let keyword",
+    "a variable declaration",
+    "M type",
+    "- operator",
+    "-3 number",
+  ]);
+});
+
 test("offsets count characters, so a name after é starts where VS Code puts it", () => {
   const [, name] = tokens("type Célsius: u8");
   assert.deepEqual([name.offset, name.length], [5, 7]);

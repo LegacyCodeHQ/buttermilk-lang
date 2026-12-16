@@ -39,15 +39,15 @@ async function load(dist = join(__dirname, "..", "dist")) {
 
   /** The tokens of a text: where each starts, as an offset, how long it is, and
    * what it is. Captures the legend has no type for, such as punctuation, are
-   * left out; where captures overlap, the first query pattern wins. */
+   * left out; where captures overlap, such as `-5` and the `5` in it, the first
+   * one found is kept, as editors take no tokens within tokens. */
   function tokens(text) {
     const tree = parser.parse(text);
-    const taken = new Set();
     const found = [];
     for (const { name, node } of query.captures(tree.rootNode)) {
       const kind = kinds[name];
-      if (!kind || taken.has(node.startIndex)) continue;
-      taken.add(node.startIndex);
+      const overlaps = found.some((t) => node.startIndex < t.offset + t.length && t.offset < node.endIndex);
+      if (!kind || overlaps) continue;
       found.push({
         offset: node.startIndex,
         length: node.endIndex - node.startIndex,

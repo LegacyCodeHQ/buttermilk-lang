@@ -639,6 +639,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "negative"
+        },
+        {
+          "type": "SYMBOL",
           "name": "tag_value"
         },
         {
@@ -654,6 +658,48 @@
           "name": "fields"
         }
       ]
+    },
+    "negative": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "-"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "number"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "_not_a_number"
+            }
+          ]
+        }
+      ]
+    },
+    "_not_a_number": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "name"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "never"
+        }
+      ]
+    },
+    "never": {
+      "type": "TOKEN",
+      "content": {
+        "type": "PATTERN",
+        "value": "[^\\s\\S]"
+      }
     },
     "tag_value": {
       "type": "SEQ",

@@ -113,11 +113,25 @@ export default grammar({
     binary: ($) =>
       prec.left(seq(field("left", $._value), field("operator", $._op_sym), field("right", $._term))),
 
-    // term = number
+    // term = [ "-" ] number
     //      | name "(" field { "," field } ")"   -- a tag with parts
     //      | name { "." name }                   -- a name, a tag, or a part of one
     //      | "(" field { "," field } ")"
-    _term: ($) => choice($.number, $.tag_value, $.name, $.path, $.fields),
+    _term: ($) => choice($.number, $.negative, $.tag_value, $.name, $.path, $.fields),
+
+    // A negative number: `-` where a term starts, then a number. After a term, `-`
+    // is subtraction, so `a - -3` is `a` minus negative 3.
+    negative: ($) => seq("-", choice($.number, $._not_a_number)),
+
+    // A word after `-` that is not a number, such as `256type` or `a`, which Lean
+    // does not read (P6). Offering the name here makes the lexer read the whole
+    // word, as Lean does, instead of `256` then `type`; nothing can follow it, so
+    // it never parses.
+    _not_a_number: ($) => seq($.name, $.never),
+
+    // A token no text matches. It is named, not hidden, so that tree-sitter
+    // reports it as missing instead of passing over it.
+    never: () => token(/[^\s\S]/),
 
     tag_value: ($) => seq(field("tag", $.name), field("fields", $.fields)),
 

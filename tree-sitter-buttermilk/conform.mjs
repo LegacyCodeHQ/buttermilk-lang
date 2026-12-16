@@ -77,7 +77,7 @@ function value(r, depth) {
 function term(r, depth) {
   const fields = () => ["(", ...sep(r, ",", () => [name(r), "=", ...value(r, depth - 1)]), ")"];
   const kind = depth > 0 ? r.int(5) : r.int(3);
-  if (kind === 0) return [r.pick(["0", "25", "256", "007"])];
+  if (kind === 0) return r.int(3) ? [r.pick(["0", "25", "256", "007"])] : ["-", r.pick(["0", "5", "256"])];
   if (kind === 1) return [name(r)];
   if (kind === 2) return [name(r), ...Array.from({ length: 1 + r.int(2) }, () => [".", name(r)]).flat()];
   if (kind === 3) return [name(r), ...fields()];
@@ -245,7 +245,7 @@ function leanInventory() {
 
 // The same, in the generated grammar: its reserved words, the punctuation that
 // ends a name, and its named nodes but `name` and `number`, which are tokens in
-// Lean's CST.
+// Lean's CST, and `never`, a token no text matches.
 function grammarInventory() {
   const grammar = JSON.parse(readFileSync(join(here, "src", "grammar.json"), "utf8"));
   const nodes = JSON.parse(readFileSync(join(here, "src", "node-types.json"), "utf8"));
@@ -253,7 +253,7 @@ function grammarInventory() {
   return {
     keywords: grammar.reserved.global.map((r) => r.value),
     punctuation: [...notInName.replace(/\\[trn]|\s/g, "").replace(/\\(.)/g, "$1")],
-    nodes: nodes.filter((n) => n.named && !["name", "number"].includes(n.type)).map((n) => n.type),
+    nodes: nodes.filter((n) => n.named && !["name", "number", "never"].includes(n.type)).map((n) => n.type),
   };
 }
 

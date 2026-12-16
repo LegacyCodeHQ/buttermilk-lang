@@ -32,6 +32,7 @@
 
 (params (name) @variable.parameter)
 
+(negative) @number
 (number) @number
 
 ["+" "-"] @operator
