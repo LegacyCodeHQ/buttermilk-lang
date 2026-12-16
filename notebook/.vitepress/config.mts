@@ -92,7 +92,7 @@ export default defineConfig({
       },
       {
         text: "Targets",
-        items: [page("Overview", "/targets/"), page("IR", "/targets/ir"), page("TypeScript", "/targets/typescript"), page("Go", "/targets/go")],
+        items: [page("Overview", "/targets/"), page("IR", "/targets/ir"), page("TypeScript", "/targets/typescript"), page("Go", "/targets/go"), page("Java", "/targets/java")],
       },
       {
         text: "Primitives",

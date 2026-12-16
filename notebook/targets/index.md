@@ -15,14 +15,14 @@ that turns the IR into its language.
   operations, and what each function needs. Lower-level IRs (LLVM, WebAssembly)
   throw that away, and each target needs it to write idiomatic code:
 
-| Buttermilk          | TypeScript       | Go                      | Kotlin                       | Rust (later)       |
+| Buttermilk          | TypeScript       | Go                      | Java                         | Rust (later)       |
 | ------------------- | ---------------- | ----------------------- | ---------------------------- | ------------------ |
-| `type Meters: int`   | branded type     | `type Meters int32`     | `value class Meters`         | `struct Meters(i32)` |
-| parts               | object type      | `struct`                | `data class`                 | `struct`           |
-| choices             | tagged union     | interface + structs     | `sealed interface`           | `enum`             |
+| `type Meters: int`   | branded type     | `type Meters int32`     | `record Meters(int value)`   | `struct Meters(i32)` |
+| parts               | object type      | `struct`                | `record`                     | `struct`           |
+| choices             | tagged union     | interface + structs     | `sealed interface` + records | `enum`             |
 | `needs { Console }` | a parameter      | an interface parameter  | an interface parameter       | a trait parameter  |
 
-- **Targets of different paradigms:** TypeScript, Go and Kotlin or Java, then Rust.
+- **Targets of different paradigms:** TypeScript, Go and Java, then Rust.
   If the model comes out idiomatic in each, it holds.
 - **Platforms diverge on purpose.** Each target writes what is idiomatic in its
   language, and prints values in its language's default format: Go prints a
@@ -34,7 +34,7 @@ that turns the IR into its language.
   types like the rest of its code, so every target is still checked against the
   Lean reference. Users never use the test mode.
 - **Order:** design the IR ([The IR](./ir)); move TypeScript onto it with the same
-  output; then add Go.
+  output; then add Go, then Java ([Java](./java)).
 
 The architecture, current and desired, is drawn in Strata (project Buttermilk,
 group Transpiler toolchain).

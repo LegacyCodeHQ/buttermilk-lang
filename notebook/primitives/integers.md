@@ -46,7 +46,8 @@ in every target and in the reference.
 
 ## Overflow
 
-Left to each target's language for now, to be revisited: Go's `int32` wraps, so
+Left to each target's language for now, to be revisited: Go's `int32` and Java's
+`int` wrap, so
 `2147483647 + 1` is `-2147483648`, while TypeScript's `number` and the Lean
 evaluator's whole numbers give `2147483648`. The examples stay within the range of
 an `int`, where every target agrees.
