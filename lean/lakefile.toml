@@ -10,6 +10,10 @@ name = "Buttermilk"
 [[lean_lib]]
 name = "ButtermilkText"
 
+# The language server, `buttermilk lsp`: answers editors from the specification.
+[[lean_lib]]
+name = "ButtermilkLsp"
+
 # Each test is a claim Lean checks while it builds this library.
 [[lean_lib]]
 name = "ButtermilkTest"

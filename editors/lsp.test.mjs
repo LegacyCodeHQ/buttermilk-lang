@@ -1,0 +1,145 @@
+// `buttermilk lsp` as an editor sees it: the Language Server Protocol over standard
+// input and output (notebook: reference/editors). Each feature is asked about one
+// document and its answer compared, positions as the protocol counts them: lines
+// from 0, columns in UTF-16 code units.
+
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+
+const executable = join(import.meta.dirname, "..", "lean", ".lake", "build", "bin", "buttermilk");
+const uri = "file:///example.bm";
+
+/** A client for one server: requests with answers, and the notifications sent. */
+function client() {
+  const server = spawn(executable, ["lsp"]);
+  let buffer = Buffer.alloc(0);
+  let next = 1;
+  const waiting = new Map();
+  const notifications = [];
+  const listeners = [];
+  server.stdout.on("data", (chunk) => {
+    buffer = Buffer.concat([buffer, chunk]);
+    for (;;) {
+      const end = buffer.indexOf("\r\n\r\n");
+      if (end < 0) return;
+      const length = Number(buffer.subarray(0, end).toString().match(/Content-Length: (\d+)/i)[1]);
+      if (buffer.length < end + 4 + length) return;
+      const message = JSON.parse(buffer.subarray(end + 4, end + 4 + length).toString());
+      buffer = buffer.subarray(end + 4 + length);
+      if (message.id !== undefined) waiting.get(message.id)?.(message);
+      else {
+        notifications.push(message);
+        for (const listen of listeners.splice(0)) listen(message);
+      }
+    }
+  });
+  const send = (message) => {
+    const body = JSON.stringify({ jsonrpc: "2.0", ...message });
+    server.stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+  };
+  return {
+    request(method, params) {
+      const id = next++;
+      return new Promise((resolve) => {
+        waiting.set(id, resolve);
+        send({ id, method, params });
+      });
+    },
+    notify: (method, params) => send({ method, params }),
+    nextNotification: () => new Promise((resolve) => listeners.push(resolve)),
+    stop: () => server.kill(),
+  };
+}
+
+const text = [
+  "type Meters: int",
+  "type Point: (x: Meters, y: Meters)",
+  "let total: Meters = 3",
+  "let é: Point = (x = total, y = total)",
+  "fn main(): ExitCode needs { Console } {",
+  "  Console.print(total)",
+  "  return 0",
+  "}",
+  "",
+].join("\n");
+
+let lsp;
+const at = (line, character) => ({ textDocument: { uri }, position: { line, character } });
+const where = (range) => [range.start.line, range.start.character, range.end.character];
+
+before(async () => {
+  lsp = client();
+  const init = await lsp.request("initialize", { capabilities: {} });
+  assert.equal(init.result.serverInfo.name, "buttermilk");
+  lsp.notify("initialized", {});
+});
+after(() => lsp.stop());
+
+test("opening a document sends its errors", async () => {
+  const sent = lsp.nextNotification();
+  lsp.notify("textDocument/didOpen", { textDocument: { uri, languageId: "buttermilk", version: 1, text } });
+  const { method, params } = await sent;
+  assert.equal(method, "textDocument/publishDiagnostics");
+  // `é` is not an ASCII letter or digit (V1): one character, at line 3, column 4.
+  assert.deepEqual(params.diagnostics.map((d) => [d.code, ...where(d.range)]), [["V1", 3, 4, 5]]);
+});
+
+test("highlight gives the declaration and every use", async () => {
+  const { result } = await lsp.request("textDocument/documentHighlight", at(5, 17));
+  assert.deepEqual(result.map((h) => where(h.range)), [[2, 4, 9], [3, 20, 25], [3, 31, 36], [5, 16, 21]]);
+});
+
+test("definition goes to the declaration, through a part's name too", async () => {
+  const value = await lsp.request("textDocument/definition", at(3, 31));
+  assert.deepEqual(where(value.result.range), [2, 4, 9]);
+  const part = await lsp.request("textDocument/definition", at(3, 16));
+  assert.deepEqual(where(part.result.range), [1, 13, 14]);
+});
+
+test("references leave out the declaration when asked to", async () => {
+  const { result } = await lsp.request("textDocument/references", {
+    ...at(0, 6),
+    context: { includeDeclaration: false },
+  });
+  assert.deepEqual(result.map((l) => where(l.range)), [[1, 16, 22], [1, 27, 33], [2, 11, 17]]);
+});
+
+test("rename changes the declaration and every use", async () => {
+  const { result } = await lsp.request("textDocument/rename", { ...at(2, 6), newName: "sum" });
+  assert.deepEqual(result.changes[uri].map((e) => [...where(e.range), e.newText]), [
+    [2, 4, 9, "sum"],
+    [3, 20, 25, "sum"],
+    [3, 31, 36, "sum"],
+    [5, 16, 21, "sum"],
+  ]);
+});
+
+test("hover shows the line that declares the name", async () => {
+  const { result } = await lsp.request("textDocument/hover", at(5, 18));
+  assert.equal(result.contents.value, "```buttermilk\nlet total: Meters = 3\n```");
+});
+
+test("a name with no declaration in the file has none", async () => {
+  const primitive = await lsp.request("textDocument/definition", at(0, 14));
+  assert.equal(primitive.result, null);
+  const service = await lsp.request("textDocument/documentHighlight", at(5, 3));
+  assert.deepEqual(service.result, []);
+});
+
+test("formatting gives the layout, and a changed document its new errors", async () => {
+  const sent = lsp.nextNotification();
+  lsp.notify("textDocument/didChange", {
+    textDocument: { uri, version: 2 },
+    contentChanges: [{ text: "type   M :int\nlet a: M = 1" }],
+  });
+  assert.deepEqual((await sent).params.diagnostics, []);
+  const { result } = await lsp.request("textDocument/formatting", { textDocument: { uri }, options: {} });
+  assert.equal(result[0].newText, "type M: int\n\nlet a: M = 1\n");
+});
+
+test("an unknown request is answered with an error", async () => {
+  const answer = await lsp.request("textDocument/completion", at(0, 0));
+  assert.equal(answer.error.code, -32601);
+});

@@ -27,6 +27,7 @@ From `lean/`:
 lake exe buttermilk ast path/to/file     # the AST, or the reading error that stops it
 lake exe buttermilk check path/to/file   # nothing if valid; else every rule error
 lake exe buttermilk fmt path/to/file     # rewrite the file in the canonical layout
+lake exe buttermilk lsp                  # the language server, for editors
 ```
 
 Each exits with 0 on success and with 1 on any failure (an error in the file, a
@@ -47,7 +48,7 @@ together by `npm install` at the root.
 | `notebook/`               | `buttermilk-notebook`  | The design notebook: concepts, decisions and the reference     |
 | `tree-sitter-buttermilk/` | `tree-sitter-buttermilk` | The tree-sitter grammar for `.bm` files, its corpus (`test/corpus/`), and the check that it reads what Lean reads (`conform.mjs`) |
 | `editors/vscode/`         | `buttermilk`           | The Cursor and VS Code extension: coloring from the grammar, and errors and formatting from the `buttermilk` command |
-| `editors/zed/`            | Zed extension          | Coloring in Zed from the grammar, pinned to a commit (`make editors` reports drift) |
+| `editors/zed/`            | Zed extension          | Coloring in Zed from the grammar, pinned to a commit (`make editors` reports drift), and `buttermilk lsp` for everything else |
 | `targets/conformance/`    | `buttermilk-conformance` | The examples every target runs, and the check that their IR matches `targets/ir.schema.json` |
 | `targets/typescript/`     | `buttermilk-typescript` | `buttermilk-ts`, the TypeScript target, and the check that what it writes type-checks and runs as the Lean reference says |
 

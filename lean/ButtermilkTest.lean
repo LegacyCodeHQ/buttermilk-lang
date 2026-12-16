@@ -12,6 +12,7 @@ import ButtermilkTest.Eval
 import ButtermilkTest.Main
 import ButtermilkTest.IR
 import ButtermilkTest.Command
+import ButtermilkTest.Names
 import ButtermilkTest.Axioms
 
 /-!

@@ -1,13 +1,18 @@
 # Buttermilk for Zed
 
-Colors `.bm` files with Buttermilk's tree-sitter grammar. Zed builds the grammar
-from its generated parser at the commit `extension.toml` pins, and reads the
-highlighting queries from `languages/buttermilk/`, a copy of the grammar's.
+- **Coloring** from Buttermilk's tree-sitter grammar. Zed builds the grammar from its
+  generated parser at the commit `extension.toml` pins, and reads the highlighting
+  queries from `languages/buttermilk/`, a copy of the grammar's.
+- **Errors, formatting, highlight, go to definition, references, rename and hover**
+  from `buttermilk lsp`, the language server built into the `buttermilk` command
+  (notebook: reference/editors). `src/lib.rs` starts it: in the Buttermilk
+  repository, the repository's own build, `lean/.lake/build/bin/buttermilk`
+  (`make lean` builds it); elsewhere, `buttermilk` from the PATH.
 
-Install it from Zed: **zed: install dev extension**, then choose this folder.
-Zed fetches the pinned commit from GitHub over SSH, since the repository is
-private, so the machine needs an SSH key with access to it.
+Install it from Zed: **zed: install dev extension**, then choose this folder. Zed
+builds `src/lib.rs` with Rust (rustup, and the `wasm32-wasip2` target), and fetches
+the pinned commit from GitHub over SSH, since the repository is private.
 
-`make editors` checks it: the copied queries must match the grammar's, and a
-grammar changed since the pinned commit is reported as drift. To follow the
-grammar, pin a newer commit on `main`.
+`make editors` checks it: the copied queries must match the grammar's, a grammar
+changed since the pinned commit is reported as drift, and `editors/lsp.test.mjs`
+tests the server it starts. To follow the grammar, pin a newer commit on `main`.

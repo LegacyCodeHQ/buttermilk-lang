@@ -1,0 +1,249 @@
+import Lean.Data.Json
+import ButtermilkText
+import Buttermilk
+
+/-!
+# The language server
+
+`buttermilk lsp` speaks the Language Server Protocol over standard input and
+output (notebook: reference/editors). Everything it answers comes from the
+language: errors from `check`, formatting from `format`, and every name with the
+declaration it refers to from `File.occurrences`. It keeps the text of each open
+document, in full, as the editor sends it.
+
+The protocol counts lines from 0 and columns in UTF-16 code units; Lean counts both
+from 1, columns in characters. `lspPosition` and `position` convert between them.
+-/
+
+namespace ButtermilkLsp
+
+open Lean Buttermilk ButtermilkText
+
+/-- Text without whitespace at either end. -/
+def strip (text : String) : String :=
+  let drop := fun (cs : List Char) => cs.dropWhile Char.isWhitespace
+  String.ofList (drop (drop text.toList).reverse).reverse
+
+/-- The text's lines, without their line breaks. -/
+def lines (text : String) : Array String := (text.splitOn "\n").toArray
+
+/-- How many UTF-16 code units a character takes. -/
+def utf16 (c : Char) : Nat := if c.val > 0xFFFF then 2 else 1
+
+/-- A position in the text as the protocol writes it. -/
+def lspPosition (text : String) (p : Position) : Json :=
+  let line := (lines text)[p.line - 1]?.getD ""
+  let character := ((line.toList.take (p.column - 1)).map utf16).foldl (· + ·) 0
+  Json.mkObj [("line", toJson (p.line - 1)), ("character", toJson character)]
+
+/-- A position the protocol writes, in the text. -/
+def position (text : String) (line character : Nat) : Position :=
+  let chars := ((lines text)[line]?.getD "").toList
+  let rec go : List Char → Nat → Nat → Nat
+    | [], _, column => column
+    | c :: cs, units, column => if units ≥ character then column else go cs (units + utf16 c) (column + 1)
+  ⟨line + 1, go chars 0 1⟩
+
+/-- The range of so many characters from a position. -/
+def lspRange (text : String) (p : Position) (length : Nat) : Json :=
+  Json.mkObj [("start", lspPosition text p),
+    ("end", lspPosition text { p with column := p.column + length })]
+
+/-- The range a name covers. -/
+def nameRange (text : String) (name : Buttermilk.Name) : Json := lspRange text name.position name.text.length
+
+/-- The range from the start of the text to its end. -/
+def wholeRange (text : String) : Json :=
+  let ls := lines text
+  let last := ls.size
+  Json.mkObj [("start", Json.mkObj [("line", toJson 0), ("character", toJson 0)]),
+    ("end", lspPosition text ⟨last, (ls[last - 1]?.getD "").length + 1⟩)]
+
+/-- How many characters an error covers: what it found. -/
+def errorLength : Error → Nat
+  | { found := .text written, .. } => written.length
+  | { found := .within .., .. } => 1
+  | { found := .endOfFile, .. } => 0
+
+/-- The errors in the text: its reading error, or every rule error. -/
+def errors (text : String) : List Error :=
+  match parse text with
+  | .error e => [e]
+  | .ok file => check file
+
+/-- The text's errors as the protocol's diagnostics. -/
+def diagnostics (text : String) : Json :=
+  Json.arr ((errors text).map fun e =>
+    Json.mkObj [("range", lspRange text e.position (errorLength e)), ("severity", toJson 1),
+      ("code", toJson e.id.code), ("source", toJson "buttermilk"),
+      ("message", toJson s!"{e.message}\nwrite: {e.fix}")]).toArray
+
+/-- The names related to the one at a protocol position, if the text reads. -/
+def related (text : String) (line character : Nat) : List Buttermilk.Name :=
+  match parse text with
+  | .ok file => file.relatedNames (position text line character)
+  | .error _ => []
+
+/-- The declaration of the name at a protocol position, if it has one. -/
+def declarationAt? (text : String) (line character : Nat) : Option Buttermilk.Name :=
+  match parse text with
+  | .ok file => (file.occurrenceAt? (position text line character)).map (·.decl)
+  | .error _ => none
+
+/-! ## Messages -/
+
+/-- Read one message: headers, a blank line, and as many bytes as they say. -/
+partial def readMessage (stdin : IO.FS.Stream) : IO (Option Json) := do
+  let rec headers (length : Option Nat) : IO (Option Nat) := do
+    let line ← stdin.getLine
+    if line.isEmpty then return none
+    let line := strip line
+    if line.isEmpty then return length
+    match line.splitOn ":" with
+    | [key, value] =>
+      if (strip key).toLower == "content-length" then headers (strip value).toNat? else headers length
+    | _ => headers length
+  match ← headers none with
+  | none => return none
+  | some length =>
+    let mut body := ByteArray.empty
+    while body.size < length do
+      let chunk ← stdin.read (length - body.size).toUSize
+      if chunk.isEmpty then return none
+      body := body ++ chunk
+    match String.fromUTF8? body with
+    | none => return none
+    | some text => return (Json.parse text).toOption
+
+/-- Write one message. -/
+def writeMessage (stdout : IO.FS.Stream) (message : Json) : IO Unit := do
+  let body := message.compress
+  stdout.putStr s!"Content-Length: {body.utf8ByteSize}\r\n\r\n{body}"
+  stdout.flush
+
+/-- A response to a request. -/
+def response (id : Json) (result : Json) : Json :=
+  Json.mkObj [("jsonrpc", toJson "2.0"), ("id", id), ("result", result)]
+
+/-- A notification. -/
+def notification (method : String) (params : Json) : Json :=
+  Json.mkObj [("jsonrpc", toJson "2.0"), ("method", toJson method), ("params", params)]
+
+/-! ## Answers -/
+
+/-- What the server can do, for `initialize`. -/
+def capabilities : Json :=
+  Json.mkObj [
+    ("capabilities", Json.mkObj [
+      ("textDocumentSync", toJson 1),
+      ("documentFormattingProvider", toJson true),
+      ("documentHighlightProvider", toJson true),
+      ("definitionProvider", toJson true),
+      ("referencesProvider", toJson true),
+      ("renameProvider", toJson true),
+      ("hoverProvider", toJson true)]),
+    ("serverInfo", Json.mkObj [("name", toJson "buttermilk")])]
+
+/-- The edits that format a text: none when it is already in the layout or cannot
+be read. -/
+def formatting (text : String) : Json :=
+  match ButtermilkText.format text with
+  | .ok formatted =>
+    if formatted == text then Json.arr #[]
+    else Json.arr #[Json.mkObj [("range", wholeRange text), ("newText", toJson formatted)]]
+  | .error _ => Json.arr #[]
+
+/-- The line that declares a name, for hover. -/
+def hover (text : String) (decl : Buttermilk.Name) : Json :=
+  let line := strip ((lines text)[decl.position.line - 1]?.getD "")
+  Json.mkObj [("contents", Json.mkObj [("kind", toJson "markdown"),
+    ("value", toJson s!"```buttermilk\n{line}\n```")])]
+
+/-- The open documents, by URI. -/
+abbrev Documents := IO.Ref (List (String × String))
+
+/-- The text of an open document. -/
+def text (docs : Documents) (uri : String) : IO String := do
+  return ((← docs.get).lookup uri).getD ""
+
+/-- Keep a document's text, and send its errors. -/
+def update (stdout : IO.FS.Stream) (docs : Documents) (uri text : String) : IO Unit := do
+  docs.modify fun ds => (uri, text) :: ds.filter (·.1 != uri)
+  writeMessage stdout <| notification "textDocument/publishDiagnostics"
+    (Json.mkObj [("uri", toJson uri), ("diagnostics", diagnostics text)])
+
+/-- The answer to a request, given the open documents. -/
+def answer (docs : Documents) (method : String) (params : Json) : IO Json := do
+  let uri := (params.getObjValD "textDocument").getObjValD "uri" |>.getStr?.toOption.getD ""
+  let pos := params.getObjValD "position"
+  let line := (pos.getObjValAs? Nat "line").toOption.getD 0
+  let character := (pos.getObjValAs? Nat "character").toOption.getD 0
+  let text ← text docs uri
+  let location := fun (name : Buttermilk.Name) =>
+    Json.mkObj [("uri", toJson uri), ("range", nameRange text name)]
+  match method with
+  | "initialize" => return capabilities
+  | "shutdown" => return Json.null
+  | "textDocument/formatting" => return formatting text
+  | "textDocument/documentHighlight" =>
+    return Json.arr ((related text line character).map fun n =>
+      Json.mkObj [("range", nameRange text n)]).toArray
+  | "textDocument/definition" =>
+    return match declarationAt? text line character with
+      | some decl => location decl
+      | none => Json.null
+  | "textDocument/references" =>
+    let withDecl := ((params.getObjValD "context").getObjValAs? Bool "includeDeclaration").toOption.getD true
+    let decl := declarationAt? text line character
+    let names := (related text line character).filter fun n => withDecl || some n != decl
+    return Json.arr (names.map location).toArray
+  | "textDocument/rename" =>
+    let newName := (params.getObjValAs? String "newName").toOption.getD ""
+    let edits := (related text line character).map fun n =>
+      Json.mkObj [("range", nameRange text n), ("newText", toJson newName)]
+    return if edits.isEmpty then Json.null
+      else Json.mkObj [("changes", Json.mkObj [(uri, Json.arr edits.toArray)])]
+  | "textDocument/hover" =>
+    return match declarationAt? text line character with
+      | some decl => hover text decl
+      | none => Json.null
+  | _ => throw (IO.userError s!"unknown method {method}")
+
+/-- Answer messages until `exit`. -/
+partial def loop (stdin stdout : IO.FS.Stream) (docs : Documents) : IO UInt32 := do
+  match ← readMessage stdin with
+  | none => return 1
+  | some message =>
+    let method := (message.getObjValAs? String "method").toOption.getD ""
+    let params := message.getObjValD "params"
+    match message.getObjVal? "id" |>.toOption with
+    | some id =>
+      try
+        writeMessage stdout (response id (← answer docs method params))
+      catch e =>
+        writeMessage stdout <| Json.mkObj [("jsonrpc", toJson "2.0"), ("id", id),
+          ("error", Json.mkObj [("code", toJson (-32601 : Int)), ("message", toJson (toString e))])]
+      loop stdin stdout docs
+    | none =>
+      let document := params.getObjValD "textDocument"
+      let uri := (document.getObjValAs? String "uri").toOption.getD ""
+      match method with
+      | "exit" => return 0
+      | "textDocument/didOpen" =>
+        update stdout docs uri ((document.getObjValAs? String "text").toOption.getD "")
+      | "textDocument/didChange" =>
+        match (params.getObjValD "contentChanges").getArr?.toOption.bind (·.back?) with
+        | some change => update stdout docs uri ((change.getObjValAs? String "text").toOption.getD "")
+        | none => pure ()
+      | "textDocument/didClose" =>
+        docs.modify fun ds => ds.filter (·.1 != uri)
+        writeMessage stdout <| notification "textDocument/publishDiagnostics"
+          (Json.mkObj [("uri", toJson uri), ("diagnostics", Json.arr #[])])
+      | _ => pure ()
+      loop stdin stdout docs
+
+/-- Run the server on standard input and output. -/
+def serve : IO UInt32 := do
+  loop (← IO.getStdin) (← IO.getStdout) (← IO.mkRef [])
+
+end ButtermilkLsp

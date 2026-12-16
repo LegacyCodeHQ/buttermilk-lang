@@ -1,4 +1,5 @@
 import ButtermilkText
+import ButtermilkLsp.Server
 
 /-!
 # The `buttermilk` command
@@ -8,6 +9,8 @@ import ButtermilkText
   reading error that stops it, or every rule error.
 - `buttermilk ir <file>` prints the file's IR as JSON, when it is valid: what each
   target reads.
+- `buttermilk lsp` is a language server for editors, on standard input and output
+  (notebook: reference/editors).
 - `buttermilk fmt <file>` rewrites the file in the canonical layout, printing
   nothing; a file that cannot be read is left as it is, and its error printed.
 
@@ -27,7 +30,7 @@ def cannotRead : IO.Error → String
 
 def usage : String :=
   "usage: buttermilk ast <file>\n       buttermilk check <file>\n       buttermilk ir <file>\n" ++
-    "       buttermilk fmt <file>"
+    "       buttermilk fmt <file>\n       buttermilk lsp"
 
 /-- Read the file, run the command on its text, and print what it says. -/
 def run (command : String → Outcome) (path : String) : IO UInt32 := do
@@ -68,6 +71,7 @@ def main (args : List String) : IO UInt32 := do
   | ["check", path] => run checkCommand path
   | ["ir", path] => run irCommand path
   | ["fmt", path] => fmt path
+  | ["lsp"] => ButtermilkLsp.serve
   | _ =>
     IO.eprintln usage
     pure 1
