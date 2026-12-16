@@ -7,13 +7,15 @@ a tool of its own, written in Go with only the standard library, in `targets/go`
 
 ```
 buttermilk ir points.bm > points.json
-go run ./targets/go points.json > points.go
-go run points.go
+go run ./targets/go points.json > buttermilk.go
+go run buttermilk.go console_impl.go
 ```
 
 It refuses an IR version other than `"0.0.0"`, and an IR without `main`, which the
 checker never gives: a file without `main` uses nothing it declares
-([Unused](../reference/effects#unused)).
+([Unused](../reference/effects#unused)). It writes one file, `buttermilk.go`; an
+agent writes each contract's implementation in its own file
+([Contracts](../reference/contracts)).
 
 ## What it becomes
 
@@ -55,33 +57,22 @@ var s Shape = Shape_Circle{Radius: 5}
 
 | # | Decision |
 | - | -------- |
-| 1 | `int` is `int32`, Java's `int`: `type Meters int32` |
+| 1 | `int` is `int32`: `type Meters int32` |
 | 2 | A type with parts is a struct, its parts capitalised so Go exports them: `X`, `Y`. A part named `plus` or `minus` becomes `Plus_` or `Minus_`, since Go allows no field named like a method |
 | 3 | A type with choices is a sealed interface, with a struct for each choice: `Shape_Circle`, `Shape_Dot`. A Buttermilk type name has no `_`, so a choice's struct never clashes with a declared type, even `ShapeCircle` |
 | 4 | Every operation is a method, `Plus` or `Minus`; a defined one takes the left parameter as its receiver |
 | 5 | A top-level value is a package-level `var`, in the IR's order. Go has no `const` for a struct; values do not change because nothing assigns them again, and the checker accepts nothing that would |
 | 6 | Each `var` states its type, so a number is written bare, `3`, and Go gives it the type its place needs. Before a method it is converted: `Meters(3).Plus(a)`, since a bare number has no methods |
-| 7 | `main` is `func main_(console Console) ExitCode`, taking each service it needs; `Console` is `interface{ Print(value any) }`, and `Unit` is no result |
-| 8 | Go's `main` runs it and exits with its code: `os.Exit(int(main_(stdout{})))` |
-| 9 | A value or parameter whose name Go takes, or the program does (`main`, `main_`, `console`, `fmt`, `os`, `show`, …), gets `_` after it until it is free: `new_`, `console_`, `main__`. Buttermilk names have no `_`, so this clashes with nothing |
+| 7 | `main` is `func main_(console Console) ExitCode`, taking each contract it needs, named in lower case. A contract is an interface, `type Console interface{ Print(value any) }`, its operations exported, and `Unit` is no result |
+| 8 | Go's `main` runs it with each contract's implementation, named `ConsoleImpl`, and exits with its code: `os.Exit(int(main_(ConsoleImpl{})))`. A type or contract named like an implementation gets `_` after it |
+| 9 | A value or parameter whose name Go takes, or the program does (`main`, `main_`, a contract's parameter such as `console`, `fmt`, `os`, `show`, …), gets `_` after it until it is free: `new_`, `console_`, `main__`. Buttermilk names have no `_`, so this clashes with nothing |
 | 10 | A parameter named `_` stays `_`, which Go allows twice |
 
-## Printing
+## Show
 
-Normal mode prints each value as Go does, with `fmt.Println`: `3`, `{0 0}`, `{5}`,
-`{}`. Targets differ here on purpose ([Targets](./)): each prints as its language
-does. A format of Buttermilk's own would need a language feature, not decided.
-
-## Test mode
-
-`buttermilk-go --test` writes the same program with another console, which prints
-each value as the reference does: `3`, `(x = 0, y = 0)`, `circle(radius = 5)`,
-`dot`. It exists only so the check can compare Go with the reference; users never
-use it.
-
-The two modes differ only after one line, `// The console main is given.`: the
-console, and Go's `main`. Test mode adds a `show` function, written from the IR's
-types.
+`buttermilk.go` also has `show`, written from the IR's types, which writes a value
+as Buttermilk does: `show(p)` is `(x = 0, y = 0)`. An implementation may use it.
+Go's own printing gives `{0 0}`.
 
 ## How it is checked
 
@@ -89,13 +80,11 @@ Buttermilk to IR is proved in Lean (`lower_preserves`). IR to Go is tested by
 running it: `make go`, part of `make check`, for every example in
 `targets/conformance/examples`:
 
-1. `buttermilk ir`, then `buttermilk-go` in both modes.
-2. The two programs are the same before the console.
-3. `go vet` accepts both.
-4. Test mode prints exactly what `buttermilk-reference` prints, and exits with the
-   same code.
-5. Normal mode prints what `targets/go/expected/<example>.out` holds, written once
-   and reviewed, and exits with the reference's code.
+1. `buttermilk ir`, then `buttermilk-go`.
+2. `go vet` accepts `buttermilk.go` with the check's own implementations, in
+   `targets/go/check/`, which record each call: `Console.print(3)`.
+3. Run, with `exit N` added at the end, it is exactly what `buttermilk-reference`
+   records.
 
 `buttermilk-go`'s own tests are in `targets/go/main_test.go`, run by `go test`.
 `targets/go/go.mod` gives the Go version, `go 1.27`, and CI installs that one.

@@ -83,6 +83,7 @@ export default defineConfig({
           page("Values", "/reference/values"),
           page("Operations", "/reference/operations"),
           page("Dependencies and effects", "/reference/effects"),
+          page("Contracts", "/reference/contracts"),
           page("Files", "/reference/files"),
           page("Errors", "/reference/errors"),
           page("Formatting", "/reference/formatting"),

@@ -9,8 +9,8 @@ writes the IR.
 
 ```
 buttermilk ir meters.bm > meters.json
-node targets/typescript/buttermilk-ts.ts meters.json > meters.ts
-node meters.ts
+node targets/typescript/buttermilk-ts.ts meters.json > buttermilk.ts
+node buttermilk.ts
 ```
 
 `buttermilk ir` checks the file first: with errors, it prints them and exits 1.
@@ -21,9 +21,13 @@ output. Recent Node runs a `.ts` file directly.
 ## What the program does
 
 The program runs `main` ([Dependencies and effects](../reference/effects)), gives
-it Node's console, and exits with `main`'s exit code:
+it each contract's implementation, and exits with `main`'s exit code:
 
-```bm
+```bm unread
+contract Console {
+  fn print(value: any): Unit
+}
+
 type Meters: int
 op Meters: +
 let a: Meters = 3
@@ -34,37 +38,42 @@ fn main(): ExitCode needs { Console } {
 }
 ```
 
-prints `7` and exits with 0. `main` becomes a function, `$main`, that takes each
-service it needs; the last lines give it the real one:
+A contract is an interface, with `any` as `unknown`. `main` becomes a function,
+`$main`, that takes each contract it needs; the last lines give it the
+implementations, named `ConsoleImpl`, from `console-impl.ts`:
 
 ```ts
-type $Console = { readonly print: (value: unknown) => void };
+import { ConsoleImpl } from "./console-impl.ts";
 
-function $main(Console: $Console): number {
+export interface Console { print(value: unknown): void }
+
+function $main(Console: Console): number {
   const b: Meters = Meters_plus(a, 4 as Meters);
   Console.print(b);
   return 0;
 }
 
-// The console main is given.
-
 declare const process: { exitCode: number };
-process.exitCode = $main({ print: (value) => console.log(value) });
+process.exitCode = $main(new ConsoleImpl());
 ```
 
-`Console.print` writes a value as Node does, with `console.log`: `3`,
-`{ x: 3, y: 7 }`, `{ '$tag': 'circle', radius: 5 }`. Targets differ here on purpose
-([Targets](./)): each prints as its language does. `$` cannot appear in a
-Buttermilk name, so `$main`, `$show` and `$Console` clash with nothing, not even a
-value named `main`.
+An agent writes `console-impl.ts` ([Contracts](../reference/contracts)):
 
-## Test mode
+```ts
+import type { Console } from "./buttermilk.ts";
 
-`buttermilk-ts --test` writes the same program with another console, which prints
-each value as the reference does: `3`, `(x = 3, y = 7)`, `circle(radius = 5)`. It
-adds a `$show` function for that. It exists only so the check can compare
-TypeScript with the reference; users never use it. The two modes differ only after
-`// The console main is given.`
+export class ConsoleImpl implements Console {
+  print(value: unknown): void {
+    console.log(value);
+  }
+}
+```
+
+The generated file also exports `$show`, written from the IR's types, which writes
+a value as Buttermilk does: `(x = 3, y = 7)`. Node's own printing gives
+`{ x: 3, y: 7 }`. `$` cannot appear in a Buttermilk name, so `$main` and `$show`
+clash with nothing. A type or contract named like an implementation,
+`ConsoleImpl`, gets `_` after it.
 
 ## What it becomes
 
@@ -160,11 +169,9 @@ TypeScript is not proved: it is tested by running it. `make typescript`, part of
 `make check`, runs `buttermilk-ts`'s own tests, then for every file in
 `targets/conformance/examples`:
 
-1. `buttermilk ir`, then `buttermilk-ts` in both modes.
-2. The two programs are the same before the console.
-3. `tsc --strict` accepts both.
-4. Test mode, run with Node, prints exactly what `buttermilk-reference` prints, the
-   Lean evaluator running the IR's `main`, and exits with the same code. That
-   runner is for tests only: users run a program through its target.
-5. Normal mode prints what `targets/typescript/expected/<example>.out` holds,
-   written once and reviewed, and exits with the reference's code.
+1. `buttermilk ir`, then `buttermilk-ts`.
+2. `tsc --strict` accepts `buttermilk.ts` with the check's own implementations, in
+   `targets/typescript/check/`, which record each call: `Console.print(3)`.
+3. Run with Node, with `exit N` added at the end, it is exactly what
+   `buttermilk-reference` records, the Lean evaluator running the IR's `main`.
+   That runner is for tests only: users run a program through its target.

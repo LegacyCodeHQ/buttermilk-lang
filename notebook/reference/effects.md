@@ -16,24 +16,26 @@ Unison and Haskell.
   console or a clock. Its caller decides which one it gets: the real one, or a
   fake in a test.
 - **A side effect** is anything a function does beyond computing its result.
-- **A service** is what a dependency can do: a `Console` can print.
+- **A contract** is what a dependency can do: a `Console` can print. A program
+  declares its own ([Contracts](./contracts)).
 - **An implementation** is one way of doing it: the real console, or a fake.
-- **needs:** a function uses a service. The compiler checks it.
-- **provides:** a caller gives an implementation for a service, for everything it
+- **needs:** a function uses a contract. The compiler checks it.
+- **provides:** a caller gives an implementation for a contract, for everything it
   calls.
 
 Whether a dependency and an effect are one idea or two is left open: Buttermilk
 starts with one simple example, printing, and adapts as it goes.
 
-## Printing
+## Calls
 
-- `Console` is built in, as `int` is.
-- It can print a value of any type, written as Buttermilk writes values:
-  `3`, `(x = 3, y = 7)`, `circle(radius = 5)`.
-- Printing returns `Unit`: it finishes, with nothing useful to give back, as
+- A call names a contract `main` needs, and one of its operations:
+  `Console.print(height)`.
+- It gives one value for each parameter, each fitting the parameter's type. A
+  parameter of type `any` takes a value of any type.
+- A value given is a declared value or a part of one: `a` or `p.x`. A literal or a
+  sum has no type there, so it is named first.
+- A call returns `Unit`: it finishes, with nothing useful to give back, as
   Kotlin's `Unit` and Haskell's `()`. It is not `Nothing`, which never returns.
-- What is printed is a declared value or a part of one: `a` or `p.x`. A literal or
-  a sum has no type there, so it is named first.
 
 ## `main`
 
@@ -44,9 +46,9 @@ starts with one simple example, printing, and adapts as it goes.
 - `main` returns an `ExitCode`, built in as if every file declared
   `type ExitCode: int`. It returns any value of it: there is no rule of its own
   for exit codes ([Integers](../primitives/integers#exitcode)).
-- `main` says what it needs, and the runtime provides it: Node's `console.log` for
-  the TypeScript target, a console that collects lines for the Lean evaluator.
-  `main` never names the real console, so a test can run it with a fake, as in
+- `main` says what it needs, and an implementation is given to it: an agent's
+  `ConsoleImpl` in each target, a recording of calls for the Lean evaluator.
+  `main` never names an implementation, so a test can run it with a fake, as in
   Unison, Koka, Haskell and Roc.
 - Its body is steps run in order, ending with the exit code.
 - A need used but not declared is an error, and so is one declared but not used.
@@ -71,7 +73,14 @@ compared against it.
 
 ## Syntax
 
-```bm
+```bm unread
+contract Console {
+  fn print(value: any): Unit
+}
+
+type Meters: int
+op Meters: +
+
 let a: Meters = 3
 
 fn main(): ExitCode needs { Console } {
@@ -86,8 +95,8 @@ fn main(): ExitCode needs { Console } {
 | `fn` | The keyword that starts a function, as in Blood and Rust |
 | `main()` | The function's name; it takes nothing |
 | `: ExitCode` | What it returns: `:` means "has type", as everywhere |
-| `needs { Console }` | The services it needs, in braces as in Blood; left out when it needs none |
-| `Console.print(total)` | A call, naming the service every time, as Blood does |
+| `needs { Console }` | The contracts it needs, in braces as in Blood; left out when it needs none |
+| `Console.print(total)` | A call, naming the contract every time, as Blood does |
 | `return 0` | The exit code, always the last step |
 
 `fn`, `needs` and `return` are keywords. Steps are one per line, without `;`.
@@ -99,15 +108,15 @@ fn main(): ExitCode needs { Console } {
 | M1  | The only function is `main` |
 | M2  | A file has at most one `main` |
 | M3  | `main` returns `ExitCode` |
-| M4  | A need, or a call, names a service: `Console` is the only one |
-| M5  | A function needs each service once |
-| M6  | A call uses a service the function needs |
-| M7  | A function uses every service it needs |
-| M8  | A call names an operation of its service: `print` is the only one |
-| M9  | `Console.print` takes a name or a part of one |
+| M4  | A need, or a call, names a contract the file declares |
+| M5  | A function needs each contract once |
+| M6  | A call uses a contract the function needs |
+| M7  | A function uses every contract it needs |
+| M8  | A call names an operation of its contract |
+| M9  | A call gives one value for each parameter, each a name or a part of one that fits the parameter's type |
 | M10 | A value in `main` is used only after it is declared |
 | M11 | `main` declares each value once |
-| M12 | A type does not take a built-in name: `Console`, `ExitCode` or `Unit` |
+| M12 | A type does not take a built-in name: `ExitCode` or `Unit` |
 
 Within `main`, errors come in order: its name, its result, its needs, its steps in
 order, its exit code, then each need it does not use. A second `main` (M2) is
@@ -128,6 +137,8 @@ that nothing uses.
 | An operation | `+` or `-` is used on a value of its type |
 | A value `main` declares | A later step, or `return`, names it |
 | A parameter | The operation's result names it; `_` is for one it never uses |
+| A contract | A function needs it |
+| An operation of a contract | A call names it |
 
 Only what nothing uses is reported. What is used only by something unused is still
 used, so removing one declaration can leave the next unused, one step at a time:
@@ -163,6 +174,8 @@ A parameter that the result never uses is named `_`, as in Rust, Go and Kotlin:
 | U5 | An operation is used | Use it, or remove it |
 | U6 | A value `main` declares is used by a later step or its `return` | Use it, or remove it |
 | U7 | A parameter is used by the operation's result | Rename it to `_` |
+| U8 | A contract is needed | Use it, or remove it |
+| U9 | An operation of a contract is called | Use it, or remove it |
 
 ```
 error[U4]: value `a` is never used
@@ -173,11 +186,11 @@ error[U4]: value `a` is never used
 
 U errors come after every other error, declaration by declaration in the order
 they are written: a type, then its choices, then its parts; an `op` line's
-operations, then its parameters.
+operations, then its parameters; a contract, then its operations.
 
 `AllUsed` in
 [`lean/Buttermilk/Valid.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Valid.lean)
-states U1–U7, and is part of `Valid`:
+states U1–U9, and is part of `Valid`:
 
 <<< lean:lean/Buttermilk/Valid.lean#used
 
@@ -193,7 +206,7 @@ theorem is that every valid `main` runs:
 
 ## Not decided yet
 
-- Services a program declares itself, and functions other than `main`.
+- Functions other than `main`.
 - Namespaces or aliases, so a file can use a name that is built in, such as
   `ExitCode`.
 - Failures, `fails` in Blood.

@@ -18,7 +18,7 @@ target is a separate tool that turns the IR into its language.
 | 6  | Source positions on every declaration and step, so a target can point back to the `.bm` line |
 | 7  | Top-level values in dependency order, each after what it uses |
 | 8  | Every operation is in the IR: a defined one with its result, a short-form one marked as the primitive's own; the target writes it as a function, a method or inline |
-| 9  | Services are declared with their name and operations, even the built-in `Console` |
+| 9  | Contracts are declared with their name and operations, each operation with its parameters, `{ "name", "type" }`, and what it returns |
 | 10 | Two meanings, one theorem: `Runs` for Buttermilk, `RunsIR` for the IR, and lowering keeps one equal to the other |
 | 11 | `buttermilk ir <file>` writes the IR; each target is its own tool in its own language, in `targets/<name>` of this repository |
 | 12 | The IR records its source file's name, without its directory, such as `"source": "points.bm"`, so a target can name what it writes after it, such as Go's package. The same file gives the same IR from any directory |
@@ -38,7 +38,7 @@ buttermilk ir meters.bm > meters.json
   "source": "meters.bm",
   "types": [{ "name": "Meters", "at": { "line": 1, "column": 6 }, "stored": "int" }],
   "operations": [{ "type": "Meters", "op": "+", "at": { "line": 2, "column": 12 }, "primitive": true }],
-  "services": [],
+  "contracts": [],
   "values": [
     { "name": "a", "type": "Meters", "at": { "line": 3, "column": 5 },
       "value": { "number": 1, "type": "Meters" } },
@@ -61,7 +61,7 @@ buttermilk ir meters.bm > meters.json
 | `{ "call", "kind", "type", "left", "right" }` | `+` or `-`: `kind` is `primitive` or `defined` |
 
 A step of `main` is `{ "let", "type", "at", "value" }` or
-`{ "service", "operation", "at", "argument" }`.
+`{ "contract", "operation", "at", "arguments" }`, one value for each parameter.
 
 The reference runner, `buttermilk-reference`, lowers a file and runs its IR with
 the Lean evaluator, `runIR`, which is proved sound against `RunsIR`.
@@ -81,5 +81,5 @@ IR (`evaluates_lower`), and that the IR runs only one way (`runsStepsIR_det`); w
 
 ## Not decided yet
 
-- How the version goes up after `0.0.0`: decided at the next change to the IR's
-  shape.
+- How the version goes up after `0.0.0`. Contracts changed the IR's shape, and the
+  version stayed `0.0.0`.

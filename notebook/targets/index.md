@@ -20,19 +20,23 @@ that turns the IR into its language.
 | `type Meters: int`   | branded type     | `type Meters int32`     | `record Meters(int value)`   | `struct Meters(i32)` |
 | parts               | object type      | `struct`                | `record`                     | `struct`           |
 | choices             | tagged union     | interface + structs     | `sealed interface` + records | `enum`             |
+| `contract Console`  | an interface     | an interface            | an interface                 | a trait            |
 | `needs { Console }` | a parameter      | an interface parameter  | an interface parameter       | a trait parameter  |
 
 - **Targets of different paradigms:** TypeScript, Go and Java, then Rust.
   If the model comes out idiomatic in each, it holds.
 - **Platforms diverge on purpose.** Each target writes what is idiomatic in its
-  language, and prints values in its language's default format: Go prints a
-  `Point` as `{3 7}`, TypeScript as `{ x: 3, y: 7 }`. Where a platform has to
-  differ, the difference is information about the language, not something to
-  hide.
-- **One contract underneath.** In a test mode, each target gives `main` a test
-  console that prints values in one shared format, generated from the IR's
-  types like the rest of its code, so every target is still checked against the
-  Lean reference. Users never use the test mode.
+  language: Go prints a `Point` as `{3 7}`, TypeScript as `{ x: 3, y: 7 }`. Where
+  a platform has to differ, the difference is information about the language, not
+  something to hide.
+- **Logic is generated; contracts are implemented.** A target writes everything
+  written in Buttermilk, rewritten on every run. An agent writes each contract's
+  implementation, `ConsoleImpl`, in its own file, which the generator never
+  touches ([Contracts](../reference/contracts)).
+- **One recording underneath.** Each target also writes `show`, which writes a
+  value in Buttermilk's format. The check compiles each target with
+  implementations that record every call, `Console.print((x = 3, y = 7))`, and
+  compares the recording with the Lean reference's.
 - **Order:** design the IR ([The IR](./ir)); move TypeScript onto it with the same
   output; then add Go, then Java ([Java](./java)).
 
