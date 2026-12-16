@@ -6,11 +6,12 @@
   "scripts": {
     "generate": "tree-sitter generate",
     "wasm": "tree-sitter generate && tree-sitter build --wasm -o tree-sitter-buttermilk.wasm",
-    "test": "tree-sitter generate && tree-sitter test --config-path config.json && tree-sitter query --config-path config.json -p . queries/highlights.scm test/sample.bm > /dev/null",
+    "test": "tree-sitter generate && npm run generated && tree-sitter test --config-path config.json && tree-sitter query --config-path config.json -p . queries/highlights.scm test/sample.bm > /dev/null",
     "conform": "node conform.mjs ../lean/.lake/build/bin/buttermilk",
     "check": "npm run test && npm run conform",
     "conform:strict": "node conform.mjs --strict ../lean/.lake/build/bin/buttermilk",
-    "check:strict": "npm run test && npm run conform:strict"
+    "check:strict": "npm run test && npm run conform:strict",
+    "generated": "git diff --quiet -- src || (echo 'error: src/ is not what tree-sitter generate makes from grammar.js; commit it: git add tree-sitter-buttermilk/src' >&2 && exit 1)"
   },
   "devDependencies": {
     "tree-sitter-cli": "0.27.3"

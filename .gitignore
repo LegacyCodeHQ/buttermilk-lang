@@ -21,6 +21,6 @@ lean/.lake/
 notebook/.vitepress/cache/
 notebook/.vitepress/dist/
 
-# The tree-sitter grammar's generated parser
-tree-sitter-buttermilk/src/
+# The tree-sitter grammar built to WebAssembly. Its generated parser, src/, is
+# committed: editors such as Zed build the grammar from it.
 tree-sitter-buttermilk/tree-sitter-buttermilk.wasm
