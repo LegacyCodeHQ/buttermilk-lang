@@ -132,6 +132,9 @@ inductive ErrorId where
   | M11
   /-- A type does not take a built-in name: `Console`, `ExitCode` or `Unit`. -/
   | M12
+  /-- A file name is snake_case: it starts with a lowercase letter, then has only
+  lowercase letters, digits and `_`. -/
+  | N1
   deriving DecidableEq, Repr
 
 /-- How an ID is written, such as `P3`. -/
@@ -195,6 +198,7 @@ def ErrorId.code : ErrorId → String
   | .M10 => "M10"
   | .M11 => "M11"
   | .M12 => "M12"
+  | .N1 => "N1"
 -- #endregion error-id
 
 -- #region found

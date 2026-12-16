@@ -57,6 +57,6 @@ def program := meters ++ "type Point: (x: Meters, y: Meters)\nop Point: + (p, q)
 #guard (match parse program with | .ok f => runMain f | .error _ => none) == some (["(x = 4, y = 6)", "10"], (5 : Int))
 
 -- `buttermilk ir` refuses a file with errors.
-#guard (irCommand "type Meters: int\nlet a: Meters = 2147483648").exit == 1
+#guard (irCommand "points.bm" "type Meters: int\nlet a: Meters = 2147483648").exit == 1
 
 end ButtermilkTest.IR

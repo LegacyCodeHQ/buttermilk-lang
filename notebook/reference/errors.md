@@ -56,6 +56,7 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 | `V`    | Values           | [Values](./values#rules)           |
 | `O`    | Operations       | [Operations](./operations#rules)   |
 | `M`    | `main`           | [Dependencies and effects](./effects#rules) |
+| `N`    | File names       | [Files](./files#rules)             |
 
 ### Reading errors
 

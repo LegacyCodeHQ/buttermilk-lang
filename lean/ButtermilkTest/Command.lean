@@ -3,7 +3,7 @@ import ButtermilkText
 /-!
 # What the commands say
 
-`buttermilk check` from a file's text to its output and exit code.
+`buttermilk check` and `ir` from a file's name and text to its output and exit code.
 -/
 
 namespace ButtermilkTest.Command
@@ -11,22 +11,30 @@ namespace ButtermilkTest.Command
 open Buttermilk ButtermilkText
 
 -- A valid file: nothing printed, exit 0.
-#guard checkCommand "type Celsius: int\ntype HTTPServer: int" ==
+#guard checkCommand "points.bm" "type Celsius: int\ntype HTTPServer: int" ==
   { stdout := "", stderr := "", exit := 0 }
 
 -- A reading error: only that one, exit 1, even with rule errors before it.
-#guard checkCommand "type celsius: Kelvin\ntype Kelvin int" ==
+#guard checkCommand "points.bm" "type celsius: Kelvin\ntype Kelvin int" ==
   { stdout := "",
     stderr := "error[P3]: expected `:` after the type's name\n  at 2:13\n  found: `int`\n  write: type Kelvin: int",
     exit := 1 }
 
 -- Rule errors: every one, T1 before T3, a blank line between them, exit 1.
-#guard checkCommand "type celsius: Kelvin" ==
+#guard checkCommand "points.bm" "type celsius: Kelvin" ==
   { stdout := "",
     stderr := "error[T1]: a type must be stored as a primitive\n  at 1:15\n  found: `Kelvin`\n  write: int" ++
       "\n\n" ++
       "error[T3]: a type name must start with an uppercase letter\n  at 1:6\n  found: `c` in `celsius`\n  write: a name starting with A–Z",
     exit := 1 }
+
+-- A file name that is not snake_case: only N1, before the text is read.
+#guard checkCommand "my-points.bm" "type celsius: Kelvin" ==
+  { stdout := "",
+    stderr := "error[N1]: file name `my-points.bm` is not snake_case\n  at 1:1\n  found: `my-points.bm`\n  write: rename it to `my_points.bm`",
+    exit := 1 }
+#guard (irCommand "MyPoints.bm" "").stderr.endsWith "rename it to `my_points.bm`"
+#guard (irCommand "2d.bm" "").stderr.endsWith "rename it to start with a–z, then only a–z, 0–9 and `_`"
 
 -- `ast` prints the AST of a file that reads, even one the checker refuses.
 #guard (astCommand "type celsius: Kelvin").exit == 0

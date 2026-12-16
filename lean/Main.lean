@@ -14,6 +14,9 @@ import ButtermilkLsp.Server
 - `buttermilk fmt <file>` rewrites the file in the canonical layout, printing
   nothing; a file that cannot be read is left as it is, and its error printed.
 
+`check`, `ir` and `fmt` first check the file's name (N1): a name that is not
+snake_case stops them before the file is read.
+
 Each exits with 0 on success and with 1 on any failure: an error in the file, a
 file that cannot be opened, or wrong arguments. The message on stderr says which,
 as rustc, clang, gcc and tsc do. What each prints is `ButtermilkText/Command.lean`.
@@ -32,6 +35,9 @@ def usage : String :=
   "usage: buttermilk ast <file>\n       buttermilk check <file>\n       buttermilk ir <file>\n" ++
     "       buttermilk fmt <file>\n       buttermilk lsp"
 
+/-- The file name in a path: `examples/points.bm` gives `points.bm`. -/
+def fileNameOf (path : String) : String := (System.FilePath.mk path).fileName.getD path
+
 /-- Read the file, run the command on its text, and print what it says. -/
 def run (command : String → Outcome) (path : String) : IO UInt32 := do
   match ← (IO.FS.readFile path).toBaseIO with
@@ -47,6 +53,9 @@ def run (command : String → Outcome) (path : String) : IO UInt32 := do
 /-- Format the file in place. It is written only when its layout changes; a file that
 cannot be read is left as it is, and its reading error printed. -/
 def fmt (path : String) : IO UInt32 := do
+  if let some outcome := fileNameOutcome? (fileNameOf path) then
+    IO.eprintln outcome.stderr
+    return outcome.exit
   match ← (IO.FS.readFile path).toBaseIO with
   | .error e =>
     IO.eprintln s!"error: cannot read `{path}`: {cannotRead e}"
@@ -68,8 +77,8 @@ def fmt (path : String) : IO UInt32 := do
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["ast", path] => run astCommand path
-  | ["check", path] => run checkCommand path
-  | ["ir", path] => run irCommand path
+  | ["check", path] => run (checkCommand (fileNameOf path)) path
+  | ["ir", path] => run (irCommand (fileNameOf path)) path
   | ["fmt", path] => fmt path
   | ["lsp"] => ButtermilkLsp.serve
   | _ =>

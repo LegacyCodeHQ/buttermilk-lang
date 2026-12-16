@@ -1,4 +1,5 @@
 import Buttermilk.Check
+import Buttermilk.FileName
 import ButtermilkText.Parse
 import ButtermilkText.IRJson
 
@@ -25,6 +26,17 @@ structure Outcome where
 def renderAll (errors : List Error) : String :=
   "\n\n".intercalate (errors.map Error.render)
 
+-- #region file-name
+/-- A file name's stem: `my_points.bm` gives `my_points`. -/
+def stemOf (name : String) : String := (System.FilePath.mk name).fileStem.getD name
+
+/-- N1 before anything else: a file whose name is not snake_case is not read. -/
+def fileNameOutcome? (name : String) : Option Outcome :=
+  match fileNameErrors (stemOf name) with
+  | [] => none
+  | errors => some { stdout := "", stderr := renderAll errors, exit := 1 }
+-- #endregion file-name
+
 -- #region commands
 /-- `buttermilk ast`: the AST, or the reading error that stops it. -/
 def astCommand (text : String) : Outcome :=
@@ -32,9 +44,11 @@ def astCommand (text : String) : Outcome :=
   | .ok file => { stdout := toString (repr file), stderr := "", exit := 0 }
   | .error e => { stdout := "", stderr := e.render, exit := 1 }
 
-/-- `buttermilk check`: nothing when the file is valid; otherwise the reading error
-that stops it, or every rule error, in the order `check` gives them. -/
-def checkCommand (text : String) : Outcome :=
+/-- `buttermilk check`: nothing when the file is valid; otherwise its name's error
+(N1), or the reading error that stops it, or every rule error, in the order `check`
+gives them. `name` is the file's name, such as `points.bm`. -/
+def checkCommand (name text : String) : Outcome :=
+  if let some outcome := fileNameOutcome? name then outcome else
   match parse text with
   | .error e => { stdout := "", stderr := e.render, exit := 1 }
   | .ok file =>
@@ -43,7 +57,8 @@ def checkCommand (text : String) : Outcome :=
     | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
 /-- `buttermilk ir`: the file's IR as JSON, when it is valid; otherwise what
 `buttermilk check` prints. -/
-def irCommand (text : String) : Outcome :=
+def irCommand (name text : String) : Outcome :=
+  if let some outcome := fileNameOutcome? name then outcome else
   match parse text with
   | .error e => { stdout := "", stderr := e.render, exit := 1 }
   | .ok file =>

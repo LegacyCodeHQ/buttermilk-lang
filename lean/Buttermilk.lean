@@ -8,6 +8,7 @@ import Buttermilk.Check
 import Buttermilk.Eval
 import Buttermilk.IR
 import Buttermilk.Names
+import Buttermilk.FileName
 
 /-!
 # Buttermilk
