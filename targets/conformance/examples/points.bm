@@ -17,8 +17,9 @@ fn main(): ExitCode needs { Console } {
   Console.print(moved)
   Console.print(line)
   Console.print(line.end.x)
-  let height: Meters = moved.y - step.y
   Console.print(height)
+  let rise: Meters = moved.y - step.y
+  Console.print(rise)
   let code: ExitCode = 3
   return code
 }

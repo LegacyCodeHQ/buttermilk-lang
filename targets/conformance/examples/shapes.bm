@@ -9,11 +9,13 @@ let s: Shape = circle(radius = r + 3)
 let q: Shape = square(side = 4)
 let d: Shape = dot
 let l: Light = on
+let k: Light = off
 
 fn main(): ExitCode needs { Console } {
   Console.print(s)
   Console.print(q)
   Console.print(d)
   Console.print(l)
+  Console.print(k)
   return 0
 }
