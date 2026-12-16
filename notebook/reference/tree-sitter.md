@@ -50,8 +50,18 @@ tag that picks it are constructors; a part's name is a property; a value's name 
 a variable; and a number is a number. `make check` runs the queries on a sample,
 so a node they name that the grammar no longer has fails it.
 
+## In this notebook
+
+The notebook colors its `bm` examples with the same grammar and queries, built to
+WebAssembly, in place of a second grammar for the page renderer. An example the
+grammar does not read stops the build, unless it is marked `bm unread`: syntax
+decided here that the Lean reader does not read yet, such as
+[operations](./operations). Such an example is colored only as far as the grammar
+reads it.
+
 ## Deferred
 
 - What the grammar does with text it cannot read. Tree-sitter recovers from
   errors in its own way, so only whether a text is read is compared, never the
   error.
+

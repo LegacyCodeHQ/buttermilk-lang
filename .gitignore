@@ -23,3 +23,4 @@ notebook/.vitepress/dist/
 
 # The tree-sitter grammar's generated parser
 tree-sitter-buttermilk/src/
+tree-sitter-buttermilk/tree-sitter-buttermilk.wasm

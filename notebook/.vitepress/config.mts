@@ -2,11 +2,13 @@ import { existsSync, readFileSync, utimesSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitepress";
+import { buttermilkHighlight, shikiLanguage } from "./buttermilk-highlight.js";
 import { leanSnippets } from "./lean-snippets.js";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const notebook = fileURLToPath(new URL("..", import.meta.url));
 const config = fileURLToPath(import.meta.url);
+const buttermilk = await buttermilkHighlight(root);
 
 // Whether a page's status is Proposed.
 function isProposed(file: string): boolean {
@@ -43,6 +45,9 @@ export default defineConfig({
   markdown: {
     math: true,
     config: (md) => leanSnippets(md, root),
+    languages: [shikiLanguage],
+    shikiSetup: (highlighter) => buttermilk.shikiSetup(highlighter),
+    codeTransformers: [buttermilk.transformer],
   },
   vite: {
     plugins: [
