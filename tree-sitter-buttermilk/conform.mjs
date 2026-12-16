@@ -1,11 +1,17 @@
-// Same files (notebook: reference/tree-sitter): the grammar reads without error
-// exactly the texts that `buttermilk ast` reads. Every corpus example, every `.bm`
-// file and `bm` notebook example in the repository, and many texts written from
-// the grammar's tokens, go through both; any text that one
-// reads and the other does not fails the check. The Lean reader is the language,
-// so it is never wrong here: a difference is the grammar's to fix.
+// Drift between the Lean reader and the grammar (notebook: reference/tree-sitter).
+// The grammar should read without error exactly the texts that `buttermilk ast`
+// reads. Every corpus example, every `.bm` file and `bm` notebook example in the
+// repository, and many texts written from the grammar's tokens, go through both.
+// The Lean reader is the language, so it is never wrong here: a difference is the
+// grammar's to close.
 //
-// Usage: node conform.mjs <path to the buttermilk executable>
+// The report has two parts: the inventory, the keywords, punctuation and CST node
+// kinds in Lean's source that the grammar lacks or has extra; and the texts one
+// reads and the other does not. Drift is reported, not an error, unless --strict
+// is given. A `.bm` file or `bm` example that Lean does not read is always an
+// error, since an example must be Buttermilk.
+//
+// Usage: node conform.mjs [--strict] <path to the buttermilk executable>
 // CONFORM_SEED and CONFORM_COUNT change which generated texts are tried.
 
 import { execFile } from "node:child_process";
@@ -16,9 +22,10 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const here = new URL(".", import.meta.url).pathname;
-const buttermilk = process.argv[2];
+const strict = process.argv.includes("--strict");
+const buttermilk = process.argv.slice(2).find((a) => a !== "--strict");
 if (!buttermilk) {
-  console.error("usage: node conform.mjs <path to the buttermilk executable>");
+  console.error("usage: node conform.mjs [--strict] <path to the buttermilk executable>");
   process.exit(2);
 }
 
@@ -145,15 +152,22 @@ function exhaustive() {
   return texts;
 }
 
-// The input of each example in the corpus, as `tree-sitter test` reads it.
+// The input of each example in the corpus, as `tree-sitter test` reads it, and
+// where it is.
 function corpus() {
   const dir = join(here, "test", "corpus");
   const texts = [];
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".txt"))) {
-    const parts = readFileSync(join(dir, file), "utf8").split(/^={3,}\n[^\n]*\n(?:[^\n=][^\n]*\n)*={3,}\n/m);
-    for (const part of parts.slice(1)) {
-      texts.push(part.split(/^-{3,}\n/m)[0].replace(/^\n/, "").replace(/\n+$/, ""));
-    }
+    const content = readFileSync(join(dir, file), "utf8");
+    const header = /^={3,}\n([^\n]*)\n(?:[^\n=][^\n]*\n)*={3,}\n/gm;
+    const titles = [...content.matchAll(header)].map((m) => m[1]);
+    const parts = content.split(/^={3,}\n[^\n]*\n(?:[^\n=][^\n]*\n)*={3,}\n/m).slice(1);
+    parts.forEach((part, i) => {
+      texts.push({
+        text: part.split(/^-{3,}\n/m)[0].replace(/^\n/, "").replace(/\n+$/, ""),
+        source: `tree-sitter-buttermilk/test/corpus/${file}: ${titles[i]}`,
+      });
+    });
   }
   return texts;
 }
@@ -167,10 +181,60 @@ async function repository() {
   const texts = [];
   for (const file of stdout.split("\n").filter(Boolean)) {
     const text = readFileSync(join(root, file), "utf8");
-    if (file.endsWith(".bm")) texts.push(text);
-    else for (const m of text.matchAll(/^```bm\n([\s\S]*?)^```$/gm)) texts.push(m[1]);
+    if (file.endsWith(".bm")) texts.push({ text, source: file });
+    else {
+      for (const m of text.matchAll(/^```bm\n([\s\S]*?)^```$/gm)) {
+        const line = text.slice(0, m.index).split("\n").length;
+        texts.push({ text: m[1], source: `${file}:${line}` });
+      }
+    }
   }
   return texts;
+}
+
+// What Lean's reader has and the grammar should too: its keywords (isKeyword in
+// Grammar.lean), its punctuation (LexKind.of in Lex.lean), and its CST node kinds
+// (NodeKind in Cst.lean), each named as the grammar names it.
+function leanInventory() {
+  const lean = (file) => readFileSync(join(here, "..", "lean", "ButtermilkText", file), "utf8");
+  const keywordDef = lean("Grammar.lean").match(/def isKeyword[\s\S]*?\n\n/)?.[0] ?? "";
+  const lexDef = lean("Lex.lean").match(/def LexKind\.of[\s\S]*?\n\n/)?.[0] ?? "";
+  const nodeDef = lean("Cst.lean").match(/inductive NodeKind where([\s\S]*?)deriving/)?.[1] ?? "";
+  return {
+    keywords: [...keywordDef.matchAll(/text == "([^"]+)"/g)].map((m) => m[1]),
+    punctuation: [...lexDef.matchAll(/c == '(.)'/g)].map((m) => m[1]),
+    nodes: [...nodeDef.matchAll(/^\s*\| (\w+)/gm)].map((m) => m[1].replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)),
+  };
+}
+
+// The same, in the generated grammar: its reserved words, the punctuation that
+// ends a name, and its named nodes but `name` and `number`, which are tokens in
+// Lean's CST.
+function grammarInventory() {
+  const grammar = JSON.parse(readFileSync(join(here, "src", "grammar.json"), "utf8"));
+  const nodes = JSON.parse(readFileSync(join(here, "src", "node-types.json"), "utf8"));
+  const notInName = grammar.rules.name.value.match(/^\[\^(.*)\]\+$/)?.[1] ?? "";
+  return {
+    keywords: grammar.reserved.global.map((r) => r.value),
+    punctuation: [...notInName.replace(/\\[trn]|\s/g, "").replace(/\\(.)/g, "$1")],
+    nodes: nodes.filter((n) => n.named && !["name", "number"].includes(n.type)).map((n) => n.type),
+  };
+}
+
+// Each difference between two inventories, in words.
+function inventoryDrift() {
+  const lean = leanInventory();
+  const grammar = grammarInventory();
+  const lines = [];
+  for (const [part, what] of [["keywords", "keyword"], ["punctuation", "punctuation"], ["nodes", "node"]]) {
+    for (const x of lean[part].filter((x) => !grammar[part].includes(x))) {
+      lines.push(`${what} \`${x}\`: in the Lean reader, not in the grammar`);
+    }
+    for (const x of grammar[part].filter((x) => !lean[part].includes(x))) {
+      lines.push(`${what} \`${x}\`: in the grammar, not in the Lean reader`);
+    }
+  }
+  return lines;
 }
 
 // Whether `buttermilk ast` reads each file, a few at a time.
@@ -214,7 +278,16 @@ async function treeSitterReads(paths, dir) {
 const seed = Number(process.env.CONFORM_SEED ?? 1);
 const count = Number(process.env.CONFORM_COUNT ?? 3000);
 const written = await repository();
-const texts = [...new Set([...corpus(), ...written, ...exhaustive(), ...generated(seed, count)])];
+const tried = [
+  ...corpus(),
+  ...written,
+  ...exhaustive().map((text) => ({ text })),
+  ...generated(seed, count).map((text) => ({ text })),
+];
+// Each text once, with the first place it comes from.
+const bySource = new Map();
+for (const { text, source } of tried) if (!bySource.has(text) || (!bySource.get(text) && source)) bySource.set(text, source);
+const texts = [...bySource.keys()];
 
 const dir = mkdtempSync(join(tmpdir(), "buttermilk-conform-"));
 try {
@@ -224,19 +297,44 @@ try {
     return path;
   });
   const [lean, tree] = await Promise.all([leanReads(paths), treeSitterReads(paths, dir)]);
-  const differ = texts.flatMap((text, i) => (lean[i] === tree[i] ? [] : [{ text, lean: lean[i] }]));
-  const read = lean.filter(Boolean).length;
-  if (differ.length === 0) {
-    console.log(
-      `tree-sitter and buttermilk ast agree on ${texts.length} texts (${read} read, ${written.length} from the repository, seed ${seed})`,
-    );
-  } else {
-    console.error(`tree-sitter and buttermilk ast disagree on ${differ.length} of ${texts.length} texts (seed ${seed}):`);
-    for (const { text, lean } of differ.slice(0, 20)) {
-      console.error(`  ${JSON.stringify(text)}: buttermilk ast ${lean ? "reads" : "refuses"} it, tree-sitter does not`);
-    }
-    process.exitCode = 1;
+  const leanRead = new Map(texts.map((text, i) => [text, lean[i]]));
+
+  // An example Lean does not read is wrong on its own: an error, not drift.
+  const notButtermilk = written.filter(({ text }) => !leanRead.get(text));
+  for (const { source } of notButtermilk) {
+    console.error(`error: ${source}: buttermilk ast does not read this example`);
   }
+
+  const inventory = inventoryDrift();
+  const differ = texts
+    .flatMap((text, i) => (lean[i] === tree[i] ? [] : [{ text, lean: lean[i], source: bySource.get(text) }]))
+    .sort((a, b) => a.text.length - b.text.length);
+  const read = lean.filter(Boolean).length;
+  const summary = `${texts.length} texts (${read} read, ${written.length} from the repository, seed ${seed})`;
+
+  if (inventory.length === 0 && differ.length === 0) {
+    console.log(`tree-sitter and buttermilk ast agree on ${summary}`);
+  } else {
+    const say = strict ? console.error : console.log;
+    say(`drift between the tree-sitter grammar and buttermilk ast, over ${summary}:`);
+    if (inventory.length > 0) {
+      say("  inventory:");
+      for (const line of inventory) say(`    ${line}`);
+    }
+    for (const [leanReadsIt, heading] of [
+      [true, "buttermilk ast reads, tree-sitter does not"],
+      [false, "tree-sitter reads, buttermilk ast does not"],
+    ]) {
+      const these = differ.filter((d) => d.lean === leanReadsIt);
+      if (these.length === 0) continue;
+      say(`  ${heading}: ${these.length} texts`);
+      for (const d of these.filter((d) => d.source)) say(`    ${d.source}`);
+      for (const d of these.filter((d) => !d.source).slice(0, 5)) say(`    ${JSON.stringify(d.text)}`);
+    }
+    say(strict ? "Close the gaps above." : "Drift is reported, not an error; `make tree-sitter-strict` fails on it.");
+    if (strict) process.exitCode = 1;
+  }
+  if (notButtermilk.length > 0) process.exitCode = 1;
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

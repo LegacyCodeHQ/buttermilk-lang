@@ -1,10 +1,10 @@
-.PHONY: help lean notebook notebook-dev tree-sitter typescript editors check setup-hooks
+.PHONY: help lean notebook notebook-dev tree-sitter tree-sitter-strict typescript editors check setup-hooks
 
 # Each JavaScript project is an npm workspace (package.json lists them) with its own
 # scripts; these targets run them, and `check` runs every project's checks.
 
 help:
-	@echo "lean notebook notebook-dev tree-sitter typescript editors check setup-hooks"
+	@echo "lean notebook notebook-dev tree-sitter tree-sitter-strict typescript editors check setup-hooks"
 
 # Builds the specification and runs its tests; fails if a proof does not hold.
 lean:
@@ -16,11 +16,18 @@ notebook:
 notebook-dev:
 	npm run notebook:dev
 
-# Generates the tree-sitter grammar, runs its corpus, and fails on any text it and
-# `buttermilk ast` do not both read or both refuse.
+# Generates the tree-sitter grammar and runs its corpus, which must pass, then
+# reports drift: where the grammar and `buttermilk ast` differ. Drift does not fail
+# it, so the language can move ahead of the grammar; an example in the repository
+# that Lean does not read does.
 tree-sitter:
 	cd lean && lake build buttermilk
 	npm run tree-sitter:check
+
+# The same, failing on any drift: to show that the grammar has caught up.
+tree-sitter-strict:
+	cd lean && lake build buttermilk
+	npm run tree-sitter:check-strict
 
 # Transpiles every example in targets/typescript/examples, type-checks it with `tsc --strict`,
 # runs it with Node, and fails if it prints or exits differently from the Lean evaluator

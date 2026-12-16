@@ -11,10 +11,11 @@ import { Language, Parser, Query } from "web-tree-sitter";
 //
 // Shiki still renders the block, so it looks and behaves like every other one; its
 // tokens are replaced with ones from the grammar's highlighting queries, colored
-// by the same themes. An example the grammar does not read fails the build, so the
-// notebook never shows Buttermilk that the language no longer reads. An example
-// of syntax the Lean reader does not read yet is marked, and colored as far as the
-// grammar reads it:
+// by the same themes. An example the grammar does not read yet is drift: the
+// build warns, and colors it as far as the grammar reads it. Whether Lean reads
+// every example is checked by make check (tree-sitter-buttermilk/conform.mjs). An
+// example of syntax the Lean reader does not read yet is marked, and not warned
+// about:
 //
 //   ```bm unread
 //   op Meters: +, -
@@ -99,8 +100,8 @@ export async function buttermilkHighlight(root: string) {
     const tree = parser.parse(source);
     if (!tree) throw new Error("tree-sitter could not parse a bm example");
     if (tree.rootNode.hasError && !attrs.split(/\s+/).includes(unread)) {
-      throw new Error(
-        `The tree-sitter grammar does not read this bm example; fix it, or mark it \`bm ${unread}\` if the Lean reader does not read it yet:\n${source}`,
+      console.warn(
+        `drift: the tree-sitter grammar does not read this bm example yet, so it is colored only in part:\n${source}`,
       );
     }
     // What each character is; where captures overlap, the first query pattern wins.

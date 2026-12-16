@@ -17,8 +17,8 @@ make check
 `make check` builds the notebook, then builds the Lean specification and runs its
 tests, including one that fails if anything assumes an axiom beyond Lean's three
 standard ones (`propext`, `Classical.choice`, `Quot.sound`). Last, it runs the
-tree-sitter grammar's corpus and fails on any text that the grammar and
-`buttermilk ast` do not both read or both refuse (`make tree-sitter`). `make setup-hooks`
+tree-sitter grammar's corpus and reports drift: where the grammar and
+`buttermilk ast` differ, which does not fail it (`make tree-sitter`). `make setup-hooks`
 runs it before every commit. `make notebook-dev` serves the notebook locally.
 
 From `lean/`:
@@ -55,8 +55,9 @@ From the root, `npm run <script> -w <project>` runs one project's script, and
 | Target             | Runs                                                        |
 | ------------------ | ----------------------------------------------------------- |
 | `make lean`        | `lake build` and `lake test`                                |
-| `make notebook`    | The notebook's build, which fails on a `bm` example the grammar does not read |
-| `make tree-sitter` | The grammar's corpus and queries, and its conformance with `buttermilk ast` |
+| `make notebook`    | The notebook's build, which warns on a `bm` example the grammar does not read yet |
+| `make tree-sitter` | The grammar's corpus and queries, then a drift report: where the grammar and `buttermilk ast` differ. Drift does not fail it |
+| `make tree-sitter-strict` | The same, failing on any drift                    |
 | `make typescript`  | The TypeScript target's examples                            |
 | `make editors`     | The extension's tests; `npm run vscode:package` builds `editors/vscode/buttermilk.vsix` |
 | `make check`       | All of them                                                 |
@@ -68,5 +69,5 @@ From the root, `npm run <script> -w <project>` runs one project's script, and
 | 1. Decide            | The notebook: the concept, the rule's ID and why          | The page says what is true, and what is deferred |
 | 2. Test              | `lean/ButtermilkTest/`: cases the rule accepts and refuses | `lake test` fails for the right reason           |
 | 3. Specify and prove | `lean/Buttermilk/`: the definition and its theorems        | The test passes and the existing theorems hold   |
-| 4. Follow in the grammar | `tree-sitter-buttermilk/`: the rule, corpus examples, and the construct in `conform.mjs` | `make tree-sitter` passes                     |
+| 4. Follow in the grammar | `tree-sitter-buttermilk/`: the rule, corpus examples, and the construct in `conform.mjs`. It may come later, in its own commit: until then `make check` reports the drift | `make tree-sitter-strict` passes |
 | 5. Check             | `make check`                                              | It passes                                        |
