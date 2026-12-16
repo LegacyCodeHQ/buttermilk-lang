@@ -5,7 +5,7 @@ import Buttermilk
 # `main`
 
 `fn main`, its needs, its steps and its exit code (notebook: reference/effects):
-what reads, what the checker accepts, the errors M1–M13 and P17–P22, the layout,
+what reads, what the checker accepts, the errors M1–M12 and P17–P22, the layout,
 and what running it prints.
 -/
 
@@ -24,7 +24,7 @@ def errors (text : String) : List (ErrorId × Nat × Nat × Found) :=
 def checks (text : String) : List ErrorId := (errors text).map (·.1)
 
 /-- What running a valid file's `main` prints, and its exit code. -/
-def runs (text : String) : Option (List String × Nat) :=
+def runs (text : String) : Option (List String × Int) :=
   match parse text with
   | .ok file => if (check file).isEmpty then runMain file else none
   | .error _ => none
@@ -35,7 +35,7 @@ def formatsAs (text formatted : String) : Bool :=
   | .ok out => out == formatted
   | .error _ => false
 
-def meters := "type Meters: u8\nop Meters: +\nlet a: Meters = 3\n"
+def meters := "type Meters: int\nop Meters: +\nlet a: Meters = 3\n"
 
 -- Accepted: needs, values of `main`'s own, prints, an exit code.
 #guard checks (meters ++ "fn main(): ExitCode needs { Console } {\n  let total: Meters = a + 1\n" ++
@@ -51,7 +51,7 @@ def meters := "type Meters: u8\nop Meters: +\nlet a: Meters = 3\n"
 -- Running: lines in order, the hiding value, parts, and the exit code.
 #guard runs (meters ++ "fn main(): ExitCode needs { Console } {\n  Console.print(a)\n" ++
   "  let a: Meters = 9\n  Console.print(a)\n  return 7\n}") == some (["3", "9"], 7)
-#guard runs ("type Meters: u8\ntype Point: (x: Meters, y: Meters)\nlet p: Point = (x = 1, y = 2)\n" ++
+#guard runs ("type Meters: int\ntype Point: (x: Meters, y: Meters)\nlet p: Point = (x = 1, y = 2)\n" ++
   "fn main(): ExitCode needs { Console } { Console.print(p) Console.print(p.y) return 0 }") ==
   some (["(x = 1, y = 2)", "2"], 0)
 
@@ -81,18 +81,24 @@ def meters := "type Meters: u8\nop Meters: +\nlet a: Meters = 3\n"
 #guard checks (meters ++ "fn main(): ExitCode needs { Console } { Console.print(a + a) return 0 }") ==
   [.M9]
 -- M10: a value used before `main` declares it; O6 when nothing declares it.
-#guard errors ("type Meters: u8\nfn main(): ExitCode needs { Console } {\n  Console.print(total)\n" ++
+#guard errors ("type Meters: int\nfn main(): ExitCode needs { Console } {\n  Console.print(total)\n" ++
   "  let total: Meters = 4\n  return 0\n}") == [(.M10, 3, 17, .text "total")]
 #guard checks "fn main(): ExitCode needs { Console } { Console.print(total) return 0 }" == [.O6]
 -- M11: a value `main` declares twice.
-#guard errors ("type Meters: u8\nfn main(): ExitCode {\n  let x: Meters = 1\n  let x: Meters = 2\n" ++
+#guard errors ("type Meters: int\nfn main(): ExitCode {\n  let x: Meters = 1\n  let x: Meters = 2\n" ++
   "  return 0\n}") == [(.M11, 4, 7, .text "x")]
 -- M12: a type named as a built-in.
-#guard errors "type ExitCode: u8" == [(.M12, 1, 6, .text "ExitCode")]
-#guard checks "type Console: u8\ntype Unit: u8" == [.M12, .M12]
--- M13: an exit code out of range, or not a number.
-#guard errors "fn main(): ExitCode { return 256 }" == [(.M13, 1, 30, .text "256")]
-#guard checks (meters ++ "fn main(): ExitCode { return a }") == [.M13]
+#guard errors "type ExitCode: int" == [(.M12, 1, 6, .text "ExitCode")]
+#guard checks "type Console: int\ntype Unit: int" == [.M12, .M12]
+-- What `main` returns is a value of `ExitCode`, an `int`: any `int`, a value of
+-- `ExitCode`, or one of `main`'s own; a value of another type is not.
+#guard checks "fn main(): ExitCode { return 256 }" == []
+#guard checks "fn main(): ExitCode { return -1 }" == []
+#guard checks "let code: ExitCode = 3\nfn main(): ExitCode { return code }" == []
+#guard checks "fn main(): ExitCode {\n  let code: ExitCode = 4\n  return code\n}" == []
+#guard checks (meters ++ "fn main(): ExitCode { return a }") == [.O9]
+#guard checks "fn main(): ExitCode { return 2147483648 }" == [.V5]
+#guard runs "fn main(): ExitCode {\n  let code: ExitCode = 4\n  return code\n}" == some ([], 4)
 
 -- Reading errors.
 #guard errors "fn main: ExitCode { return 0 }" == [(.P17, 1, 8, .text ":")]
@@ -106,9 +112,9 @@ def meters := "type Meters: u8\nop Meters: +\nlet a: Meters = 3\n"
 #guard errors "let return: Meters = 1" == [(.P11, 1, 5, .text "return")]
 
 -- The layout: one step per line, indented two spaces; `}` on its own line.
-#guard formatsAs ("type Meters: u8\nlet a: Meters = 3\nfn main():ExitCode needs{Console}{let b: Meters=a\n" ++
+#guard formatsAs ("type Meters: int\nlet a: Meters = 3\nfn main():ExitCode needs{Console}{let b: Meters=a\n" ++
     "Console.print(b) Console.print(a) return 0}\nlet c: Meters = a")
-  ("type Meters: u8\n\nlet a: Meters = 3\n\nfn main(): ExitCode needs { Console } {\n" ++
+  ("type Meters: int\n\nlet a: Meters = 3\n\nfn main(): ExitCode needs { Console } {\n" ++
     "  let b: Meters = a\n  Console.print(b)\n  Console.print(a)\n  return 0\n}\n\nlet c: Meters = a\n")
 #guard formatsAs "fn main(): ExitCode {return 0}" "fn main(): ExitCode {\n  return 0\n}\n"
 

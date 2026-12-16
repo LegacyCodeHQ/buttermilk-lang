@@ -1,4 +1,4 @@
-type Meters: u8
+type Meters: int
 op Meters: +, -
 
 type Point: (x: Meters, y: Meters)
@@ -19,5 +19,6 @@ fn main(): ExitCode needs { Console } {
   Console.print(line.end.x)
   let height: Meters = moved.y - step.y
   Console.print(height)
-  return 3
+  let code: ExitCode = 3
+  return code
 }

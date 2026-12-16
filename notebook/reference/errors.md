@@ -14,8 +14,8 @@ Each error is typed data with four parts:
 | -------- | --------------------------------------- | ---------------------- |
 | ID       | A stable identifier, never reused       | `P3`                   |
 | Position | The line and column, counted from 1     | `1:14`                 |
-| Found    | What is at that position, or the character in it that is wrong | `` `u8` ``, end of file, `` `é` in `Célsius` `` |
-| Fix      | What to write instead, or the rule to follow when no single text fits | `type Celsius: u8`, a name with only ASCII letters and digits |
+| Found    | What is at that position, or the character in it that is wrong | `` `int` ``, end of file, `` `é` in `Célsius` `` |
+| Fix      | What to write instead, or the rule to follow when no single text fits | `type Celsius: int`, a name with only ASCII letters and digits |
 
 The ID is the error's name: its message may be reworded, but its ID never
 changes. Each ID links to the rule it comes from in this notebook.
@@ -40,8 +40,8 @@ As text:
 ```
 error[P3]: expected `:` after the type's name
   at 1:14
-  found: `u8`
-  write: type Celsius: u8
+  found: `int`
+  write: type Celsius: int
 ```
 
 Text is the only format for now. Because each error is typed data, another
@@ -61,12 +61,12 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 
 | ID  | Error                                                     | Write                          |
 | --- | --------------------------------------------------------- | ------------------------------ |
-| P1  | Expected `type`, `let`, `op` or `fn`                      | `type Celsius: u8`             |
-| P2  | Expected a name after `type`, `let` or `op`               | `type Celsius: u8`             |
-| P3  | Expected `:` after the name                               | `type Celsius: u8`             |
-| P4  | Expected what follows `:`: what a type is stored as, or a value's type | `type Celsius: u8`, `let room: Celsius = 25` |
+| P1  | Expected `type`, `let`, `op` or `fn`                      | `type Celsius: int`             |
+| P2  | Expected a name after `type`, `let` or `op`               | `type Celsius: int`             |
+| P3  | Expected `:` after the name                               | `type Celsius: int`             |
+| P4  | Expected what follows `:`: what a type is stored as, or a value's type | `type Celsius: int`, `let room: Celsius = 25` |
 | P5  | Expected `=` after a value's type                         | `let room: Celsius = 25`       |
-| P6  | Expected a value                                          | `25`, `on`, `(x = 0, y = 0)`   |
+| P6  | Expected a value, or a number after `-`                   | `25`, `-1`, `on`, `(x = 0, y = 0)` |
 | P7  | Expected a part's name                                    | `(x: Meters)`, `(x = 0)`       |
 | P8  | Expected `:` or `=` after a part's name, or its type      | `x: Meters`, `x = 0`           |
 | P9  | Expected `,` or `)` after a part                          | `(x: Meters, y: Meters)`       |

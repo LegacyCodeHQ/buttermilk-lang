@@ -1,0 +1,51 @@
+# Integers
+
+**Status:** Decided
+
+Buttermilk's integers follow Java's. The first is `int`, a 32-bit signed integer,
+and it is the only primitive so far: it replaces `u8`. `byte`, `short` and `long`
+can follow, with Java's widths.
+
+| Buttermilk | Java  | Size   | Range                              |
+| ---------- | ----- | ------ | ---------------------------------- |
+| `int`      | `int` | 32-bit | −2,147,483,648 to 2,147,483,647    |
+
+There are no unsigned integers: like Java, Buttermilk has none.
+
+## Literals
+
+A number literal is digits, with `-` before it for a negative one, as in Java:
+
+```bm
+type Meters: int
+op Meters: -
+let below: Meters = -40
+let back: Meters = below - -2
+```
+
+A literal must fit an `int` (V5). A `-` directly before a number, where a value
+starts, makes it negative; anywhere else, `-` subtracts. `- a` is not a value:
+there is no negation of a name yet.
+
+## In each target
+
+| Buttermilk | TypeScript | Go      | Kotlin | Rust  |
+| ---------- | ---------- | ------- | ------ | ----- |
+| `int`      | `number`   | `int32` | `Int`  | `i32` |
+| `long`, later | `bigint` | `int64` | `Long` | `i64` |
+
+TypeScript's `number` holds every `int` exactly; a `long` would need `bigint`.
+
+## `ExitCode`
+
+`ExitCode` is built in, as if every file declared `type ExitCode: int`. `main`
+returns any value of it: a number, a value declared `ExitCode`, or one of `main`'s
+own. There is no rule of its own for exit codes (M13 is gone); the operating
+system keeps the lowest 8 bits, so `return 256` exits with 0 on Linux and macOS,
+in every target and in the reference.
+
+## Overflow
+
+Not decided yet. The Lean evaluator works with whole numbers, and the examples
+stay within the range of an `int`. Once overflow is decided, each target can
+follow it: Go's `int32` wraps, TypeScript's `number` does not.

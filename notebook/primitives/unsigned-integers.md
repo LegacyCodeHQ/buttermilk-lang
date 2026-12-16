@@ -1,6 +1,9 @@
 # Unsigned integers
 
-**Status:** Proposed
+**Status:** Replaced by [Integers](./integers)
+
+This page records an earlier direction. Buttermilk's integers now follow Java's,
+starting with `int`; see [Integers](./integers).
 
 `u8`, `u16`, `u32` and `u64` hold whole numbers from $0$ to $2^N - 1$, where $N$ is
 the width in bits. They are representations of named types, as

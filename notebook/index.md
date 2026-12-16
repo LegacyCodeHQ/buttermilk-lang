@@ -13,7 +13,7 @@ decision that changes is updated in place.
 Some design choices hurt a codebase in the long run, and Buttermilk aims to make
 them impossible rather than discouraged:
 
-- **Primitive obsession:** a bare `u8` never stands for a meaning; every value has
+- **Primitive obsession:** a bare `int` never stands for a meaning; every value has
   a named type.
 - **Cyclic dependencies:** nothing may depend on itself.
 - **Large classes and types:** data and behaviour stay apart, and types stay

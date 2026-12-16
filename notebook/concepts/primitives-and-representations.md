@@ -159,7 +159,8 @@ the operations agree.
 
 ## In Lean
 
-So far the specification has one primitive, `u8`, in
+So far the specification has one primitive, `int`, a 32-bit signed integer as
+Java's ([Integers](../primitives/integers)), in
 [`lean/Buttermilk/Primitive.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Primitive.lean):
 
 <<< lean:lean/Buttermilk/Primitive.lean#primitive
@@ -172,7 +173,7 @@ starts, so that the checker can refuse one and say where
 
 **Not yet in Lean:**
 
-- The other primitives, each added after `u8`.
+- The other primitives, each added after `int`.
 - Each primitive's set of values, using Lean's own `UInt8`–`UInt64`,
   `Int8`–`Int64`, `Float32` and `Float`.
 - Each declared type as a one-field structure, such as

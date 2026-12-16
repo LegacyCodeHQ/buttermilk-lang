@@ -10,7 +10,7 @@ namespace ButtermilkTest.Cst
 
 open Buttermilk ButtermilkText
 
-/-- `type Celsius:  u8` and a line break, as a CST, with its extra space kept. -/
+/-- `type Celsius:  int` and a line break, as a CST, with its extra space kept. -/
 def celsius : Cst :=
   .node .file [
     .node .typeDecl [
@@ -19,10 +19,10 @@ def celsius : Cst :=
       .token .word "Celsius" ⟨1, 6⟩,
       .token .colon ":" ⟨1, 13⟩,
       .token .whitespace "  " ⟨1, 14⟩,
-      .token .word "u8" ⟨1, 16⟩],
+      .token .word "int" ⟨1, 16⟩],
     .token .whitespace "\n" ⟨1, 18⟩]
 
-#guard celsius.write == "type Celsius:  u8\n"
+#guard celsius.write == "type Celsius:  int\n"
 
 -- An empty file.
 #guard (Cst.node .file []).write == ""

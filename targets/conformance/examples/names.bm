@@ -1,4 +1,4 @@
-type Map: u8
+type Map: int
 op Map: +
 
 type Box: (new: Map, class: Map)

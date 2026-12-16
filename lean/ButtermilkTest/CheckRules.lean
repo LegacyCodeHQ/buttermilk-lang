@@ -33,7 +33,7 @@ def tag (name : String) (fs : List (String × Value) := []) : Value :=
 /-- The IDs of the errors the checker gives, in order. -/
 def ids (decls : List Decl) : List ErrorId := (check ⟨decls⟩).map (·.id)
 
-def meters : Decl := ty "Meters" (stored "u8")
+def meters : Decl := ty "Meters" (stored "int")
 def point : Decl := ty "Point" (withParts [("x", "Meters"), ("y", "Meters")])
 def shape : Decl := ty "Shape" (withChoices [("circle", [("radius", "Meters")]), ("square", [("side", "Meters")])])
 def light : Decl := ty "Light" (withChoices [("on", []), ("off", [])])
@@ -50,7 +50,7 @@ def path : Decl := ty "Path" (withChoices [("step", [("distance", "Meters"), ("r
 #guard ids [val "origin" "Point" (fields [("x", num "0"), ("y", num "0")]), point, meters] == []
 
 -- T2: a part whose type is a primitive.
-#guard ids [ty "Point" (withParts [("x", "u8")])] == [.T2]
+#guard ids [ty "Point" (withParts [("x", "int")])] == [.T2]
 -- T10: a part whose type is not declared.
 #guard ids [ty "Point" (withParts [("x", "Kelvin")])] == [.T10]
 -- T5: two parts with the same name.
@@ -79,7 +79,7 @@ def path : Decl := ty "Path" (withChoices [("step", [("distance", "Meters"), ("r
 -- V4: a value whose type is not declared.
 #guard ids [val "room" "Kelvin" (num "25")] == [.V4]
 -- T2: a value whose type is a primitive.
-#guard ids [val "room" "u8" (num "25")] == [.T2]
+#guard ids [val "room" "int" (num "25")] == [.T2]
 
 -- V3: parts missing, out of order, or not declared.
 #guard ids [meters, point, val "p" "Point" (fields [("x", num "0")])] == [.V3]
@@ -90,8 +90,10 @@ def path : Decl := ty "Path" (withChoices [("step", [("distance", "Meters"), ("r
 #guard ids [light, val "l" "Light" (tag "on" [("x", num "1")])] == [.V3]
 
 -- V5: a number out of range, or not a number.
-#guard ids [meters, val "room" "Meters" (num "256")] == [.V5]
-#guard ids [meters, val "room" "Meters" (num "255")] == []
+#guard ids [meters, val "room" "Meters" (num "2147483648")] == [.V5]
+#guard ids [meters, val "room" "Meters" (num "2147483647")] == []
+#guard ids [meters, val "room" "Meters" (num "-2147483648")] == []
+#guard ids [meters, val "room" "Meters" (num "-2147483649")] == [.V5]
 -- V5: the wrong shape.
 #guard ids [meters, point, val "p" "Point" (num "3")] == [.V5]
 #guard ids [meters, val "room" "Meters" (fields [("x", num "3")])] == [.V5]
@@ -99,7 +101,7 @@ def path : Decl := ty "Path" (withChoices [("step", [("distance", "Meters"), ("r
 -- V5: a tag the type does not have.
 #guard ids [light, val "l" "Light" (tag "dim")] == [.V5]
 -- V5: inside parts, at any depth.
-#guard ids [meters, point, val "p" "Point" (fields [("x", num "0"), ("y", num "300")])] == [.V5]
+#guard ids [meters, point, val "p" "Point" (fields [("x", num "0"), ("y", num "2147483648")])] == [.V5]
 #guard ids [meters, path,
   val "walk" "Path" (tag "step" [("distance", num "3"), ("rest", tag "dim")])] == [.V5]
 
@@ -107,7 +109,7 @@ def path : Decl := ty "Path" (withChoices [("step", [("distance", "Meters"), ("r
 #guard ids [meters, ty "point" (withParts [("X", "Meters")]), ty "point" (withParts [("x", "Meters")])] ==
   [.T6, .T3, .T3, .T4]
 -- The order within a value: its value, then its name, then a repeat.
-#guard ids [meters, val "Room" "Meters" (num "256"), val "Room" "Meters" (num "1")] ==
+#guard ids [meters, val "Room" "Meters" (num "2147483648"), val "Room" "Meters" (num "1")] ==
   [.V5, .V1, .V1, .V2]
 
 end ButtermilkTest.CheckRules

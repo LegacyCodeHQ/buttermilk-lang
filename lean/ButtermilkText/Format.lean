@@ -33,14 +33,22 @@ structure FmtCtx where
   needs : Bool := false
   decl : String := ""
   name : String := ""
+  /-- Whether the last token is a `-` that makes a number negative. -/
+  sign : Bool := false
 
 /-- Whether a token starts a declaration: `type`, `let`, `op` or `fn` outside a
 function's body. -/
 def FmtCtx.starts (c : FmtCtx) (t : Tok) : Bool :=
   !c.body && t.1 == .word && (t.2 == "type" || t.2 == "let" || t.2 == "op" || t.2 == "fn")
 
-/-- Where the layout is after `next`, which follows `prev`. -/
-def FmtCtx.step (c : FmtCtx) (prev next : Tok) : FmtCtx :=
+/-- Whether a `-` after `prev` makes a number negative, rather than subtracting:
+it starts a value, after `=`, `(`, `,`, `+`, `-` or `return`. -/
+def signAfter (prev : Tok) : Bool :=
+  prev.1 == .equals || prev.1 == .openParen || prev.1 == .comma || prev.1 == .plus ||
+    prev.1 == .minus || (prev.1 == .word && prev.2 == "return")
+
+/-- Where the layout is after `next`, apart from a sign. -/
+def FmtCtx.place (c : FmtCtx) (prev next : Tok) : FmtCtx :=
   if next.1 == .openBrace then
     if prev.1 == .word && prev.2 == "needs" then { c with needs := true } else { c with body := true }
   else if next.1 == .closeBrace then
@@ -48,6 +56,10 @@ def FmtCtx.step (c : FmtCtx) (prev next : Tok) : FmtCtx :=
   else if c.starts next then { c with decl := next.2, name := "" }
   else if c.name == "" && next.1 == .word then { c with name := next.2 }
   else c
+
+/-- Where the layout is after `next`, which follows `prev`. -/
+def FmtCtx.step (c : FmtCtx) (prev next : Tok) : FmtCtx :=
+  { c.place prev next with sign := next.1 == .minus && signAfter prev }
 
 /-- F7: whether a blank line comes before the declaration that `next` starts, the
 name after it being `following`. Not before the first, nor between declarations
@@ -59,7 +71,8 @@ def FmtCtx.blankBefore (c : FmtCtx) (next : Tok) (following : Option Tok) : Bool
 /-- The whitespace the layout puts between two significant tokens; `following` is
 the token after `next`, if any. -/
 def gap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : String :=
-  if next.1 == .word && isKeyword next.2 && next.2 != "needs" then
+  if c.sign && prev.1 == .minus && next.1 == .word && isNumber next.2 then ""
+  else if next.1 == .word && isKeyword next.2 && next.2 != "needs" then
     if c.body then "\n  " else if c.blankBefore next following then "\n\n" else "\n"
   else if next.1 == .closeBrace then
     if c.needs then " " else "\n"

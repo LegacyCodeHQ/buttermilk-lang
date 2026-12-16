@@ -100,6 +100,15 @@ def walk {α : Type} (key : α → Name) (own : α → List Error) (id : ErrorId
 -- #endregion names
 
 -- #region types
+/-- Whether a character is an ASCII digit. -/
+def isDigit (c : Char) : Bool := '0' ≤ c && c ≤ '9'
+
+/-- Whether a word is a number literal: digits, after `-` for a negative one. -/
+def isNumeral (text : String) : Bool :=
+  match text.toList with
+  | '-' :: digits => !digits.isEmpty && digits.all isDigit
+  | digits => !digits.isEmpty && digits.all isDigit
+
 /-- Whether a word names a primitive. -/
 def isPrimitive (word : String) : Bool := (Primitive.ofName? word).isSome
 
@@ -115,13 +124,13 @@ def partErrors (file : File) (part : PartDecl) : List Error :=
       message := "a part's type must be a declared type, not a primitive"
       position := part.type.position
       found := .text part.type.text
-      fix := "a declared type, such as `Meters` for `type Meters: u8`" }]
+      fix := "a declared type, such as `Meters` for `type Meters: int`" }]
     else if !isDeclared file part.type.text then [{
       id := .T10
       message := s!"`{part.type.text}` is not a declared type"
       position := part.type.position
       found := .text part.type.text
-      fix := s!"declare it, `type {part.type.text}: u8`, or use a declared type" }]
+      fix := s!"declare it, `type {part.type.text}: int`, or use a declared type" }]
     else [])
 
 /-- The errors in parts: each part's own, and a repeated part name (T5). -/
@@ -143,7 +152,7 @@ def bodyErrors (file : File) (t : TypeDecl) : List Error :=
       message := "a type must be stored as a primitive"
       position := representation.position
       found := .text representation.text
-      fix := "u8" }]
+      fix := "int" }]
   | .parts parts => partsErrors file parts
   | .choices choices =>
     (if choices.length < 2 then [{
@@ -191,10 +200,10 @@ def canWrite (file : File) (known : List String) (name : String) : Bool :=
 /-- The names of the file's types that have a value that can be written: from those
 in `known`, add every type that can be written given them, until none is added. -/
 def writableFrom (file : File) (known : List String) : List String :=
-  let added := (file.types.map (·.name.text)).filter
+  let added := (file.allTypes.map (·.name.text)).filter
     (fun name => !known.contains name && canWrite file known name)
   if added = [] then known else writableFrom file (known ++ added)
-termination_by (file.types.map (·.name.text)).filter (fun name => !known.contains name) |>.length
+termination_by (file.allTypes.map (·.name.text)).filter (fun name => !known.contains name) |>.length
 decreasing_by
   apply unknown_shrinks _ _ _ _ (by assumption)
   intro x hx
@@ -253,11 +262,11 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
       message := s!"`{text}` is not a `{name}`"
       position
       found := .text text
-      fix := s!"a value a `{name}` can hold" }]
+      fix := s!"a value a `{name}` can hold: an int, from -2147483648 to 2147483647" }]
     match file.typeNamed? name with
     | some { body := .stored representation, .. } =>
-      if isPrimitive representation.text && text.toList != [] &&
-          text.toList.all (fun c => '0' ≤ c && c ≤ '9') && text.toNat! ≤ 255 then []
+      if isPrimitive representation.text && isNumeral text && decide (intMin ≤ text.toInt!) &&
+          decide (text.toInt! ≤ intMax) then []
       else doesNotFit
     | _ => doesNotFit
   | .parts fields position, name =>
@@ -369,13 +378,13 @@ def valueErrors (file : File) (v : ValueDecl) : List Error :=
       message := "a value's type must be a declared type, not a primitive"
       position := v.type.position
       found := .text v.type.text
-      fix := "a declared type, such as `Celsius` for `type Celsius: u8`" }]
+      fix := "a declared type, such as `Celsius` for `type Celsius: int`" }]
     else if !isDeclared file v.type.text then [{
       id := .V4
       message := s!"`{v.type.text}` is not a declared type"
       position := v.type.position
       found := .text v.type.text
-      fix := s!"declare it, `type {v.type.text}: u8`, or use a declared type" }]
+      fix := s!"declare it, `type {v.type.text}: int`, or use a declared type" }]
     else fitErrors file [] v.value v.type.text) ++
   (lowerNameError? .V1 "a value name" v.name.text v.name.position).toList
 -- #endregion values
@@ -394,7 +403,7 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
       message := s!"`{d.type.text}` is not a declared type"
       position := d.type.position
       found := .text d.type.text
-      fix := s!"declare it, `type {d.type.text}: u8`, or use a declared type" }]
+      fix := s!"declare it, `type {d.type.text}: int`, or use a declared type" }]
   | some t =>
     match t.body, d.form with
     | .stored _, .short _ => []
@@ -591,9 +600,9 @@ def boundNames (steps : List Step) : List Name :=
 /-- The errors in `main`'s steps, in order, with `needs` its needs and `env` the
 values it has declared so far (V1, M11, T2, V4, the value's own, M4, M6, M8, M9,
 M10). -/
-def stepsErrors (file : File) (needs : List String) :
+def stepsErrors (file : File) (needs : List String) (returnValue : Value) :
     List (String × String) → List Step → List Error
-  | _, [] => []
+  | env, [] => fitErrors file env returnValue "ExitCode"
   | env, .bind name type value :: steps =>
     (lowerNameError? .V1 "a value name" name.text name.position).toList ++
       (if (env.map (·.1)).contains name.text then [{
@@ -607,15 +616,15 @@ def stepsErrors (file : File) (needs : List String) :
           message := "a value's type must be a declared type, not a primitive"
           position := type.position
           found := .text type.text
-          fix := "a declared type, such as `Celsius` for `type Celsius: u8`" }]
+          fix := "a declared type, such as `Celsius` for `type Celsius: int`" }]
         else if !isDeclared file type.text then [{
           id := .V4
           message := s!"`{type.text}` is not a declared type"
           position := type.position
           found := .text type.text
-          fix := s!"declare it, `type {type.text}: u8`, or use a declared type" }]
+          fix := s!"declare it, `type {type.text}: int`, or use a declared type" }]
         else (fitErrors file env value type.text).map (laterError (boundNames steps))) ++
-      stepsErrors file needs ((name.text, type.text) :: env) steps
+      stepsErrors file needs returnValue ((name.text, type.text) :: env) steps
   | env, .call service operation argument :: steps =>
     (if service.text != "Console" then [{
         id := .M4
@@ -637,7 +646,7 @@ def stepsErrors (file : File) (needs : List String) :
         found := .text operation.text
         fix := "print" }] else []) ++
       (printArgErrors file env argument).map (laterError (boundNames steps)) ++
-      stepsErrors file needs env steps
+      stepsErrors file needs returnValue env steps
 
 /-- A need's own error (M4): it is a service. -/
 def needErrors (need : Name) : List Error :=
@@ -649,7 +658,7 @@ def needErrors (need : Name) : List Error :=
     fix := "Console" }]
 
 /-- The errors in `main`, in order: its name (M1), its result (M3), its needs (M4,
-M5), its steps, its exit code (M13), then each need it does not use (M7). -/
+M5), its steps and what it returns, then each need it does not use (M7). -/
 def mainErrors (file : File) (m : MainDecl) : List Error :=
   (if m.name.text == "main" then [] else [{
     id := .M1
@@ -664,22 +673,7 @@ def mainErrors (file : File) (m : MainDecl) : List Error :=
     found := .text m.result.text
     fix := "ExitCode" }]) ++
   walk id needErrors .M5 "need" [] m.needs ++
-  stepsErrors file (m.needs.map (·.text)) [] m.steps ++
-  (match m.returnValue with
-    | .number text _ =>
-      if text.toList != [] && text.toList.all (fun c => '0' ≤ c && c ≤ '9') && text.toNat! ≤ 255
-      then [] else [{
-        id := .M13
-        message := s!"`{text}` is not an exit code: an exit code is a number from 0 to 255"
-        position := m.returnValue.position
-        found := .text text
-        fix := "return 0" }]
-    | v => [{
-        id := .M13
-        message := "an exit code is a number from 0 to 255"
-        position := v.position
-        found := .text (match v with | .path head _ => head.text | _ => "(")
-        fix := "return 0" }]) ++
+  stepsErrors file (m.needs.map (·.text)) m.returnValue [] m.steps ++
   (m.needs.filter fun n => !m.steps.any (·.service? == some n.text)).map fun n => {
     id := .M7
     message := s!"`main` needs `{n.text}` but never uses it"
@@ -812,7 +806,35 @@ theorem lowerNameError?_eq_none_iff (id : ErrorId) (what name : String) (positio
       rintro ⟨_, _, ⟨rfl, rfl⟩, h', _⟩
       exact hv h'
 
-/-- `isPrimitive` is the specification's primitive: `u8`, the only one so far. -/
+/-- `isNumeral` is the specification's number literal. -/
+theorem isNumeral_iff (text : String) : isNumeral text = true ↔ IsNumeral text := by
+  have hd : ∀ l : List Char, l.all isDigit = true ↔ ∀ c ∈ l, IsDigit c := by
+    intro l; simp [isDigit, IsDigit, List.all_eq_true]
+  unfold isNumeral IsNumeral
+  cases h : text.toList with
+  | nil => simp
+  | cons c cs =>
+    by_cases hc : c = '-'
+    · subst hc
+      simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, hd,
+        List.cons.injEq, true_and]
+      constructor
+      · rintro ⟨hne, hall⟩; exact Or.inr ⟨cs, rfl, hne, hall⟩
+      · rintro (⟨_, hall⟩ | ⟨ds, rfl, hne, hall⟩)
+        · exact absurd (hall '-' (by simp)) (by simp [IsDigit])
+        · exact ⟨hne, hall⟩
+    · have : (match c :: cs with
+          | '-' :: digits => !digits.isEmpty && digits.all isDigit
+          | digits => !digits.isEmpty && digits.all isDigit) =
+          (!(c :: cs).isEmpty && (c :: cs).all isDigit) := by
+        split
+        · rename_i h'; simp at h'; exact absurd h'.1 hc
+        · rfl
+      rw [this]
+      simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, hd,
+        List.cons.injEq, hc, false_and, exists_false, or_false]
+
+/-- `isPrimitive` is the specification's primitive: `int`, the only one so far. -/
 theorem isPrimitive_iff (word : String) : isPrimitive word = true ↔ IsPrimitive word := by
   unfold isPrimitive IsPrimitive Primitive.ofName?
   split <;> simp_all
@@ -914,7 +936,7 @@ theorem bodyErrors_eq_nil_iff (file : File) (t : TypeDecl) :
 
 /-- A type found by name is one of the file's types, with that name. -/
 theorem typeNamed?_mem {file : File} {name : String} {t : TypeDecl}
-    (h : file.typeNamed? name = some t) : t ∈ file.types ∧ t.name.text = name := by
+    (h : file.typeNamed? name = some t) : t ∈ file.allTypes ∧ t.name.text = name := by
   unfold File.typeNamed? at h
   exact ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
 
@@ -960,7 +982,7 @@ theorem writableFrom_sound (file : File) : ∀ (known : List String),
 every type it leaves out cannot be written given it. -/
 theorem writableFrom_closed (file : File) : ∀ (known : List String),
     (∀ m ∈ known, m ∈ writableFrom file known) ∧
-      ∀ n ∈ file.types.map (·.name.text), n ∉ writableFrom file known →
+      ∀ n ∈ file.allTypes.map (·.name.text), n ∉ writableFrom file known →
         canWrite file (writableFrom file known) n = false := by
   intro known
   induction known using writableFrom.induct file with
@@ -1055,18 +1077,16 @@ theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀
           split at h
           · rename_i hc
             simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-            obtain ⟨⟨⟨hp, hne⟩, hall⟩, hle⟩ := hc
-            exact .number hn rfl ((isPrimitive_iff _).mp hp)
-              ⟨by simpa using hne, by simpa using hall⟩ hle
+            obtain ⟨⟨⟨hp, hnum⟩, hlo⟩, hhi⟩ := hc
+            exact .number hn rfl ((isPrimitive_iff _).mp hp) ((isNumeral_iff _).mp hnum) hlo hhi
           · simp at h
         · intro hf
           cases hf with
-          | number hn' hb hp hnum hle =>
+          | number hn' hb hp hnum hlo hhi =>
             rw [hn] at hn'; cases hn'; cases hb
             rw [ite_eq_left]
             simp only [Bool.and_eq_true, decide_eq_true_eq]
-            exact ⟨⟨⟨(isPrimitive_iff _).mpr hp, by simpa using hnum.1⟩,
-              by simpa using hnum.2⟩, hle⟩
+            exact ⟨⟨⟨(isPrimitive_iff _).mpr hp, (isNumeral_iff _).mpr hnum⟩, hlo⟩, hhi⟩
       | parts ps =>
         simp only [reduceCtorEq, false_iff]
         intro hf; cases hf; simp_all
@@ -1477,13 +1497,13 @@ theorem printArgErrors_eq_nil_iff (file : File) (env : List (String × String)) 
   | binary => simp [printArgErrors, PrintArg]
 
 /-- The checker finds no error in `main`'s steps exactly when they are valid. -/
-theorem stepsErrors_eq_nil_iff (file : File) (needs : List String) :
+theorem stepsErrors_eq_nil_iff (file : File) (needs : List String) (returnValue : Value) :
     ∀ (env : List (String × String)) (steps : List Step),
-    stepsErrors file needs env steps = [] ↔ ValidSteps file needs env steps
-  | _, [] => by simp [stepsErrors, ValidSteps]
+    stepsErrors file needs returnValue env steps = [] ↔ ValidSteps file needs returnValue env steps
+  | env, [] => by simp only [stepsErrors, ValidSteps]; exact fitErrors_eq_nil_iff file env _ _
   | env, .bind name type value :: steps => by
     simp only [stepsErrors, ValidSteps, List.append_eq_nil_iff, Option.toList_eq_nil_iff,
-      lowerNameError?_eq_none_iff, stepsErrors_eq_nil_iff file needs _ steps]
+      lowerNameError?_eq_none_iff, stepsErrors_eq_nil_iff file needs returnValue _ steps]
     have hdup : (if (env.map (·.1)).contains name.text then [({
         id := .M11
         message := s!"`{name.text}` is already declared in `main`"
@@ -1510,7 +1530,7 @@ theorem stepsErrors_eq_nil_iff (file : File) (needs : List String) :
         simp [hd, hs]
   | env, .call service operation argument :: steps => by
     simp only [stepsErrors, ValidSteps, List.append_eq_nil_iff, List.map_eq_nil_iff,
-      printArgErrors_eq_nil_iff, stepsErrors_eq_nil_iff file needs env steps]
+      printArgErrors_eq_nil_iff, stepsErrors_eq_nil_iff file needs returnValue env steps]
     by_cases hs : service.text = "Console"
     · by_cases hn : needs.contains service.text = true
       · have hm := List.contains_iff_mem.mp hn
@@ -1546,46 +1566,17 @@ theorem mainErrors_eq_nil_iff (file : File) (m : MainDecl) :
       found := .text m.result.text
       fix := "ExitCode" } : Error)]) = [] ↔ m.result.text = "ExitCode" := by
     by_cases h : m.result.text = "ExitCode" <;> simp [h]
-  have hcode : (match m.returnValue with
-      | .number text _ =>
-        if text.toList != [] && text.toList.all (fun c => '0' ≤ c && c ≤ '9') && text.toNat! ≤ 255
-        then [] else [({
-          id := .M13
-          message := s!"`{text}` is not an exit code: an exit code is a number from 0 to 255"
-          position := m.returnValue.position
-          found := .text text
-          fix := "return 0" } : Error)]
-      | v => [{
-          id := .M13
-          message := "an exit code is a number from 0 to 255"
-          position := v.position
-          found := .text (match v with | .path head _ => head.text | _ => "(")
-          fix := "return 0" }]) = [] ↔ IsExitCode m.returnValue := by
-    cases m.returnValue with
-    | number text _ =>
-      simp only [IsExitCode, IsNumeral]
-      split
-      · rename_i hc
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-        obtain ⟨⟨hne, hall⟩, hle⟩ := hc
-        simp only [true_iff]
-        exact ⟨⟨by simpa using hne, by simpa using hall⟩, hle⟩
-      · rename_i hc
-        simp only [reduceCtorEq, false_iff]
-        rintro ⟨⟨hne, hall⟩, hle⟩
-        exact hc (by simp_all)
-    | _ => simp [IsExitCode]
-  rw [hname, hresult, hcode]
+  rw [hname, hresult]
   have hused : (∀ n ∈ m.needs, ¬ (!m.steps.any (·.service? == some n.text)) = true) ↔
       ∀ n ∈ m.needs, ∃ s ∈ m.steps, s.service? = some n.text := by
     simp
   rw [hused]
   simp only [and_assoc]
   constructor
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7⟩
-    exact ⟨h1, h2, h3, h4, h7, h5, h6⟩
-  · rintro ⟨h1, h2, h3, h4, h7, h5, h6⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h7⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6⟩
+    exact ⟨h1, h2, h3, h4, h6, h5⟩
+  · rintro ⟨h1, h2, h3, h4, h6, h5⟩
+    exact ⟨h1, h2, h3, h4, h5, h6⟩
 
 /-- No second `main` exactly when there is at most one. -/
 theorem mainRepeats_eq_nil_iff (file : File) : mainRepeats file = [] ↔ file.mains.length ≤ 1 := by

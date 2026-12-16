@@ -45,7 +45,7 @@ def bodyShape : TypeBody → List Shape
 mutual
 /-- A value's shape. -/
 def valueShape : Value → Shape
-  | .number _ _ => .token
+  | .number text _ => if text.startsWith "-" then .node .negative [.token, .token] else .token
   | .parts fields _ => fieldsShape fields
   | .tag _ fields => .node .tagValue (.token :: if fields.isEmpty then [] else [fieldsShape fields])
   | .path _ parts => if parts.isEmpty then .token else .node .path (.token :: parts.flatMap fun _ => [.token, .token])

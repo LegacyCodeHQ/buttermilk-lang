@@ -58,7 +58,8 @@ end
 
 /-- A type. -/
 def typeJson (t : TypeDecl) : Json :=
-  Json.mkObj ([("name", Json.str t.name), ("at", atJson t.at_)] ++
+  Json.mkObj ([("name", Json.str t.name), ("builtin", Json.bool t.builtin),
+    ("at", match t.at_ with | some a => atJson a | none => Json.null)] ++
     match t.body with
     | .stored primitive => [("stored", Json.str primitive)]
     | .parts parts => [("parts", partsJson parts)]
@@ -94,7 +95,7 @@ def stepJson : Step → Json
 /-- `main`. -/
 def mainJson (m : Main) : Json :=
   Json.mkObj [("at", atJson m.at_), ("needs", Json.arr (m.needs.map Json.str).toArray),
-    ("steps", Json.arr (m.steps.map stepJson).toArray), ("exitCode", m.exitCode)]
+    ("steps", Json.arr (m.steps.map stepJson).toArray), ("exitCode", exprJson m.exitCode)]
 
 /-- A program. -/
 def programJson (p : Program) : Json :=

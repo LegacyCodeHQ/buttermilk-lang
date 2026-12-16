@@ -21,7 +21,7 @@ def ir (text : String) : Option Program :=
 /-- The IR of text as JSON. -/
 def irJson (text : String) : String := ((ir text).map (programJson · |>.compress)).getD "none"
 
-def meters := "type Meters: u8\nop Meters: +\n"
+def meters := "type Meters: int\nop Meters: +\n"
 
 -- Values come in dependency order.
 #guard ((ir (meters ++ "let total: Meters = a + b\nlet a: Meters = 1\nlet b: Meters = 2")).map
@@ -30,7 +30,8 @@ def meters := "type Meters: u8\nop Meters: +\n"
 -- Names say what they refer to, and `+` says whose operation it is.
 #guard irJson (meters ++ "let a: Meters = 1\nlet b: Meters = a + 2") ==
   "{\"main\":null,\"operations\":[{\"at\":{\"column\":12,\"line\":2},\"op\":\"+\",\"primitive\":true,\"type\":\"Meters\"}]," ++
-  "\"services\":[],\"types\":[{\"at\":{\"column\":6,\"line\":1},\"name\":\"Meters\",\"stored\":\"u8\"}]," ++
+  "\"services\":[],\"types\":[{\"at\":{\"column\":6,\"line\":1},\"builtin\":false,\"name\":\"Meters\",\"stored\":\"int\"}," ++
+  "{\"at\":null,\"builtin\":true,\"name\":\"ExitCode\",\"stored\":\"int\"}]," ++
   "\"values\":[{\"at\":{\"column\":5,\"line\":3},\"name\":\"a\",\"type\":\"Meters\",\"value\":{\"number\":1,\"type\":\"Meters\"}}," ++
   "{\"at\":{\"column\":5,\"line\":4},\"name\":\"b\",\"type\":\"Meters\",\"value\":{\"call\":\"+\",\"kind\":\"primitive\"," ++
   "\"left\":{\"kind\":\"value\",\"ref\":\"a\",\"type\":\"Meters\"},\"right\":{\"number\":2,\"type\":\"Meters\"},\"type\":\"Meters\"}}]," ++
@@ -45,17 +46,17 @@ def meters := "type Meters: u8\nop Meters: +\n"
 #guard (irJson (meters ++ "type Point: (x: Meters, y: Meters)\nop Point: + (p, q) = (x = p.x + q.x, y = q.y)")).contains
   "\"of\":{\"kind\":\"param\",\"ref\":\"p\",\"type\":\"Point\"}"
 -- Services `main` needs are declared, with their operations.
-#guard (irJson "type M: u8\nlet a: M = 1\nfn main(): ExitCode needs { Console } {\n  Console.print(a)\n  return 0\n}").contains
+#guard (irJson "type M: int\nlet a: M = 1\nfn main(): ExitCode needs { Console } {\n  Console.print(a)\n  return 0\n}").contains
   "\"services\":[{\"builtin\":true,\"name\":\"Console\",\"operations\":[{\"name\":\"print\",\"returns\":\"Unit\",\"takes\":\"any\"}]}]"
 
 -- Running the IR prints what running the source prints.
 def program := meters ++ "type Point: (x: Meters, y: Meters)\nop Point: + (p, q) = (x = p.x + q.x, y = p.y + q.y)\n" ++
   "let o: Point = (x = 1, y = 2) + (x = 3, y = 4)\n" ++
   "fn main(): ExitCode needs { Console } {\n  let s: Meters = o.x + o.y\n  Console.print(o)\n  Console.print(s)\n  return 5\n}"
-#guard ((ir program).bind runIR) == some (["(x = 4, y = 6)", "10"], 5)
-#guard (match parse program with | .ok f => runMain f | .error _ => none) == some (["(x = 4, y = 6)", "10"], 5)
+#guard ((ir program).bind runIR) == some (["(x = 4, y = 6)", "10"], (5 : Int))
+#guard (match parse program with | .ok f => runMain f | .error _ => none) == some (["(x = 4, y = 6)", "10"], (5 : Int))
 
 -- `buttermilk ir` refuses a file with errors.
-#guard (irCommand "type Meters: u8\nlet a: Meters = 300").exit == 1
+#guard (irCommand "type Meters: int\nlet a: Meters = 2147483648").exit == 1
 
 end ButtermilkTest.IR

@@ -24,7 +24,7 @@ type Name: primitive
 | `type`      | The keyword that starts a type declaration                  |
 | `Name`      | The new type's name, following [T3](#type-names)            |
 | `:`         | "Stored as"                                                 |
-| `primitive` | One of the [primitives](#primitives): `u8` to `u64`, `i8` to `i64`, `f32`, `f64` |
+| `primitive` | One of the [primitives](#primitives): `int` so far |
 
 ### Why `:` and not `=`
 
@@ -38,13 +38,13 @@ says how the values are stored.
 A type may be stored as several named parts, in parentheses:
 
 ```bm
-type Meters: u8
+type Meters: int
 type Point: (x: Meters, y: Meters)
 ```
 
 Read it as "a `Point` is stored as an `x`, which is a `Meters`, and a `y`, which is a
 `Meters`". Each part is a declared type, never a primitive (T2), so a
-`Celsius` cannot be put where a `Meters` belongs. The colon after the name means "stored as", as in `type Celsius: u8`,
+`Celsius` cannot be put where a `Meters` belongs. The colon after the name means "stored as", as in `type Celsius: int`,
 and each part's colon means "has type". A long declaration may wrap:
 
 ```bm
@@ -143,7 +143,7 @@ that declares it, as in Rust, Go and Elm.
 
 ```bm
 let room: Celsius = 25
-type Celsius: u8
+type Celsius: int
 ```
 
 ## Type names
@@ -184,20 +184,19 @@ The parser reads any run of characters other than whitespace and the punctuation
 
 | Primitive                 | Page                                                           | In Lean |
 | ------------------------- | -------------------------------------------------------------- | ------- |
-| `u8`                      | [Unsigned integers](../primitives/unsigned-integers)           | Done    |
-| `u16`, `u32`, `u64`       | [Unsigned integers](../primitives/unsigned-integers)           | Later   |
-| `i8`, `i16`, `i32`, `i64` | [Signed integers](../primitives/signed-integers)               | Later   |
-| `f32`, `f64`              | [Floating-point numbers](../primitives/floating-point-numbers) | Later   |
+| `int`                     | [Integers](../primitives/integers)                             | Done    |
+| `byte`, `short`, `long`   | [Integers](../primitives/integers)                             | Later   |
+| Floating-point numbers    | [Floating-point numbers](../primitives/floating-point-numbers) | Later   |
 
-The Lean specification starts with `u8` alone, and adds each other primitive
-after it.
+The Lean specification starts with `int` alone, and adds each other primitive
+after it. `int` replaced `u8`: Buttermilk's integers follow Java's.
 
 ## Rules
 
 | ID  | Rule                                                              | Why                                                                                       | Write instead                                   |
 | --- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | T1  | The representation must be a primitive                            | A type is stored as something the machine holds directly                                  | `type Celsius: i32`, not `type Celsius: Kelvin` |
-| T2  | A primitive appears only as the whole representation of a single-value type, never as a part | A program works with named types; a primitive says only how one is stored. A part typed `u8` would take any `u8` at all: a temperature, a port or a count | Declare a type, `type Meters: u8`, and write `x: Meters`, not `x: u8` |
+| T2  | A primitive appears only as the whole representation of a single-value type, never as a part | A program works with named types; a primitive says only how one is stored. A part typed `int` would take any `int` at all: a temperature, a port or a count | Declare a type, `type Meters: int`, and write `x: Meters`, not `x: int` |
 | T3  | A type name starts with an uppercase ASCII letter, then has only ASCII letters and digits | Types read apart from values and primitives, and look-alike letters cannot make two types | `type Celsius: i32`, not `type celsius: i32` or `type Célsius: i32` |
 | T4  | No two types have the same name                                   | A name must say which type it means                                                       | A different name, or remove the repeat          |
 | T5  | No two parts of a type have the same name                         | A part's name must say which part it means, in the type and in every value                | `(x: Meters, y: Meters)`, not `(x: Meters, x: Meters)` |
@@ -205,7 +204,7 @@ after it.
 | T7  | A tag starts with a lowercase ASCII letter, then has only ASCII letters and digits | A tag is a choice, not a type, and reads apart from types | `circle \| square`, not `Circle \| Square` |
 | T8  | No two choices of a type have the same tag | A tag must say which choice it means | `on \| off`, not `on \| on` |
 | T9  | Every type has at least one value that can be written | A type with no value can never be used; a recursive type needs a choice that ends it | `step(…, rest: Path) \| end`, not `(next: Node)` |
-| T10 | A part's type must be declared in the file | A name that no declaration gives means nothing | Declare it, `type Kelvin: u8`, or use a declared type |
+| T10 | A part's type must be declared in the file | A name that no declaration gives means nothing | Declare it, `type Kelvin: int`, or use a declared type |
 | T11 | A type with choices has at least two | One word after `:` is always a primitive, so a misspelled primitive is never read as a choice | `type Switch: on \| off`, not `type Switch: on` |
 
 ### Same names
@@ -217,10 +216,10 @@ The first declaration of a name is the type. Each later declaration with that na
 gets T4, at its name, pointing back to the first:
 
 ```bm
-type Celsius: u8
-type Kelvin: u8
-type Celsius: u8
-type Celsius: u8
+type Celsius: int
+type Kelvin: int
+type Celsius: int
+type Celsius: int
 ```
 
 | Line | Gets                         |
@@ -247,7 +246,7 @@ an unknown representation comes first, then a badly formed name, then a name
 already used:
 
 ```bm
-type celsius: u8
+type celsius: int
 type celsius: Kelvin
 ```
 
@@ -257,7 +256,7 @@ gives one error for the first line, and three for the second, in this order:
 error[T1]: a type must be stored as a primitive
   at 2:15
   found: `Kelvin`
-  write: u8
+  write: int
 
 error[T3]: a type name must start with an uppercase letter
   at 2:6

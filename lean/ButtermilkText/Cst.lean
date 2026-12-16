@@ -34,6 +34,8 @@ inductive NodeKind where
   | path
   /-- A sum or difference, `a + b`. -/
   | binary
+  /-- A negative number, `-1`: the `-` and the digits. -/
+  | negative
   /-- A function, `fn main(): ExitCode needs { Console } { … }`. -/
   | fnDecl
   /-- What a function needs, `needs { Console }`. -/

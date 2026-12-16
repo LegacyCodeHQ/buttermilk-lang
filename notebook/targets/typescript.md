@@ -24,7 +24,7 @@ The program runs `main` ([Dependencies and effects](../reference/effects)), give
 it Node's console, and exits with `main`'s exit code:
 
 ```bm
-type Meters: u8
+type Meters: int
 op Meters: +
 let a: Meters = 3
 fn main(): ExitCode needs { Console } {
@@ -57,7 +57,7 @@ and `$Console` clash with nothing, not even a value named `main`.
 ## What it becomes
 
 ```bm
-type Meters: u8
+type Meters: int
 op Meters: +
 type Point: (x: Meters, y: Meters)
 op Point: + (p, q) = (x = p.x + q.x, y = p.y + q.y)
@@ -122,19 +122,19 @@ nothing. Part names need nothing: `p.new` and `{ new: 1 }` are fine. Printing us
 the name as written: `new = 1`.
 
 Every generated file ends with `export {}`, which makes it a module. A module has
-its own names, so a type such as `type Map: u8` does not clash with TypeScript's
+its own names, so a type such as `type Map: int` does not clash with TypeScript's
 own `Map`, as it would in a script.
 
 ## Overflow
 
-Not handled yet: a number is TypeScript's, and the tests keep sums within 0–255.
+Not handled yet: a number is TypeScript's, and the tests keep sums within the range of an `int`.
 
 ## In Lean
 
 What each value is comes from an evaluator in Lean, with whole numbers (`Int`), so
 it agrees with TypeScript on every sum and difference, `3 - 5` included. The
 theorem: every valid file evaluates, each value to a result with its type's shape,
-a number, its parts, or one of its tags. The range of `u8` waits for overflow.
+a number, its parts, or one of its tags. The range of `int` waits for overflow.
 
 <<< lean:lean/Buttermilk/Eval.lean#valid-evaluates
 

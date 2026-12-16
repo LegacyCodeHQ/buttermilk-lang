@@ -18,7 +18,7 @@ def evaluates (text : String) : String :=
   | .ok file => if (check file).isEmpty then evaluateText file else "not valid"
   | .error _ => "not read"
 
-def meters := "type Meters: u8\nop Meters: +, -\n"
+def meters := "type Meters: int\nop Meters: +, -\n"
 def point := "type Point: (x: Meters, y: Meters)\nop Point: + (p, q) = (x = p.x + q.x, y = p.y + q.y)\n"
 
 -- Numbers, sums and differences, read left to right.

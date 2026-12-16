@@ -22,7 +22,7 @@ choice = name [ "(" part { "," part } ")" ]
 part   = name ":" name
 opSym  = "+" | "-"
 value  = term { opSym term }                   -- read left to right
-term   = number
+term   = [ "-" ] number                        -- a number, negative after "-"
        | name "(" field { "," field } ")"      -- a tag with parts
        | name { "." name }                     -- a name, a tag, or a part of one
        | "(" field { "," field } ")"
@@ -138,9 +138,9 @@ def bodyAt (i : Nat) : Except Error (TypeBody × Nat) :=
         let (rest, j) ← moreChoicesAt ts ts.size j []
         .ok (.choices (first :: rest), j)
       else if isKeyword text then
-        .error (errorAt ts .P4 "expected what the type is stored as after `:`" "u8" i)
+        .error (errorAt ts .P4 "expected what the type is stored as after `:`" "int" i)
       else .ok (.stored ⟨text, indexPos i⟩, i + 1)
-    | _ => .error (errorAt ts .P4 "expected what the type is stored as after `:`" "u8" i)
+    | _ => .error (errorAt ts .P4 "expected what the type is stored as after `:`" "int" i)
 
 /-- Whether a word is a number: one or more ASCII digits. -/
 def isNumber (text : String) : Bool :=
@@ -206,6 +206,12 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
     .ok (.parts fields (indexPos i), j)
   else
     match ts[i]? with
+    | some (.minus, _) =>
+      match ts[i + 1]? with
+      | some (.word, text) =>
+        if isNumber text then .ok (.number ("-" ++ text) (indexPos i), i + 2)
+        else .error (errorAt ts .P6 "expected a number after `-`" "-1" (i + 1))
+      | _ => .error (errorAt ts .P6 "expected a number after `-`" "-1" (i + 1))
     | some (.word, text) =>
       if isKeyword text then .error (errorAt ts .P6 "expected a value" "25" i)
       else if isNumber text then .ok (.number text (indexPos i), i + 1)
@@ -286,9 +292,9 @@ def stepsAt : Nat → Nat → List Step → Except Error (List Step × Value × 
 def declAt (i : Nat) : Except Error (Decl × Nat) :=
   match ts[i]? with
   | some (.word, "type") => do
-    let (name, i) ← nameAt ts .P2 "expected the type's name after `type`" "type Celsius: u8" (i + 1)
+    let (name, i) ← nameAt ts .P2 "expected the type's name after `type`" "type Celsius: int" (i + 1)
     let i ← expectAt ts .colon .P3 "expected `:` after the type's name"
-      s!"type {name.text}: {match ts[i]? with | some (.word, w) => w | _ => "u8"}" i
+      s!"type {name.text}: {match ts[i]? with | some (.word, w) => w | _ => "int"}" i
     let (body, i) ← bodyAt ts i
     .ok (.type { name, body }, i)
   | some (.word, "let") => do
@@ -337,7 +343,7 @@ def declAt (i : Nat) : Except Error (Decl × Nat) :=
       s!"fn {name.text}(): {result.text} \{ return 0 }" i
     let (steps, returnValue, i) ← stepsAt ts ts.size i []
     .ok (.main { name, result, needs, steps, returnValue }, i)
-  | _ => .error (errorAt ts .P1 "expected `type`, `let`, `op` or `fn`" "type Celsius: u8" i)
+  | _ => .error (errorAt ts .P1 "expected `type`, `let`, `op` or `fn`" "type Celsius: int" i)
 
 /-- Declarations from this index to the end. `fuel` bounds them. -/
 def declsAt : Nat → Nat → List Decl → Except Error (List Decl)

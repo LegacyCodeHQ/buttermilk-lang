@@ -30,23 +30,23 @@ def promisesHold (text : String) : Bool :=
   | _, _ => false
 
 -- Already in the layout: unchanged.
-#guard formatsAs "type Celsius: u8\n" "type Celsius: u8\n"
+#guard formatsAs "type Celsius: int\n" "type Celsius: int\n"
 
 -- F1: one space after `type`.
-#guard formatsAs "type   Celsius: u8\n" "type Celsius: u8\n"
+#guard formatsAs "type   Celsius: int\n" "type Celsius: int\n"
 
 -- F2: no space before `:`, one after.
-#guard formatsAs "type Celsius :u8\n" "type Celsius: u8\n"
-#guard formatsAs "type Celsius   :   u8\n" "type Celsius: u8\n"
+#guard formatsAs "type Celsius :int\n" "type Celsius: int\n"
+#guard formatsAs "type Celsius   :   int\n" "type Celsius: int\n"
 
 -- F3: one declaration per line, blank lines and indentation removed.
-#guard formatsAs "type A: u8 type B: u8" "type A: u8\ntype B: u8\n"
-#guard formatsAs "  type A: u8\n\n\n\ttype B: u8\n" "type A: u8\ntype B: u8\n"
-#guard formatsAs "type A:\nu8\n" "type A: u8\n"
+#guard formatsAs "type A: int type B: int" "type A: int\ntype B: int\n"
+#guard formatsAs "  type A: int\n\n\n\ttype B: int\n" "type A: int\ntype B: int\n"
+#guard formatsAs "type A:\nint\n" "type A: int\n"
 
 -- F4: a single final newline, added or trimmed.
-#guard formatsAs "type Celsius: u8" "type Celsius: u8\n"
-#guard formatsAs "type Celsius: u8\n\n\n" "type Celsius: u8\n"
+#guard formatsAs "type Celsius: int" "type Celsius: int\n"
+#guard formatsAs "type Celsius: int\n\n\n" "type Celsius: int\n"
 
 -- A file with no declarations is empty.
 #guard formatsAs "" ""
@@ -56,14 +56,14 @@ def promisesHold (text : String) : Bool :=
 #guard formatsAs "type   celsius :Kelvin" "type celsius: Kelvin\n"
 
 -- Text that cannot be read gives its reading error.
-#guard (match format "type Celsius u8" with
+#guard (match format "type Celsius int" with
   | .error e => e.id == .P3
   | .ok _ => false)
 
 -- Meaning kept and idempotent.
-#guard promisesHold "type Celsius: u8"
-#guard promisesHold "  type   Celsius :u8  \n\n\ttype HTTPServer: Kelvin\n\n"
-#guard promisesHold "type celsius: Kelvin type Célsius: u8"
+#guard promisesHold "type Celsius: int"
+#guard promisesHold "  type   Celsius :int  \n\n\ttype HTTPServer: Kelvin\n\n"
+#guard promisesHold "type celsius: Kelvin type Célsius: int"
 #guard promisesHold ""
 
 -- F5: parts, choices and values on one line.
@@ -81,25 +81,30 @@ def promisesHold (text : String) : Bool :=
 
 -- F7: one blank line where the kind of declaration changes, however many were
 -- written, and none between declarations of the same kind.
-#guard formatsAs "type A: u8\n\n\nlet a: A = 1\ntype B: on | off\n"
-  "type A: u8\n\nlet a: A = 1\n\ntype B: on | off\n"
-#guard formatsAs "type A: u8\n\ntype B: u8\nlet a: A = 1\n\n\nlet b: B = 2"
-  "type A: u8\ntype B: u8\n\nlet a: A = 1\nlet b: B = 2\n"
+#guard formatsAs "type A: int\n\n\nlet a: A = 1\ntype B: on | off\n"
+  "type A: int\n\nlet a: A = 1\n\ntype B: on | off\n"
+#guard formatsAs "type A: int\n\ntype B: int\nlet a: A = 1\n\n\nlet b: B = 2"
+  "type A: int\ntype B: int\n\nlet a: A = 1\nlet b: B = 2\n"
 
 -- F7: an `op` on the type just above it follows it with no blank line, and so does
 -- another `op` on that type; the next type is apart.
-#guard formatsAs "type Meters: u8\n\nop Meters: +\ntype S: u8"
-  "type Meters: u8\nop Meters: +\n\ntype S: u8\n"
-#guard formatsAs "type P: u8\nop P: +\nop P: -\nlet x: P = 1"
-  "type P: u8\nop P: +\nop P: -\n\nlet x: P = 1\n"
+#guard formatsAs "type Meters: int\n\nop Meters: +\ntype S: int"
+  "type Meters: int\nop Meters: +\n\ntype S: int\n"
+#guard formatsAs "type P: int\nop P: +\nop P: -\nlet x: P = 1"
+  "type P: int\nop P: +\nop P: -\n\nlet x: P = 1\n"
 
 -- F7: an `op` on another type than the one just above it is apart.
-#guard formatsAs "type A: u8\ntype B: u8\nop A: +"
-  "type A: u8\ntype B: u8\n\nop A: +\n"
+#guard formatsAs "type A: int\ntype B: int\nop A: +"
+  "type A: int\ntype B: int\n\nop A: +\n"
 
 -- The promises hold with the new syntax.
 #guard promisesHold "type Point:( x :Meters ,y:Meters )\nlet p:Point=(x=0,y=(a=1))"
 #guard promisesHold "type S:a(x:T)|b\nlet v: S = a(x = 3)\n\n"
-#guard promisesHold "type M: u8 op M: + type N: u8 op M: - let a: M = 1 let b: N = 2"
+#guard promisesHold "type M: int op M: + type N: int op M: - let a: M = 1 let b: N = 2"
+
+-- A negative number keeps its `-` against the digits; a `-` that is an operation
+-- does not.
+#guard formatsAs "type M: int\nop M: +, -\ntype P: (x: M, y: M)\nlet a: M = - 5\nlet b: M = a - -3"
+  "type M: int\nop M: +, -\n\ntype P: (x: M, y: M)\n\nlet a: M = -5\nlet b: M = a - -3\n"
 
 end ButtermilkTest.Format

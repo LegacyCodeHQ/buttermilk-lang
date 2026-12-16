@@ -26,6 +26,7 @@ def main (args : List String) : IO UInt32 := do
         match IR.runIR (IR.lower file) with
         | some (lines, code) =>
           for line in lines do IO.println line
-          pure code.toUInt32
+          -- The OS keeps the lowest 8 bits, as Node and Go do.
+          pure (code % 256).toNat.toUInt32
         | none => IO.eprintln "error: no `main` to run, or it does not run"; pure 2
   | _ => IO.eprintln "usage: buttermilk-reference <file>"; pure 2

@@ -34,7 +34,7 @@ buttermilk ir meters.bm > meters.json
 ```json
 {
   "version": "-50",
-  "types": [{ "name": "Meters", "at": { "line": 1, "column": 6 }, "stored": "u8" }],
+  "types": [{ "name": "Meters", "at": { "line": 1, "column": 6 }, "stored": "int" }],
   "operations": [{ "type": "Meters", "op": "+", "at": { "line": 2, "column": 12 }, "primitive": true }],
   "services": [],
   "values": [

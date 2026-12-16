@@ -39,9 +39,17 @@ def File.ops (file : File) : List OpDecl :=
 def File.mains (file : File) : List MainDecl :=
   file.decls.filterMap fun | .main m => some m | _ => none
 
+/-- The types built into the language, as if every file declared them:
+`type ExitCode: int` (notebook: reference/effects). -/
+def builtinTypes : List TypeDecl :=
+  [{ name := ⟨"ExitCode", ⟨0, 0⟩⟩, body := .stored ⟨"int", ⟨0, 0⟩⟩ }]
+
+/-- The file's types, then the built-in ones. -/
+def File.allTypes (file : File) : List TypeDecl := file.types ++ builtinTypes
+
 /-- The first type declared with this name, if any. -/
 def File.typeNamed? (file : File) (name : String) : Option TypeDecl :=
-  file.types.find? (·.name.text == name)
+  file.allTypes.find? (·.name.text == name)
 -- #endregion file
 
 -- #region erase

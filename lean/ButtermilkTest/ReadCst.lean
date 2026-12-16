@@ -24,29 +24,29 @@ def sameError (text : String) : Bool :=
   | _, _ => false
 
 -- Lossless: every character comes back, whatever the spacing.
-#guard lossless "type Celsius: u8"
-#guard lossless "type Celsius: u8\n"
-#guard lossless "  type   Celsius :u8  \n\n\ttype HTTPServer: Kelvin\n\n"
-#guard lossless "type Célsius: u8"
+#guard lossless "type Celsius: int"
+#guard lossless "type Celsius: int\n"
+#guard lossless "  type   Celsius :int  \n\n\ttype HTTPServer: Kelvin\n\n"
+#guard lossless "type Célsius: int"
 #guard lossless ""
 #guard lossless "\n\n"
 
 -- The same errors as the parser.
-#guard sameError "Celsius: u8"
-#guard sameError ": u8"
-#guard sameError "type : u8"
+#guard sameError "Celsius: int"
+#guard sameError ": int"
+#guard sameError "type : int"
 #guard sameError "type"
-#guard sameError "type Celsius u8"
+#guard sameError "type Celsius int"
 #guard sameError "type Celsius"
 #guard sameError "type Celsius:"
 #guard sameError "type Celsius: :"
-#guard sameError "type Celsius: u8\ntype Kelvin u8"
+#guard sameError "type Celsius: int\ntype Kelvin int"
 
 -- The tree: a node for each declaration, nested as written; whitespace before a
 -- node belongs to the node around it.
-#guard (match readCst "type A: u8\nlet a: A = 1\n" with
+#guard (match readCst "type A: int\nlet a: A = 1\n" with
   | .ok (.node .file [.node .typeDecl [.token .word "type" _, .token .whitespace " " _,
-      .token .word "A" _, .token .colon ":" _, .token .whitespace " " _, .token .word "u8" _],
+      .token .word "A" _, .token .colon ":" _, .token .whitespace " " _, .token .word "int" _],
       .token .whitespace "\n" _, .node .valueDecl _, .token .whitespace "\n" _]) => true
   | _ => false)
 

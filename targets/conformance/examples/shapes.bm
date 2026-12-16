@@ -1,4 +1,4 @@
-type Meters: u8
+type Meters: int
 op Meters: +
 
 type Shape: circle(radius: Meters) | square(side: Meters) | dot

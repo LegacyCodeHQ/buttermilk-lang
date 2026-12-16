@@ -10,7 +10,7 @@ const { parseErrors, check, format } = createRequire(import.meta.url)("../src/bu
 const executable = join(import.meta.dirname, "..", "..", "..", "lean", ".lake", "build", "bin", "buttermilk");
 
 test("check gives each error with where it is and what to write", async () => {
-  const errors = await check(executable, "type celsius: u8\nlet x: Point = 1\n");
+  const errors = await check(executable, "type celsius: int\nlet x: Point = 1\n");
   assert.deepEqual(
     errors.map((e) => [e.code, e.line, e.column, e.length]),
     [
@@ -27,11 +27,11 @@ test("a reading error at the end of the file covers nothing", async () => {
 });
 
 test("a valid file has no errors", async () => {
-  assert.deepEqual(await check(executable, "type Meters: u8\n"), []);
+  assert.deepEqual(await check(executable, "type Meters: int\n"), []);
 });
 
 test("fmt lays the text out, and leaves text it cannot read alone", async () => {
-  assert.equal(await format(executable, "type   Meters :u8"), "type Meters: u8\n");
+  assert.equal(await format(executable, "type   Meters :int"), "type Meters: int\n");
   assert.equal(await format(executable, "type A :"), undefined);
 });
 

@@ -17,7 +17,7 @@ that turns the IR into its language.
 
 | Buttermilk          | TypeScript       | Go                      | Kotlin                       | Rust (later)       |
 | ------------------- | ---------------- | ----------------------- | ---------------------------- | ------------------ |
-| `type Meters: u8`   | branded type     | `type Meters uint8`     | `value class Meters`         | `struct Meters(u8)` |
+| `type Meters: int`   | branded type     | `type Meters int32`     | `value class Meters`         | `struct Meters(i32)` |
 | parts               | object type      | `struct`                | `data class`                 | `struct`           |
 | choices             | tagged union     | interface + structs     | `sealed interface`           | `enum`             |
 | `needs { Console }` | a parameter      | an interface parameter  | an interface parameter       | a trait parameter  |

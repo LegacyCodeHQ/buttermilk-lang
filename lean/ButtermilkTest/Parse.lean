@@ -30,32 +30,32 @@ def printsAs (text : String) (printed : String) : Bool :=
   | .error e => e.render == printed
 
 -- Accepted.
-#guard readsAs "type Celsius: u8"
-  [{ name := ⟨"Celsius", ⟨1, 6⟩⟩, body := .stored ⟨"u8", ⟨1, 15⟩⟩ }]
+#guard readsAs "type Celsius: int"
+  [{ name := ⟨"Celsius", ⟨1, 6⟩⟩, body := .stored ⟨"int", ⟨1, 15⟩⟩ }]
 
 -- Accepted: two declarations on separate lines, with long words. Reading must take
 -- time in proportion to the text; this once took minutes.
-#guard readsAs "type Celsius: u8\ntype HTTPServer: Kelvin"
-  [{ name := ⟨"Celsius", ⟨1, 6⟩⟩, body := .stored ⟨"u8", ⟨1, 15⟩⟩ },
+#guard readsAs "type Celsius: int\ntype HTTPServer: Kelvin"
+  [{ name := ⟨"Celsius", ⟨1, 6⟩⟩, body := .stored ⟨"int", ⟨1, 15⟩⟩ },
    { name := ⟨"HTTPServer", ⟨2, 6⟩⟩, body := .stored ⟨"Kelvin", ⟨2, 18⟩⟩ }]
 
 -- P1: a missing `type`.
-#guard refusedWith "Celsius: u8" .P1 1 1 (.text "Celsius")
+#guard refusedWith "Celsius: int" .P1 1 1 (.text "Celsius")
 
 -- P2: a missing name.
-#guard refusedWith "type : u8" .P2 1 6 (.text ":")
+#guard refusedWith "type : int" .P2 1 6 (.text ":")
 
 -- P3: a missing `:`.
-#guard refusedWith "type Celsius u8" .P3 1 14 (.text "u8")
+#guard refusedWith "type Celsius int" .P3 1 14 (.text "int")
 
 -- P4: a missing representation, at the end of the text.
 #guard refusedWith "type Celsius:" .P4 1 14 .endOfFile
 
 -- Positions count lines from 1: the error is on the second line.
-#guard refusedWith "type Celsius: u8\ntype Kelvin u8" .P3 2 13 (.text "u8")
+#guard refusedWith "type Celsius: int\ntype Kelvin int" .P3 2 13 (.text "int")
 
 -- How an error prints.
-#guard printsAs "type Celsius u8"
-  "error[P3]: expected `:` after the type's name\n  at 1:14\n  found: `u8`\n  write: type Celsius: u8"
+#guard printsAs "type Celsius int"
+  "error[P3]: expected `:` after the type's name\n  at 1:14\n  found: `int`\n  write: type Celsius: int"
 
 end ButtermilkTest.Parse

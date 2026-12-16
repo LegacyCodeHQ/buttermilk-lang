@@ -6,7 +6,7 @@ A type has no operations until it declares them. An `op` line says which
 operations a type allows:
 
 ```bm
-type Meters: u8
+type Meters: int
 op Meters: +, -
 
 let a: Meters = 3
@@ -71,7 +71,7 @@ Values can be declared in any order, so a value can refer to one declared later.
 
 | ID  | Rule | Why | Write instead |
 | --- | ---- | --- | ------------- |
-| O1  | An `op` line names a declared type | A name that no declaration gives means nothing | Declare it, `type Kelvin: u8`, or use a declared type |
+| O1  | An `op` line names a declared type | A name that no declaration gives means nothing | Declare it, `type Kelvin: int`, or use a declared type |
 | O2  | The short form is for primitive-backed types, the defined form for types with parts, and a type with choices has no operations yet | A primitive brings its own operations; parts need to be told how to combine | `op Meters: +`; `op Point: + (p, q) = …` |
 | O3  | A type declares each operation at most once | An operation must say which definition it means | Remove the second `+` |
 | O4  | `+` or `-` is used only on a type that declares it | Operations are opt-in | Add `op Meters: +` |
@@ -114,7 +114,7 @@ term   = number | name "(" fields ")" | name { "." name } | "(" fields ")"
 ```
 
 `op` is a keyword. `+`, `-` and `.` are punctuation, so `p.x` and `a+b` are each
-three tokens. A name ends at `-`, as in Rust and TypeScript: `type Celsius-C: u8`
+three tokens. A name ends at `-`, as in Rust and TypeScript: `type Celsius-C: int`
 reads `Celsius`, then finds `-` where `:` belongs (P3), and `a-b` is `a - b`. There are no negative literals: `-1` is an error (P6). The reading
 errors are P12–P16 ([Errors](./errors#reading-errors)).
 

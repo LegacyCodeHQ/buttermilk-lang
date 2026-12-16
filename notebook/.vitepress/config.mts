@@ -95,6 +95,7 @@ export default defineConfig({
       {
         text: "Primitives",
         items: [
+          page("Integers", "/primitives/integers"),
           page("Unsigned integers", "/primitives/unsigned-integers"),
           page("Signed integers", "/primitives/signed-integers"),
           page("Floating-point numbers", "/primitives/floating-point-numbers"),

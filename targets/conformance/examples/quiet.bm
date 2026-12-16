@@ -1,3 +1,5 @@
+let code: ExitCode = 7
+
 fn main(): ExitCode {
-  return 7
+  return code
 }

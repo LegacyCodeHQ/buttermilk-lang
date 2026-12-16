@@ -132,8 +132,6 @@ inductive ErrorId where
   | M11
   /-- A type does not take a built-in name: `Console`, `ExitCode` or `Unit`. -/
   | M12
-  /-- An exit code is a number from 0 to 255. -/
-  | M13
   deriving DecidableEq, Repr
 
 /-- How an ID is written, such as `P3`. -/
@@ -197,7 +195,6 @@ def ErrorId.code : ErrorId → String
   | .M10 => "M10"
   | .M11 => "M11"
   | .M12 => "M12"
-  | .M13 => "M13"
 -- #endregion error-id
 
 -- #region found
@@ -231,8 +228,8 @@ structure Error where
 ```
 error[P3]: expected `:` after the type's name
   at 1:14
-  found: `u8`
-  write: type Celsius: u8
+  found: `int`
+  write: type Celsius: int
 ```
 -/
 def Error.render (e : Error) : String :=

@@ -33,8 +33,8 @@ def ValidLowerName (name : String) : Prop :=
   ∃ first rest, name.toList = first :: rest ∧
     IsAsciiLower first ∧ ∀ c ∈ rest, IsAsciiLetterOrDigit c
 
-/-- A word that names a primitive: `u8`, the only primitive so far. -/
-def IsPrimitive (word : String) : Prop := word = "u8"
+/-- A word that names a primitive: `int`, the only primitive so far. -/
+def IsPrimitive (word : String) : Prop := word = "int"
 
 /-- One part of a type: a valid name (T6), and a type that is no primitive (T2) and
 is declared in the file (T10). -/
@@ -79,9 +79,19 @@ body. -/
 def ValidTypeDecl (file : File) (t : TypeDecl) : Prop :=
   ValidTypeName t.name.text ∧ t.name.text ∉ builtinNames ∧ ValidBody file t.body
 
-/-- A number literal: one or more ASCII digits. -/
+/-- An ASCII digit, `0` to `9`. -/
+def IsDigit (c : Char) : Prop := '0' ≤ c ∧ c ≤ '9'
+
+/-- A number literal: one or more ASCII digits, after `-` for a negative one. -/
 def IsNumeral (text : String) : Prop :=
-  text.toList ≠ [] ∧ ∀ c ∈ text.toList, '0' ≤ c ∧ c ≤ '9'
+  (text.toList ≠ [] ∧ ∀ c ∈ text.toList, IsDigit c) ∨
+    ∃ digits, text.toList = '-' :: digits ∧ digits ≠ [] ∧ ∀ c ∈ digits, IsDigit c
+
+/-- The smallest `int`, as Java's. -/
+def intMin : Int := -2147483648
+
+/-- The largest `int`, as Java's. -/
+def intMax : Int := 2147483647
 
 /-- The type of a name in scope: a parameter of the `op` being defined, from `env`,
 or else a top-level value. -/
@@ -113,7 +123,7 @@ def Declares (file : File) (type : String) (op : Op) : Prop :=
 
 mutual
 /-- V3, V5, O4, O6, O7 and O9: the value fits the type of this name, with `env` the
-parameters in scope. A number fits a type stored as `u8` when it is at most 255;
+parameters in scope. A number fits a type stored as `int` when it is in its range;
 parts fit a type with parts when they are its parts, in order, each fitting its
 type; a tag fits a type with choices when it is one of its tags, with that choice's
 parts, in order, each fitting its type. A name alone is a tag when the type has a
@@ -124,7 +134,8 @@ inductive Fits (file : File) (env : List (String × String)) : Value → String 
   | number {text : String} {position : Position} {name : String} {t : TypeDecl}
       {representation : Name} :
       file.typeNamed? name = some t → t.body = .stored representation →
-      IsPrimitive representation.text → IsNumeral text → text.toNat! ≤ 255 →
+      IsPrimitive representation.text → IsNumeral text → intMin ≤ text.toInt! →
+      text.toInt! ≤ intMax →
       Fits file env (.number text position) name
   | parts {fields : List (Name × Value)} {position : Position} {name : String} {t : TypeDecl}
       {parts : List PartDecl} :
@@ -277,30 +288,27 @@ declared so far. A value's name is valid (V1) and not one `main` has already
 declared (M11), though it may hide a top-level value; its type is declared and no
 primitive (T2, V4); and its value fits it, seeing only the values declared before
 it. A call is to `Console` (M4), which `main` needs (M6), and its operation is
-`print` (M8), of a name or part (M9). -/
-def ValidSteps (file : File) (needs : List String) : List (String × String) → List Step → Prop
-  | _, [] => True
+`print` (M8), of a name or part (M9). After the steps, what `main` returns fits
+`ExitCode`, seeing every value `main` has declared. -/
+def ValidSteps (file : File) (needs : List String) (returnValue : Value) :
+    List (String × String) → List Step → Prop
+  | env, [] => Fits file env returnValue "ExitCode"
   | env, .bind name type value :: steps =>
     ValidLowerName name.text ∧ name.text ∉ env.map (·.1) ∧ ¬ IsPrimitive type.text ∧
       (file.typeNamed? type.text).isSome ∧ Fits file env value type.text ∧
-      ValidSteps file needs ((name.text, type.text) :: env) steps
+      ValidSteps file needs returnValue ((name.text, type.text) :: env) steps
   | env, .call service operation argument :: steps =>
     service.text = "Console" ∧ service.text ∈ needs ∧ operation.text = "print" ∧
-      PrintArg file env argument ∧ ValidSteps file needs env steps
-
-/-- An exit code (M13): a number from 0 to 255. -/
-def IsExitCode : Value → Prop
-  | .number text _ => IsNumeral text ∧ text.toNat! ≤ 255
-  | _ => False
+      PrintArg file env argument ∧ ValidSteps file needs returnValue env steps
 
 /-- `main`: named `main` (M1), returning `ExitCode` (M3), needing only `Console`
-(M4), each need once (M5) and each used (M7), with valid steps, returning an exit
-code (M13). -/
+(M4), each need once (M5) and each used (M7), with valid steps and a value of
+`ExitCode` to return. -/
 def ValidMain (file : File) (m : MainDecl) : Prop :=
   m.name.text = "main" ∧ m.result.text = "ExitCode" ∧
     (∀ n ∈ m.needs, n.text = "Console") ∧ (m.needs.map (·.text)).Nodup ∧
     (∀ n ∈ m.needs, ∃ s ∈ m.steps, s.service? = some n.text) ∧
-    ValidSteps file (m.needs.map (·.text)) [] m.steps ∧ IsExitCode m.returnValue
+    ValidSteps file (m.needs.map (·.text)) m.returnValue [] m.steps
 
 /-- A file is valid when every type declaration is (T1–T3, T5–T8, T10, T11), every
 type has a value that can be written (T9), no two types share a name (T4), every
@@ -308,7 +316,7 @@ value declaration is valid (V1, V3–V5, O4, O6, O7, O9), no two values share a 
 (V2), every `op` line is valid (O1, O2, O5), no type declares an operation twice
 (O3), nothing depends on itself (O8): every value and defined operation is
 reached by following what it depends on only finitely often, and there is at most
-one `main` (M2), which is valid (M1, M3–M13). Names are compared
+one `main` (M2), which is valid (M1, M3–M12). Names are compared
 exactly, so `Celsius` and `CELSIUS` differ. -/
 def Valid (file : File) : Prop :=
   (∀ t ∈ file.types, ValidTypeDecl file t) ∧

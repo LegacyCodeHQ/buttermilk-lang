@@ -1,6 +1,9 @@
 # Signed integers
 
-**Status:** Proposed
+**Status:** Replaced by [Integers](./integers)
+
+This page records an earlier direction. Buttermilk's integers now follow Java's,
+starting with `int`; see [Integers](./integers).
 
 `i8`, `i16`, `i32` and `i64` hold whole numbers from $-2^{N-1}$ to $2^{N-1} - 1$, in
 two's complement, where $N$ is the width in bits. They are representations of

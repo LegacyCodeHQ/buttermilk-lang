@@ -24,9 +24,9 @@ type Expr =
   | { part: string; of: Expr; type: string }
   | { call: Op; kind: "primitive" | "defined"; type: string; left: Expr; right: Expr };
 type TypeDecl =
-  | { name: string; at: At; stored: string }
-  | { name: string; at: At; parts: PartType[] }
-  | { name: string; at: At; choices: { tag: string; parts: PartType[] }[] };
+  | { name: string; builtin: boolean; at: At | null; stored: string }
+  | { name: string; builtin: boolean; at: At | null; parts: PartType[] }
+  | { name: string; builtin: boolean; at: At | null; choices: { tag: string; parts: PartType[] }[] };
 type Operation =
   | { type: string; op: Op; at: At; primitive: true }
   | { type: string; op: Op; at: At; left: string; right: string; body: Expr };
@@ -39,7 +39,7 @@ type Program = {
   operations: Operation[];
   services: { name: string; builtin: boolean; operations: { name: string; takes: string; returns: string }[] }[];
   values: { name: string; type: string; at: At; value: Expr }[];
-  main: { at: At; needs: string[]; steps: Step[]; exitCode: number } | null;
+  main: { at: At; needs: string[]; steps: Step[]; exitCode: Expr } | null;
 };
 
 /** Words TypeScript does not take as a name, and names a program needs itself. */
@@ -122,7 +122,7 @@ export function typescript(p: Program): string {
     [CONSOLE],
     p.operations.map(operation),
     p.values.map((v) => `const ${tsName(v.name)}: ${v.type} = ${expr(v.value)};`),
-    [`function $main(${params}): number {\n${[...steps, `  return ${main.exitCode};`].join("\n")}\n}`],
+    [`function $main(${params}): number {\n${[...steps, `  return ${expr(main.exitCode)};`].join("\n")}\n}`],
     [SHOW],
     ["declare const process: { exitCode: number };", `process.exitCode = $main(${services});`],
     ["export {};"],

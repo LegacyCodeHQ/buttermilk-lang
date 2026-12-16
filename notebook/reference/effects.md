@@ -27,7 +27,7 @@ starts with one simple example, printing, and adapts as it goes.
 
 ## Printing
 
-- `Console` is built in, as `u8` is.
+- `Console` is built in, as `int` is.
 - It can print a value of any type, written as Buttermilk writes values:
   `3`, `(x = 3, y = 7)`, `circle(radius = 5)`.
 - Printing returns `Unit`: it finishes, with nothing useful to give back, as
@@ -41,8 +41,9 @@ starts with one simple example, printing, and adapts as it goes.
   are not allowed at the top level, which only declares, in any order: Buttermilk
   is not a scripting language.
 - A file without `main` is still valid; it cannot be run.
-- `main` returns an `ExitCode`, built in and stored as a `u8`, as Blood's `main`
-  returns a `u8`.
+- `main` returns an `ExitCode`, built in as if every file declared
+  `type ExitCode: int`. It returns any value of it: there is no rule of its own
+  for exit codes ([Integers](../primitives/integers#exitcode)).
 - `main` says what it needs, and the runtime provides it: Node's `console.log` for
   the TypeScript target, a console that collects lines for the Lean evaluator.
   `main` never names the real console, so a test can run it with a fake, as in
@@ -107,7 +108,6 @@ fn main(): ExitCode needs { Console } {
 | M10 | A value in `main` is used only after it is declared |
 | M11 | `main` declares each value once |
 | M12 | A type does not take a built-in name: `Console`, `ExitCode` or `Unit` |
-| M13 | An exit code is a number from 0 to 255 |
 
 Within `main`, errors come in order: its name, its result, its needs, its steps in
 order, its exit code, then each need it does not use. A second `main` (M2) is
@@ -117,7 +117,7 @@ reported after every declaration.
 
 `ValidMain` in
 [`lean/Buttermilk/Valid.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Valid.lean)
-states M1–M13, and `check_eq_nil_iff` still proves the checker accepts exactly the
+states M1–M12, and `check_eq_nil_iff` still proves the checker accepts exactly the
 valid files. `Runs` says what running `main` prints and its exit code, and the
 theorem is that every valid `main` runs:
 

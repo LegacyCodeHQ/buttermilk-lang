@@ -9,7 +9,7 @@ or the formatter puts it there.
 ## Layout
 
 ```bm
-type Meters: u8
+type Meters: int
 op Meters: +
 
 type Point: (x: Meters, y: Meters)

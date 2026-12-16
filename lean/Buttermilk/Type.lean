@@ -8,7 +8,7 @@ A type declaration as the parser reads it (notebook: reference/types). A type is
 stored as one primitive, as named parts, or as one of several choices:
 
 ```
-type Celsius: u8
+type Celsius: int
 type Point: (x: Meters, y: Meters)
 type Shape: circle(radius: Meters) | square(side: Meters)
 ```
@@ -43,7 +43,7 @@ structure ChoiceDecl where
 
 /-- What a type is stored as. -/
 inductive TypeBody where
-  /-- One primitive: `u8`. -/
+  /-- One primitive: `int`. -/
   | stored (representation : Name)
   /-- Named parts: `(x: Meters, y: Meters)`. -/
   | parts (parts : List PartDecl)
