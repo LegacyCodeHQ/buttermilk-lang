@@ -143,3 +143,19 @@ test("an unknown request is answered with an error", async () => {
   const answer = await lsp.request("textDocument/completion", at(0, 0));
   assert.equal(answer.error.code, -32601);
 });
+
+test("a saved file's name is checked too (N1), and an unsaved document's is not", async () => {
+  const named = lsp.nextNotification();
+  lsp.notify("textDocument/didOpen", {
+    textDocument: { uri: "file:///work/myPoints.bm", languageId: "buttermilk", version: 1, text: "type m: int" },
+  });
+  const { params } = await named;
+  // N1 at the start, covering nothing; the text's own error still shown.
+  assert.deepEqual(params.diagnostics.map((d) => [d.code, ...where(d.range)]), [["N1", 0, 0, 0], ["T3", 0, 5, 6]]);
+  assert.match(params.diagnostics[0].message, /my_points\.bm/);
+  const unsaved = lsp.nextNotification();
+  lsp.notify("textDocument/didOpen", {
+    textDocument: { uri: "untitled:Untitled-1", languageId: "buttermilk", version: 1, text: "type M: int" },
+  });
+  assert.deepEqual((await unsaved).params.diagnostics, []);
+});

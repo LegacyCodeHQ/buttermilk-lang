@@ -71,10 +71,26 @@ def errors (text : String) : List Error :=
   | .error e => [e]
   | .ok file => check file
 
-/-- The text's errors as the protocol's diagnostics. -/
-def diagnostics (text : String) : Json :=
-  Json.arr ((errors text).map fun e =>
-    Json.mkObj [("range", lspRange text e.position (errorLength e)), ("severity", toJson 1),
+/-- The file name a document's URI gives, when it is a `.bm` file on disk: an
+unsaved document has no name to check yet. -/
+def fileName? (uri : String) : Option String :=
+  if uri.startsWith "file:" then
+    let name := (uri.splitOn "/").getLast?.getD ""
+    if name.endsWith ".bm" then some name else none
+  else none
+
+/-- The document's errors: its name's (N1), then its text's. The name's error marks
+the start of the file and covers nothing there, since the name is not in the text. -/
+def documentErrors (uri text : String) : List (Error × Nat) :=
+  let named := match fileName? uri with
+    | some name => (fileNameErrors (stemOf name)).map (·, 0)
+    | none => []
+  named ++ (errors text).map fun e => (e, errorLength e)
+
+/-- The document's errors as the protocol's diagnostics. -/
+def diagnostics (uri text : String) : Json :=
+  Json.arr ((documentErrors uri text).map fun (e, length) =>
+    Json.mkObj [("range", lspRange text e.position length), ("severity", toJson 1),
       ("code", toJson e.id.code), ("source", toJson "buttermilk"),
       ("message", toJson s!"{e.message}\nwrite: {e.fix}")]).toArray
 
@@ -170,7 +186,7 @@ def text (docs : Documents) (uri : String) : IO String := do
 def update (stdout : IO.FS.Stream) (docs : Documents) (uri text : String) : IO Unit := do
   docs.modify fun ds => (uri, text) :: ds.filter (·.1 != uri)
   writeMessage stdout <| notification "textDocument/publishDiagnostics"
-    (Json.mkObj [("uri", toJson uri), ("diagnostics", diagnostics text)])
+    (Json.mkObj [("uri", toJson uri), ("diagnostics", diagnostics uri text)])
 
 /-- The answer to a request, given the open documents. -/
 def answer (docs : Documents) (method : String) (params : Json) : IO Json := do
