@@ -2,18 +2,20 @@
 
 **Status:** Decided
 
-`buttermilk ts` turns a checked file into TypeScript that Node runs. It is the
-first language Buttermilk transpiles to: proof that what the language says can run
-today. Rust comes later.
+`buttermilk-ts` turns a checked file's IR ([The IR](./ir)) into TypeScript that
+Node runs. It is the first language Buttermilk transpiles to, and a tool of its
+own, written in TypeScript, in `targets/typescript`; the `buttermilk` command only
+writes the IR.
 
 ```
-buttermilk ts meters.bm > meters.ts
+buttermilk ir meters.bm > meters.json
+node targets/typescript/buttermilk-ts.ts meters.json > meters.ts
 node meters.ts
 ```
 
-`buttermilk ts` checks the file first. With errors, it prints them and exits 1, as
-`buttermilk check` does. A file without `main` has nothing to run, so it gets
-"no `main` to run" and exits 1. Otherwise it writes the TypeScript to standard
+`buttermilk ir` checks the file first: with errors, it prints them and exits 1.
+`buttermilk-ts` refuses an IR version it does not know, and a program without
+`main`, which has nothing to run; otherwise it writes the TypeScript to standard
 output. Recent Node runs a `.ts` file directly.
 
 ## What the program does
@@ -142,8 +144,9 @@ proved sound (`evalValue_sound`): whatever it gives is what `Evaluates` says.
 Running `main` is `Runs`, and every valid `main` runs (`valid_runs`, on
 [Dependencies and effects](../reference/effects#in-lean)).
 
-TypeScript is not proved: the tests run `tsc` on what `buttermilk ts` writes, run
+TypeScript is not proved: the tests run `tsc` on what `buttermilk-ts` writes, run
 it with Node, and compare what it prints and its exit code with the Lean evaluator
-running `main`. That runner, `buttermilk-reference`, is for tests only: users run a
-program through its target. `make typescript` does this for every file in
-`targets/typescript/examples`, and runs as part of `make check`.
+running the IR's `main`. That runner, `buttermilk-reference`, is for tests only:
+users run a program through its target. `make typescript` does this for every
+file in `targets/conformance/examples`, after `buttermilk-ts`'s own tests, and
+runs as part of `make check`.

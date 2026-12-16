@@ -48,7 +48,8 @@ together by `npm install` at the root.
 | `tree-sitter-buttermilk/` | `tree-sitter-buttermilk` | The tree-sitter grammar for `.bm` files, its corpus (`test/corpus/`), and the check that it reads what Lean reads (`conform.mjs`) |
 | `editors/vscode/`         | `buttermilk`           | The Cursor and VS Code extension: coloring from the grammar, and errors and formatting from the `buttermilk` command |
 | `editors/zed/`            | Zed extension          | Coloring in Zed from the grammar, pinned to a commit (`make editors` reports drift) |
-| `targets/typescript/`     | `buttermilk-typescript` | The check that `buttermilk ts` output type-checks and runs as `buttermilk eval` says |
+| `targets/conformance/`    | `buttermilk-conformance` | The examples every target runs, and the check that their IR matches `targets/ir.schema.json` |
+| `targets/typescript/`     | `buttermilk-typescript` | `buttermilk-ts`, the TypeScript target, and the check that what it writes type-checks and runs as the Lean reference says |
 
 From the root, `npm run <script> -w <project>` runs one project's script, and
 `make` runs them together:
@@ -59,7 +60,8 @@ From the root, `npm run <script> -w <project>` runs one project's script, and
 | `make notebook`    | The notebook's build, which warns on a `bm` example the grammar does not read yet |
 | `make tree-sitter` | The grammar's corpus and queries, then a drift report: where the grammar and `buttermilk ast` differ. Drift does not fail it |
 | `make tree-sitter-strict` | The same, failing on any drift                    |
-| `make typescript`  | The TypeScript target's examples                            |
+| `make conformance` | The IR of every example, against `targets/ir.schema.json`   |
+| `make typescript`  | `buttermilk-ts`, then every example through it, against the reference |
 | `make editors`     | The extension's tests; `npm run vscode:package` builds `editors/vscode/buttermilk.vsix` |
 | `make check`       | All of them                                                 |
 

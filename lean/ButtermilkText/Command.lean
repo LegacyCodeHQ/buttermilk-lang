@@ -1,6 +1,5 @@
 import Buttermilk.Check
 import ButtermilkText.Parse
-import ButtermilkText.TypeScript
 import ButtermilkText.IRJson
 
 /-!
@@ -41,19 +40,6 @@ def checkCommand (text : String) : Outcome :=
   | .ok file =>
     match check file with
     | [] => { stdout := "", stderr := "", exit := 0 }
-    | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
-/-- `buttermilk ts`: the file as a TypeScript program that runs its `main`, when it is
-valid and has one; otherwise what `buttermilk check` prints, or that there is no
-`main` to run. -/
-def tsCommand (text : String) : Outcome :=
-  match parse text with
-  | .error e => { stdout := "", stderr := e.render, exit := 1 }
-  | .ok file =>
-    match check file with
-    | [] =>
-      match typescript file with
-      | some program => { stdout := program, stderr := "", exit := 0 }
-      | none => { stdout := "", stderr := "error: no `main` to run: add `fn main(): ExitCode { return 0 }`", exit := 1 }
     | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
 /-- `buttermilk ir`: the file's IR as JSON, when it is valid; otherwise what
 `buttermilk check` prints. -/

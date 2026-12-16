@@ -2,9 +2,10 @@
   "name": "buttermilk-typescript",
   "private": true,
   "type": "module",
-  "description": "Checks that what buttermilk ts writes type-checks and runs main as the Lean evaluator says.",
+  "description": "buttermilk-ts, the TypeScript target: reads the IR and writes TypeScript; checked against the Lean reference.",
   "scripts": {
-    "check": "node check.mjs ../../lean/.lake/build/bin/buttermilk ../../lean/.lake/build/bin/buttermilk-reference"
+    "test": "node --test buttermilk-ts.test.ts",
+    "check": "npm test && node check.mjs ../../lean/.lake/build/bin/buttermilk ../../lean/.lake/build/bin/buttermilk-reference"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

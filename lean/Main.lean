@@ -8,8 +8,6 @@ import ButtermilkText
   reading error that stops it, or every rule error.
 - `buttermilk ir <file>` prints the file's IR as JSON, when it is valid: what each
   target reads.
-- `buttermilk ts <file>` prints the file as a TypeScript program that runs its
-  `main`, when it is valid and has one.
 - `buttermilk fmt <file>` rewrites the file in the canonical layout, printing
   nothing; a file that cannot be read is left as it is, and its error printed.
 
@@ -29,7 +27,6 @@ def cannotRead : IO.Error → String
 
 def usage : String :=
   "usage: buttermilk ast <file>\n       buttermilk check <file>\n       buttermilk ir <file>\n" ++
-    "       buttermilk ts <file>\n" ++
     "       buttermilk fmt <file>"
 
 /-- Read the file, run the command on its text, and print what it says. -/
@@ -70,7 +67,6 @@ def main (args : List String) : IO UInt32 := do
   | ["ast", path] => run astCommand path
   | ["check", path] => run checkCommand path
   | ["ir", path] => run irCommand path
-  | ["ts", path] => run tsCommand path
   | ["fmt", path] => fmt path
   | _ =>
     IO.eprintln usage
