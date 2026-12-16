@@ -8,6 +8,7 @@ It is a tool of its own, written in Java 21 and built with Gradle, in
 
 ```
 buttermilk ir points.bm > points.json
+cd targets/java && ./gradlew installDist && cd -
 targets/java/build/install/buttermilk-java/bin/buttermilk-java points.json > Main.java
 java Main.java
 ```
@@ -58,7 +59,7 @@ sealed interface Shape {
 | -- | -------- |
 | 1  | `int` is Java's `int`, 32 bits, which wraps |
 | 2  | A type with parts is a `record`; a part is read with its accessor, `p.x()` |
-| 3  | A type with choices is a `sealed interface`, with a record for each choice nested in it: `Shape.Circle`, `Shape.Dot`. A choice whose record would take the name of the interface, or of a type its parts use, gets `_` after it: `Shape.Meters_` |
+| 3  | A type with choices is a `sealed interface`, with a record for each choice nested in it: `Shape.Circle`, `Shape.Dot`. A choice whose record would take the name of a type gets `_` after it, `Length.Meters_`: inside the interface, the nested record would hide that type |
 | 4  | Every operation is a method, `plus` or `minus`, on its left type. A defined one names its left parameter from `this`: `final Point p = this;`. A part named `plus` does not clash: its accessor takes no argument |
 | 5  | Everything else is in one class, `Main`. A top-level value is a `static final` field that states its type, in the IR's order. An operation reads one as `Main.one` |
 | 6  | A type made from `int` is a record with one part, `record Meters(int value)`, so a number of that type is `new Meters(3)`. A number of type `int` is bare |
@@ -66,7 +67,7 @@ sealed interface Shape {
 | 8  | Java's `main(String[] args)` runs it and exits with its code: `System.exit(main(new Stdout()).value())`. Java tells the two apart by their parameters |
 | 9  | A value, parameter or part whose name Java takes, or the program does (`console`, `java`, `args`, `toString`, `hashCode`, …), gets `_` after it until it is free: `new_`, `console_`. Buttermilk names have no `_`, so this clashes with nothing |
 | 10 | A parameter named `_` becomes `_left` or `_right`: Java allows no method parameter named `_`. Buttermilk names never start with `_` |
-| 11 | The program writes Java's own types in full, `java.lang.String`, so a Buttermilk type named `String` hides nothing it needs. A type named `Main`, `Console`, `Stdout` or `TestConsole` gets `_` after it: `Main_` |
+| 11 | The program writes Java's own types in full, `java.lang.String`, so a Buttermilk type named `String` hides nothing it needs. A type named `Main`, `Console` or `Stdout` gets `_` after it: `Main_` |
 
 ## Printing
 
@@ -82,9 +83,10 @@ prints each value as the reference does: `3`, `(x = 0, y = 0)`,
 `circle(radius = 5)`, `dot`. It exists only so the check can compare Java with the
 reference; users never use it.
 
-The two modes differ only after one line, `// The console main is given.`: the
-console, and Java's `main`. Test mode adds a `show` method, written from the IR's
-types.
+The two modes differ only after one line, `// The console main is given.`, which
+comes last: the class `Stdout`. Both modes' `Stdout` print to standard output;
+test mode's adds a `show` method, written from the IR's types. Java's `main` stays
+first, in `Main`, so `java Main.java` runs it, and is the same in both.
 
 ## How it is checked
 
