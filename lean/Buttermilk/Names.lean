@@ -15,7 +15,8 @@ applies (`fitErrors`, `nameType`, `choiceOf?` and `stepsErrors` in Check.lean):
 - a value's head, to a parameter of the `op` it is in or a value `main` declared
   before it, or else to a value declared with `let`;
 - a tag with parts, to the choice of the expected type;
-- a part in a value, to the part of that name the value's type declares.
+- a part in a value, to the part of that name the value's type declares;
+- an operation, to the first `op` line that declares it for the expected type.
 
 A declaration refers to itself. A primitive, a built-in type and a service refer
 to the language's own declaration of them, which has no line in the file (line 0).
@@ -72,6 +73,16 @@ def typeUse (file : File) (name : Name) : List Occurrence :=
 def serviceUse (name : Name) : List Occurrence :=
   if name.text == "Console" then [⟨name, some (builtinDecl name.text), ""⟩] else []
 
+/-- The operation as written, as a name: `+` at its place. -/
+def OpSym.name (sym : OpSym) : Name := ⟨sym.op.symbol, sym.position⟩
+
+/-- A use of an operation on a type: the first `op` line that declares it for that
+type (`declares`). -/
+def opUse (file : File) (type : String) (sym : OpSym) : List Occurrence :=
+  match (file.ops.filter (·.type.text == type)).flatMap OpDecl.symbols |>.find? (·.op == sym.op) with
+  | some decl => [⟨sym.name, some decl.name, ""⟩]
+  | none => []
+
 /-- The value or parameter a name is, and its type: the scope first, then the
 file's values (`nameType`). -/
 def valueDecl? (file : File) (scope : Scope) (name : String) : Option (String × Name) :=
@@ -111,8 +122,9 @@ def valueUses (file : File) (scope : Scope) : Value → String → List Occurren
       match valueDecl? file scope head.text with
       | some (type, decl) => ⟨head, some decl, type⟩ :: partUses file type parts
       | none => []
-  | .binary _ left right, expected =>
-    valueUses file scope left expected ++ valueUses file scope right expected
+  | .binary sym left right, expected =>
+    valueUses file scope left expected ++ opUse file expected sym ++
+      valueUses file scope right expected
 
 /-- The names in parts given against the parts declared, matched by name. -/
 def fieldUses (file : File) (scope : Scope) :
@@ -151,7 +163,7 @@ def declNames (file : File) : Decl → List Occurrence
   | .value v =>
     ⟨v.name, some v.name, v.type.text⟩ :: typeUse file v.type ++ valueUses file [] v.value v.type.text
   | .op d =>
-    typeUse file d.type ++ match d.form with
+    typeUse file d.type ++ d.symbols.flatMap (opUse file d.type.text) ++ match d.form with
       | .short _ => []
       | .defined _ left right body =>
         [⟨left, some left, d.type.text⟩, ⟨right, some right, d.type.text⟩] ++

@@ -159,6 +159,18 @@ test("an unknown request is answered with an error", async () => {
   assert.equal(answer.error.code, -32601);
 });
 
+test("an operation goes to its op line, and is not renamed", async () => {
+  const sent = lsp.nextNotification();
+  const ops = { uri: "file:///ops.bm", languageId: "buttermilk", version: 1, text: "type M: int\nop M: +, -\nlet a: M = 1 + 2" };
+  lsp.notify("textDocument/didOpen", { textDocument: ops });
+  await sent;
+  const position = { textDocument: { uri: ops.uri }, position: { line: 2, character: 13 } };
+  const definition = await lsp.request("textDocument/definition", position);
+  assert.deepEqual(where(definition.result.range), [1, 6, 7]);
+  const rename = await lsp.request("textDocument/rename", { ...position, newName: "x" });
+  assert.equal(rename.result, null);
+});
+
 test("a saved file's name is checked too (N1), and an unsaved document's is not", async () => {
   const named = lsp.nextNotification();
   lsp.notify("textDocument/didOpen", {

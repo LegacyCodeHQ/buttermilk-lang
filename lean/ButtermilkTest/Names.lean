@@ -49,6 +49,14 @@ def ops := "type M: int\ntype P: (x: M)\nop P: + (p, q) = (x = p.x + q.x)"
 #guard related ops 3 25 == [(2, 10), (3, 19), (3, 25), (3, 31)]
 #guard related ops 3 4 == [(2, 6), (3, 4)]
 
+-- An operation: the first `op` line that declares it for the type, from any use.
+def opsUsed := "type M: int\nop M: +, -\nlet a: M = 1 + 2 - 3 + 4"
+#guard related opsUsed 3 14 == [(2, 7), (3, 14), (3, 22)]
+#guard related opsUsed 2 10 == [(2, 10), (3, 18)]
+-- `p.x + q.x` is an `M`, and no `op` line declares `+` for `M`.
+#guard related ops 3 27 == []
+#guard related ops 3 7 == [(3, 7)]
+
 -- A parameter hides a value with its name.
 def hidden := "type M: int\nlet p: M = 1\nop M: + (p, q) = p"
 #guard related hidden 3 18 == [(3, 10), (3, 18)]

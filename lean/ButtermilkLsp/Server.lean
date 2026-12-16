@@ -236,7 +236,10 @@ def answer (docs : Documents) (method : String) (params : Json) : IO Json := do
     return Json.arr (names.map location).toArray
   | "textDocument/rename" =>
     let newName := (params.getObjValAs? String "newName").toOption.getD ""
-    let names := if (declarationAt? text line character).isSome then related text line character else []
+    let renamable := match declarationAt? text line character with
+      | some decl => !(["+", "-"].contains decl.text)
+      | none => false
+    let names := if renamable then related text line character else []
     let edits := names.map fun n =>
       Json.mkObj [("range", nameRange text n), ("newText", toJson newName)]
     return if edits.isEmpty then Json.null
