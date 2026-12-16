@@ -79,6 +79,10 @@ export default defineConfig({
         ],
       },
       {
+        text: "Targets",
+        items: [page("TypeScript", "/targets/typescript")],
+      },
+      {
         text: "Primitives",
         items: [
           page("Unsigned integers", "/primitives/unsigned-integers"),
