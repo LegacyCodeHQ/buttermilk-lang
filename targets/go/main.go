@@ -145,8 +145,9 @@ type writer struct {
 	types map[string]typeDecl
 }
 
-// choiceStruct is the struct for a choice: `ShapeCircle`.
-func choiceStruct(typ, tag string) string { return typ + exported(tag) }
+// choiceStruct is the struct for a choice: `Shape_Circle`. A Buttermilk type name
+// has no `_`, so it never clashes with a declared type.
+func choiceStruct(typ, tag string) string { return typ + "_" + exported(tag) }
 
 func (w writer) fields(typ string, fs []field) string {
 	parts := make([]string, len(fs))

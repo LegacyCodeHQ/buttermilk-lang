@@ -86,10 +86,19 @@ func TestPartsChoicesAndADefinedOperation(t *testing.T) {
 	contains(t, src,
 		"type Point struct {\n\tX Meters\n\tY Meters\n}",
 		"type Shape interface{ isShape() }",
-		"type ShapeCircle struct{ Radius Meters }",
-		"func (ShapeDot) isShape()",
+		"type Shape_Circle struct{ Radius Meters }",
+		"func (Shape_Dot) isShape()",
 		"func (p Point) Plus(_ Point) Point {\n\treturn Point{X: p.X, Y: 0}\n}",
-		"var s Shape = ShapeDot{}")
+		"var s Shape = Shape_Dot{}")
+}
+
+func TestAChoiceStructNeverClashesWithAType(t *testing.T) {
+	src := generate(t, program(func(p *Program) {
+		p.Types = append(p.Types,
+			typeDecl{Name: "Shape", Choices: []choice{{Tag: "circle", Parts: []partType{}}, {Tag: "dot", Parts: []partType{}}}},
+			typeDecl{Name: "ShapeCircle", Stored: ptr("int")})
+	}), false)
+	contains(t, src, "type Shape_Circle struct{}", "type ShapeCircle int32")
 }
 
 func TestAReservedNameGetsUnderscore(t *testing.T) {
