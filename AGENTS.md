@@ -12,6 +12,16 @@ own library; add Mathlib only when a construct needs it.
 Write each claim in plain words first. Tests complement proofs; never describe
 something tested as proved.
 
+## Tooling that follows the language
+
+The tree-sitter grammar (`tree-sitter-buttermilk/`) and the editors follow Lean,
+and may lag it: a change to the language does not wait for them. `make check`
+reports drift between the grammar and the Lean reader without failing; read it
+after changing the reader, and close a gap with `make tree-sitter-strict`, which
+fails until the grammar has caught up. An example (`.bm` file or `bm` notebook
+block) must still be read by `buttermilk ast`; mark syntax Lean does not read yet
+`bm unread`.
+
 ## Commits
 
 Use Conventional Commits: `type(scope): description`, or `type: description` when no

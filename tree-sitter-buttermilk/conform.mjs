@@ -15,7 +15,7 @@
 // CONFORM_SEED and CONFORM_COUNT change which generated texts are tried.
 
 import { execFile } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -312,27 +312,47 @@ try {
   const read = lean.filter(Boolean).length;
   const summary = `${texts.length} texts (${read} read, ${written.length} from the repository, seed ${seed})`;
 
-  if (inventory.length === 0 && differ.length === 0) {
+  // The report, as lines, so it can be printed and, in CI, written to the run's
+  // summary.
+  const report = [];
+  if (inventory.length > 0) {
+    report.push("inventory:");
+    for (const line of inventory) report.push(`  ${line}`);
+  }
+  for (const [leanReadsIt, heading] of [
+    [true, "buttermilk ast reads, tree-sitter does not"],
+    [false, "tree-sitter reads, buttermilk ast does not"],
+  ]) {
+    const these = differ.filter((d) => d.lean === leanReadsIt);
+    if (these.length === 0) continue;
+    report.push(`${heading}: ${these.length} texts`);
+    for (const d of these.filter((d) => d.source)) report.push(`  ${d.source}`);
+    for (const d of these.filter((d) => !d.source).slice(0, 5)) report.push(`  ${JSON.stringify(d.text)}`);
+  }
+
+  if (report.length === 0) {
     console.log(`tree-sitter and buttermilk ast agree on ${summary}`);
   } else {
     const say = strict ? console.error : console.log;
     say(`drift between the tree-sitter grammar and buttermilk ast, over ${summary}:`);
-    if (inventory.length > 0) {
-      say("  inventory:");
-      for (const line of inventory) say(`    ${line}`);
-    }
-    for (const [leanReadsIt, heading] of [
-      [true, "buttermilk ast reads, tree-sitter does not"],
-      [false, "tree-sitter reads, buttermilk ast does not"],
-    ]) {
-      const these = differ.filter((d) => d.lean === leanReadsIt);
-      if (these.length === 0) continue;
-      say(`  ${heading}: ${these.length} texts`);
-      for (const d of these.filter((d) => d.source)) say(`    ${d.source}`);
-      for (const d of these.filter((d) => !d.source).slice(0, 5)) say(`    ${JSON.stringify(d.text)}`);
-    }
+    for (const line of report) say(`  ${line}`);
     say(strict ? "Close the gaps above." : "Drift is reported, not an error; `make tree-sitter-strict` fails on it.");
     if (strict) process.exitCode = 1;
+  }
+
+  // In GitHub Actions: the report on the run's summary page, and drift as a
+  // warning on the run, so it is seen without reading the log.
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const heading = report.length === 0 ? "agrees with" : "has drifted from";
+    appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      `## The tree-sitter grammar ${heading} the Lean reader\n\n${summary}\n\n` +
+        (report.length === 0 ? "" : `\`\`\`\n${report.join("\n")}\n\`\`\`\n\nRun \`make tree-sitter-strict\` to close the gaps.\n`),
+    );
+  }
+  if (process.env.GITHUB_ACTIONS && report.length > 0) {
+    const gaps = inventory.length > 0 ? inventory.join("; ") : `${differ.length} texts read differently`;
+    console.log(`::warning title=Grammar drift::The tree-sitter grammar has drifted from the Lean reader: ${gaps}`);
   }
   if (notButtermilk.length > 0) process.exitCode = 1;
 } finally {
