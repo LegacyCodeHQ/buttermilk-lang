@@ -77,8 +77,10 @@ def steps :=
 #guard related steps 5 3 == [(3, 29), (5, 3)]
 #guard related steps 3 29 == [(3, 29), (5, 3)]
 
--- Nothing for a service's operation, a number, or a name nothing declares.
-#guard related steps 5 11 == []
+-- A service's operation: every call to it.
+#guard related steps 5 11 == [(5, 11)]
+
+-- Nothing for a number, or a name nothing declares.
 #guard related steps 6 10 == []
 #guard related "type M: int\nlet a: M = zz" 2 12 == []
 

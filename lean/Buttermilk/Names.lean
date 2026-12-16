@@ -20,8 +20,9 @@ applies (`fitErrors`, `nameType`, `choiceOf?` and `stepsErrors` in Check.lean):
 
 A declaration refers to itself. A primitive, a built-in type and a service refer
 to the language's own declaration of them, which has no line in the file (line 0).
-A number refers to nothing, but is listed with its type; a service's operation and
-a name the checker does not resolve are not listed.
+A service's operation refers to the language's declaration of it too. A number
+refers to nothing, but is listed with its type; a name the checker does not
+resolve is not listed.
 
 Each listed name carries the type of the value it is, when it is one: the type
 the checker gives it, or for a number the type expected where it is written.
@@ -57,6 +58,8 @@ def builtinDescription? (text : String) : Option String :=
     some "`ExitCode`: built in, stored as `int`, what `main` returns"
   else if text == "Console" then
     some "`Console`: a built-in service; `Console.print` writes a value"
+  else if text == "Console.print" then
+    some "`Console.print(value)`: writes a value of any type on its own line, as Buttermilk writes values; returns `Unit`"
   else none
 
 /-- A use of a type: the first one the file declares with its name, or a built-in
@@ -72,6 +75,12 @@ def typeUse (file : File) (name : Name) : List Occurrence :=
 /-- A use of a service, `Console`. -/
 def serviceUse (name : Name) : List Occurrence :=
   if name.text == "Console" then [⟨name, some (builtinDecl name.text), ""⟩] else []
+
+/-- A use of a service's operation, `print` in `Console.print`. -/
+def operationUse (service operation : Name) : List Occurrence :=
+  if service.text == "Console" && operation.text == "print" then
+    [⟨operation, some (builtinDecl "Console.print"), ""⟩]
+  else []
 
 /-- The operation as written, as a name: `+` at its place. -/
 def OpSym.name (sym : OpSym) : Name := ⟨sym.op.symbol, sym.position⟩
@@ -149,8 +158,8 @@ def stepNames (file : File) (returnValue : Value) : Scope → List Step → List
   | scope, .bind name type value :: steps =>
     ⟨name, some name, type.text⟩ :: typeUse file type ++ valueUses file scope value type.text ++
       stepNames file returnValue ((name.text, type.text, name) :: scope) steps
-  | scope, .call service _ argument :: steps =>
-    serviceUse service ++ valueUses file scope argument "" ++ stepNames file returnValue scope steps
+  | scope, .call service operation argument :: steps =>
+    serviceUse service ++ operationUse service operation ++ valueUses file scope argument "" ++ stepNames file returnValue scope steps
 
 /-- The names in one declaration. -/
 def declNames (file : File) : Decl → List Occurrence

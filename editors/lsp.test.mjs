@@ -133,6 +133,11 @@ test("hover says what a built-in is", async () => {
   assert.match(result.contents.value, /^`ExitCode`: built in/);
 });
 
+test("hover says what a service's operation does", async () => {
+  const { result } = await lsp.request("textDocument/hover", at(5, 11));
+  assert.match(result.contents.value, /^`Console.print\(value\)`: writes a value/);
+});
+
 test("a built-in highlights its uses, but has no line to go to and is not renamed", async () => {
   const highlight = await lsp.request("textDocument/documentHighlight", at(5, 3));
   assert.deepEqual(highlight.result.map((h) => where(h.range)), [[4, 28, 35], [5, 2, 9]]);
