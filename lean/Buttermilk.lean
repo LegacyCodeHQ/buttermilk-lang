@@ -6,6 +6,7 @@ import Buttermilk.Error
 import Buttermilk.Valid
 import Buttermilk.Check
 import Buttermilk.Eval
+import Buttermilk.IR
 
 /-!
 # Buttermilk

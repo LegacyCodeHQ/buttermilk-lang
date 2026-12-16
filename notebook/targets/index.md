@@ -1,6 +1,6 @@
 # Targets
 
-**Status:** Proposed
+**Status:** Decided
 
 Buttermilk runs by becoming another language. The language's own toolchain ends
 at a checked intermediate representation, the IR; each target is a separate tool
@@ -24,8 +24,8 @@ that turns the IR into its language.
 
 - **Targets of different paradigms:** TypeScript, Go and Kotlin or Java, then Rust.
   If the model comes out idiomatic in each, it holds.
-- **Order:** design the IR; move TypeScript onto it with the same output; then add
-  Go.
+- **Order:** design the IR ([The IR](./ir)); move TypeScript onto it with the same
+  output; then add Go.
 
 The architecture, current and desired, is drawn in Strata (project Buttermilk,
 group Transpiler toolchain).

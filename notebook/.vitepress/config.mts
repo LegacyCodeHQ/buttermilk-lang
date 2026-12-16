@@ -90,7 +90,7 @@ export default defineConfig({
       },
       {
         text: "Targets",
-        items: [page("Overview", "/targets/"), page("TypeScript", "/targets/typescript")],
+        items: [page("Overview", "/targets/"), page("IR", "/targets/ir"), page("TypeScript", "/targets/typescript")],
       },
       {
         text: "Primitives",

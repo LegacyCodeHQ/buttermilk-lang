@@ -1,0 +1,679 @@
+import Buttermilk.Eval
+
+/-!
+# The intermediate representation
+
+What the language hands to its targets (notebook: targets/ir): a checked file with
+everything explicit. Every value carries its type; every name says what it refers
+to; every `+` says whose operation it is and whether it is the primitive's own;
+top-level values come in dependency order; `main`'s services are declared with
+their operations. The IR keeps Buttermilk's names, and each target renames what
+clashes in its own language.
+
+`lower` turns a valid file into its IR, `RunsIR` says what running the IR's `main`
+does, and `lower_preserves` proves that the two runs agree.
+-/
+
+namespace Buttermilk.IR
+
+open Buttermilk
+
+-- #region ir
+/-- Where a declaration or step starts in the `.bm` file. -/
+structure At where
+  line : Nat
+  column : Nat
+  deriving DecidableEq, Repr
+
+/-- What a name refers to. -/
+inductive RefKind where
+  /-- A top-level value. -/
+  | value
+  /-- A value `main` declares. -/
+  | local
+  /-- A parameter of a defined operation. -/
+  | param
+  deriving DecidableEq, Repr
+
+/-- Whose operation a `+` or `-` is. -/
+inductive OpKind where
+  /-- The primitive's own, from the short form. -/
+  | primitive
+  /-- The type's defined operation. -/
+  | defined
+  deriving DecidableEq, Repr
+
+/-- A value, with everything explicit. Each carries its type. -/
+inductive Expr where
+  /-- A number of this type. -/
+  | number (n : Nat) (type : String)
+  /-- Named parts of a type with parts. -/
+  | parts (type : String) (fields : List (String × Expr))
+  /-- A tag of a type with choices, and its parts. -/
+  | tag (type : String) (tag : String) (fields : List (String × Expr))
+  /-- A name, and what it refers to. -/
+  | ref (kind : RefKind) (name : String) (type : String)
+  /-- A part of a value. -/
+  | part (base : Expr) (name : String) (type : String)
+  /-- An operation of a type: `left + right`. -/
+  | call (type : String) (op : Op) (kind : OpKind) (left right : Expr)
+  deriving Repr
+
+/-- What a type is stored as. -/
+inductive TypeBody where
+  | stored (primitive : String)
+  | parts (parts : List (String × String))
+  | choices (choices : List (String × List (String × String)))
+  deriving Repr
+
+/-- A type declaration. -/
+structure TypeDecl where
+  name : String
+  at_ : At
+  body : TypeBody
+  deriving Repr
+
+/-- What an operation does: the primitive's own, or a result from two parameters. -/
+inductive OpBody where
+  | primitive
+  | defined (left right : String) (body : Expr)
+  deriving Repr
+
+/-- An operation a type declares. -/
+structure OpDecl where
+  type : String
+  op : Op
+  at_ : At
+  body : OpBody
+  deriving Repr
+
+/-- A top-level value. -/
+structure ValueDecl where
+  name : String
+  type : String
+  at_ : At
+  value : Expr
+  deriving Repr
+
+/-- An operation a service offers. -/
+structure ServiceOp where
+  name : String
+  takes : String
+  returns : String
+  deriving Repr
+
+/-- A service, with its operations. -/
+structure Service where
+  name : String
+  builtin : Bool
+  operations : List ServiceOp
+  deriving Repr
+
+/-- One of `main`'s steps. -/
+inductive Step where
+  /-- A value of `main`'s own. -/
+  | bind (name : String) (type : String) (at_ : At) (value : Expr)
+  /-- A call to a service's operation. -/
+  | call (service : String) (operation : String) (at_ : At) (argument : Expr)
+  deriving Repr
+
+/-- `main`. -/
+structure Main where
+  at_ : At
+  needs : List String
+  steps : List Step
+  exitCode : Nat
+  deriving Repr
+
+/-- A program, as the IR gives it. -/
+structure Program where
+  version : String := "-50"
+  types : List TypeDecl
+  operations : List OpDecl
+  services : List Service
+  values : List ValueDecl
+  main : Option Main
+  deriving Repr
+-- #endregion ir
+
+-- #region lower
+/-- Where a name starts. -/
+def atOf (p : Position) : At := ⟨p.line, p.column⟩
+
+/-- The services built into the language. -/
+def builtinServices : List Service :=
+  [{ name := "Console", builtin := true,
+     operations := [{ name := "print", takes := "any", returns := "Unit" }] }]
+
+/-- A name followed through parts, from a base value of a type. -/
+def lowerParts (file : File) : Expr → String → List Name → Expr
+  | e, _, [] => e
+  | e, type, part :: parts =>
+    let partType := ((followParts file type [part]).getD "")
+    lowerParts file (.part e part.text partType) partType parts
+
+/-- Whether a type is stored as a primitive. -/
+def isStored (file : File) (type : String) : Bool :=
+  match file.typeNamed? type with
+  | some { body := .stored _, .. } => true
+  | _ => false
+
+/-- A name in scope, a local or parameter, or else a top-level value, then its
+parts. -/
+def lowerName (file : File) (kind : RefKind) (names : List (String × String)) (head : Name)
+    (parts : List Name) : Expr :=
+  match names.lookup head.text with
+  | some type => lowerParts file (.ref kind head.text type) type parts
+  | none =>
+    let type := ((file.values.find? (·.name.text == head.text)).map (·.type.text)).getD ""
+    lowerParts file (.ref .value head.text type) type parts
+
+mutual
+/-- A value written where a `type` is expected, with `names` the locals or parameters
+in scope, which are of this `kind`. -/
+def lowerValue (file : File) (kind : RefKind) (names : List (String × String)) :
+    Value → String → Expr
+  | .number text _, type => .number text.toNat! type
+  | .parts fields _, type => .parts type (lowerFields file kind names fields (file.partTypes type))
+  | .tag tg fields, type =>
+    .tag type tg.text (lowerFields file kind names fields (file.choicePartTypes type tg.text))
+  | .path head parts, type =>
+    if parts.isEmpty && (choiceOf? file type head.text).isSome then .tag type head.text []
+    else lowerName file kind names head parts
+  | .binary sym left right, type =>
+    .call type sym.op (if isStored file type then .primitive else .defined)
+      (lowerValue file kind names left type) (lowerValue file kind names right type)
+
+/-- Given parts, each at the type of the part in its place. -/
+def lowerFields (file : File) (kind : RefKind) (names : List (String × String)) :
+    List (Name × Value) → List String → List (String × Expr)
+  | [], _ => []
+  | (name, value) :: fields, type :: types =>
+    (name.text, lowerValue file kind names value type) :: lowerFields file kind names fields types
+  | (name, value) :: fields, [] =>
+    (name.text, lowerValue file kind names value "") :: lowerFields file kind names fields []
+end
+
+/-- Visit a node after everything it depends on, adding each node once. `fuel`
+bounds how deep the visits go; a valid file has no loop to go round. -/
+def visit (file : File) : Nat → List Node → Node → List Node
+  | 0, done, _ => done
+  | fuel + 1, done, n =>
+    if done.contains n then done
+    else
+      let done := (n.deps file).foldl (visit file fuel) done
+      if done.contains n then done else done ++ [n]
+
+/-- The names of the file's values in an order where each follows what it uses,
+directly or through an operation; then any not reached that way. -/
+def valueNames (file : File) : List String :=
+  let visited := (file.values.foldl
+    (fun done v => visit file (file.nodes.length + 1) done (.value v.name.text)) []).filterMap
+    fun | .value name => some name | .op .. => none
+  visited ++ (file.values.map (·.name.text)).filter (!visited.contains ·)
+
+/-- The file's values in dependency order. -/
+def valueOrder (file : File) : List Buttermilk.ValueDecl :=
+  (valueNames file).filterMap fun n => file.values.find? (·.name.text == n)
+
+/-- A top-level value in the IR. -/
+def lowerValueDecl (file : File) (v : Buttermilk.ValueDecl) : ValueDecl :=
+  { name := v.name.text, type := v.type.text, at_ := atOf v.name.position,
+    value := lowerValue file .local [] v.value v.type.text }
+
+/-- A type in the IR. -/
+def lowerType (t : Buttermilk.TypeDecl) : TypeDecl :=
+  let parts := fun (ps : List PartDecl) => ps.map fun p => (p.name.text, p.type.text)
+  { name := t.name.text, at_ := atOf t.name.position,
+    body := match t.body with
+      | .stored r => .stored r.text
+      | .parts ps => .parts (parts ps)
+      | .choices cs => .choices (cs.map fun c => (c.tag.text, parts c.parts)) }
+
+/-- An `op` line's operations in the IR. -/
+def lowerOp (file : File) (d : Buttermilk.OpDecl) : List OpDecl :=
+  let type := d.type.text
+  match d.form with
+  | .short ops => ops.map fun o => { type, op := o.op, at_ := atOf o.position, body := .primitive }
+  | .defined o left right body =>
+    [{ type, op := o.op, at_ := atOf o.position,
+       body := .defined left.text right.text
+         (lowerValue file .param [(left.text, type), (right.text, type)] body type) }]
+
+/-- What `Console.print` is given: a name in scope, or a part of one. -/
+def lowerPrint (file : File) (names : List (String × String)) : Value → Expr
+  | .path head parts => lowerName file .local names head parts
+  | _ => .number 0 ""
+
+/-- `main`'s steps, with `names` its values so far. -/
+def lowerSteps (file : File) : List (String × String) → List Buttermilk.Step → List Step
+  | _, [] => []
+  | names, .bind name type value :: steps =>
+    .bind name.text type.text (atOf name.position) (lowerValue file .local names value type.text) ::
+      lowerSteps file ((name.text, type.text) :: names) steps
+  | names, .call service operation argument :: steps =>
+    .call service.text operation.text (atOf service.position) (lowerPrint file names argument) ::
+      lowerSteps file names steps
+
+/-- `main` in the IR. -/
+def lowerMain (file : File) (m : MainDecl) : Main :=
+  { at_ := atOf m.name.position, needs := m.needs.map (·.text),
+    steps := lowerSteps file [] m.steps,
+    exitCode := match m.returnValue with | .number text _ => text.toNat! | _ => 0 }
+
+/-- A valid file's IR. -/
+def lower (file : File) : Program :=
+  let main := file.mains.head?.map (lowerMain file)
+  { types := file.types.map lowerType,
+    operations := file.ops.flatMap (lowerOp file),
+    services := builtinServices.filter fun s =>
+      (main.map fun m => m.needs.contains s.name).getD false,
+    values := (valueOrder file).map (lowerValueDecl file),
+    main }
+-- #endregion lower
+
+-- #region runs-ir
+/-- A type's defined operation in the IR: its parameters and result. -/
+def Program.definedOp? (p : Program) (type : String) (op : Op) : Option (String × String × Expr) :=
+  p.operations.findSome? fun d =>
+    if d.type == type && d.op == op then
+      match d.body with
+      | .defined left right body => some (left, right, body)
+      | .primitive => none
+    else none
+
+mutual
+/-- `EvalIR p env e r`: in the program `p`, with the locals or parameters in `env`,
+the IR value `e` is `r`. -/
+inductive EvalIR (p : Program) : List (String × Result) → Expr → Result → Prop where
+  | number {env : List (String × Result)} {n : Nat} {type : String} :
+      EvalIR p env (.number n type) (.number n)
+  | parts {env : List (String × Result)} {type : String} {fields : List (String × Expr)}
+      {results : List (String × Result)} :
+      EvalFieldsIR p env fields results → EvalIR p env (.parts type fields) (.parts results)
+  | tag {env : List (String × Result)} {type tag : String} {fields : List (String × Expr)}
+      {results : List (String × Result)} :
+      EvalFieldsIR p env fields results → EvalIR p env (.tag type tag fields) (.tag tag results)
+  | scoped {env : List (String × Result)} {kind : RefKind} {name type : String} {r : Result} :
+      kind ≠ .value → env.lookup name = some r → EvalIR p env (.ref kind name type) r
+  | value {env : List (String × Result)} {name type : String} {v : ValueDecl} {r : Result} :
+      p.values.find? (·.name == name) = some v → EvalIR p [] v.value r →
+      EvalIR p env (.ref .value name type) r
+  | part {env : List (String × Result)} {base : Expr} {name type : String}
+      {fields : List (String × Result)} {r : Result} :
+      EvalIR p env base (.parts fields) → fields.lookup name = some r →
+      EvalIR p env (.part base name type) r
+  | primitive {env : List (String × Result)} {type : String} {op : Op} {left right : Expr}
+      {a b : Int} :
+      EvalIR p env left (.number a) → EvalIR p env right (.number b) →
+      EvalIR p env (.call type op .primitive left right)
+        (.number (match op with | .plus => a + b | .minus => a - b))
+  | defined {env : List (String × Result)} {type : String} {op : Op} {left right : Expr}
+      {l r : String} {body : Expr} {a b result : Result} :
+      p.definedOp? type op = some (l, r, body) →
+      EvalIR p env left a → EvalIR p env right b → EvalIR p [(l, a), (r, b)] body result →
+      EvalIR p env (.call type op .defined left right) result
+
+/-- IR parts, each evaluated. -/
+inductive EvalFieldsIR (p : Program) : List (String × Result) → List (String × Expr) →
+    List (String × Result) → Prop where
+  | nil {env : List (String × Result)} : EvalFieldsIR p env [] []
+  | cons {env : List (String × Result)} {name : String} {e : Expr} {fields : List (String × Expr)}
+      {r : Result} {results : List (String × Result)} :
+      EvalIR p env e r → EvalFieldsIR p env fields results →
+      EvalFieldsIR p env ((name, e) :: fields) ((name, r) :: results)
+end
+
+/-- Running IR steps, with `main`'s values so far in `env`, prints `lines`. -/
+inductive RunsStepsIR (p : Program) : List (String × Result) → List Step → List Result → Prop where
+  | nil {env : List (String × Result)} : RunsStepsIR p env [] []
+  | bind {env : List (String × Result)} {name type : String} {at_ : At} {value : Expr}
+      {steps : List Step} {r : Result} {lines : List Result} :
+      EvalIR p env value r → RunsStepsIR p ((name, r) :: env) steps lines →
+      RunsStepsIR p env (.bind name type at_ value :: steps) lines
+  | call {env : List (String × Result)} {service operation : String} {at_ : At} {argument : Expr}
+      {steps : List Step} {r : Result} {lines : List Result} :
+      EvalIR p env argument r → RunsStepsIR p env steps lines →
+      RunsStepsIR p env (.call service operation at_ argument :: steps) (r :: lines)
+
+/-- Running the program's `main` prints `lines` and exits with `code`. -/
+def RunsIR (p : Program) (lines : List Result) (code : Nat) : Prop :=
+  ∃ m, p.main = some m ∧ RunsStepsIR p [] m.steps lines ∧ code = m.exitCode
+-- #endregion runs-ir
+
+-- #region lower-proof
+/-- In a list whose keys are all different, one key means one element. -/
+theorem inj_of_nodup_map {α β : Type} {f : α → β} :
+    ∀ {l : List α}, (l.map f).Nodup → ∀ {a b : α}, a ∈ l → b ∈ l → f a = f b → a = b
+  | [], _, _, _, ha, _, _ => by cases ha
+  | x :: xs, hnd, a, b, ha, hb, hab => by
+    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hnd
+    rcases List.mem_cons.mp ha with rfl | ha' <;> rcases List.mem_cons.mp hb with rfl | hb'
+    · rfl
+    · exact absurd hab.symm (hnd.1 b hb')
+    · exact absurd hab (hnd.1 a ha')
+    · exact inj_of_nodup_map hnd.2 ha' hb' hab
+
+/-- Two lists with the same members, the second with no two of the same key, find
+the same element by key. -/
+theorem find?_eq_of_same_members {α : Type} (key : α → String) (A B : List α) (k : String)
+    (hab : ∀ x ∈ A, x ∈ B) (hba : ∀ x ∈ B, x ∈ A) (hnd : (B.map key).Nodup) :
+    A.find? (key · == k) = B.find? (key · == k) := by
+  cases hb : B.find? (key · == k) with
+  | none =>
+    rw [List.find?_eq_none] at hb ⊢
+    intro x hx
+    exact hb x (hab x hx)
+  | some b =>
+    have hbk : key b = k := by simpa using List.find?_some hb
+    have hbA := hba b (List.mem_of_find?_eq_some hb)
+    cases ha : A.find? (key · == k) with
+    | none =>
+      have := List.find?_eq_none.mp ha b hbA
+      simp [hbk] at this
+    | some a =>
+      have hak : key a = k := by simpa using List.find?_some ha
+      have haB := hab a (List.mem_of_find?_eq_some ha)
+      have := inj_of_nodup_map hnd haB (List.mem_of_find?_eq_some hb) (hak.trans hbk.symm)
+      rw [this]
+
+/-- The values in dependency order are the file's values. -/
+theorem mem_valueOrder (file : File) (v : Buttermilk.ValueDecl) :
+    v ∈ valueOrder file → v ∈ file.values := by
+  intro h
+  simp only [valueOrder, List.mem_filterMap] at h
+  obtain ⟨_, _, hf⟩ := h
+  exact List.mem_of_find?_eq_some hf
+
+/-- Every value of a file whose values have different names is in dependency order. -/
+theorem valueOrder_complete (file : File) (hnd : (file.values.map (·.name.text)).Nodup)
+    (v : Buttermilk.ValueDecl) (hv : v ∈ file.values) : v ∈ valueOrder file := by
+  simp only [valueOrder, List.mem_filterMap]
+  refine ⟨v.name.text, ?_, ?_⟩
+  · simp only [valueNames, List.mem_append, List.mem_filter]
+    by_cases h : (List.filterMap (fun | Node.value name => some name | Node.op .. => none)
+        (file.values.foldl (fun done v => visit file (file.nodes.length + 1) done (.value v.name.text))
+          [])).contains v.name.text = true
+    · exact Or.inl (List.contains_iff_mem.mp h)
+    · exact Or.inr ⟨List.mem_map.mpr ⟨v, hv, rfl⟩, by simpa using h⟩
+  · cases hf : file.values.find? (·.name.text == v.name.text) with
+    | none => have := List.find?_eq_none.mp hf v hv; simp at this
+    | some w =>
+      have hw := List.mem_of_find?_eq_some hf
+      have hk : w.name.text = v.name.text := by simpa using List.find?_some hf
+      rw [inj_of_nodup_map hnd hw hv hk]
+
+/-- The IR finds a top-level value by name as the file does. -/
+theorem lower_values_find (file : File) (hnd : (file.values.map (·.name.text)).Nodup) (n : String) :
+    (lower file).values.find? (·.name == n) =
+      (file.values.find? (·.name.text == n)).map (lowerValueDecl file) := by
+  simp only [lower, List.find?_map]
+  have : ((fun v : ValueDecl => v.name == n) ∘ lowerValueDecl file) =
+      (fun v : Buttermilk.ValueDecl => v.name.text == n) := by
+    funext v; simp [lowerValueDecl]
+  rw [this, find?_eq_of_same_members (·.name.text) _ _ n (mem_valueOrder file)
+    (valueOrder_complete file hnd) hnd]
+
+/-- The IR finds a type's defined operation as the file does. -/
+theorem lower_definedOp (file : File) (type : String) (op : Op) :
+    (lower file).definedOp? type op = (file.definedOp? type op).map fun x =>
+      (x.1.text, x.2.1.text, lowerValue file .param [(x.1.text, type), (x.2.1.text, type)] x.2.2 type) := by
+  simp only [Program.definedOp?, lower, File.definedOp?]
+  induction file.ops with
+  | nil => simp
+  | cons d ds ih =>
+    simp only [List.flatMap_cons, List.findSome?_append, List.findSome?_cons]
+    rw [ih]
+    cases hf : d.form with
+    | short ops =>
+      have : (lowerOp file d).findSome? (fun d =>
+          if (d.type == type && d.op == op) = true then
+            match d.body with
+            | .defined left right body => some (left, right, body)
+            | .primitive => none
+          else none) = none := by
+        simp only [lowerOp, hf, List.findSome?_eq_none_iff, List.mem_map]
+        rintro _ ⟨o, _, rfl⟩
+        split <;> rfl
+      rw [this]; simp
+    | defined o l r body =>
+      simp only [lowerOp, hf, List.findSome?_cons, List.findSome?_nil]
+      by_cases hc : (d.type.text == type && o.op == op) = true
+      · simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        simp [hc.1, hc.2]
+      · simp only [Bool.and_eq_true, beq_iff_eq, not_and] at hc
+        by_cases ht : d.type.text = type
+        · have := hc ht; simp [ht, this]
+        · simp [ht]
+
+
+/-- In a valid file, a type with a defined operation is not stored as a primitive. -/
+theorem definedOp_not_stored (file : File) (hv : Valid file) (type : String) (op : Op)
+    (x : Name × Name × Value) (h : file.definedOp? type op = some x) : isStored file type = false := by
+  obtain ⟨d, hdm, hfd⟩ := List.exists_of_findSome?_eq_some h
+  split at hfd
+  · rename_i o _ _ _ hform
+    split at hfd
+    · rename_i hc
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      obtain ⟨t, ht, hff, _⟩ := hv.2.2.2.2.2.1 d hdm
+      rw [hc.1] at ht
+      rw [hform] at hff
+      unfold isStored
+      rw [ht]
+      obtain ⟨tn, body⟩ := t
+      cases body with
+      | stored _ => cases hff
+      | parts _ => rfl
+      | choices _ => rfl
+    · cases hfd
+  · cases hfd
+
+/-- Names in scope while lowering are those with results while running. -/
+def ScopeOK (names : List (String × String)) (env : List (String × Result)) : Prop :=
+  ∀ n, (names.lookup n).isSome = (env.lookup n).isSome
+
+/-- Following parts in the IR gives what following them in a result gives. -/
+theorem lowerParts_eval (file : File) (p : Program) (env : List (String × Result)) :
+    ∀ (parts : List Name) (e : Expr) (type : String) (r0 r : Result),
+    EvalIR p env e r0 → r0.project parts = some r → EvalIR p env (lowerParts file e type parts) r
+  | [], _, _, r0, r, he, hp => by
+    simp only [Result.project, Option.some.injEq] at hp; subst hp; exact he
+  | part :: parts, e, type, r0, r, he, hp => by
+    cases r0 with
+    | parts fields =>
+      simp only [Result.project] at hp
+      split at hp
+      · rename_i f hf
+        exact lowerParts_eval file p env parts _ _ f r (.part he hf) hp
+      · cases hp
+    | number => simp [Result.project] at hp
+    | tag => simp [Result.project] at hp
+
+mutual
+/-- Lowering keeps what a value is. -/
+theorem evaluates_lower (file : File) (hv : Valid file) :
+    ∀ {env : List (String × Result)} {v : Value} {type : String} {r : Result},
+    Evaluates file env v type r → ∀ (kind : RefKind) (names : List (String × String)),
+    kind ≠ .value → ScopeOK names env → EvalIR (lower file) env (lowerValue file kind names v type) r
+  | _, _, _, _, .number, kind, names, _, _ => by simp only [lowerValue]; exact .number
+  | _, _, _, _, .parts hf, kind, names, hk, hs => by
+    simp only [lowerValue]; exact .parts (evaluatesFields_lower file hv hf kind names hk hs)
+  | _, _, _, _, .tag hf, kind, names, hk, hs => by
+    simp only [lowerValue]; exact .tag (evaluatesFields_lower file hv hf kind names hk hs)
+  | _, _, _, _, .tagAlone hc, kind, names, _, _ => by
+    simp only [lowerValue, List.isEmpty_nil, hc, Option.isSome_some, Bool.and_self, ↓reduceIte]
+    exact .tag .nil
+  | env, .path head parts, type, r, .param hcond hl hp, kind, names, hk, hs => by
+    have hnot : (parts.isEmpty && (choiceOf? file type head.text).isSome) = false := by
+      cases parts with
+      | nil => simp [hcond rfl]
+      | cons _ _ => simp
+    simp only [lowerValue, hnot, Bool.false_eq_true, ↓reduceIte, lowerName]
+    have hsome := hs head.text
+    rw [hl] at hsome
+    cases hn : names.lookup head.text with
+    | none => rw [hn] at hsome; cases hsome
+    | some ty =>
+      simp only
+      exact lowerParts_eval file _ env parts _ ty _ r (.scoped hk hl) hp
+  | env, .path head parts, type, r, .value (v := w) (r := rw) hcond hl hw hev hp, kind, names, hk, hs => by
+    have hnot : (parts.isEmpty && (choiceOf? file type head.text).isSome) = false := by
+      cases parts with
+      | nil => simp [hcond rfl]
+      | cons _ _ => simp
+    simp only [lowerValue, hnot, Bool.false_eq_true, ↓reduceIte, lowerName]
+    have hsome := hs head.text
+    rw [hl] at hsome
+    cases hn : names.lookup head.text with
+    | some _ => rw [hn] at hsome; cases hsome
+    | none =>
+      simp only [hw, Option.map_some, Option.getD_some]
+      have hfind := lower_values_find file hv.2.2.2.2.1 head.text
+      rw [hw, Option.map_some] at hfind
+      have hinner := evaluates_lower file hv hev .local [] (by simp) (fun n => by simp)
+      exact lowerParts_eval file _ env parts _ _ _ r (.value hfind hinner) hp
+  | _, .binary sym left right, type, _, .primitive (t := t) ht hb hl hr, kind, names, hk, hs => by
+    have hstored : isStored file type = true := by
+      unfold isStored; rw [ht]; obtain ⟨tn, body⟩ := t; simp only at hb; subst hb; rfl
+    simp only [lowerValue, hstored, ↓reduceIte]
+    exact .primitive (evaluates_lower file hv hl kind names hk hs)
+      (evaluates_lower file hv hr kind names hk hs)
+  | _, .binary sym left right, type, _, .defined (p := p) (q := q) (body := body) hdef hl hr hbody,
+      kind, names, hk, hs => by
+    have hstored := definedOp_not_stored file hv type sym.op _ hdef
+    simp only [lowerValue, hstored, Bool.false_eq_true, ↓reduceIte]
+    have hd := lower_definedOp file type sym.op
+    rw [hdef, Option.map_some] at hd
+    refine .defined hd (evaluates_lower file hv hl kind names hk hs)
+      (evaluates_lower file hv hr kind names hk hs) ?_
+    refine evaluates_lower file hv hbody .param _ (by simp) (fun n => ?_)
+    simp only [List.lookup_cons, List.lookup_nil]
+    split <;> (try split) <;> rfl
+
+/-- Lowering keeps what given parts are. -/
+theorem evaluatesFields_lower (file : File) (hv : Valid file) :
+    ∀ {env : List (String × Result)} {fields : List (Name × Value)} {types : List String}
+      {results : List (String × Result)},
+    EvaluatesFields file env fields types results → ∀ (kind : RefKind) (names : List (String × String)),
+    kind ≠ .value → ScopeOK names env →
+      EvalFieldsIR (lower file) env (lowerFields file kind names fields types) results
+  | _, _, _, _, .nil, _, _, _, _ => by simp only [lowerFields]; exact .nil
+  | _, _, _, _, .cons he hrest, kind, names, hk, hs => by
+    simp only [lowerFields]
+    exact .cons (evaluates_lower file hv he kind names hk hs)
+      (evaluatesFields_lower file hv hrest kind names hk hs)
+end
+
+/-- Lowering keeps what `Console.print` prints. -/
+theorem prints_lower (file : File) (hv : Valid file) {env : List (String × Result)} {v : Value}
+    {r : Result} (h : Prints file env v r) (names : List (String × String)) (hs : ScopeOK names env) :
+    EvalIR (lower file) env (lowerPrint file names v) r := by
+  cases h with
+  | @«local» head _ _ _ hl hp =>
+    simp only [lowerPrint, lowerName]
+    have hsome := hs head.text
+    rw [hl] at hsome
+    cases hn : names.lookup _ with
+    | none => rw [hn] at hsome; cases hsome
+    | some ty => exact lowerParts_eval file _ env _ _ ty _ r (.scoped (by simp) hl) hp
+  | @value head _ _ _ _ hl hw hev hp =>
+    simp only [lowerPrint, lowerName]
+    have hsome := hs head.text
+    rw [hl] at hsome
+    cases hn : names.lookup _ with
+    | some _ => rw [hn] at hsome; cases hsome
+    | none =>
+      simp only [hw, Option.map_some, Option.getD_some]
+      have hfind := lower_values_find file hv.2.2.2.2.1 head.text
+      rw [hw, Option.map_some] at hfind
+      exact lowerParts_eval file _ env _ _ _ _ r
+        (.value hfind (evaluates_lower file hv hev .local [] (by simp) (fun n => by simp))) hp
+
+/-- Lowering keeps what running `main`'s steps prints. -/
+theorem runsSteps_lower (file : File) (hv : Valid file) :
+    ∀ {env : List (String × Result)} {steps : List Buttermilk.Step} {lines : List Result},
+    RunsSteps file env steps lines → ∀ (names : List (String × String)), ScopeOK names env →
+      RunsStepsIR (lower file) env (lowerSteps file names steps) lines
+  | _, _, _, .nil, _, _ => .nil
+  | _, _, _, .bind he hrest, names, hs => by
+    simp only [lowerSteps]
+    refine .bind (evaluates_lower file hv he .local names (by simp) hs) ?_
+    refine runsSteps_lower file hv hrest _ (fun n => ?_)
+    simp only [List.lookup_cons]
+    split <;> simp [hs n]
+  | _, _, _, .call hp hrest, names, hs => by
+    simp only [lowerSteps]
+    exact .call (prints_lower file hv hp names hs) (runsSteps_lower file hv hrest names hs)
+
+mutual
+/-- An IR value is one thing. -/
+theorem evalIR_det {p : Program} :
+    ∀ {env : List (String × Result)} {e : Expr} {r r' : Result},
+    EvalIR p env e r → EvalIR p env e r' → r = r'
+  | _, _, _, _, .number, .number => rfl
+  | _, _, _, _, .parts h, .parts h' => by rw [evalFieldsIR_det h h']
+  | _, _, _, _, .tag h, .tag h' => by rw [evalFieldsIR_det h h']
+  | _, _, _, _, .scoped _ h, .scoped _ h' => by rw [h] at h'; cases h'; rfl
+  | _, _, _, _, .scoped hk _, .value _ _ => absurd rfl hk
+  | _, _, _, _, .value _ _, .scoped hk _ => absurd rfl hk
+  | _, _, _, _, .value hv he, .value hv' he' => by
+    rw [hv] at hv'; cases hv'; exact evalIR_det he he'
+  | _, _, _, _, .part hb hl, .part hb' hl' => by
+    have := evalIR_det hb hb'; cases this; rw [hl] at hl'; cases hl'; rfl
+  | _, _, _, _, .primitive ha hb, .primitive ha' hb' => by
+    have h1 := evalIR_det ha ha'; have h2 := evalIR_det hb hb'
+    cases h1; cases h2; rfl
+  | _, _, _, _, .defined hd ha hb hbody, .defined hd' ha' hb' hbody' => by
+    rw [hd] at hd'; cases hd'
+    have h1 := evalIR_det ha ha'; have h2 := evalIR_det hb hb'
+    cases h1; cases h2; exact evalIR_det hbody hbody'
+
+/-- IR parts are one thing each. -/
+theorem evalFieldsIR_det {p : Program} :
+    ∀ {env : List (String × Result)} {fields : List (String × Expr)} {rs rs' : List (String × Result)},
+    EvalFieldsIR p env fields rs → EvalFieldsIR p env fields rs' → rs = rs'
+  | _, _, _, _, .nil, .nil => rfl
+  | _, _, _, _, .cons h hs, .cons h' hs' => by rw [evalIR_det h h', evalFieldsIR_det hs hs']
+end
+
+/-- Running IR steps prints one thing. -/
+theorem runsStepsIR_det {p : Program} :
+    ∀ {env : List (String × Result)} {steps : List Step} {lines lines' : List Result},
+    RunsStepsIR p env steps lines → RunsStepsIR p env steps lines' → lines = lines'
+  | _, _, _, _, .nil, .nil => rfl
+  | _, _, _, _, .bind h hs, .bind h' hs' => by
+    have := evalIR_det h h'; subst this; exact runsStepsIR_det hs hs'
+  | _, _, _, _, .call h hs, .call h' hs' => by
+    rw [evalIR_det h h', runsStepsIR_det hs hs']
+
+-- #region lower-preserves
+/-- Lowering keeps the meaning: a valid file's `main` and its IR's `main` print the
+same lines and exit with the same code. -/
+theorem lower_preserves (file : File) (hv : Valid file) (m : MainDecl) (hm : m ∈ file.mains)
+    (lines : List Result) (code : Nat) :
+    Runs file m lines code ↔ RunsIR (lower file) lines code := by
+  have hone : file.mains = [m] := by
+    have hlen := hv.2.2.2.2.2.2.2.2.2
+    match h : file.mains, hm with
+    | [x], hx => simp at hx; rw [hx]
+    | [], hx => cases hx
+    | _ :: _ :: _, _ => rw [h] at hlen; simp at hlen
+  have hmain : (lower file).main = some (lowerMain file m) := by simp [lower, hone]
+  have forward : ∀ lines code, Runs file m lines code → RunsIR (lower file) lines code := by
+    rintro lines code ⟨hsteps, text, position, hr, rfl⟩
+    refine ⟨lowerMain file m, hmain, runsSteps_lower file hv hsteps [] (fun n => by simp), ?_⟩
+    simp [lowerMain, hr]
+  refine ⟨forward lines code, fun h => ?_⟩
+  obtain ⟨lines0, code0, h0⟩ := valid_runs file hv m hm
+  obtain ⟨m', hm', hsteps', hcode'⟩ := h
+  obtain ⟨m0, hm0, hsteps0, hcode0⟩ := forward lines0 code0 h0
+  rw [hm'] at hm0; cases hm0
+  have := runsStepsIR_det hsteps' hsteps0
+  subst this
+  rw [hcode', ← hcode0]
+  exact h0
+-- #endregion lower-preserves
+-- #endregion lower-proof
+
+end Buttermilk.IR
