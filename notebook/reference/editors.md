@@ -15,7 +15,7 @@ editor.
 | Go to definition | The declaration of the name under the cursor                   |
 | References       | Every use of the name under the cursor, and its declaration    |
 | Rename           | The name under the cursor changed at its declaration and every use |
-| Hover            | The line that declares the name under the cursor               |
+| Hover            | The type of what is under the cursor, and the line that declares it |
 
 ## Names and what they refer to
 
@@ -30,11 +30,27 @@ never finds a declaration the checker would not:
 | A tag with parts, `circle(radius = 5)` | The choice of the expected type with that tag    |
 | A part in a value, `x` in `(x = 0)` or `p.x` | The part of that name declared in the type the value has |
 
-A declaration refers to itself. A primitive (`int`) and a built-in type
-(`ExitCode`) are declared by no line in the file, and a service (`Console`) and its
-operations by none at all, so they have no declaration to go to and are not
-renamed. A name the checker does not resolve, such as a misspelled one, refers to
-nothing.
+A declaration refers to itself. A primitive (`int`), a built-in type
+(`ExitCode`) and a service (`Console`) are declared by no line in the file: each
+refers to the language's own declaration of it, so every use of `ExitCode`
+highlights the others, but there is no line to go to and it is not renamed. A
+service's operation (`print`), a number, and a name the checker does not resolve,
+such as a misspelled one, refer to nothing.
+
+## Hover
+
+Hovering shows the type of what is under the cursor, by the rules the checker
+applies:
+
+| Under the cursor                         | Shows                                     |
+| ---------------------------------------- | ----------------------------------------- |
+| A number, `0` in `return 0`              | Its type, the one expected there: `0: ExitCode` |
+| A value, a parameter or a part           | Its type, `total: Meters`, and the line that declares it |
+| A tag, `dot`                             | The type it is a choice of, `dot: Shape`, and the line that declares it |
+| A type the file declares                 | The line that declares it                 |
+| A primitive, a built-in type, a service  | What the language says it is: `ExitCode` is built in, stored as `int`, what `main` returns |
+
+A number where no type is expected, such as `Console.print(1)`, shows nothing.
 
 A file that cannot be read has no names until it can; its reading error is shown.
 
