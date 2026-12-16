@@ -70,7 +70,7 @@ function foreground(theme: Theme, scope: string): string {
 export async function buttermilkHighlight(root: string) {
   const wasm = resolve(root, "tree-sitter-buttermilk/tree-sitter-buttermilk.wasm");
   if (!existsSync(wasm)) {
-    throw new Error(`${wasm} is missing: build it with \`npm run tree-sitter:wasm\``);
+    throw new Error(`${wasm} is missing: build it with \`npm run tree-sitter:wasm\` from the repository root`);
   }
   await Parser.init();
   const language = await Language.load(wasm);

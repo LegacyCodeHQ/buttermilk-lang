@@ -1,0 +1,12 @@
+{
+  "name": "buttermilk-typescript",
+  "private": true,
+  "type": "module",
+  "description": "Checks that what buttermilk ts writes type-checks and runs as the Lean evaluator says.",
+  "scripts": {
+    "check": "node check.mjs ../../lean/.lake/build/bin/buttermilk"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

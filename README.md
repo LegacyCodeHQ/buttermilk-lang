@@ -36,12 +36,30 @@ then reports every rule error at once.
 
 ## Layout
 
-| Path        | Holds                                                         |
-| ----------- | ------------------------------------------------------------- |
-| `notebook/` | The design notebook: concepts, decisions and the reference    |
-| `lean/`     | The specification (`Buttermilk/`) and its tests (`ButtermilkTest/`) |
-| `editors/vscode/` | The Cursor and VS Code extension, which colors `.bm` files with the grammar (`npm run vscode:package`) |
-| `tree-sitter-buttermilk/` | The tree-sitter grammar for `.bm` files, its corpus (`test/corpus/`) and the check that it reads what Lean reads (`conform.mjs`) |
+A monorepo. `lean/` is the language; every other project follows it, and
+`make check` fails when one does not. `lean/` is a Lake project; the rest are npm
+workspaces, each with its own `package.json`, dependencies and scripts, installed
+together by `npm install` at the root.
+
+| Path                      | Project                | Holds                                                          |
+| ------------------------- | ---------------------- | -------------------------------------------------------------- |
+| `lean/`                   | Lake                   | The specification (`Buttermilk/`), its tests (`ButtermilkTest/`), and the `buttermilk` command |
+| `notebook/`               | `buttermilk-notebook`  | The design notebook: concepts, decisions and the reference     |
+| `tree-sitter-buttermilk/` | `tree-sitter-buttermilk` | The tree-sitter grammar for `.bm` files, its corpus (`test/corpus/`), and the check that it reads what Lean reads (`conform.mjs`) |
+| `editors/vscode/`         | `buttermilk`           | The Cursor and VS Code extension, which colors `.bm` files with the grammar |
+| `targets/typescript/`     | `buttermilk-typescript` | The check that `buttermilk ts` output type-checks and runs as `buttermilk eval` says |
+
+From the root, `npm run <script> -w <project>` runs one project's script, and
+`make` runs them together:
+
+| Target             | Runs                                                        |
+| ------------------ | ----------------------------------------------------------- |
+| `make lean`        | `lake build` and `lake test`                                |
+| `make notebook`    | The notebook's build, which fails on a `bm` example the grammar does not read |
+| `make tree-sitter` | The grammar's corpus and queries, and its conformance with `buttermilk ast` |
+| `make typescript`  | The TypeScript target's examples                            |
+| `make editors`     | The extension's tests; `npm run vscode:package` builds `editors/vscode/buttermilk.vsix` |
+| `make check`       | All of them                                                 |
 
 ## Changing the language
 

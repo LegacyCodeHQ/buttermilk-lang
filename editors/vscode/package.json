@@ -37,5 +37,14 @@
         "editor.semanticHighlighting.enabled": true
       }
     }
+  },
+  "scripts": {
+    "build": "npm run wasm -w tree-sitter-buttermilk && node scripts/build.mjs",
+    "test": "npm run build && node --test test/",
+    "package": "npm run test && vsce package --no-dependencies --skip-license --out buttermilk.vsix"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "4.1.1",
+    "web-tree-sitter": "0.27.3"
   }
 }

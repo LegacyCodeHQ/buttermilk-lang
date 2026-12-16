@@ -1,26 +1,25 @@
 {
-  "name": "buttermilk-notebook",
+  "name": "buttermilk-lang",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=22"
   },
+  "workspaces": [
+    "notebook",
+    "tree-sitter-buttermilk",
+    "editors/vscode",
+    "targets/typescript"
+  ],
   "scripts": {
-    "notebook:dev": "npm run tree-sitter:wasm && vitepress dev notebook",
-    "notebook:build": "npm run tree-sitter:wasm && vitepress build notebook",
-    "notebook:preview": "vitepress preview notebook",
-    "tree-sitter:wasm": "cd tree-sitter-buttermilk && tree-sitter generate && tree-sitter build --wasm -o tree-sitter-buttermilk.wasm",
-    "vscode:test": "npm run tree-sitter:wasm && node editors/vscode/scripts/build.mjs && node --test editors/vscode/test/",
-    "vscode:package": "npm run vscode:test && cd editors/vscode && vsce package --no-dependencies --skip-license --out buttermilk.vsix",
-    "tree-sitter:check": "cd tree-sitter-buttermilk && tree-sitter generate && tree-sitter test --config-path config.json && tree-sitter query --config-path config.json -p . queries/highlights.scm test/sample.bm > /dev/null && node conform.mjs ../lean/.lake/build/bin/buttermilk"
-  },
-  "devDependencies": {
-    "@vscode/vsce": "4.1.1",
-    "markdown-it-mathjax3": "4.3.2",
-    "tree-sitter-cli": "0.27.3",
-    "typescript": "7.0.2",
-    "vitepress": "1.6.4",
-    "web-tree-sitter": "0.27.3"
+    "notebook:dev": "npm run dev -w buttermilk-notebook",
+    "notebook:build": "npm run build -w buttermilk-notebook",
+    "notebook:preview": "npm run preview -w buttermilk-notebook",
+    "tree-sitter:wasm": "npm run wasm -w tree-sitter-buttermilk",
+    "tree-sitter:check": "npm run check -w tree-sitter-buttermilk",
+    "vscode:test": "npm run test -w buttermilk",
+    "vscode:package": "npm run package -w buttermilk",
+    "typescript:check": "npm run check -w buttermilk-typescript"
   },
   "overrides": {
     "css-what": "8.1.0",

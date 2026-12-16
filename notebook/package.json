@@ -1,0 +1,16 @@
+{
+  "name": "buttermilk-notebook",
+  "private": true,
+  "type": "module",
+  "description": "The Buttermilk design notebook.",
+  "scripts": {
+    "dev": "npm run wasm -w tree-sitter-buttermilk && vitepress dev .",
+    "build": "npm run wasm -w tree-sitter-buttermilk && vitepress build .",
+    "preview": "vitepress preview ."
+  },
+  "devDependencies": {
+    "markdown-it-mathjax3": "4.3.2",
+    "vitepress": "1.6.4",
+    "web-tree-sitter": "0.27.3"
+  }
+}

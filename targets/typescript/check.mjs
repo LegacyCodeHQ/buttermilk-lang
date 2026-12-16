@@ -6,6 +6,7 @@
 // Usage: node check.mjs <path to the buttermilk executable>
 
 import { execFile } from "node:child_process";
+import { createRequire } from "node:module";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +14,10 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const here = new URL(".", import.meta.url).pathname;
-const tsc = join(here, "..", "node_modules", ".bin", "tsc");
+// tsc from this project's `typescript`, wherever npm installed it.
+const require = createRequire(import.meta.url);
+const typescript = join(require.resolve("typescript/package.json"), "..");
+const tsc = join(typescript, require("typescript/package.json").bin.tsc);
 const buttermilk = process.argv[2];
 if (!buttermilk) {
   console.error("usage: node check.mjs <path to the buttermilk executable>");

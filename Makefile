@@ -1,5 +1,8 @@
 .PHONY: help lean notebook notebook-dev tree-sitter typescript editors check setup-hooks
 
+# Each JavaScript project is an npm workspace (package.json lists them) with its own
+# scripts; these targets run them, and `check` runs every project's checks.
+
 help:
 	@echo "lean notebook notebook-dev tree-sitter typescript editors check setup-hooks"
 
@@ -19,11 +22,11 @@ tree-sitter:
 	cd lean && lake build buttermilk
 	npm run tree-sitter:check
 
-# Transpiles every example in typescript/examples, type-checks it with `tsc --strict`,
+# Transpiles every example in targets/typescript/examples, type-checks it with `tsc --strict`,
 # runs it with Node, and fails if it prints anything but what `buttermilk eval` gives.
 typescript:
 	cd lean && lake build buttermilk
-	node typescript/check.mjs lean/.lake/build/bin/buttermilk
+	npm run typescript:check
 
 # Tests the Cursor and VS Code extension's coloring.
 editors:

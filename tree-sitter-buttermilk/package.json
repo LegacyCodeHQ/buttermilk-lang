@@ -1,0 +1,16 @@
+{
+  "name": "tree-sitter-buttermilk",
+  "private": true,
+  "type": "module",
+  "description": "The tree-sitter grammar for Buttermilk, which follows the Lean reader.",
+  "scripts": {
+    "generate": "tree-sitter generate",
+    "wasm": "tree-sitter generate && tree-sitter build --wasm -o tree-sitter-buttermilk.wasm",
+    "test": "tree-sitter generate && tree-sitter test --config-path config.json && tree-sitter query --config-path config.json -p . queries/highlights.scm test/sample.bm > /dev/null",
+    "conform": "node conform.mjs ../lean/.lake/build/bin/buttermilk",
+    "check": "npm run test && npm run conform"
+  },
+  "devDependencies": {
+    "tree-sitter-cli": "0.27.3"
+  }
+}
