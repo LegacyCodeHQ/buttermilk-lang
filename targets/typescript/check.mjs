@@ -1,5 +1,6 @@
-// The TypeScript target (notebook: targets/typescript): for every example, what
-// `buttermilk ts` writes passes `tsc --strict`, and running it with Node prints
+// The TypeScript target (notebook: targets/typescript): for every example, the
+// IR `buttermilk ir` writes, turned into TypeScript by buttermilk-ts, passes
+// `tsc --strict`, and running it with Node prints
 // exactly what `buttermilk-reference` prints, the Lean evaluator running `main`,
 // and exits with the same code. The Lean evaluator is the language, so a
 // difference is the transpiler's to fix.
@@ -45,8 +46,10 @@ try {
   const programs = [];
   for (const example of examples) {
     const path = join(examplesDir, example);
+    const ir = join(out, example.replace(/\.bm$/, ".json"));
     const program = join(out, example.replace(/\.bm$/, ".ts"));
-    writeFileSync(program, (await run(buttermilk, ["ts", path])).stdout);
+    writeFileSync(ir, (await run(buttermilk, ["ir", path])).stdout);
+    writeFileSync(program, (await run(process.execPath, [join(here, "buttermilk-ts.ts"), ir])).stdout);
     programs.push({ example, path, program });
   }
 
@@ -54,6 +57,8 @@ try {
   try {
     await run(tsc, ["--noEmit", "--strict", "--target", "es2022", "--module", "nodenext",
       ...programs.map((p) => p.program)]);
+    await run(tsc, ["--noEmit", "--strict", "--target", "esnext", "--module", "nodenext",
+      "--types", "node", "--allowImportingTsExtensions", join(here, "buttermilk-ts.ts")]);
   } catch (e) {
     console.error(`tsc refused the generated TypeScript:\n${e.stdout}${e.stderr}`);
     failed++;

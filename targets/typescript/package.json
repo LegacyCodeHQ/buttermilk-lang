@@ -7,6 +7,7 @@
     "check": "node check.mjs ../../lean/.lake/build/bin/buttermilk ../../lean/.lake/build/bin/buttermilk-reference"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "typescript": "7.0.2"
   }
 }
