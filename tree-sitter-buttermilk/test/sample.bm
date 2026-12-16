@@ -1,5 +1,6 @@
 type Meters: u8
 type Point: (x: Meters, y: Meters)
 type Shape: circle(radius: Meters) | square(side: Meters)
+
 let origin: Point = (x = 0, y = 0)
 let s: Shape = circle(radius = 5)
