@@ -10,8 +10,11 @@ or the formatter puts it there.
 
 ```bm
 type Meters: u8
+op Meters: +
+
 type Point: (x: Meters, y: Meters)
 type Shape: circle(radius: Meters) | square(side: Meters)
+
 let origin: Point = (x = 0, y = 0)
 let s: Shape = circle(radius = 5)
 ```
@@ -24,7 +27,7 @@ let s: Shape = circle(radius = 5)
 | F4   | The file ends with a single newline; a file with no declarations is empty |
 | F5   | Inside a declaration: no space before `:` or `,` and one after; one space on each side of `\|`, `=`, `+` and `-`; no space just inside parentheses, none between a tag and its `(`, and none around `.` |
 | F6   | A declaration is never broken across lines, however long it is |
-| F7   | No blank lines: declarations follow one another, line after line |
+| F7   | One blank line wherever the kind of declaration changes (`type`, `op`, `let`, `fn`), and none between declarations of the same kind; an `op` on the type declared just above it follows it with no blank line. No other blank lines |
 | F8   | In a function's body, each step on its own line, indented two spaces, and `}` on its own line |
 
 ## The command
