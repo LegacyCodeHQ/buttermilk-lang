@@ -118,16 +118,28 @@ test("rename changes the declaration and every use", async () => {
   ]);
 });
 
-test("hover shows the line that declares the name", async () => {
+test("hover shows a value's type and the line that declares it", async () => {
   const { result } = await lsp.request("textDocument/hover", at(5, 18));
-  assert.equal(result.contents.value, "```buttermilk\nlet total: Meters = 3\n```");
+  assert.equal(result.contents.value, "```buttermilk\ntotal: Meters\nlet total: Meters = 3\n```");
 });
 
-test("a name with no declaration in the file has none", async () => {
+test("hover shows the type a number has where it is written", async () => {
+  const { result } = await lsp.request("textDocument/hover", at(6, 9));
+  assert.equal(result.contents.value, "```buttermilk\n0: ExitCode\n```");
+});
+
+test("hover says what a built-in is", async () => {
+  const { result } = await lsp.request("textDocument/hover", at(4, 13));
+  assert.match(result.contents.value, /^`ExitCode`: built in/);
+});
+
+test("a built-in highlights its uses, but has no line to go to and is not renamed", async () => {
+  const highlight = await lsp.request("textDocument/documentHighlight", at(5, 3));
+  assert.deepEqual(highlight.result.map((h) => where(h.range)), [[4, 28, 35], [5, 2, 9]]);
   const primitive = await lsp.request("textDocument/definition", at(0, 14));
   assert.equal(primitive.result, null);
-  const service = await lsp.request("textDocument/documentHighlight", at(5, 3));
-  assert.deepEqual(service.result, []);
+  const rename = await lsp.request("textDocument/rename", { ...at(4, 13), newName: "Code" });
+  assert.equal(rename.result, null);
 });
 
 test("formatting gives the layout, and a changed document its new errors", async () => {

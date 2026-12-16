@@ -59,16 +59,50 @@ def steps :=
 #guard related steps 5 17 == [(4, 7), (5, 17)]
 #guard related steps 4 10 == [(1, 6), (2, 8), (4, 10)]
 
--- No declaration in the file: a primitive, a built-in type, a service, its
--- operation, and a name nothing declares.
-#guard related types 1 14 == []
-#guard related steps 3 12 == []
-#guard related steps 5 3 == []
+-- A primitive, a built-in type and a service: every use of each, with no line
+-- declaring it.
+#guard related types 1 14 == [(1, 14)]
+#guard related steps 3 12 == [(3, 12)]
+#guard related steps 5 3 == [(3, 29), (5, 3)]
+#guard related steps 3 29 == [(3, 29), (5, 3)]
+
+-- Nothing for a service's operation, a number, or a name nothing declares.
 #guard related steps 5 11 == []
+#guard related steps 6 10 == []
 #guard related "type M: int\nlet a: M = zz" 2 12 == []
 
 -- Off any name, and in text that cannot be read: nothing.
 #guard related types 1 12 == []
 #guard related "type M:" 1 6 == []
+
+/-- The type of the value at a line and column, `""` when what is there is not a
+value, and nothing off a name or number. -/
+def typeAt (text : String) (line column : Nat) : Option String :=
+  match parse text with
+  | .ok file => (file.occurrenceAt? ⟨line, column⟩).map (·.type)
+  | .error _ => none
+
+-- A number has the type expected where it is written; `return 0`, `ExitCode`.
+#guard typeAt steps 6 10 == some "ExitCode"
+#guard typeAt steps 4 18 == some "M"
+#guard typeAt types 3 21 == some "Meters"
+-- A number where any type may be written is not listed.
+#guard typeAt "fn main(): ExitCode needs { Console } {\n  Console.print(1)\n  return 0\n}" 2 17 == none
+
+-- Values, parameters, parts and tags: the type they have.
+#guard typeAt steps 4 7 == some "M"
+#guard typeAt steps 4 14 == some "M"
+#guard typeAt ops 3 23 == some "P"
+#guard typeAt ops 3 25 == some "M"
+#guard typeAt types 3 17 == some "Meters"
+#guard typeAt types 2 14 == some "Meters"
+#guard typeAt tags 2 16 == some "Light"
+#guard typeAt tags 1 18 == some "Light"
+#guard typeAt shapes 3 12 == some "S"
+
+-- A type, a built-in type and a service are not values.
+#guard typeAt types 1 6 == some ""
+#guard typeAt steps 3 12 == some ""
+#guard typeAt steps 3 29 == some ""
 
 end ButtermilkTest.Names

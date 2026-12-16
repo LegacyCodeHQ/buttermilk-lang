@@ -8,7 +8,7 @@ import Buttermilk
 `buttermilk lsp` speaks the Language Server Protocol over standard input and
 output (notebook: reference/editors). Everything it answers comes from the
 language: errors from `check`, formatting from `format`, and every name with the
-declaration it refers to from `File.occurrences`. It keeps the text of each open
+declaration it refers to, and its type, from `File.occurrences`. It keeps the text of each open
 document, in full, as the editor sends it.
 
 The protocol counts lines from 0 and columns in UTF-16 code units; Lean counts both
@@ -100,11 +100,18 @@ def related (text : String) (line character : Nat) : List Buttermilk.Name :=
   | .ok file => file.relatedNames (position text line character)
   | .error _ => []
 
-/-- The declaration of the name at a protocol position, if it has one. -/
-def declarationAt? (text : String) (line character : Nat) : Option Buttermilk.Name :=
+/-- What is at a protocol position, if the text reads and something is there. -/
+def occurrenceAt? (text : String) (line character : Nat) : Option Occurrence :=
   match parse text with
-  | .ok file => (file.occurrenceAt? (position text line character)).map (·.decl)
+  | .ok file => file.occurrenceAt? (position text line character)
   | .error _ => none
+
+/-- The declaration of the name at a protocol position, if a line of the file
+declares it. -/
+def declarationAt? (text : String) (line character : Nat) : Option Buttermilk.Name :=
+  match occurrenceAt? text line character with
+  | some { decl := some decl, .. } => if decl.isBuiltin then none else some decl
+  | _ => none
 
 /-! ## Messages -/
 
@@ -169,11 +176,25 @@ def formatting (text : String) : Json :=
     else Json.arr #[Json.mkObj [("range", wholeRange text), ("newText", toJson formatted)]]
   | .error _ => Json.arr #[]
 
-/-- The line that declares a name, for hover. -/
-def hover (text : String) (decl : Buttermilk.Name) : Json :=
-  let line := strip ((lines text)[decl.position.line - 1]?.getD "")
-  Json.mkObj [("contents", Json.mkObj [("kind", toJson "markdown"),
-    ("value", toJson s!"```buttermilk\n{line}\n```")])]
+/-- What hover shows for what is under the cursor: its type, when it is a value,
+and the line that declares it, or what the language says a built-in is. -/
+def hoverText (text : String) (o : Occurrence) : String :=
+  let typed := if o.type.isEmpty then [] else [s!"{o.name.text}: {o.type}"]
+  match o.decl with
+  | some decl =>
+    if decl.isBuiltin then (builtinDescription? decl.text).getD ""
+    else
+      let line := strip ((lines text)[decl.position.line - 1]?.getD "")
+      let shown := if typed == [line] then [line] else typed ++ [line]
+      s!"```buttermilk\n{"\n".intercalate (shown.eraseDups)}\n```"
+  | none => s!"```buttermilk\n{"\n".intercalate typed}\n```"
+
+/-- The hover answer for what is under the cursor. -/
+def hover (text : String) (o : Occurrence) : Json :=
+  match hoverText text o with
+  | "" => Json.null
+  | value => Json.mkObj [("contents", Json.mkObj [("kind", toJson "markdown"),
+    ("value", toJson value)])]
 
 /-- The open documents, by URI. -/
 abbrev Documents := IO.Ref (List (String × String))
@@ -215,13 +236,14 @@ def answer (docs : Documents) (method : String) (params : Json) : IO Json := do
     return Json.arr (names.map location).toArray
   | "textDocument/rename" =>
     let newName := (params.getObjValAs? String "newName").toOption.getD ""
-    let edits := (related text line character).map fun n =>
+    let names := if (declarationAt? text line character).isSome then related text line character else []
+    let edits := names.map fun n =>
       Json.mkObj [("range", nameRange text n), ("newText", toJson newName)]
     return if edits.isEmpty then Json.null
       else Json.mkObj [("changes", Json.mkObj [(uri, Json.arr edits.toArray)])]
   | "textDocument/hover" =>
-    return match declarationAt? text line character with
-      | some decl => hover text decl
+    return match occurrenceAt? text line character with
+      | some o => hover text o
       | none => Json.null
   | _ => throw (IO.userError s!"unknown method {method}")
 

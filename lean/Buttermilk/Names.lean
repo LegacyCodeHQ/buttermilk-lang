@@ -1,5 +1,6 @@
 import Buttermilk.File
 import Buttermilk.Valid
+import Buttermilk.Primitive
 
 /-!
 # Names and what they refer to
@@ -15,33 +16,60 @@ applies (`fitErrors`, `nameType`, `choiceOf?` and `stepsErrors` in Check.lean):
 - a tag with parts, to the choice of the expected type;
 - a part in a value, to the part of that name the value's type declares.
 
-A declaration refers to itself. A primitive, a built-in type, a service and its
-operations have no declaration in the file, and a name the checker does not
-resolve refers to nothing: none of them is listed.
+A declaration refers to itself. A primitive, a built-in type and a service refer
+to the language's own declaration of them, which has no line in the file (line 0).
+A number refers to nothing, but is listed with its type; a service's operation and
+a name the checker does not resolve are not listed.
+
+Each listed name carries the type of the value it is, when it is one: the type
+the checker gives it, or for a number the type expected where it is written.
 -/
 
 namespace Buttermilk
 
-/-- A name as written, and the declaration it refers to. -/
+/-- A name as written, the declaration it refers to, and the type of the value it
+is: none for a number's declaration, and `""` for what is not a value, such as a
+type or a service. -/
 structure Occurrence where
   name : Name
-  decl : Name
+  decl : Option Name
+  type : String := ""
   deriving Repr
 
 /-- The names in scope for a value, newest first: each with its type and where it
 is declared. -/
 abbrev Scope := List (String × String × Name)
 
-/-- The first type declared in the file with this name. Built-in types are
-declared by no line, so they are not found. -/
-def File.declaredType? (file : File) (name : String) : Option TypeDecl :=
-  file.types.find? (·.name.text == name)
+/-- The language's own declaration of a built-in, on no line of the file. -/
+def builtinDecl (text : String) : Name := ⟨text, ⟨0, 0⟩⟩
 
-/-- A use of a type, if the file declares it. -/
+/-- Whether a declaration is the language's own, on no line of the file. -/
+def Name.isBuiltin (name : Name) : Bool := name.position.line == 0
+
+/-- What the language says a built-in is: a primitive, a built-in type or a
+service. -/
+def builtinDescription? (text : String) : Option String :=
+  if (Primitive.ofName? text).isSome then
+    some s!"`{text}`: a primitive, a signed 32-bit integer"
+  else if text == "ExitCode" then
+    some "`ExitCode`: built in, stored as `int`, what `main` returns"
+  else if text == "Console" then
+    some "`Console`: a built-in service; `Console.print` writes a value"
+  else none
+
+/-- A use of a type: the first one the file declares with its name, or a built-in
+type or primitive. -/
 def typeUse (file : File) (name : Name) : List Occurrence :=
-  match file.declaredType? name.text with
-  | some t => [⟨name, t.name⟩]
-  | none => []
+  match file.types.find? (·.name.text == name.text) with
+  | some t => [⟨name, some t.name, ""⟩]
+  | none =>
+    if (builtinDescription? name.text).isSome && name.text != "Console" then
+      [⟨name, some (builtinDecl name.text), ""⟩]
+    else []
+
+/-- A use of a service, `Console`. -/
+def serviceUse (name : Name) : List Occurrence :=
+  if name.text == "Console" then [⟨name, some (builtinDecl name.text), ""⟩] else []
 
 /-- The value or parameter a name is, and its type: the scope first, then the
 file's values (`nameType`). -/
@@ -57,28 +85,30 @@ def partUses (file : File) : String → List Name → List Occurrence
     match file.typeNamed? type with
     | some { body := .parts ps, .. } =>
       match ps.find? (·.name.text == part.text) with
-      | some p => ⟨part, p.name⟩ :: partUses file p.type.text parts
+      | some p => ⟨part, some p.name, p.type.text⟩ :: partUses file p.type.text parts
       | none => []
     | _ => []
 
 mutual
-/-- The names in a value that must have the type `expected`. -/
+/-- The names in a value that must have the type `expected`, `""` when any type
+may be written there. -/
 def valueUses (file : File) (scope : Scope) : Value → String → List Occurrence
-  | .number .., _ => []
+  | .number text position, expected =>
+    if expected.isEmpty then [] else [⟨⟨text, position⟩, none, expected⟩]
   | .parts fields _, expected =>
     match file.typeNamed? expected with
     | some { body := .parts ps, .. } => fieldUses file scope fields ps
     | _ => fieldUses file scope fields []
   | .tag tag fields, expected =>
     match choiceOf? file expected tag.text with
-    | some choice => ⟨tag, choice.tag⟩ :: fieldUses file scope fields choice.parts
+    | some choice => ⟨tag, some choice.tag, expected⟩ :: fieldUses file scope fields choice.parts
     | none => fieldUses file scope fields []
   | .path head parts, expected =>
     match valueDecl? file scope head.text with
-    | some (type, decl) => ⟨head, decl⟩ :: partUses file type parts
+    | some (type, decl) => ⟨head, some decl, type⟩ :: partUses file type parts
     | none =>
       match parts, choiceOf? file expected head.text with
-      | [], some choice => [⟨head, choice.tag⟩]
+      | [], some choice => [⟨head, some choice.tag, expected⟩]
       | _, _ => []
   | .binary _ left right, expected =>
     valueUses file scope left expected ++ valueUses file scope right expected
@@ -89,42 +119,49 @@ def fieldUses (file : File) (scope : Scope) :
   | [], _ => []
   | (given, value) :: fields, declared =>
     match declared.find? (·.name.text == given.text) with
-    | some p => ⟨given, p.name⟩ :: valueUses file scope value p.type.text ++ fieldUses file scope fields declared
+    | some p =>
+      ⟨given, some p.name, p.type.text⟩ :: valueUses file scope value p.type.text ++
+        fieldUses file scope fields declared
     | none => valueUses file scope value "" ++ fieldUses file scope fields declared
 end
 
 /-- The names in a part declaration: its own name, and its type. -/
 def partDeclNames (file : File) (p : PartDecl) : List Occurrence :=
-  ⟨p.name, p.name⟩ :: typeUse file p.type
+  ⟨p.name, some p.name, p.type.text⟩ :: typeUse file p.type
 
 /-- The names in `main`'s steps and its `return`, each step's value in the scope of
 the values declared before it. -/
 def stepNames (file : File) (returnValue : Value) : Scope → List Step → List Occurrence
   | scope, [] => valueUses file scope returnValue "ExitCode"
   | scope, .bind name type value :: steps =>
-    ⟨name, name⟩ :: typeUse file type ++ valueUses file scope value type.text ++
+    ⟨name, some name, type.text⟩ :: typeUse file type ++ valueUses file scope value type.text ++
       stepNames file returnValue ((name.text, type.text, name) :: scope) steps
-  | scope, .call _ _ argument :: steps =>
-    valueUses file scope argument "" ++ stepNames file returnValue scope steps
+  | scope, .call service _ argument :: steps =>
+    serviceUse service ++ valueUses file scope argument "" ++ stepNames file returnValue scope steps
 
 /-- The names in one declaration. -/
 def declNames (file : File) : Decl → List Occurrence
   | .type t =>
-    ⟨t.name, t.name⟩ :: match t.body with
+    ⟨t.name, some t.name, ""⟩ :: match t.body with
       | .stored r => typeUse file r
       | .parts ps => ps.flatMap (partDeclNames file)
-      | .choices cs => cs.flatMap fun c => ⟨c.tag, c.tag⟩ :: c.parts.flatMap (partDeclNames file)
-  | .value v => ⟨v.name, v.name⟩ :: typeUse file v.type ++ valueUses file [] v.value v.type.text
+      | .choices cs =>
+        cs.flatMap fun c => ⟨c.tag, some c.tag, t.name.text⟩ :: c.parts.flatMap (partDeclNames file)
+  | .value v =>
+    ⟨v.name, some v.name, v.type.text⟩ :: typeUse file v.type ++ valueUses file [] v.value v.type.text
   | .op d =>
     typeUse file d.type ++ match d.form with
       | .short _ => []
       | .defined _ left right body =>
-        [⟨left, left⟩, ⟨right, right⟩] ++
+        [⟨left, some left, d.type.text⟩, ⟨right, some right, d.type.text⟩] ++
           valueUses file [(right.text, d.type.text, right), (left.text, d.type.text, left)] body
             d.type.text
-  | .main m => ⟨m.name, m.name⟩ :: typeUse file m.result ++ stepNames file m.returnValue [] m.steps
+  | .main m =>
+    ⟨m.name, some m.name, ""⟩ :: typeUse file m.result ++ m.needs.flatMap serviceUse ++
+      stepNames file m.returnValue [] m.steps
 
-/-- Every name in the file that has a declaration in it, with that declaration. -/
+/-- Every name in the file that has a declaration, in it or in the language, and
+every number with a type, each with what it refers to and its type. -/
 def File.occurrences (file : File) : List Occurrence :=
   file.decls.flatMap (declNames file)
 
@@ -139,13 +176,14 @@ def File.occurrenceAt? (file : File) (at_ : Position) : Option Occurrence :=
   file.occurrences.find? (·.name.covers at_)
 
 /-- Every name that refers to the same declaration as the name at a position, the
-declaration included: its places, in the order they are written. Nothing off a
-name, or on a name with no declaration in the file. -/
+declaration included when it is in the file: their places, in the order they are
+written. Nothing off a name, or on a number. -/
 def File.relatedNames (file : File) (at_ : Position) : List Name :=
   match file.occurrenceAt? at_ with
   | none => []
-  | some o =>
-    let names := (file.occurrences.filter (·.decl == o.decl)).map (·.name)
+  | some { decl := none, .. } => []
+  | some { decl := some decl, .. } =>
+    let names := (file.occurrences.filter (·.decl == some decl)).map (·.name)
     let unique := names.foldl (fun acc n => if acc.contains n then acc else acc ++ [n]) []
     unique.mergeSort fun a b =>
       a.position.line < b.position.line ||
