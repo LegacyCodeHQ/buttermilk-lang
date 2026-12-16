@@ -24,6 +24,15 @@ that turns the IR into its language.
 
 - **Targets of different paradigms:** TypeScript, Go and Kotlin or Java, then Rust.
   If the model comes out idiomatic in each, it holds.
+- **Platforms diverge on purpose.** Each target writes what is idiomatic in its
+  language, and prints values in its language's default format: Go prints a
+  `Point` as `{3 7}`, TypeScript as `{ x: 3, y: 7 }`. Where a platform has to
+  differ, the difference is information about the language, not something to
+  hide.
+- **One contract underneath.** In a test mode, each target gives `main` a test
+  console that prints values in one shared format, generated from the IR's
+  types like the rest of its code, so every target is still checked against the
+  Lean reference. Users never use the test mode.
 - **Order:** design the IR ([The IR](./ir)); move TypeScript onto it with the same
   output; then add Go.
 
