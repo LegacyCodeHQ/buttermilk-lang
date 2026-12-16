@@ -108,8 +108,8 @@ def meters := "type Meters: u8\nop Meters: +\nlet a: Meters = 3\n"
 -- The layout: one step per line, indented two spaces; `}` on its own line.
 #guard formatsAs ("type Meters: u8\nlet a: Meters = 3\nfn main():ExitCode needs{Console}{let b: Meters=a\n" ++
     "Console.print(b) Console.print(a) return 0}\nlet c: Meters = a")
-  ("type Meters: u8\nlet a: Meters = 3\nfn main(): ExitCode needs { Console } {\n" ++
-    "  let b: Meters = a\n  Console.print(b)\n  Console.print(a)\n  return 0\n}\nlet c: Meters = a\n")
+  ("type Meters: u8\n\nlet a: Meters = 3\n\nfn main(): ExitCode needs { Console } {\n" ++
+    "  let b: Meters = a\n  Console.print(b)\n  Console.print(a)\n  return 0\n}\n\nlet c: Meters = a\n")
 #guard formatsAs "fn main(): ExitCode {return 0}" "fn main(): ExitCode {\n  return 0\n}\n"
 
 end ButtermilkTest.Main

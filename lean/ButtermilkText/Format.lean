@@ -15,7 +15,7 @@ place of the whitespace that was written:
 | F4   | The file ends with a single newline; a file with no declarations is empty |
 | F5   | No space before `,` or `)` or after `(`; none between a tag and its `(`; none around `.`; one space elsewhere |
 | F6   | A declaration is never broken across lines                              |
-| F7   | No blank lines                                                          |
+| F7   | One blank line where the kind of declaration changes, none within a kind; an `op` on the type just above it follows it with no blank line |
 | F8   | In a function's body, each step on its own line, indented two spaces, and `}` on its own line |
 
 Text that cannot be read is not formatted; formatting gives its reading error.
@@ -26,10 +26,18 @@ namespace ButtermilkText
 open Buttermilk
 
 -- #region format
-/-- Where the layout is: inside a function's body, or inside its needs. -/
+/-- Where the layout is: inside a function's body, or inside its needs; and the
+declaration it is in, by its keyword and the name after it (empty until written). -/
 structure FmtCtx where
   body : Bool := false
   needs : Bool := false
+  decl : String := ""
+  name : String := ""
+
+/-- Whether a token starts a declaration: `type`, `let`, `op` or `fn` outside a
+function's body. -/
+def FmtCtx.starts (c : FmtCtx) (t : Tok) : Bool :=
+  !c.body && t.1 == .word && (t.2 == "type" || t.2 == "let" || t.2 == "op" || t.2 == "fn")
 
 /-- Where the layout is after `next`, which follows `prev`. -/
 def FmtCtx.step (c : FmtCtx) (prev next : Tok) : FmtCtx :=
@@ -37,12 +45,22 @@ def FmtCtx.step (c : FmtCtx) (prev next : Tok) : FmtCtx :=
     if prev.1 == .word && prev.2 == "needs" then { c with needs := true } else { c with body := true }
   else if next.1 == .closeBrace then
     if c.needs then { c with needs := false } else { c with body := false }
+  else if c.starts next then { c with decl := next.2, name := "" }
+  else if c.name == "" && next.1 == .word then { c with name := next.2 }
   else c
 
-/-- The whitespace the layout puts between two significant tokens. -/
-def gap (c : FmtCtx) (prev next : Tok) : String :=
+/-- F7: whether a blank line comes before the declaration that `next` starts, the
+name after it being `following`. Not before the first, nor between declarations
+of one kind, nor before an `op` on the type declared just above it. -/
+def FmtCtx.blankBefore (c : FmtCtx) (next : Tok) (following : Option Tok) : Bool :=
+  c.decl != "" && c.decl != next.2 &&
+    !(next.2 == "op" && c.decl == "type" && (following.map (·.2)) == some c.name)
+
+/-- The whitespace the layout puts between two significant tokens; `following` is
+the token after `next`, if any. -/
+def gap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : String :=
   if next.1 == .word && isKeyword next.2 && next.2 != "needs" then
-    if c.body then "\n  " else "\n"
+    if c.body then "\n  " else if c.blankBefore next following then "\n\n" else "\n"
   else if next.1 == .closeBrace then
     if c.needs then " " else "\n"
   else if c.body && next.1 == .word &&
@@ -56,12 +74,16 @@ def gap (c : FmtCtx) (prev next : Tok) : String :=
 /-- Tokens after `prev`, each preceded by its gap, then the final newline. -/
 def printAfter : FmtCtx → Tok → List Tok → String
   | _, _, [] => "\n"
-  | c, prev, next :: rest => gap c prev next ++ next.2 ++ printAfter (c.step prev next) next rest
+  | c, prev, next :: rest => gap c prev next rest.head? ++ next.2 ++ printAfter (c.step prev next) next rest
+
+/-- Where the layout is after the first token, which starts the first declaration. -/
+def FmtCtx.first (t : Tok) : FmtCtx :=
+  if ({} : FmtCtx).starts t then { decl := t.2 } else {}
 
 /-- Significant tokens in the layout. No tokens give the empty text. -/
 def printToks : List Tok → String
   | [] => ""
-  | t :: ts => t.2 ++ printAfter {} t ts
+  | t :: ts => t.2 ++ printAfter (FmtCtx.first t) t ts
 
 /-- A CST in the layout: its significant tokens, with the layout's whitespace. -/
 def Cst.layout (tree : Cst) : String :=
