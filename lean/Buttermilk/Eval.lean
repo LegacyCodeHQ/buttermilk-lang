@@ -189,9 +189,12 @@ def Result.showFields : List (String × Result) → String
 end
 
 /-- The lines a program prints: each value, `name = value`, in the file's order. -/
+def evaluateLines (file : File) : List String :=
+  (evaluate file).map fun (name, r) => s!"{name} = {(r.map Result.show).getD "?"}"
+
+/-- The text a program prints: each value on its own line. -/
 def evaluateText (file : File) : String :=
-  "".intercalate ((evaluate file).map fun (name, r) =>
-    s!"{name} = {(r.map Result.show).getD "?"}\n")
+  "".intercalate ((evaluateLines file).map (· ++ "\n"))
 -- #endregion evaluate
 
 mutual

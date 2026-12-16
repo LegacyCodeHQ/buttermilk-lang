@@ -6,6 +6,8 @@ import ButtermilkText
 - `buttermilk ast <file>` prints the file's AST, or the reading error that stops it.
 - `buttermilk check <file>` prints nothing when the file is valid; otherwise the
   reading error that stops it, or every rule error.
+- `buttermilk ts <file>` prints the file as a TypeScript program, when it is valid.
+- `buttermilk eval <file>` prints what each value is, as the Lean evaluator gives it.
 - `buttermilk fmt <file>` rewrites the file in the canonical layout, printing
   nothing; a file that cannot be read is left as it is, and its error printed.
 
@@ -24,7 +26,8 @@ def cannotRead : IO.Error → String
   | e => toString e
 
 def usage : String :=
-  "usage: buttermilk ast <file>\n       buttermilk check <file>\n       buttermilk fmt <file>"
+  "usage: buttermilk ast <file>\n       buttermilk check <file>\n       buttermilk ts <file>\n" ++
+    "       buttermilk eval <file>\n       buttermilk fmt <file>"
 
 /-- Read the file, run the command on its text, and print what it says. -/
 def run (command : String → Outcome) (path : String) : IO UInt32 := do
@@ -63,6 +66,8 @@ def main (args : List String) : IO UInt32 := do
   match args with
   | ["ast", path] => run astCommand path
   | ["check", path] => run checkCommand path
+  | ["ts", path] => run tsCommand path
+  | ["eval", path] => run evalCommand path
   | ["fmt", path] => fmt path
   | _ =>
     IO.eprintln usage

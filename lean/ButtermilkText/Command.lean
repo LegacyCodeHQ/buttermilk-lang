@@ -1,5 +1,7 @@
 import Buttermilk.Check
 import ButtermilkText.Parse
+import ButtermilkText.TypeScript
+import Buttermilk.Eval
 
 /-!
 # What the commands say
@@ -39,6 +41,25 @@ def checkCommand (text : String) : Outcome :=
   | .ok file =>
     match check file with
     | [] => { stdout := "", stderr := "", exit := 0 }
+    | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
+/-- `buttermilk ts`: the file as a TypeScript program, when it is valid; otherwise
+what `buttermilk check` prints. -/
+def tsCommand (text : String) : Outcome :=
+  match parse text with
+  | .error e => { stdout := "", stderr := e.render, exit := 1 }
+  | .ok file =>
+    match check file with
+    | [] => { stdout := typescript file, stderr := "", exit := 0 }
+    | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
+
+/-- `buttermilk eval`: what each value is, as the Lean evaluator gives it, printed as
+the TypeScript program prints it; otherwise what `buttermilk check` prints. -/
+def evalCommand (text : String) : Outcome :=
+  match parse text with
+  | .error e => { stdout := "", stderr := e.render, exit := 1 }
+  | .ok file =>
+    match check file with
+    | [] => { stdout := "\n".intercalate (evaluateLines file), stderr := "", exit := 0 }
     | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
 -- #endregion commands
 

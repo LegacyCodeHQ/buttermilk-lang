@@ -9,6 +9,7 @@ import ButtermilkTest.CheckRules
 import ButtermilkTest.Grammar
 import ButtermilkTest.Operations
 import ButtermilkTest.Eval
+import ButtermilkTest.TypeScript
 import ButtermilkTest.Command
 import ButtermilkTest.Axioms
 

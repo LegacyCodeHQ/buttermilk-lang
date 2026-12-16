@@ -7,6 +7,7 @@ import ButtermilkText.Parse
 import ButtermilkText.Format
 import ButtermilkText.FormatSpec
 import ButtermilkText.FormatProofs
+import ButtermilkText.TypeScript
 import ButtermilkText.Command
 
 /-!
