@@ -36,8 +36,10 @@ typescript:
 	cd lean && lake build buttermilk buttermilk-reference
 	npm run typescript:check
 
-# Tests the Cursor and VS Code extension's coloring.
+# Tests the Cursor and VS Code extension: its coloring, and its errors and
+# formatting against the real `buttermilk` command.
 editors:
+	cd lean && lake build buttermilk
 	npm run vscode:test
 
 check: notebook lean tree-sitter typescript editors

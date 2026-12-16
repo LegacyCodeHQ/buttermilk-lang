@@ -1,7 +1,7 @@
 {
   "name": "buttermilk",
   "displayName": "Buttermilk",
-  "description": "Buttermilk language support: coloring from the tree-sitter grammar.",
+  "description": "Buttermilk language support: coloring from the tree-sitter grammar, and errors and formatting from the buttermilk command.",
   "version": "0.0.1",
   "publisher": "legacycodehq",
   "license": "UNLICENSED",
@@ -34,7 +34,18 @@
     ],
     "configurationDefaults": {
       "[buttermilk]": {
-        "editor.semanticHighlighting.enabled": true
+        "editor.semanticHighlighting.enabled": true,
+        "editor.defaultFormatter": "legacycodehq.buttermilk"
+      }
+    },
+    "configuration": {
+      "title": "Buttermilk",
+      "properties": {
+        "buttermilk.path": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the `buttermilk` executable. Leave empty to use `lean/.lake/build/bin/buttermilk` in an open folder of the Buttermilk repository, or else the one on your PATH."
+        }
       }
     }
   },

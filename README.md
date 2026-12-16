@@ -46,7 +46,7 @@ together by `npm install` at the root.
 | `lean/`                   | Lake                   | The specification (`Buttermilk/`), its tests (`ButtermilkTest/`), and the `buttermilk` command |
 | `notebook/`               | `buttermilk-notebook`  | The design notebook: concepts, decisions and the reference     |
 | `tree-sitter-buttermilk/` | `tree-sitter-buttermilk` | The tree-sitter grammar for `.bm` files, its corpus (`test/corpus/`), and the check that it reads what Lean reads (`conform.mjs`) |
-| `editors/vscode/`         | `buttermilk`           | The Cursor and VS Code extension, which colors `.bm` files with the grammar |
+| `editors/vscode/`         | `buttermilk`           | The Cursor and VS Code extension: coloring from the grammar, and errors and formatting from the `buttermilk` command |
 | `targets/typescript/`     | `buttermilk-typescript` | The check that `buttermilk ts` output type-checks and runs as `buttermilk eval` says |
 
 From the root, `npm run <script> -w <project>` runs one project's script, and

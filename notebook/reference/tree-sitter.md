@@ -82,8 +82,10 @@ and its queries as they are. Cursor and VS Code color with TextMate grammars,
 not tree-sitter, so the extension in
 [`editors/vscode/`](https://github.com/LegacyCodeHQ/buttermilk-lang/tree/main/editors/vscode)
 runs the same grammar and queries, built to WebAssembly, and gives the editor
-what each piece is as semantic tokens, in place of a second grammar. `make check`
-tests the tokens it gives.
+what each piece is as semantic tokens, in place of a second grammar. Its errors
+and formatting come from `buttermilk check` and `buttermilk fmt`, not from the
+grammar, so they are the language's own. `make check` tests the tokens it gives,
+and its errors and formatting against the real command.
 
 ## In this notebook
 
