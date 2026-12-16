@@ -82,6 +82,7 @@ export default defineConfig({
           page("Types", "/reference/types"),
           page("Values", "/reference/values"),
           page("Operations", "/reference/operations"),
+          page("Dependencies and effects", "/reference/effects"),
           page("Errors", "/reference/errors"),
           page("Formatting", "/reference/formatting"),
           page("Tree-sitter grammar", "/reference/tree-sitter"),
