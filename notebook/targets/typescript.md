@@ -46,13 +46,25 @@ function $main(Console: $Console): number {
   return 0;
 }
 
+// The console main is given.
+
 declare const process: { exitCode: number };
-process.exitCode = $main({ print: (value) => console.log($show(value)) });
+process.exitCode = $main({ print: (value) => console.log(value) });
 ```
 
-`Console.print` writes a value as Buttermilk does: `3`, `(x = 3, y = 7)`,
-`circle(radius = 5)`. `$` cannot appear in a Buttermilk name, so `$main`, `$show`
-and `$Console` clash with nothing, not even a value named `main`.
+`Console.print` writes a value as Node does, with `console.log`: `3`,
+`{ x: 3, y: 7 }`, `{ '$tag': 'circle', radius: 5 }`. Targets differ here on purpose
+([Targets](./)): each prints as its language does. `$` cannot appear in a
+Buttermilk name, so `$main`, `$show` and `$Console` clash with nothing, not even a
+value named `main`.
+
+## Test mode
+
+`buttermilk-ts --test` writes the same program with another console, which prints
+each value as the reference does: `3`, `(x = 3, y = 7)`, `circle(radius = 5)`. It
+adds a `$show` function for that. It exists only so the check can compare
+TypeScript with the reference; users never use it. The two modes differ only after
+`// The console main is given.`
 
 ## What it becomes
 
@@ -144,9 +156,15 @@ proved sound (`evalValue_sound`): whatever it gives is what `Evaluates` says.
 Running `main` is `Runs`, and every valid `main` runs (`valid_runs`, on
 [Dependencies and effects](../reference/effects#in-lean)).
 
-TypeScript is not proved: the tests run `tsc` on what `buttermilk-ts` writes, run
-it with Node, and compare what it prints and its exit code with the Lean evaluator
-running the IR's `main`. That runner, `buttermilk-reference`, is for tests only:
-users run a program through its target. `make typescript` does this for every
-file in `targets/conformance/examples`, after `buttermilk-ts`'s own tests, and
-runs as part of `make check`.
+TypeScript is not proved: it is tested by running it. `make typescript`, part of
+`make check`, runs `buttermilk-ts`'s own tests, then for every file in
+`targets/conformance/examples`:
+
+1. `buttermilk ir`, then `buttermilk-ts` in both modes.
+2. The two programs are the same before the console.
+3. `tsc --strict` accepts both.
+4. Test mode, run with Node, prints exactly what `buttermilk-reference` prints, the
+   Lean evaluator running the IR's `main`, and exits with the same code. That
+   runner is for tests only: users run a program through its target.
+5. Normal mode prints what `targets/typescript/expected/<example>.out` holds,
+   written once and reviewed, and exits with the reference's code.
