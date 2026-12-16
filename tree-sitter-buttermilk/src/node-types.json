@@ -111,8 +111,8 @@
     "named": true,
     "fields": {
       "argument": {
-        "multiple": false,
-        "required": true,
+        "multiple": true,
+        "required": false,
         "types": [
           {
             "type": "binary",
@@ -144,7 +144,7 @@
           }
         ]
       },
-      "operation": {
+      "contract": {
         "multiple": false,
         "required": true,
         "types": [
@@ -154,7 +154,7 @@
           }
         ]
       },
-      "service": {
+      "operation": {
         "multiple": false,
         "required": true,
         "types": [
@@ -205,6 +205,47 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "contract_body",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "op_sig",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "contract_decl",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "contract_body",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -281,6 +322,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "contract_decl",
+          "named": true
+        },
         {
           "type": "fn_decl",
           "named": true
@@ -519,10 +564,10 @@
     }
   },
   {
-    "type": "params",
+    "type": "op_sig",
     "named": true,
     "fields": {
-      "left": {
+      "name": {
         "multiple": false,
         "required": true,
         "types": [
@@ -532,7 +577,17 @@
           }
         ]
       },
-      "right": {
+      "params": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "params",
+            "named": true
+          }
+        ]
+      },
+      "result": {
         "multiple": false,
         "required": true,
         "types": [
@@ -542,6 +597,68 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "param",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "params",
+    "named": true,
+    "fields": {
+      "left": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      },
+      "right": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "param",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -801,6 +918,10 @@
   },
   {
     "type": "=",
+    "named": false
+  },
+  {
+    "type": "contract",
     "named": false
   },
   {

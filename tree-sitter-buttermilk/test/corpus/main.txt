@@ -24,7 +24,7 @@ fn main(): ExitCode needs { Console } {
           left: (name)
           right: (number)))
       (call_step
-        service: (name)
+        contract: (name)
         operation: (name)
         argument: (name))
       (return_step
@@ -81,7 +81,7 @@ fn main(): ExitCode needs { Console } { Console.print(p.x) return 0 }
       (name))
     body: (body
       (call_step
-        service: (name)
+        contract: (name)
         operation: (name)
         argument: (path
           (name)
@@ -117,11 +117,11 @@ fn main(): ExitCode { return 0 let a: Meters = 1 }
 --------------------------------------------------------------------------------
 
 ================================================================================
-A call takes one value
+A call ends its values with no comma
 :error
 ================================================================================
 
-fn main(): ExitCode { Console.print(a, b) return 0 }
+fn main(): ExitCode { Console.print(a, ) return 0 }
 
 --------------------------------------------------------------------------------
 
@@ -142,3 +142,54 @@ A brace ends a name
 type A{: u8
 
 --------------------------------------------------------------------------------
+
+==================
+A contract and calls with zero, one and two values
+==================
+
+contract Log {
+  fn flush(): Unit
+  fn write(level: any, line: Line): Unit
+}
+fn main(): ExitCode needs { Log } {
+  Log.flush()
+  Log.write(a, b)
+  return 0
+}
+
+---
+
+(file
+  (contract_decl
+    name: (name)
+    body: (contract_body
+      (op_sig
+        name: (name)
+        params: (params)
+        result: (name))
+      (op_sig
+        name: (name)
+        params: (params
+          (param
+            name: (name)
+            type: (name))
+          (param
+            name: (name)
+            type: (name)))
+        result: (name))))
+  (fn_decl
+    name: (name)
+    result: (name)
+    needs: (needs
+      (name))
+    body: (body
+      (call_step
+        contract: (name)
+        operation: (name))
+      (call_step
+        contract: (name)
+        operation: (name)
+        argument: (name)
+        argument: (name))
+      (return_step
+        value: (number)))))

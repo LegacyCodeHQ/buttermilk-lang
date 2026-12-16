@@ -22,14 +22,14 @@ export default grammar({
 
   // No name may be a keyword, wherever it is.
   reserved: {
-    global: () => ["type", "let", "op", "fn", "needs", "return"],
+    global: () => ["type", "let", "op", "fn", "needs", "return", "contract"],
   },
 
   rules: {
     // file = { decl }
     file: ($) => repeat($._decl),
 
-    _decl: ($) => choice($.type_decl, $.value_decl, $.op_decl, $.fn_decl),
+    _decl: ($) => choice($.type_decl, $.value_decl, $.op_decl, $.fn_decl, $.contract_decl),
 
     // decl = "type" name ":" body
     type_decl: ($) => seq("type", field("name", $.name), ":", field("body", $._body)),
@@ -78,13 +78,33 @@ export default grammar({
         field("body", $.body),
       ),
 
+    // decl = "contract" name "{" { opSig } "}"
+    contract_decl: ($) => seq("contract", field("name", $.name), field("body", $.contract_body)),
+
+    contract_body: ($) => seq("{", repeat($.op_sig), "}"),
+
+    // opSig = "fn" name "(" [ param { "," param } ] ")" ":" name
+    op_sig: ($) =>
+      seq(
+        "fn",
+        field("name", $.name),
+        field("params", alias($._sig_params, $.params)),
+        ":",
+        field("result", $.name),
+      ),
+
+    _sig_params: ($) => seq("(", optional(commaSep1($.param)), ")"),
+
+    // param = name ":" name
+    param: ($) => seq(field("name", $.name), ":", field("type", $.name)),
+
     // needs = "needs" "{" name { "," name } "}"
     needs: ($) => seq("needs", "{", commaSep1($.name), "}"),
 
     body: ($) => seq("{", repeat($._step), $.return_step, "}"),
 
     // step = "let" name ":" name "=" value
-    //      | name "." name "(" value ")"   -- a call: Console.print(a)
+    //      | name "." name "(" [ value { "," value } ] ")"   -- a call: Console.print(a)
     _step: ($) => choice($.let_step, $.call_step),
 
     let_step: ($) =>
@@ -92,11 +112,11 @@ export default grammar({
 
     call_step: ($) =>
       seq(
-        field("service", $.name),
+        field("contract", $.name),
         ".",
         field("operation", $.name),
         "(",
-        field("argument", $._value),
+        optional(commaSep1(field("argument", $._value))),
         ")",
       ),
 

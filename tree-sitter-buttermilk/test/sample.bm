@@ -4,3 +4,7 @@ type Shape: circle(radius: Meters) | square(side: Meters)
 
 let origin: Point = (x = 0, y = 0)
 let s: Shape = circle(radius = 5)
+
+contract Console {
+  fn print(value: any): Unit
+}
