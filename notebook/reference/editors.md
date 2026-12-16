@@ -29,13 +29,15 @@ never finds a declaration the checker would not:
 | A value's head, `total` or `p` in `p.x` | A parameter of the `op` it is in, or a value `main` declared before it, or else a value declared with `let` |
 | A tag with parts, `circle(radius = 5)` | The choice of the expected type with that tag    |
 | A part in a value, `x` in `(x = 0)` or `p.x` | The part of that name declared in the type the value has |
+| An operation, `+` in `a + b` | The first `op` line that declares that operation for the type expected there |
 
 A declaration refers to itself. A primitive (`int`), a built-in type
 (`ExitCode`) and a service (`Console`) are declared by no line in the file: each
 refers to the language's own declaration of it, so every use of `ExitCode`
 highlights the others, but there is no line to go to and it is not renamed. A
 service's operation (`print`), a number, and a name the checker does not resolve,
-such as a misspelled one, refer to nothing.
+such as a misspelled one, refer to nothing. An operation is not renamed: its symbol
+is the language's.
 
 ## Hover
 
@@ -48,6 +50,7 @@ applies:
 | A value, a parameter or a part           | Its type, `total: Meters`, and the line that declares it |
 | A tag, `dot`                             | The type it is a choice of, `dot: Shape`, and the line that declares it |
 | A type the file declares                 | The line that declares it                 |
+| An operation, `+`                        | The `op` line that declares it            |
 | A primitive, a built-in type, a service  | What the language says it is: `ExitCode` is built in, stored as `int`, what `main` returns |
 
 A number where no type is expected, such as `Console.print(1)`, shows nothing.
