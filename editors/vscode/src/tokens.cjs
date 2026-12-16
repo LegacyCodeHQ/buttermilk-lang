@@ -8,7 +8,10 @@ const { Parser, Language, Query } = require("../dist/web-tree-sitter.cjs");
 
 // The semantic token type, and modifiers, each highlighting capture is shown as.
 const legend = {
-  tokenTypes: ["keyword", "type", "enumMember", "property", "variable", "parameter", "number", "operator"],
+  tokenTypes: [
+    "keyword", "type", "enumMember", "property", "variable", "parameter", "number", "operator",
+    "function", "method",
+  ],
   tokenModifiers: ["declaration"],
 };
 
@@ -22,6 +25,8 @@ const kinds = {
   "variable.parameter": ["parameter", "declaration"],
   number: ["number"],
   operator: ["operator"],
+  function: ["function", "declaration"],
+  "function.method": ["method"],
 };
 
 /** Load the grammar and its queries from `dist`. */

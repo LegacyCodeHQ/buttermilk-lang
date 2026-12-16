@@ -39,7 +39,21 @@ const constructs = [
   (r) => ["op", name(r), ":", ...sep(r, ",", () => [opSym(r)])],
   // decl = "op" name ":" opSym "(" name "," name ")" "=" value
   (r) => ["op", name(r), ":", opSym(r), "(", name(r), ",", name(r), ")", "=", ...value(r, 3)],
+  // decl = "fn" name "(" ")" ":" name [ needs ] "{" { step } "return" value "}"
+  // needs = "needs" "{" name { "," name } "}"
+  (r) => [
+    "fn", name(r), "(", ")", ":", name(r),
+    ...(r.int(2) ? ["needs", "{", ...sep(r, ",", () => [name(r)]), "}"] : []),
+    "{", ...Array.from({ length: r.int(4) }, () => step(r)).flat(), "return", ...value(r, 2), "}",
+  ],
 ];
+
+// step = "let" name ":" name "=" value | name "." name "(" value ")"
+function step(r) {
+  return r.int(2)
+    ? ["let", name(r), ":", name(r), "=", ...value(r, 2)]
+    : [name(r), ".", name(r), "(", ...value(r, 2), ")"];
+}
 
 // opSym = "+" | "-"
 const opSym = (r) => r.pick(["+", "-"]);
@@ -75,7 +89,7 @@ function sep(r, mark, one) {
 }
 
 // Every word and mark the constructs write, and some they never do, for mutations.
-const tokens = ["type", "let", "op", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", "."];
+const tokens = ["type", "let", "op", "fn", "needs", "return", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}"];
 
 // What goes between tokens. An empty one joins two words into one.
 const gaps = [" ", " ", " ", "\n", "\t", "\r\n", "  ", ""];

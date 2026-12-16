@@ -1,7 +1,7 @@
 ; What each piece of a Buttermilk file is, for coloring. The names follow
 ; tree-sitter's common capture names, so editors color them without setup.
 
-["type" "let" "op"] @keyword
+["type" "let" "op" "fn" "needs" "return"] @keyword
 
 ; Types: the one declared, what it is stored as, a part's type, a value's type.
 (type_decl name: (name) @type.definition)
@@ -9,6 +9,14 @@
 (part type: (name) @type)
 (value_decl type: (name) @type)
 (op_decl type: (name) @type)
+(fn_decl result: (name) @type)
+(let_step type: (name) @type)
+
+; Functions, the services they need, and the operations they call.
+(fn_decl name: (name) @function)
+(needs (name) @type)
+(call_step service: (name) @type)
+(call_step operation: (name) @function.method)
 
 ; Choices and the tags that pick one.
 (choice tag: (name) @constructor)
@@ -20,6 +28,7 @@
 (path part: (name) @property)
 
 (value_decl name: (name) @variable)
+(let_step name: (name) @variable)
 
 (params (name) @variable.parameter)
 
@@ -28,4 +37,4 @@
 ["+" "-"] @operator
 
 [":" "," "=" "|" "."] @punctuation.delimiter
-["(" ")"] @punctuation.bracket
+["(" ")" "{" "}"] @punctuation.bracket

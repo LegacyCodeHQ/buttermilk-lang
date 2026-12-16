@@ -22,14 +22,14 @@ export default grammar({
 
   // No name may be a keyword, wherever it is.
   reserved: {
-    global: () => ["type", "let", "op"],
+    global: () => ["type", "let", "op", "fn", "needs", "return"],
   },
 
   rules: {
     // file = { decl }
     file: ($) => repeat($._decl),
 
-    _decl: ($) => choice($.type_decl, $.value_decl, $.op_decl),
+    _decl: ($) => choice($.type_decl, $.value_decl, $.op_decl, $.fn_decl),
 
     // decl = "type" name ":" body
     type_decl: ($) => seq("type", field("name", $.name), ":", field("body", $._body)),
@@ -64,6 +64,43 @@ export default grammar({
           seq(field("operator", $._op_sym), field("params", $.params), "=", field("body", $._value)),
         ),
       ),
+
+    // decl = "fn" name "(" ")" ":" name [ needs ] "{" { step } "return" value "}"
+    fn_decl: ($) =>
+      seq(
+        "fn",
+        field("name", $.name),
+        "(",
+        ")",
+        ":",
+        field("result", $.name),
+        optional(field("needs", $.needs)),
+        field("body", $.body),
+      ),
+
+    // needs = "needs" "{" name { "," name } "}"
+    needs: ($) => seq("needs", "{", commaSep1($.name), "}"),
+
+    body: ($) => seq("{", repeat($._step), $.return_step, "}"),
+
+    // step = "let" name ":" name "=" value
+    //      | name "." name "(" value ")"   -- a call: Console.print(a)
+    _step: ($) => choice($.let_step, $.call_step),
+
+    let_step: ($) =>
+      seq("let", field("name", $.name), ":", field("type", $.name), "=", field("value", $._value)),
+
+    call_step: ($) =>
+      seq(
+        field("service", $.name),
+        ".",
+        field("operation", $.name),
+        "(",
+        field("argument", $._value),
+        ")",
+      ),
+
+    return_step: ($) => seq("return", field("value", $._value)),
 
     params: ($) => seq("(", field("left", $.name), ",", field("right", $.name), ")"),
 
@@ -100,6 +137,6 @@ export default grammar({
     part: ($) => seq(field("name", $.name), ":", field("type", $.name)),
 
     // A word: a run of characters that are not whitespace or punctuation.
-    name: () => /[^ \t\r\n:,()|=+\-.]+/,
+    name: () => /[^ \t\r\n:,()|=+\-.{}]+/,
   },
 });

@@ -37,6 +37,8 @@ const scopes: Record<string, string> = {
   variable: "variable",
   "variable.parameter": "variable.parameter",
   operator: "keyword.operator",
+  function: "entity.name.function",
+  "function.method": "entity.name.function",
   number: "constant.numeric",
 };
 

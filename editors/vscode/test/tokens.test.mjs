@@ -40,6 +40,27 @@ test("a value and an operation", () => {
   ]);
 });
 
+test("main, the services it needs, and its steps", () => {
+  assert.deepEqual(
+    shown("fn main(): ExitCode needs { Console } {\n  let t: Meters = 1\n  Console.print(t)\n  return 0\n}"),
+    [
+      "fn keyword",
+      "main function declaration",
+      "ExitCode type",
+      "needs keyword",
+      "Console type",
+      "let keyword",
+      "t variable declaration",
+      "Meters type",
+      "1 number",
+      "Console type",
+      "print method",
+      "return keyword",
+      "0 number",
+    ],
+  );
+});
+
 test("offsets count characters, so a name after é starts where VS Code puts it", () => {
   const [, name] = tokens("type Célsius: u8");
   assert.deepEqual([name.offset, name.length], [5, 7]);

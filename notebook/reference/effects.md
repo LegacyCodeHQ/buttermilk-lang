@@ -70,7 +70,7 @@ compared against it.
 
 ## Syntax
 
-```
+```bm
 let a: Meters = 3
 
 fn main(): ExitCode needs { Console } {
