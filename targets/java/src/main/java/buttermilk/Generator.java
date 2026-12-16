@@ -1,0 +1,327 @@
+package buttermilk;
+
+import buttermilk.Ir.Choice;
+import buttermilk.Ir.Expr;
+import buttermilk.Ir.Field;
+import buttermilk.Ir.Operation;
+import buttermilk.Ir.PartType;
+import buttermilk.Ir.Program;
+import buttermilk.Ir.Step;
+import buttermilk.Ir.TypeDecl;
+import buttermilk.Ir.ValueDecl;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Writes the Java program for an IR (notebook: targets/java): one file, Main.java,
+ * whose first class is Main, so `java Main.java` runs it.
+ */
+final class Generator {
+  /** The IR version this target reads. */
+  static final String VERSION = "0.0.0";
+
+  /** The line after which the two modes differ: only the console comes after it. */
+  static final String CONSOLE_MARKER = "// The console main is given.";
+
+  /** Names Java takes for a value, parameter or part, and names the program needs. */
+  private static final Set<String> RESERVED =
+      Set.of(
+          "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class",
+          "const", "continue", "default", "do", "double", "else", "enum", "extends", "final",
+          "finally", "float", "for", "goto", "if", "implements", "import", "instanceof", "int",
+          "interface", "long", "native", "new", "package", "private", "protected", "public",
+          "return", "short", "static", "strictfp", "super", "switch", "synchronized", "this",
+          "throw", "throws", "transient", "try", "void", "volatile", "while", "true", "false",
+          "null", "var", "yield", "record", "sealed", "permits", "when",
+          // Methods every record has, which a part's accessor would override.
+          "toString", "hashCode", "equals", "getClass", "notify", "notifyAll", "wait", "clone",
+          "finalize",
+          // The program's own names.
+          "main", "console", "args", "java", "show");
+
+  /** Type names the program writes itself. */
+  private static final Set<String> RESERVED_TYPES = Set.of("Main", "Console", "Stdout");
+
+  /** Thrown for an IR this target does not read. */
+  static final class Refused extends Exception {
+    private static final long serialVersionUID = 1L;
+
+    Refused(String message) {
+      super(message);
+    }
+  }
+
+  private final Program program;
+  private final Map<String, TypeDecl> types = new HashMap<>();
+  private final Set<String> typeNames = new HashSet<>();
+
+  private Generator(Program program) {
+    this.program = program;
+    for (TypeDecl t : program.types()) {
+      types.put(t.name(), t);
+      typeNames.add(typeName(t.name()));
+    }
+  }
+
+  /** The Java program for the IR; test selects the console that prints as the reference. */
+  static String generate(Program program, boolean test) throws Refused {
+    if (!VERSION.equals(program.version())) {
+      throw new Refused(
+          "IR version \"" + program.version() + "\" is not one buttermilk-java reads: it reads \""
+              + VERSION + "\"");
+    }
+    if (program.main() == null) {
+      throw new Refused("no `main` to run: add `fn main(): ExitCode { return 0 }`");
+    }
+    return new Generator(program).write(test);
+  }
+
+  /** A value's, parameter's or part's name: `_` after a reserved one, until it is free. */
+  static String name(String name) {
+    while (RESERVED.contains(name)) {
+      name += "_";
+    }
+    return name;
+  }
+
+  /** A type's name: `_` after one the program writes itself, `Main_`. */
+  static String typeName(String name) {
+    while (RESERVED_TYPES.contains(name)) {
+      name += "_";
+    }
+    return name;
+  }
+
+  /**
+   * A choice's record, nested in its type: `circle` becomes `Circle`, with `_` after it
+   * while that names a type, which the nested record would hide inside the interface.
+   */
+  private String choiceRecord(String typ, String tag) {
+    String record = Character.toUpperCase(tag.charAt(0)) + tag.substring(1);
+    while (typeNames.contains(record) || record.equals(typeName(typ))) {
+      record += "_";
+    }
+    return record;
+  }
+
+  /** A type as Java writes it where a value of it is stored: `int`, or the type's name. */
+  private static String javaType(String typ) {
+    return typ.equals("int") ? "int" : typeName(typ);
+  }
+
+  private static String method(String op) {
+    return op.equals("+") ? "plus" : "minus";
+  }
+
+  private static String param(String name, String side) {
+    return name.equals("_") ? "_" + side : name(name);
+  }
+
+  // ---- Values ----
+
+  /** Where a value is written: inside Main, or inside a record's operation. */
+  private enum Place {
+    MAIN,
+    OPERATION
+  }
+
+  private String arguments(List<PartType> declared, List<Field> given, Place place) {
+    List<String> args = new ArrayList<>();
+    for (PartType p : declared) {
+      for (Field f : given) {
+        if (f.name().equals(p.name())) {
+          args.add(expr(f.value(), place));
+        }
+      }
+    }
+    return String.join(", ", args);
+  }
+
+  private String expr(Expr e, Place place) {
+    if (e.number() != null) {
+      return e.type().equals("int") ? e.number().toString() : "new " + typeName(e.type()) + "(" + e.number() + ")";
+    }
+    if (e.tag() != null) {
+      Choice c = choice(e.type(), e.tag());
+      List<Field> given = e.parts() == null ? List.of() : e.parts();
+      return "new " + typeName(e.type()) + "." + choiceRecord(e.type(), e.tag()) + "("
+          + arguments(c.parts(), given, place) + ")";
+    }
+    if (e.parts() != null) {
+      return "new " + typeName(e.type()) + "(" + arguments(types.get(e.type()).parts(), e.parts(), place) + ")";
+    }
+    if (e.ref() != null) {
+      if (e.kind().equals("value") && place == Place.OPERATION) {
+        return "Main." + name(e.ref());
+      }
+      return name(e.ref());
+    }
+    if (e.part() != null) {
+      return expr(e.of(), place) + "." + name(e.part()) + "()";
+    }
+    String left = expr(e.left(), place);
+    String right = expr(e.right(), place);
+    if (e.type().equals("int")) {
+      return "(" + left + " " + e.call() + " " + right + ")";
+    }
+    return left + "." + method(e.call()) + "(" + right + ")";
+  }
+
+  private Choice choice(String typ, String tag) {
+    for (Choice c : types.get(typ).choices()) {
+      if (c.tag().equals(tag)) {
+        return c;
+      }
+    }
+    throw new IllegalStateException("no choice " + tag + " in " + typ);
+  }
+
+  // ---- Types and operations ----
+
+  private static String components(List<PartType> parts) {
+    List<String> cs = new ArrayList<>();
+    for (PartType p : parts) {
+      cs.add(javaType(p.type()) + " " + name(p.name()));
+    }
+    return String.join(", ", cs);
+  }
+
+  private String operation(Operation o, String indent) {
+    String t = typeName(o.type());
+    String m = method(o.op());
+    if (o.primitive()) {
+      return indent + t + " " + m + "(" + t + " right) {\n"
+          + indent + "  return new " + t + "(value " + o.op() + " right.value());\n"
+          + indent + "}\n";
+    }
+    String rightParam = param(o.right(), "right");
+    String leftParam = param(o.left(), "left");
+    return indent + t + " " + m + "(" + t + " " + rightParam + ") {\n"
+        + indent + "  final " + t + " " + leftParam + " = this;\n"
+        + indent + "  return " + expr(o.body(), Place.OPERATION) + ";\n"
+        + indent + "}\n";
+  }
+
+  private String operations(TypeDecl t, String indent, boolean inInterface) {
+    StringBuilder b = new StringBuilder();
+    for (Operation o : program.operations()) {
+      if (o.type().equals(t.name())) {
+        b.append(inInterface ? operation(o, indent).replaceFirst("^" + indent, indent + "default ") : operation(o, indent));
+      }
+    }
+    return b.toString();
+  }
+
+  private String typeDecl(TypeDecl t) {
+    String n = typeName(t.name());
+    if (t.choices() != null) {
+      StringBuilder b = new StringBuilder("sealed interface " + n + " {\n");
+      for (Choice c : t.choices()) {
+        b.append("  record ").append(choiceRecord(t.name(), c.tag())).append("(")
+            .append(components(c.parts())).append(") implements ").append(n).append(" {}\n");
+      }
+      String ops = operations(t, "  ", true);
+      if (!ops.isEmpty()) {
+        b.append("\n").append(ops);
+      }
+      return b.append("}\n").toString();
+    }
+    String header = "record " + n + "(" + (t.stored() != null ? javaType(t.stored()) + " value" : components(t.parts())) + ")";
+    String ops = operations(t, "  ", false);
+    return ops.isEmpty() ? header + " {}\n" : header + " {\n" + ops + "}\n";
+  }
+
+  // ---- Test mode ----
+
+  /** A Java expression giving `circle(radius = …)` for v, a value of a record with these parts. */
+  private static String shown(String prefix, List<PartType> parts) {
+    if (parts.isEmpty()) {
+      return "\"" + prefix + "\"";
+    }
+    List<String> pieces = new ArrayList<>();
+    for (PartType p : parts) {
+      pieces.add(p.name() + " = \" + show(v." + name(p.name()) + "()) + \"");
+    }
+    return "\"" + prefix + "(" + String.join(", ", pieces) + ")\"";
+  }
+
+  /** For test mode: each value as the reference prints it, 3, (x = 0, y = 0), dot. */
+  private String show() {
+    StringBuilder b = new StringBuilder();
+    b.append("  static java.lang.String show(java.lang.Object value) {\n")
+        .append("    return switch (value) {\n")
+        .append("      case java.lang.Integer v -> java.lang.String.valueOf(v);\n");
+    for (TypeDecl t : program.types()) {
+      String n = typeName(t.name());
+      if (t.stored() != null) {
+        b.append("      case ").append(n).append(" v -> show(v.value());\n");
+      } else if (t.choices() != null) {
+        for (Choice c : t.choices()) {
+          b.append("      case ").append(n).append(".").append(choiceRecord(t.name(), c.tag()))
+              .append(" v -> ").append(shown(c.tag(), c.parts())).append(";\n");
+        }
+      } else {
+        b.append("      case ").append(n).append(" v -> ").append(shown("", t.parts())).append(";\n");
+      }
+    }
+    return b.append("      default -> throw new java.lang.IllegalArgumentException(\"no way to show \" + value);\n")
+        .append("    };\n  }\n")
+        .toString();
+  }
+
+  // ---- The program ----
+
+  private String write(boolean test) {
+    StringBuilder b = new StringBuilder();
+    b.append("// Generated by buttermilk-java from ").append(program.source()).append(".\n\n");
+    b.append("final class Main {\n");
+    for (ValueDecl v : program.values()) {
+      b.append("  static final ").append(javaType(v.type())).append(" ").append(name(v.name()))
+          .append(" = ").append(expr(v.value(), Place.MAIN)).append(";\n");
+    }
+    if (!program.values().isEmpty()) {
+      b.append("\n");
+    }
+    List<String> needs = new ArrayList<>();
+    for (String n : program.main().needs()) {
+      needs.add(n + " " + n.toLowerCase());
+    }
+    b.append("  static ExitCode main(").append(String.join(", ", needs)).append(") {\n");
+    for (Step s : program.main().steps()) {
+      if (s.let() != null) {
+        b.append("    final ").append(javaType(s.type())).append(" ").append(name(s.let()))
+            .append(" = ").append(expr(s.value(), Place.MAIN)).append(";\n");
+      } else {
+        b.append("    ").append(s.service().toLowerCase()).append(".").append(s.operation())
+            .append("(").append(expr(s.argument(), Place.MAIN)).append(");\n");
+      }
+    }
+    b.append("    return ").append(expr(program.main().exitCode(), Place.MAIN)).append(";\n  }\n\n");
+    List<String> consoles = new ArrayList<>();
+    for (int i = 0; i < program.main().needs().size(); i++) {
+      consoles.add("new Stdout()");
+    }
+    b.append("  public static void main(java.lang.String[] args) {\n")
+        .append("    java.lang.System.exit(main(").append(String.join(", ", consoles)).append(").value());\n")
+        .append("  }\n}\n");
+    for (TypeDecl t : program.types()) {
+      b.append("\n").append(typeDecl(t));
+    }
+    b.append("\ninterface Console {\n  void print(java.lang.Object value);\n}\n\n");
+    b.append(CONSOLE_MARKER).append("\n\n");
+    b.append("final class Stdout implements Console {\n");
+    if (test) {
+      b.append("  public void print(java.lang.Object value) {\n")
+          .append("    java.lang.System.out.println(show(value));\n  }\n\n")
+          .append(show());
+    } else {
+      b.append("  public void print(java.lang.Object value) {\n")
+          .append("    java.lang.System.out.println(value);\n  }\n");
+    }
+    return b.append("}\n").toString();
+  }
+}

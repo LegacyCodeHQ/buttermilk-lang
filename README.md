@@ -52,6 +52,7 @@ together by `npm install` at the root.
 | `targets/conformance/`    | `buttermilk-conformance` | The examples every target runs, and the check that their IR matches `targets/ir.schema.json` |
 | `targets/typescript/`     | `buttermilk-typescript` | `buttermilk-ts`, the TypeScript target, and the check that what it writes type-checks and runs as the Lean reference says |
 | `targets/go/`             | Go module              | `buttermilk-go`, the Go target, and the check that what it writes passes `go vet` and runs as the Lean reference says (`check.sh`) |
+| `targets/java/`           | Gradle project         | `buttermilk-java`, the Java target, and the check that what it writes passes `javac -Xlint:all -Werror` and runs as the Lean reference says (`check.sh`). Needs Java 21 |
 
 From the root, `npm run <script> -w <project>` runs one project's script, and
 `make` runs them together:
@@ -65,6 +66,7 @@ From the root, `npm run <script> -w <project>` runs one project's script, and
 | `make conformance` | The IR of every example, against `targets/ir.schema.json`   |
 | `make typescript`  | `buttermilk-ts`'s tests, then every example through it in both modes, against the reference and `targets/typescript/expected/` |
 | `make go`          | `buttermilk-go`'s tests, then every example through it in both modes, against the reference and `targets/go/expected/` |
+| `make java`        | `buttermilk-java`'s tests, then every example through it in both modes, against the reference and `targets/java/expected/` |
 | `make editors`     | The extension's tests; `npm run vscode:package` builds `editors/vscode/buttermilk.vsix` |
 | `make check`       | All of them                                                 |
 

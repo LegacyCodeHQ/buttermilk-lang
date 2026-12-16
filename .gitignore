@@ -17,6 +17,10 @@ node_modules/
 # Lean build output
 lean/.lake/
 
+# Gradle's build output and cache for the Java target
+targets/java/build/
+targets/java/.gradle/
+
 # The notebook's build output and cache
 notebook/.vitepress/cache/
 notebook/.vitepress/dist/
