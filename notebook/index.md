@@ -8,6 +8,22 @@ a Lean specification checks that the rules hold.
 It is a reference, organized by concept. Each page says what is true now; a
 decision that changes is updated in place.
 
+## Why it exists
+
+Some design choices hurt a codebase in the long run, and Buttermilk aims to make
+them impossible rather than discouraged:
+
+- **Primitive obsession:** a bare `u8` never stands for a meaning; every value has
+  a named type.
+- **Cyclic dependencies:** nothing may depend on itself.
+- **Large classes and types:** data and behaviour stay apart, and types stay
+  small.
+- **Mixing side effects with logic:** effects are declared, and happen only at the
+  edges.
+
+It is a domain modelling language as much as a programming language: a program
+reads as a model of its domain.
+
 ## Paradigm
 
 Buttermilk keeps data and behaviour apart, as Rust, Elm, Roc and Blood do. A type
