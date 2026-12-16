@@ -9,7 +9,7 @@
     "notebook:dev": "vitepress dev notebook",
     "notebook:build": "vitepress build notebook",
     "notebook:preview": "vitepress preview notebook",
-    "tree-sitter:check": "cd tree-sitter-buttermilk && tree-sitter generate && tree-sitter test && node conform.mjs ../lean/.lake/build/bin/buttermilk"
+    "tree-sitter:check": "cd tree-sitter-buttermilk && tree-sitter generate && tree-sitter test --config-path config.json && tree-sitter query --config-path config.json -p . queries/highlights.scm test/sample.bm > /dev/null && node conform.mjs ../lean/.lake/build/bin/buttermilk"
   },
   "devDependencies": {
     "markdown-it-mathjax3": "4.3.2",

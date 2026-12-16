@@ -154,7 +154,7 @@ async function treeSitterReads(paths, dir) {
   writeFileSync(list, paths.join("\n"));
   let stdout;
   try {
-    ({ stdout } = await run("tree-sitter", ["parse", "-q", "-j", "--paths", list, "-p", here], {
+    ({ stdout } = await run("tree-sitter", ["parse", "-q", "-j", "--paths", list, "-p", here, "--config-path", join(here, "config.json")], {
       maxBuffer: 1 << 30,
     }));
   } catch (e) {

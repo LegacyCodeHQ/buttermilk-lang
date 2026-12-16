@@ -41,9 +41,17 @@ The grammar is written one construct at a time, in the order the reader gained
 them, and each construct's texts join the check as it is added. `make check`
 tests only the constructs the grammar has so far.
 
+## Highlighting
+
+`queries/highlights.scm` says what each piece of a file is, in tree-sitter's
+common names, so editors color it without setup: `type` and `let` are keywords; a
+type's name, what it is stored as and a part's type are types; a choice and the
+tag that picks it are constructors; a part's name is a property; a value's name is
+a variable; and a number is a number. `make check` runs the queries on a sample,
+so a node they name that the grammar no longer has fails it.
+
 ## Deferred
 
 - What the grammar does with text it cannot read. Tree-sitter recovers from
   errors in its own way, so only whether a text is read is compared, never the
   error.
-- Highlighting queries.
