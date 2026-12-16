@@ -68,12 +68,13 @@ tests only the constructs the grammar has so far.
 
 `queries/highlights.scm` says what each piece of a file is, in tree-sitter's
 common names, so editors color it without setup: `type`, `let`, `op`, `fn`,
-`needs` and `return` are keywords; a type's name, what it is stored as, a part's
-type, the type an operation is on, what a function returns and the services it
-needs are types; a function's name is a function, and an operation it calls on a
-service is a method; a choice and the tag that picks it are constructors; a
-part's name is a property; a value's name is a variable; an operation's
-parameters are parameters; `+` and `-` are operators; and a number is a number. A
+`needs`, `return` and `contract` are keywords; a type's name, what it is stored
+as, a part's type, the type an operation is on, what a function returns, a
+contract's name and the contracts a function needs are types; a function's name
+is a function, and a contract's operation, where declared and where called, is a
+method; a choice and the tag that picks it are constructors; a part's name is a
+property; a value's name is a variable; an operation's parameters and a contract
+operation's parameters are parameters; `+` and `-` are operators; and a number is a number. A
 name alone in a value, such as `on`, may be a tag or a value, and the grammar
 cannot tell which, so it is left uncolored. `make check` runs the queries on a sample,
 so a node they name that the grammar no longer has fails it.
