@@ -86,6 +86,7 @@ export default defineConfig({
           page("Errors", "/reference/errors"),
           page("Formatting", "/reference/formatting"),
           page("Tree-sitter grammar", "/reference/tree-sitter"),
+          page("Editors", "/reference/editors"),
         ],
       },
       {
