@@ -8,10 +8,12 @@
   "scripts": {
     "notebook:dev": "vitepress dev notebook",
     "notebook:build": "vitepress build notebook",
-    "notebook:preview": "vitepress preview notebook"
+    "notebook:preview": "vitepress preview notebook",
+    "tree-sitter:check": "cd tree-sitter-buttermilk && tree-sitter generate && tree-sitter test && node conform.mjs ../lean/.lake/build/bin/buttermilk"
   },
   "devDependencies": {
     "markdown-it-mathjax3": "4.3.2",
+    "tree-sitter-cli": "0.27.3",
     "typescript": "7.0.2",
     "vitepress": "1.6.4"
   },

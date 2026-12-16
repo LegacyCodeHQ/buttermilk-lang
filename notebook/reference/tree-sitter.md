@@ -31,8 +31,8 @@ does, so these follow it exactly:
 - Whitespace is a space, a tab, a carriage return or a line feed, and nothing
   else. Any other character, a non-breaking space included, belongs to a word.
 - A word is a run of characters that are not whitespace or one of `: , ( ) | =`.
-- `type` and `let` are keywords, and no name may be one. A word that only
-  contains one, such as `typed`, is a name.
+- `type` and `let` are keywords, and no name may be one. A longer word that
+  starts with one, such as `typed`, is a name.
 - A number is a word of ASCII digits and nothing else. `12a` is a name.
 
 ## How it grows

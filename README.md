@@ -1,6 +1,7 @@
 # Buttermilk
 
-The Buttermilk language: its design notebook and its Lean specification.
+The Buttermilk language: its design notebook, its Lean specification, and the
+tree-sitter grammar that follows it.
 
 ## Setup
 
@@ -15,7 +16,9 @@ make check
 
 `make check` builds the notebook, then builds the Lean specification and runs its
 tests, including one that fails if anything assumes an axiom beyond Lean's three
-standard ones (`propext`, `Classical.choice`, `Quot.sound`). `make setup-hooks`
+standard ones (`propext`, `Classical.choice`, `Quot.sound`). Last, it runs the
+tree-sitter grammar's corpus and fails on any text that the grammar and
+`buttermilk ast` do not both read or both refuse (`make tree-sitter`). `make setup-hooks`
 runs it before every commit. `make notebook-dev` serves the notebook locally.
 
 From `lean/`:
@@ -37,6 +40,7 @@ then reports every rule error at once.
 | ----------- | ------------------------------------------------------------- |
 | `notebook/` | The design notebook: concepts, decisions and the reference    |
 | `lean/`     | The specification (`Buttermilk/`) and its tests (`ButtermilkTest/`) |
+| `tree-sitter-buttermilk/` | The tree-sitter grammar for `.bm` files, its corpus (`test/corpus/`) and the check that it reads what Lean reads (`conform.mjs`) |
 
 ## Changing the language
 
@@ -45,4 +49,5 @@ then reports every rule error at once.
 | 1. Decide            | The notebook: the concept, the rule's ID and why          | The page says what is true, and what is deferred |
 | 2. Test              | `lean/ButtermilkTest/`: cases the rule accepts and refuses | `lake test` fails for the right reason           |
 | 3. Specify and prove | `lean/Buttermilk/`: the definition and its theorems        | The test passes and the existing theorems hold   |
-| 4. Check             | `make check`                                              | It passes                                        |
+| 4. Follow in the grammar | `tree-sitter-buttermilk/`: the rule, corpus examples, and the construct in `conform.mjs` | `make tree-sitter` passes                     |
+| 5. Check             | `make check`                                              | It passes                                        |

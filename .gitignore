@@ -20,3 +20,6 @@ lean/.lake/
 # The notebook's build output and cache
 notebook/.vitepress/cache/
 notebook/.vitepress/dist/
+
+# The tree-sitter grammar's generated parser
+tree-sitter-buttermilk/src/
