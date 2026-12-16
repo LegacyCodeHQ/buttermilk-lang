@@ -5,9 +5,11 @@
 // The Lean reader is the language, so it is never wrong here: a difference is the
 // grammar's to close.
 //
-// The report has two parts: the inventory, the keywords, punctuation and CST node
-// kinds in Lean's source that the grammar lacks or has extra; and the texts one
-// reads and the other does not. Drift is reported, not an error, unless --strict
+// The report has three parts: the inventory, the keywords, punctuation and CST node
+// kinds in Lean's source that the grammar lacks or has extra; the texts one reads
+// and the other does not; and the shapes, each corpus example whose tree has
+// other nodes than Lean's CST of the same text (from `buttermilk-shape`, built
+// beside `buttermilk`). Drift is reported, not an error, unless --strict
 // is given. A `.bm` file or `bm` example that Lean does not read is always an
 // error, since an example must be Buttermilk.
 //
@@ -17,7 +19,7 @@
 import { execFile } from "node:child_process";
 import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -160,12 +162,14 @@ function corpus() {
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".txt"))) {
     const content = readFileSync(join(dir, file), "utf8");
     const header = /^={3,}\n([^\n]*)\n(?:[^\n=][^\n]*\n)*={3,}\n/gm;
-    const titles = [...content.matchAll(header)].map((m) => m[1]);
+    const headers = [...content.matchAll(header)];
     const parts = content.split(/^={3,}\n[^\n]*\n(?:[^\n=][^\n]*\n)*={3,}\n/m).slice(1);
     parts.forEach((part, i) => {
+      const [input, tree = ""] = part.split(/^-{3,}\n/m);
       texts.push({
-        text: part.split(/^-{3,}\n/m)[0].replace(/^\n/, "").replace(/\n+$/, ""),
-        source: `tree-sitter-buttermilk/test/corpus/${file}: ${titles[i]}`,
+        text: input.replace(/^\n/, "").replace(/\n+$/, ""),
+        source: `tree-sitter-buttermilk/test/corpus/${file}: ${headers[i][1]}`,
+        tree: /^:error$/m.test(headers[i][0]) ? undefined : tree.trim(),
       });
     });
   }
@@ -190,6 +194,38 @@ async function repository() {
     }
   }
   return texts;
+}
+
+// A tree's nodes as `buttermilk-shape` prints them: no field names, and no `name`
+// or `number`, which are tokens in Lean's CST.
+function nodesOnly(tree) {
+  return tree
+    .replace(/\w+: /g, "")
+    .replace(/\((name|number)\)/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/ \)/g, ")")
+    .trim();
+}
+
+// Each corpus example whose tree, as the corpus states it, has other nodes than
+// Lean's CST of the same text.
+async function shapeDrift(examples, dir) {
+  const shape = join(dirname(buttermilk), "buttermilk-shape");
+  const lines = [];
+  for (const [i, { text, source, tree }] of examples.entries()) {
+    const path = join(dir, `shape-${i}.bm`);
+    writeFileSync(path, text);
+    let lean;
+    try {
+      lean = (await run(shape, [path])).stdout.trim();
+    } catch (e) {
+      if (e.code !== 1) throw e;
+      continue; // Lean does not read it: that is drift in the texts, not the shape.
+    }
+    const grammar = nodesOnly(tree);
+    if (grammar !== lean) lines.push(`${source}\n    grammar: ${grammar}\n    Lean:    ${lean}`);
+  }
+  return lines;
 }
 
 // What Lean's reader has and the grammar should too: its keywords (isKeyword in
@@ -278,8 +314,9 @@ async function treeSitterReads(paths, dir) {
 const seed = Number(process.env.CONFORM_SEED ?? 1);
 const count = Number(process.env.CONFORM_COUNT ?? 3000);
 const written = await repository();
+const examples = corpus();
 const tried = [
-  ...corpus(),
+  ...examples,
   ...written,
   ...exhaustive().map((text) => ({ text })),
   ...generated(seed, count).map((text) => ({ text })),
@@ -306,11 +343,12 @@ try {
   }
 
   const inventory = inventoryDrift();
+  const shapes = await shapeDrift(examples.filter((e) => e.tree !== undefined), dir);
   const differ = texts
     .flatMap((text, i) => (lean[i] === tree[i] ? [] : [{ text, lean: lean[i], source: bySource.get(text) }]))
     .sort((a, b) => a.text.length - b.text.length);
   const read = lean.filter(Boolean).length;
-  const summary = `${texts.length} texts (${read} read, ${written.length} from the repository, seed ${seed})`;
+  const summary = `${texts.length} texts (${read} read, ${written.length} from the repository, seed ${seed}) and ${examples.filter((e) => e.tree !== undefined).length} corpus trees`;
 
   // The report, as lines, so it can be printed and, in CI, written to the run's
   // summary.
@@ -328,6 +366,10 @@ try {
     report.push(`${heading}: ${these.length} texts`);
     for (const d of these.filter((d) => d.source)) report.push(`  ${d.source}`);
     for (const d of these.filter((d) => !d.source).slice(0, 5)) report.push(`  ${JSON.stringify(d.text)}`);
+  }
+  if (shapes.length > 0) {
+    report.push("shapes: corpus trees with other nodes than Lean's CST:");
+    for (const line of shapes) report.push(`  ${line}`);
   }
 
   if (report.length === 0) {
@@ -351,7 +393,9 @@ try {
     );
   }
   if (process.env.GITHUB_ACTIONS && report.length > 0) {
-    const gaps = inventory.length > 0 ? inventory.join("; ") : `${differ.length} texts read differently`;
+    const gaps = inventory.length > 0
+      ? inventory.join("; ")
+      : `${differ.length} texts read differently, ${shapes.length} corpus trees shaped differently`;
     console.log(`::warning title=Grammar drift::The tree-sitter grammar has drifted from the Lean reader: ${gaps}`);
   }
   if (notButtermilk.length > 0) process.exitCode = 1;

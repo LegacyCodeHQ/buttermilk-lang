@@ -21,12 +21,12 @@ notebook-dev:
 # it, so the language can move ahead of the grammar; an example in the repository
 # that Lean does not read does.
 tree-sitter:
-	cd lean && lake build buttermilk
+	cd lean && lake build buttermilk buttermilk-shape
 	npm run tree-sitter:check
 
 # The same, failing on any drift: to show that the grammar has caught up.
 tree-sitter-strict:
-	cd lean && lake build buttermilk
+	cd lean && lake build buttermilk buttermilk-shape
 	npm run tree-sitter:check-strict
 
 # Transpiles every example in targets/typescript/examples, type-checks it with `tsc --strict`,

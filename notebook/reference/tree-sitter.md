@@ -21,20 +21,23 @@ and many more texts written from the grammar's tokens, through both
 exits with 0, and when `tree-sitter parse` finds no `ERROR` or `MISSING` node in
 it.
 
-Same shape is tested by the corpus alone: each example in it states the tree the
-grammar must give.
+Same shape is tested on the corpus: each example in it states the tree the
+grammar must give, and the check compares that tree's nodes with the CST's for the
+same text, from `buttermilk-shape`, a command for tests only. Tokens such as names
+and numbers are left out, since the CST does not make them nodes.
 
 ## Drift
 
 The language changes first, in Lean, and the grammar follows; while it has not,
 the two have drifted. Drift does not stop `make check`, so a change to the
 language is never held back by tooling that has not caught up. `make check`
-reports it instead, in two parts:
+reports it instead, in three parts:
 
 | Part      | Says                                                                  |
 | --------- | --------------------------------------------------------------------- |
 | Inventory | The keywords, punctuation and CST node kinds that Lean has and the grammar does not, or the other way round |
 | Texts     | The texts one reads and the other does not, the shortest first, and each `.bm` file or `bm` example among them by name |
+| Shapes    | Each corpus example whose tree has other nodes than the CST of its text |
 
 `make tree-sitter-strict` fails on any drift, to show that a gap is closed.
 
