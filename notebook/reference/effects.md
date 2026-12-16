@@ -113,6 +113,74 @@ Within `main`, errors come in order: its name, its result, its needs, its steps 
 order, its exit code, then each need it does not use. A second `main` (M2) is
 reported after every declaration.
 
+## Unused
+
+Every declaration has a consumer: something in the program uses it. A
+declaration nothing uses is an error, not a warning, so a program holds no code
+that nothing uses.
+
+| What | Is used when |
+| ---- | ------------ |
+| A type | A value, a part, an `op` line or `main` names it |
+| A choice | A value is written with its tag |
+| A part | Something reads it, `p.x`, or prints a value that holds it, nested parts too |
+| A value | Another value, an operation's result or `main` names it |
+| An operation | `+` or `-` is used on a value of its type |
+| A value `main` declares | A later step, or `return`, names it |
+| A parameter | The operation's result names it; `_` is for one it never uses |
+
+Only what nothing uses is reported. What is used only by something unused is still
+used, so removing one declaration can leave the next unused, one step at a time:
+
+```bm
+type Meters: int
+let a: Meters = 1
+
+fn main(): ExitCode {
+  return 0
+}
+```
+
+The first run reports `a` (U4). Once `a` is removed, the next reports `Meters`
+(U1). It always ends, since nothing depends on itself (O8).
+
+The rule is about a program, not a file. A program is one file today, so a file
+without `main` reports everything it declares. Once a file can use another, a file
+without `main` is fine when a program's `main` uses what it declares. M2 stays: a
+file has at most one `main`.
+
+Built-in types, such as `ExitCode`, are never unused.
+
+A parameter that the result never uses is named `_`, as in Rust, Go and Kotlin:
+`op Meters: + (a, _) = a`. `_` is never read (O5), and both parameters may be `_`.
+
+| ID | Rule | Write instead |
+| -- | ---- | ------------- |
+| U1 | A type is used | Use it, or remove it |
+| U2 | A type's choice is used: some value is written with its tag | Use it, or remove it |
+| U3 | A part is read | Read it, or remove it |
+| U4 | A value is used | Use it, or remove it |
+| U5 | An operation is used | Use it, or remove it |
+| U6 | A value `main` declares is used by a later step or its `return` | Use it, or remove it |
+| U7 | A parameter is used by the operation's result | Rename it to `_` |
+
+```
+error[U4]: value `a` is never used
+  at 2:5
+  found: `a`
+  write: use it, or remove it
+```
+
+U errors come after every other error, declaration by declaration in the order
+they are written: a type, then its choices, then its parts; an `op` line's
+operations, then its parameters.
+
+`AllUsed` in
+[`lean/Buttermilk/Valid.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Valid.lean)
+states U1–U7, and is part of `Valid`:
+
+<<< lean:lean/Buttermilk/Valid.lean#used
+
 ## In Lean
 
 `ValidMain` in

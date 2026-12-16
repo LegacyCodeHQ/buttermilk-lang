@@ -1,0 +1,84 @@
+import Buttermilk
+import ButtermilkText
+
+/-!
+# What nothing uses
+
+U1–U7: every declaration is used by another declaration or by `main` (notebook:
+reference/effects#unused). Only what nothing uses is reported, one step at a time.
+-/
+
+namespace ButtermilkTest.Unused
+
+open Buttermilk ButtermilkText
+
+/-- Each error's ID and the name it is at. -/
+def unused (text : String) : List (ErrorId × String) :=
+  match parse text with
+  | .ok file => (check file).map fun e => (e.id, match e.found with | .text t => t | _ => "")
+  | .error _ => [(.P1, "not read")]
+
+/-- `main` printing `v`, with `body` before it. -/
+def printing (body : String) (v : String) : String :=
+  s!"fn main(): ExitCode needs \{ Console } \{\n{body}  Console.print({v})\n  return 0\n}"
+
+-- An empty file uses nothing and declares nothing.
+#guard unused "" == []
+
+-- U4, then U1 at the next run: `a` is unused, and `Meters` is used by `a`.
+#guard unused "type Meters: int\nlet a: Meters = 1\nfn main(): ExitCode { return 0 }" ==
+  [(.U4, "a")]
+#guard unused "type Meters: int\nfn main(): ExitCode { return 0 }" == [(.U1, "Meters")]
+
+-- A file without `main`: what nothing uses, and only that.
+#guard unused "type Meters: int\nlet a: Meters = 1" == [(.U4, "a")]
+
+-- Everything used: a type by a value, a value by `main`.
+#guard unused ("type Meters: int\nlet a: Meters = 1\n" ++ printing "" "a") == []
+
+-- U2: a choice no value is written with.
+#guard unused ("type Light: on | off\nlet l: Light = on\n" ++ printing "" "l") == [(.U2, "off")]
+#guard unused ("type Light: on | off\nlet l: Light = on\nlet m: Light = off\n" ++
+  printing "  Console.print(m)\n" "l") == []
+
+-- U3: a part nothing reads; printing reads every part, nested ones too.
+#guard unused ("type Meters: int\ntype Point: (x: Meters, y: Meters)\nlet p: Point = (x = 1, y = 2)\n" ++
+  printing "" "p.x") == [(.U3, "y")]
+#guard unused ("type Meters: int\ntype Point: (x: Meters, y: Meters)\n" ++
+  "type Line: (start: Point, end: Point)\nlet l: Line = (start = (x = 0, y = 0), end = (x = 1, y = 1))\n" ++
+  printing "" "l") == []
+#guard unused ("type Meters: int\ntype Shape: circle(radius: Meters) | dot\n" ++
+  "let s: Shape = circle(radius = 1)\nlet d: Shape = dot\n" ++ printing "  Console.print(d)\n" "s") == []
+
+-- A type of a part of its own type is not used by itself.
+#guard unused ("type Meters: int\ntype Path: step(rest: Path) | end\n") ==
+  [(.U1, "Meters"), (.U1, "Path"), (.U2, "step"), (.U2, "end"), (.U3, "rest")]
+
+-- U5: an operation nothing uses; each on an `op` line on its own.
+#guard unused ("type Meters: int\nop Meters: +, -\nlet a: Meters = 1 + 2\n" ++ printing "" "a") ==
+  [(.U5, "-")]
+
+-- U6: a value `main` declares and nothing after it uses.
+#guard unused "type Meters: int\nfn main(): ExitCode {\n  let a: Meters = 1\n  return 0\n}" ==
+  [(.U6, "a")]
+-- Used by `return`.
+#guard unused "fn main(): ExitCode {\n  let code: ExitCode = 3\n  return code\n}" == []
+
+-- U7: a parameter the result does not use; `_` is for one it never uses.
+def point := "type Meters: int\nop Meters: +\ntype Point: (x: Meters, y: Meters)\n"
+def usePoint := "let p: Point = (x = 1, y = 2) + (x = 3, y = 4)\n" ++ printing "" "p"
+#guard unused (point ++ "op Point: + (p, q) = p\n" ++ usePoint) == [(.U5, "+"), (.U7, "q")]
+#guard unused (point ++ "op Point: + (p, _) = (x = p.x + p.x, y = p.y)\n" ++ usePoint) == []
+#guard unused (point ++ "op Point: + (_, _) = (x = 1, y = 2)\n" ++ usePoint) == [(.U5, "+")]
+#guard (match parse (point ++ "op Point: + (p, q) = p\n" ++ usePoint) with
+  | .ok file => ((check file).find? (·.id == .U7)).map (·.fix)
+  | .error _ => none) == some "rename it to `_`"
+
+-- O5: `_` is never read.
+#guard unused (point ++ "op Point: + (p, _) = (x = p.x + _.x, y = p.y)\n" ++ usePoint) ==
+  [(.O5, "_")]
+
+-- A built-in type is never unused.
+#guard unused "fn main(): ExitCode { return 0 }" == []
+
+end ButtermilkTest.Unused

@@ -1,5 +1,6 @@
 import ButtermilkText
 import Buttermilk
+import ButtermilkTest.Rules
 
 /-!
 # Evaluating
@@ -15,7 +16,7 @@ open Buttermilk ButtermilkText
 /-- What a file's values are, printed one per line, when it reads and checks. -/
 def evaluates (text : String) : String :=
   match parse text with
-  | .ok file => if (check file).isEmpty then evaluateText file else "not valid"
+  | .ok file => if (ruleErrors file).isEmpty then evaluateText file else "not valid"
   | .error _ => "not read"
 
 def meters := "type Meters: int\nop Meters: +, -\n"

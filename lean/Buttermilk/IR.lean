@@ -833,7 +833,7 @@ theorem lower_preserves (source : String) (file : File) (hv : Valid file) (m : M
     (lines : List Result) (code : Int) :
     Runs file m lines code ↔ RunsIR (lower source file) lines code := by
   have hone : file.mains = [m] := by
-    have hlen := hv.2.2.2.2.2.2.2.2.2
+    have hlen := hv.2.2.2.2.2.2.2.2.2.1
     match h : file.mains, hm with
     | [x], hx => simp at hx; rw [hx]
     | [], hx => cases hx

@@ -1,4 +1,5 @@
 import Buttermilk
+import ButtermilkTest.Rules
 import ButtermilkText
 
 /-!
@@ -16,7 +17,7 @@ open Buttermilk ButtermilkText
 /-- The text reads, and the checker accepts it. -/
 def accepted (text : String) : Bool :=
   match parse text with
-  | .ok file => (check file).isEmpty
+  | .ok file => (ruleErrors file).isEmpty
   | .error _ => false
 
 /-- The text reads, and the checker gives exactly these errors: each an ID, a
@@ -24,13 +25,13 @@ line and column, and what was found. -/
 def refusedWith (text : String) (errors : List (ErrorId × Nat × Nat × Found)) : Bool :=
   match parse text with
   | .ok file =>
-    (check file).map (fun e => (e.id, e.position.line, e.position.column, e.found)) == errors
+    (ruleErrors file).map (fun e => (e.id, e.position.line, e.position.column, e.found)) == errors
   | .error _ => false
 
 /-- The text reads, and the checker's errors print as this text. -/
 def printsAs (text : String) (printed : String) : Bool :=
   match parse text with
-  | .ok file => "\n\n".intercalate ((check file).map Error.render) == printed
+  | .ok file => "\n\n".intercalate ((ruleErrors file).map Error.render) == printed
   | .error _ => false
 
 -- Accepted names.
@@ -68,7 +69,7 @@ def printsAs (text : String) (printed : String) : Bool :=
 def emptyName : TypeDecl :=
   { name := ⟨"", ⟨1, 6⟩⟩, body := .stored ⟨"int", ⟨1, 8⟩⟩ }
 
-#guard (check ⟨[.type emptyName]⟩).map (·.id) == [.T3]
+#guard (ruleErrors ⟨[.type emptyName]⟩).map (·.id) == [.T3]
 
 -- T4: each repeat of a name, at its name; the first declaration has no error.
 #guard refusedWith "type Celsius: int\ntype Kelvin: int\ntype Celsius: int"

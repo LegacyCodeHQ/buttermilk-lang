@@ -181,20 +181,40 @@ def FormFits : TypeBody → OpForm → Prop
   | .parts _, .defined .. => True
   | _, _ => False
 
-/-- The parameters of a defined operation (O5): valid names, and not the same. A
-parameter may hide a top-level value of the same name. -/
+/-- A parameter's name (O5): a valid name, or `_` for a parameter that is never
+read (U7). -/
+def ValidParamName (name : String) : Prop := name = "_" ∨ ValidLowerName name
+
+/-- The parameters of a defined operation (O5): valid names, and not the same,
+unless both are `_`. A parameter may hide a top-level value of the same name. -/
 def ValidParams (left right : Name) : Prop :=
-  ValidLowerName left.text ∧ ValidLowerName right.text ∧ left.text ≠ right.text
+  ValidParamName left.text ∧ ValidParamName right.text ∧
+    (left.text = right.text → left.text = "_")
+
+mutual
+/-- Every name a value starts a path with, `a` in `a.x + 1`, as written. -/
+def Value.heads : Value → List Name
+  | .number .. => []
+  | .parts fields _ => Value.fieldHeads fields
+  | .tag _ fields => Value.fieldHeads fields
+  | .path head _ => [head]
+  | .binary _ left right => Value.heads left ++ Value.heads right
+
+/-- The names the given parts' values start paths with. -/
+def Value.fieldHeads : List (Name × Value) → List Name
+  | [] => []
+  | (_, value) :: fields => Value.heads value ++ Value.fieldHeads fields
+end
 
 /-- An `op` line: its type is declared (O1) and allows its form (O2); a defined
-operation has valid parameters (O5), and its result, with both parameters of the
-type, fits the type. -/
+operation has valid parameters (O5) and never reads `_` (O5), and its result, with
+both parameters of the type, fits the type. -/
 def ValidOpDecl (file : File) (d : OpDecl) : Prop :=
   ∃ t, file.typeNamed? d.type.text = some t ∧ FormFits t.body d.form ∧
     match d.form with
     | .short _ => True
     | .defined _ left right body =>
-      ValidParams left right ∧
+      ValidParams left right ∧ (∀ head ∈ body.heads, head.text ≠ "_") ∧
         Fits file [(left.text, d.type.text), (right.text, d.type.text)] body d.type.text
 
 /-- Each type's operations, as declared on every `op` line, in order. -/
@@ -310,13 +330,169 @@ def ValidMain (file : File) (m : MainDecl) : Prop :=
     (∀ n ∈ m.needs, ∃ s ∈ m.steps, s.service? = some n.text) ∧
     ValidSteps file (m.needs.map (·.text)) m.returnValue [] m.steps
 
+-- #region used
+/-- What a declaration can be used as (notebook: reference/effects#unused). -/
+inductive Use where
+  /-- A type, by its name. -/
+  | type (name : String)
+  /-- A type's choice, by writing its tag. -/
+  | choice (type tag : String)
+  /-- A part, by reading it: of a type with parts, or of the choice with this tag. -/
+  | part (type : String) (tag : Option String) (part : String)
+  /-- A top-level value, by its name. -/
+  | value (name : String)
+  /-- A value `main` declares, or a parameter, by its name. -/
+  | inScope (name : String)
+  /-- A type's operation, by `+` or `-` on a value of the type. -/
+  | op (type : String) (op : Op)
+  deriving DecidableEq, Repr
+
+/-- The parts read by following parts from a value of this type: `x` in `p.x`. -/
+def partReads (file : File) : String → List Name → List Use
+  | _, [] => []
+  | type, part :: rest =>
+    match file.typeNamed? type with
+    | some { body := .parts ps, .. } =>
+      match ps.find? (·.name.text == part.text) with
+      | some p => .part type none part.text :: partReads file p.type.text rest
+      | none => []
+    | _ => []
+
+/-- The parts read by printing a value of this type: every part, of every choice,
+and theirs in turn. `fuel` bounds the depth, for a type with a part of its own
+type; the number of types is enough to reach every part. -/
+def shows (file : File) : Nat → String → List Use
+  | 0, _ => []
+  | fuel + 1, type =>
+    match file.typeNamed? type with
+    | some { body := .parts ps, .. } =>
+      ps.flatMap fun p => .part type none p.name.text :: shows file fuel p.type.text
+    | some { body := .choices cs, .. } =>
+      cs.flatMap fun c => c.parts.flatMap fun p =>
+        .part type (some c.tag.text) p.name.text :: shows file fuel p.type.text
+    | _ => []
+
+mutual
+/-- What a value uses, given the type it must have and the names in scope, each
+with its type: as `Fits` reads it, a name alone is a tag when the type has a
+choice of that tag, and otherwise a name in scope or a top-level value. -/
+def Value.uses (file : File) (scope : List (String × String)) : Value → String → List Use
+  | .number .., _ => []
+  | .parts fields _, type => Value.fieldUses file scope fields (file.partTypes type)
+  | .tag tg fields, type =>
+    .choice type tg.text :: Value.fieldUses file scope fields (file.choicePartTypes type tg.text)
+  | .path head names, type =>
+    if names.isEmpty && (choiceOf? file type head.text).isSome then [.choice type head.text]
+    else
+      let reads := match nameType file scope head.text with
+        | some t => partReads file t names
+        | none => []
+      (if (scope.lookup head.text).isSome then .inScope head.text else .value head.text) :: reads
+  | .binary sym left right, type =>
+    .op type sym.op :: (Value.uses file scope left type ++ Value.uses file scope right type)
+
+/-- What given parts use, each at the type of the part in its place. -/
+def Value.fieldUses (file : File) (scope : List (String × String)) :
+    List (Name × Value) → List String → List Use
+  | [], _ => []
+  | (_, value) :: fields, type :: types =>
+    Value.uses file scope value type ++ Value.fieldUses file scope fields types
+  | (_, value) :: fields, [] =>
+    Value.uses file scope value "" ++ Value.fieldUses file scope fields []
+end
+
+/-- What printing a value uses: the value, and every part of what it prints. -/
+def printUses (file : File) (scope : List (String × String)) (argument : Value) : List Use :=
+  Value.uses file scope argument "" ++
+    match argument with
+    | .path head names =>
+      match (nameType file scope head.text).bind (followParts file · names) with
+      | some type => shows file file.types.length type
+      | none => []
+    | _ => []
+
+/-- What `main`'s steps and its `return` use, with `scope` the values declared so
+far. -/
+def stepUses (file : File) (returnValue : Value) :
+    List (String × String) → List Step → List Use
+  | scope, [] => Value.uses file scope returnValue "ExitCode"
+  | scope, .bind name type value :: steps =>
+    .type type.text :: Value.uses file scope value type.text ++
+      stepUses file returnValue ((name.text, type.text) :: scope) steps
+  | scope, .call _ _ argument :: steps =>
+    printUses file scope argument ++ stepUses file returnValue scope steps
+
+/-- A type's parts, each with the tag of its choice, if it is in one. -/
+def TypeDecl.partDecls (t : TypeDecl) : List (Option String × PartDecl) :=
+  match t.body with
+  | .stored _ => []
+  | .parts ps => ps.map fun p => (none, p)
+  | .choices cs => cs.flatMap fun c => c.parts.map fun p => (some c.tag.text, p)
+
+/-- A type's choices; none for a type without choices. -/
+def TypeDecl.choiceDecls (t : TypeDecl) : List ChoiceDecl :=
+  match t.body with
+  | .choices cs => cs
+  | _ => []
+
+/-- A defined operation's parameters; none for the short form. -/
+def OpDecl.params (d : OpDecl) : List Name :=
+  match d.form with
+  | .defined _ left right _ => [left, right]
+  | .short _ => []
+
+/-- What a defined operation's result uses, with its parameters in scope. -/
+def OpDecl.bodyUses (file : File) (d : OpDecl) : List Use :=
+  match d.form with
+  | .defined _ left right body =>
+    Value.uses file [(left.text, d.type.text), (right.text, d.type.text)] body d.type.text
+  | .short _ => []
+
+/-- The values `main` declares. -/
+def MainDecl.locals (m : MainDecl) : List Name :=
+  m.steps.filterMap fun | .bind name .. => some name | .call .. => none
+
+/-- What one declaration uses. A type's parts may be of its own type, which does
+not count as a use of it. -/
+def Decl.uses (file : File) : Decl → List Use
+  | .type t => (t.partDecls.map fun (_, p) => Use.type p.type.text).filter (· != .type t.name.text)
+  | .value v => .type v.type.text :: Value.uses file [] v.value v.type.text
+  | .op d => .type d.type.text :: d.bodyUses file
+  | .main m => .type m.result.text :: stepUses file m.returnValue [] m.steps
+
+/-- What the whole file uses. -/
+def File.uses (file : File) : List Use := file.decls.flatMap (Decl.uses file)
+
+/-- U1–U7: a declaration is used by another declaration, or by `main`. A type by
+its name (U1), each of its choices by its tag (U2), and each of its parts by being
+read (U3); a value by its name (U4); each operation by `+` or `-` (U5); each value
+`main` declares by a later step or its `return` (U6); and each parameter by the
+result, unless it is `_` (U7). Only what nothing uses is unused: what is used only
+by something unused is still used. -/
+def DeclUsed (file : File) (uses : List Use) : Decl → Prop
+  | .type t =>
+    Use.type t.name.text ∈ uses ∧
+      (∀ c ∈ t.choiceDecls, Use.choice t.name.text c.tag.text ∈ uses) ∧
+      ∀ tp ∈ t.partDecls, Use.part t.name.text tp.1 tp.2.name.text ∈ uses
+  | .value v => Use.value v.name.text ∈ uses
+  | .op d =>
+    (∀ o ∈ d.symbols, Use.op d.type.text o.op ∈ uses) ∧
+      ∀ p ∈ d.params, p.text = "_" ∨ Use.inScope p.text ∈ d.bodyUses file
+  | .main m =>
+    ∀ n ∈ m.locals, Use.inScope n.text ∈ stepUses file m.returnValue [] m.steps
+
+/-- Every declaration in the file is used (U1–U7). -/
+def AllUsed (file : File) : Prop := ∀ d ∈ file.decls, DeclUsed file file.uses d
+-- #endregion used
+
 /-- A file is valid when every type declaration is (T1–T3, T5–T8, T10, T11), every
 type has a value that can be written (T9), no two types share a name (T4), every
 value declaration is valid (V1, V3–V5, O4, O6, O7, O9), no two values share a name
 (V2), every `op` line is valid (O1, O2, O5), no type declares an operation twice
 (O3), nothing depends on itself (O8): every value and defined operation is
 reached by following what it depends on only finitely often, and there is at most
-one `main` (M2), which is valid (M1, M3–M12). Names are compared
+one `main` (M2), which is valid (M1, M3–M12), and every declaration is used
+(U1–U7). Names are compared
 exactly, so `Celsius` and `CELSIUS` differ. -/
 def Valid (file : File) : Prop :=
   (∀ t ∈ file.types, ValidTypeDecl file t) ∧
@@ -328,7 +504,8 @@ def Valid (file : File) : Prop :=
     file.declaredOps.Nodup ∧
     (∀ n ∈ file.nodes, Acc (DependsOn file) n) ∧
     (∀ m ∈ file.mains, ValidMain file m) ∧
-    file.mains.length ≤ 1
+    file.mains.length ≤ 1 ∧
+    AllUsed file
 -- #endregion valid
 
 end Buttermilk

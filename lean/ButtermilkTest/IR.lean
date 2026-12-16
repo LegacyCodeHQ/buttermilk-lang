@@ -1,5 +1,6 @@
 import ButtermilkText
 import Buttermilk
+import ButtermilkTest.Rules
 
 /-!
 # The IR
@@ -15,7 +16,7 @@ open Buttermilk Buttermilk.IR ButtermilkText
 /-- The IR of text that reads and checks. -/
 def ir (text : String) : Option Program :=
   match parse text with
-  | .ok file => if (check file).isEmpty then some (lower "points.bm" file) else none
+  | .ok file => if (ruleErrors file).isEmpty then some (lower "points.bm" file) else none
   | .error _ => none
 
 /-- The IR of text as JSON. -/

@@ -390,9 +390,21 @@ def valueErrors (file : File) (v : ValueDecl) : List Error :=
 -- #endregion values
 
 -- #region ops
-/-- The errors in a parameter's name (O5). A parameter may hide a top-level value. -/
+/-- The errors in a parameter's name (O5): `_`, or a valid name. A parameter may
+hide a top-level value. -/
 def paramErrors (param : Name) : List Error :=
-  (lowerNameError? .O5 "a parameter name" param.text param.position).toList
+  if param.text == "_" then []
+  else (lowerNameError? .O5 "a parameter name" param.text param.position).toList
+
+/-- Each place an operation's result reads `_` (O5): `_` names a parameter that is
+never read. -/
+def underscoreErrors (body : Value) : List Error :=
+  (body.heads.filter (·.text == "_")).map fun head => {
+    id := .O5
+    message := "`_` is a parameter that is never read"
+    position := head.position
+    found := .text "_"
+    fix := "give the parameter a name, and read it by that name" }
 
 /-- The errors in an `op` line (O1, O2, O5, and its result's): its type, then
 whether the type allows its form, then its parameters and result. -/
@@ -409,13 +421,13 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
     | .stored _, .short _ => []
     | .parts _, .defined _ left right body =>
       paramErrors left ++ paramErrors right ++
-        (if left.text == right.text then [{
+        (if left.text == right.text && left.text != "_" then [{
           id := .O5
           message := s!"`{right.text}` is already the first parameter"
           position := right.position
           found := .text right.text
           fix := "a different name for each parameter" }] else []) ++
-        fitErrors file [(left.text, d.type.text), (right.text, d.type.text)] body d.type.text
+        underscoreErrors body ++ fitErrors file [(left.text, d.type.text), (right.text, d.type.text)] body d.type.text
     | .stored _, .defined op .. => [{
         id := .O2
         message := s!"`{d.type.text}` is stored as a primitive, so it takes the short form"
@@ -727,12 +739,50 @@ def checkDecls (file : File) (writableNames : List String) :
   | types, values, .main m :: decls =>
     mainErrors file m ++ checkDecls file writableNames types values decls
 
+-- #region unused
+/-- An error for a declaration that nothing uses (U1–U7). -/
+def unusedError (id : ErrorId) (message : String) (name : Name)
+    (fix : String := "use it, or remove it") : Error :=
+  { id, message, position := name.position, found := .text name.text, fix }
+
+/-- The errors for what one declaration declares and nothing uses, given what the
+file uses: a type, then its choices, then its parts (U1–U3); a value (U4); an
+`op` line's operations, then its parameters (U5, U7); the values `main` declares
+(U6). -/
+def declUnused (file : File) (uses : List Use) : Decl → List Error
+  | .type t =>
+    (if uses.contains (.type t.name.text) then []
+      else [unusedError .U1 s!"type `{t.name.text}` is never used" t.name]) ++
+    (t.choiceDecls.filter fun c => !uses.contains (.choice t.name.text c.tag.text)).map
+      (fun c => unusedError .U2 s!"choice `{c.tag.text}` of `{t.name.text}` is never used" c.tag) ++
+    (t.partDecls.filter fun tp => !uses.contains (.part t.name.text tp.1 tp.2.name.text)).map
+      (fun tp => unusedError .U3 s!"part `{tp.2.name.text}` of `{t.name.text}` is never read" tp.2.name)
+  | .value v =>
+    if uses.contains (.value v.name.text) then []
+    else [unusedError .U4 s!"value `{v.name.text}` is never used" v.name]
+  | .op d =>
+    (d.symbols.filter fun o => !uses.contains (.op d.type.text o.op)).map (fun o => {
+      id := .U5
+      message := s!"operation `{o.op.symbol}` of `{d.type.text}` is never used"
+      position := o.position
+      found := .text o.op.symbol
+      fix := "use it, or remove it" }) ++
+    (d.params.filter fun p => p.text != "_" && !(d.bodyUses file).contains (.inScope p.text)).map
+      (fun p => unusedError .U7 s!"parameter `{p.text}` is never used" p "rename it to `_`")
+  | .main m =>
+    (m.locals.filter fun n => !(stepUses file m.returnValue [] m.steps).contains (.inScope n.text)).map
+      (fun n => unusedError .U6 s!"`{n.text}` is never used" n)
+
+/-- The errors for everything nothing uses, declaration by declaration (U1–U7). -/
+def unusedErrors (file : File) : List Error := file.decls.flatMap (declUnused file file.uses)
+-- #endregion unused
+
 /-- The errors in a file: declaration by declaration, in the order they are written,
-then each operation a type declares twice (O3), then each loop (O8). None means it
-is accepted. -/
+then each operation a type declares twice (O3), then each loop (O8), then a second
+`main` (M2), then what nothing uses (U1–U7). None means it is accepted. -/
 def check (file : File) : List Error :=
   checkDecls file (writable file) [] [] file.decls ++ opRepeats [] file.opSyms ++
-    loopErrors file ++ mainRepeats file
+    loopErrors file ++ mainRepeats file ++ unusedErrors file
 -- #endregion check
 
 -- #region check-correct
@@ -1264,9 +1314,17 @@ theorem valueErrors_eq_nil_iff (file : File) (v : ValueDecl) :
 
 /-- The checker finds no error in a parameter's name exactly when it is valid. -/
 theorem paramErrors_eq_nil_iff (param : Name) :
-    paramErrors param = [] ↔ ValidLowerName param.text := by
-  unfold paramErrors
-  rw [Option.toList_eq_nil_iff, lowerNameError?_eq_none_iff]
+    paramErrors param = [] ↔ ValidParamName param.text := by
+  unfold paramErrors ValidParamName
+  by_cases h : param.text = "_"
+  · simp [h]
+  · simp only [beq_iff_eq, h, ↓reduceIte, false_or]
+    rw [Option.toList_eq_nil_iff, lowerNameError?_eq_none_iff]
+
+/-- The checker finds no `_` read exactly when the result reads none. -/
+theorem underscoreErrors_eq_nil_iff (body : Value) :
+    underscoreErrors body = [] ↔ ∀ head ∈ body.heads, head.text ≠ "_" := by
+  simp [underscoreErrors, List.filter_eq_nil_iff]
 
 /-- The checker finds no error in an `op` line exactly when it is valid. -/
 theorem opErrors_eq_nil_iff (file : File) (d : OpDecl) :
@@ -1279,7 +1337,7 @@ theorem opErrors_eq_nil_iff (file : File) (d : OpDecl) :
     obtain ⟨dtype, form⟩ := d
     cases body <;> cases form <;>
       simp [FormFits, List.append_eq_nil_iff, paramErrors_eq_nil_iff, fitErrors_eq_nil_iff,
-        ValidParams, and_assoc]
+        underscoreErrors_eq_nil_iff, ValidParams, and_assoc]
 
 /-- No operation is declared twice exactly when the operations, after those already
 seen, are all different and none was seen. -/
@@ -1622,14 +1680,34 @@ declares. -/
 theorem opSyms_map (file : File) : file.opSyms.map (·.1) = file.declaredOps := by
   simp [File.opSyms, File.declaredOps, List.map_flatMap, Function.comp_def]
 
+/-- The checker finds nothing unused in a declaration exactly when it is used. -/
+theorem declUnused_eq_nil_iff (file : File) (uses : List Use) (d : Decl) :
+    declUnused file uses d = [] ↔ DeclUsed file uses d := by
+  cases d with
+  | type t => simp [declUnused, DeclUsed, List.filter_eq_nil_iff]
+  | value v => simp [declUnused, DeclUsed]
+  | op d =>
+    simp only [declUnused, DeclUsed, List.append_eq_nil_iff, List.map_eq_nil_iff,
+      List.filter_eq_nil_iff]
+    apply and_congr
+    · simp
+    · apply forall_congr'; intro p; apply forall_congr'; intro _
+      by_cases hu : p.text = "_" <;> simp [hu]
+  | main m => simp [declUnused, DeclUsed, List.filter_eq_nil_iff]
+
+/-- The checker finds nothing unused exactly when every declaration is used. -/
+theorem unusedErrors_eq_nil_iff (file : File) : unusedErrors file = [] ↔ AllUsed file := by
+  simp only [unusedErrors, AllUsed, List.flatMap_eq_nil_iff, declUnused_eq_nil_iff]
+
 -- #region check-eq-nil-iff
 /-- The checker accepts a file exactly when it is valid: it reports no error for a
 valid file, and at least one for every file that is not. -/
 theorem check_eq_nil_iff (file : File) : check file = [] ↔ Valid file := by
   unfold check Valid
   rw [List.append_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff,
+    List.append_eq_nil_iff,
     checkDecls_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, opRepeats_eq_nil_iff, opSyms_map,
-    loopErrors_eq_nil_iff, mainRepeats_eq_nil_iff]
+    loopErrors_eq_nil_iff, mainRepeats_eq_nil_iff, unusedErrors_eq_nil_iff]
   simp only [File.types, File.values, File.ops, File.mains, typeErrors_eq_nil_iff,
     valueErrors_eq_nil_iff, opErrors_eq_nil_iff, mainErrors_eq_nil_iff, mem_writable_iff,
     List.not_mem_nil, false_implies, implies_true, and_true]
@@ -1640,10 +1718,10 @@ theorem check_eq_nil_iff (file : File) : check file = [] ↔ Valid file := by
   rw [hnodes]
   simp only [imp_and, forall_and, and_assoc]
   constructor
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h8, h9, h7, h10⟩
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h8, h9, h7, h10⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h8, h9, h7, h10, h11⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h8, h9, h7, h10, h11⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
 -- #endregion check-eq-nil-iff
 -- #endregion check-correct
 

@@ -1,5 +1,6 @@
 import ButtermilkText
 import Buttermilk
+import ButtermilkTest.Rules
 
 /-!
 # Reading types with parts, choices and values
@@ -27,7 +28,7 @@ def refusedWith (text : String) (id : ErrorId) (line column : Nat) : Bool :=
 /-- The IDs of the checker's errors for text that reads. -/
 def checks (text : String) : List ErrorId :=
   match parse text with
-  | .ok file => (check file).map (·.id)
+  | .ok file => (ruleErrors file).map (·.id)
   | .error e => [e.id]
 
 -- Every kind of declaration reads.
@@ -54,7 +55,7 @@ def checks (text : String) : List ErrorId :=
 
 -- Positions come from the text.
 #guard (match parse "type Meters: int\nlet room: Meters = 2147483648" with
-  | .ok file => (check file).map (fun e => (e.id, e.position)) == [(.V5, ⟨2, 20⟩)]
+  | .ok file => (ruleErrors file).map (fun e => (e.id, e.position)) == [(.V5, ⟨2, 20⟩)]
   | .error _ => false)
 
 -- Reading errors.

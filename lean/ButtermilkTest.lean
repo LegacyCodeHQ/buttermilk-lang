@@ -14,6 +14,7 @@ import ButtermilkTest.IR
 import ButtermilkTest.Command
 import ButtermilkTest.Names
 import ButtermilkTest.FileName
+import ButtermilkTest.Unused
 import ButtermilkTest.Axioms
 
 /-!

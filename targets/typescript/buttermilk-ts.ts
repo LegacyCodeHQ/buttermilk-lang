@@ -87,7 +87,10 @@ function typeDecl(t: TypeDecl): string {
 function operation(o: Operation): string {
   const name = opName(o.type, o.op);
   if ("primitive" in o) return `function ${name}(a: ${o.type}, b: ${o.type}): ${o.type} { return (a ${o.op} b) as ${o.type}; }`;
-  return `function ${name}(${tsName(o.left)}: ${o.type}, ${tsName(o.right)}: ${o.type}): ${o.type} {\n  return ${expr(o.body)};\n}`;
+  // `_` is a parameter the result never reads; TypeScript allows each name once.
+  const left = o.left === "_" ? "_left" : tsName(o.left);
+  const right = o.right === "_" ? "_right" : tsName(o.right);
+  return `function ${name}(${left}: ${o.type}, ${right}: ${o.type}): ${o.type} {\n  return ${expr(o.body)};\n}`;
 }
 
 /** What a `Console` is. */

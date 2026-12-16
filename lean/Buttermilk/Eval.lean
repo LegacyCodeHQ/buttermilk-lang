@@ -622,7 +622,7 @@ theorem valid_nodeOK (file : File) (hv : Valid file) (n : Node) : NodeOK file n 
           obtain ⟨hp, hq, hbd⟩ := hfd
           obtain ⟨t, _, _, hrest⟩ := hv.2.2.2.2.2.1 d hdm
           rw [hform] at hrest
-          obtain ⟨_, hfit⟩ := hrest
+          obtain ⟨_, _, hfit⟩ := hrest
           rw [hc.1, hp, hq, hbd] at hfit
           have he : EnvOK file [(p.text, type), (q.text, type)] [(p.text, a), (q.text, b)] := by
             refine ⟨fun n => ?_, fun n ty h => ?_⟩

@@ -16,6 +16,8 @@ test("check gives each error with where it is and what to write", async () => {
     [
       ["T3", 1, 6, 1],
       ["V4", 2, 8, 5],
+      ["U1", 1, 6, 7],
+      ["U4", 2, 5, 1],
     ],
   );
   assert.ok(errors.every((e) => e.message && e.fix));
@@ -27,7 +29,8 @@ test("a reading error at the end of the file covers nothing", async () => {
 });
 
 test("a valid file has no errors", async () => {
-  assert.deepEqual(await check(executable, "type Meters: int\n"), []);
+  const text = "type Meters: int\nlet a: Meters = 1\n\nfn main(): ExitCode needs { Console } {\n  Console.print(a)\n  return 0\n}\n";
+  assert.deepEqual(await check(executable, text), []);
 });
 
 test("fmt lays the text out, and leaves text it cannot read alone", async () => {

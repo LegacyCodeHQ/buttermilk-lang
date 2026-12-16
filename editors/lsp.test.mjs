@@ -83,7 +83,9 @@ test("opening a document sends its errors", async () => {
   const { method, params } = await sent;
   assert.equal(method, "textDocument/publishDiagnostics");
   // `é` is not an ASCII letter or digit (V1): one character, at line 3, column 4.
-  assert.deepEqual(params.diagnostics.map((d) => [d.code, ...where(d.range)]), [["V1", 3, 4, 5]]);
+  // Then what nothing uses: the parts nothing reads (U3), and the value (U4).
+  assert.deepEqual(params.diagnostics.map((d) => [d.code, ...where(d.range)]),
+    [["V1", 3, 4, 5], ["U3", 1, 13, 14], ["U3", 1, 24, 25], ["U4", 3, 4, 5]]);
 });
 
 test("highlight gives the declaration and every use", async () => {
@@ -134,7 +136,8 @@ test("formatting gives the layout, and a changed document its new errors", async
     textDocument: { uri, version: 2 },
     contentChanges: [{ text: "type   M :int\nlet a: M = 1" }],
   });
-  assert.deepEqual((await sent).params.diagnostics, []);
+  // Nothing uses `a` (U4).
+  assert.deepEqual((await sent).params.diagnostics.map((d) => [d.code, ...where(d.range)]), [["U4", 1, 4, 5]]);
   const { result } = await lsp.request("textDocument/formatting", { textDocument: { uri }, options: {} });
   assert.equal(result[0].newText, "type M: int\n\nlet a: M = 1\n");
 });
@@ -151,11 +154,12 @@ test("a saved file's name is checked too (N1), and an unsaved document's is not"
   });
   const { params } = await named;
   // N1 at the start, covering nothing; the text's own error still shown.
-  assert.deepEqual(params.diagnostics.map((d) => [d.code, ...where(d.range)]), [["N1", 0, 0, 0], ["T3", 0, 5, 6]]);
+  assert.deepEqual(params.diagnostics.map((d) => [d.code, ...where(d.range)]),
+    [["N1", 0, 0, 0], ["T3", 0, 5, 6], ["U1", 0, 5, 6]]);
   assert.match(params.diagnostics[0].message, /my_points\.bm/);
   const unsaved = lsp.nextNotification();
   lsp.notify("textDocument/didOpen", {
     textDocument: { uri: "untitled:Untitled-1", languageId: "buttermilk", version: 1, text: "type M: int" },
   });
-  assert.deepEqual((await unsaved).params.diagnostics, []);
+  assert.deepEqual((await unsaved).params.diagnostics.map((d) => d.code), ["U1"]);
 });

@@ -135,6 +135,20 @@ inductive ErrorId where
   /-- A file name is snake_case: it starts with a lowercase letter, then has only
   lowercase letters, digits and `_`. -/
   | N1
+  /-- A type is used. -/
+  | U1
+  /-- A type's choice is used: some value is written with its tag. -/
+  | U2
+  /-- A part is read. -/
+  | U3
+  /-- A value is used. -/
+  | U4
+  /-- An operation is used. -/
+  | U5
+  /-- A value `main` declares is used by a later step or its `return`. -/
+  | U6
+  /-- A parameter is used by the result, unless it is `_`. -/
+  | U7
   deriving DecidableEq, Repr
 
 /-- How an ID is written, such as `P3`. -/
@@ -199,6 +213,13 @@ def ErrorId.code : ErrorId → String
   | .M11 => "M11"
   | .M12 => "M12"
   | .N1 => "N1"
+  | .U1 => "U1"
+  | .U2 => "U2"
+  | .U3 => "U3"
+  | .U4 => "U4"
+  | .U5 => "U5"
+  | .U6 => "U6"
+  | .U7 => "U7"
 -- #endregion error-id
 
 -- #region found

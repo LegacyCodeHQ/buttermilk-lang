@@ -97,6 +97,16 @@ test("a negative number, and an exit code from one of main's values", () => {
   assert.ok(out.includes("  return code;"));
 });
 
+test("a parameter named `_` gets a name of its own, as TypeScript allows each once", () => {
+  const point = { name: "Point", builtin: false, at, parts: [{ name: "x", type: "Meters" }] };
+  const out = typescript(program({
+    types: [meters, point],
+    operations: [{ type: "Point", op: "+", at, left: "_", right: "_", body: { parts: [{ name: "x", value: num(1) }], type: "Point" } }],
+    main: { at, needs: [], steps: [], exitCode: exitCode(0) },
+  }));
+  assert.ok(out.includes("function Point_plus(_left: Point, _right: Point): Point {"));
+});
+
 test("an IR version it does not know is refused", () => {
   assert.throws(() => typescript(program({ version: "1" })), /IR version "1" is not one buttermilk-ts reads/);
 });

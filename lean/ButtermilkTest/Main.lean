@@ -1,5 +1,6 @@
 import ButtermilkText
 import Buttermilk
+import ButtermilkTest.Rules
 
 /-!
 # `main`
@@ -17,7 +18,7 @@ open Buttermilk ButtermilkText
 reading error. -/
 def errors (text : String) : List (ErrorId × Nat × Nat × Found) :=
   match parse text with
-  | .ok file => (check file).map fun e => (e.id, e.position.line, e.position.column, e.found)
+  | .ok file => (ruleErrors file).map fun e => (e.id, e.position.line, e.position.column, e.found)
   | .error e => [(e.id, e.position.line, e.position.column, e.found)]
 
 /-- The IDs of the checker's errors, or the reading error's. -/
@@ -42,7 +43,7 @@ def meters := "type Meters: int\nop Meters: +\nlet a: Meters = 3\n"
   "  Console.print(total)\n  return 0\n}") == []
 -- Accepted: no needs, nothing printed.
 #guard checks "fn main(): ExitCode { return 3 }" == []
--- Accepted: a file without `main`.
+-- Accepted by every rule but U1–U7 (Unused.lean): a file without `main`.
 #guard checks meters == []
 -- Accepted: a value of `main`'s own hides a top-level one.
 #guard checks (meters ++ "fn main(): ExitCode needs { Console } {\n  let a: Meters = 9\n" ++
@@ -50,7 +51,7 @@ def meters := "type Meters: int\nop Meters: +\nlet a: Meters = 3\n"
 
 -- Running: lines in order, the hiding value, parts, and the exit code.
 #guard runs (meters ++ "fn main(): ExitCode needs { Console } {\n  Console.print(a)\n" ++
-  "  let a: Meters = 9\n  Console.print(a)\n  return 7\n}") == some (["3", "9"], 7)
+  "  let a: Meters = 8 + 1\n  Console.print(a)\n  return 7\n}") == some (["3", "9"], 7)
 #guard runs ("type Meters: int\ntype Point: (x: Meters, y: Meters)\nlet p: Point = (x = 1, y = 2)\n" ++
   "fn main(): ExitCode needs { Console } { Console.print(p) Console.print(p.y) return 0 }") ==
   some (["(x = 1, y = 2)", "2"], 0)

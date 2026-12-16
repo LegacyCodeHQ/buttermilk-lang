@@ -75,7 +75,7 @@ Values can be declared in any order, so a value can refer to one declared later.
 | O2  | The short form is for primitive-backed types, the defined form for types with parts, and a type with choices has no operations yet | A primitive brings its own operations; parts need to be told how to combine | `op Meters: +`; `op Point: + (p, q) = …` |
 | O3  | A type declares each operation at most once | An operation must say which definition it means | Remove the second `+` |
 | O4  | `+` or `-` is used only on a type that declares it | Operations are opt-in | Add `op Meters: +` |
-| O5  | Parameter names are lowercase camel case and differ from each other; a parameter may hide a top-level value of the same name | A name must say which value it means, in its own scope ([Scope](./effects#scope)) | `op Point: + (p, q) = …`, not `(p, p)` |
+| O5  | Parameter names are lowercase camel case and differ from each other, or `_` for one the result never uses, which it never reads; both may be `_`; a parameter may hide a top-level value of the same name | A name must say which value it means, in its own scope ([Scope](./effects#scope)); `_` says on purpose that the result does not use it ([Unused](./effects#unused)) | `op Point: + (p, q) = …` or `(p, _)`, not `(p, p)`; `_.x` is never read |
 | O6  | A name in a value refers to a declared value, or to a parameter inside an `op` body | A name that no declaration gives means nothing | Declare it, or use a declared name |
 | O7  | A part access names a part of the value's type | A value has only its type's parts | `p.x`, not `p.z` |
 | O8  | A value can't depend on itself, directly or through other values | It would have no value to start from | Break the loop |
