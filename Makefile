@@ -1,7 +1,7 @@
-.PHONY: help lean notebook notebook-dev tree-sitter check setup-hooks
+.PHONY: help lean notebook notebook-dev tree-sitter typescript check setup-hooks
 
 help:
-	@echo "lean notebook notebook-dev tree-sitter check setup-hooks"
+	@echo "lean notebook notebook-dev tree-sitter typescript check setup-hooks"
 
 # Builds the specification and runs its tests; fails if a proof does not hold.
 lean:
@@ -19,7 +19,13 @@ tree-sitter:
 	cd lean && lake build buttermilk
 	npm run tree-sitter:check
 
-check: notebook lean tree-sitter
+# Transpiles every example in typescript/examples, type-checks it with `tsc --strict`,
+# runs it with Node, and fails if it prints anything but what `buttermilk eval` gives.
+typescript:
+	cd lean && lake build buttermilk
+	node typescript/check.mjs lean/.lake/build/bin/buttermilk
+
+check: notebook lean tree-sitter typescript
 
 # Runs `make check` before every commit.
 setup-hooks:

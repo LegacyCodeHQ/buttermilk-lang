@@ -1,0 +1,9 @@
+type Meters: u8
+op Meters: +
+type Shape: circle(radius: Meters) | square(side: Meters) | dot
+type Light: on | off
+let r: Meters = 2
+let s: Shape = circle(radius = r + 3)
+let q: Shape = square(side = 4)
+let d: Shape = dot
+let l: Light = on

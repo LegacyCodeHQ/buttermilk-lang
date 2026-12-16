@@ -1,0 +1,9 @@
+type Map: u8
+op Map: +
+type Box: (new: Map, class: Map)
+op Box: + (this, that) = (new = this.new + that.new, class = this.class + one)
+let one: Map = 1
+let new: Map = 2
+let console: Map = new + one
+let class: Box = (new = new, class = console)
+let delete: Box = class + class

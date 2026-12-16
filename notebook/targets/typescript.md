@@ -126,4 +126,5 @@ proved sound (`evalValue_sound`): whatever it gives is what `Evaluates` says.
 TypeScript is not proved: the tests run `tsc` on what `buttermilk ts` writes, run
 it with Node, and compare what it prints with what the Lean evaluator gives.
 `buttermilk eval <file>` prints the Lean evaluator's results the way the program
-prints them, so the two can be compared line for line.
+prints them, so the two can be compared line for line. `make typescript` does this
+for every file in `typescript/examples`, and runs as part of `make check`.
