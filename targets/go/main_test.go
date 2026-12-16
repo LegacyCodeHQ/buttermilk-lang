@@ -101,6 +101,20 @@ func TestAChoiceStructNeverClashesWithAType(t *testing.T) {
 	contains(t, src, "type Shape_Circle struct{}", "type ShapeCircle int32")
 }
 
+func TestAPartNamedLikeAMethodGetsUnderscore(t *testing.T) {
+	src := generate(t, program(func(p *Program) {
+		p.Types = append(p.Types, typeDecl{Name: "Pair", Parts: []partType{{"plus", "Meters"}, {"minus", "Meters"}}})
+		plus := expr{Part: ptr("plus"), Of: &expr{Ref: ptr("p"), Kind: "param", Type: "Pair"}, Type: "Meters"}
+		p.Operations = append(p.Operations, operation{Type: "Pair", Op: "+", Left: "p", Right: "_",
+			Body: &expr{Parts: &[]field{{"plus", plus}, {"minus", num(0, "Meters")}}, Type: "Pair"}})
+		p.Main.Needs = []string{"Console"}
+	}), true)
+	contains(t, src,
+		"Plus_  Meters",
+		"return Pair{Plus_: p.Plus_, Minus_: 0}",
+		`return "(plus = " + show(v.Plus_) + ", minus = " + show(v.Minus_) + ")"`)
+}
+
 func TestAReservedNameGetsUnderscore(t *testing.T) {
 	src := generate(t, program(func(p *Program) {
 		p.Values = []valueDecl{

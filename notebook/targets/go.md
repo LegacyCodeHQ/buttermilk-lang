@@ -56,7 +56,7 @@ var s Shape = Shape_Circle{Radius: 5}
 | # | Decision |
 | - | -------- |
 | 1 | `int` is `int32`, Java's `int`: `type Meters int32` |
-| 2 | A type with parts is a struct, its parts capitalised so Go exports them: `X`, `Y` |
+| 2 | A type with parts is a struct, its parts capitalised so Go exports them: `X`, `Y`. A part named `plus` or `minus` becomes `Plus_` or `Minus_`, since Go allows no field named like a method |
 | 3 | A type with choices is a sealed interface, with a struct for each choice: `Shape_Circle`, `Shape_Dot`. A Buttermilk type name has no `_`, so a choice's struct never clashes with a declared type, even `ShapeCircle` |
 | 4 | Every operation is a method, `Plus` or `Minus`; a defined one takes the left parameter as its receiver |
 | 5 | A top-level value is a package-level `var`, in the IR's order. Go has no `const` for a struct; values do not change because nothing assigns them again, and the checker accepts nothing that would |
@@ -103,5 +103,3 @@ running it: `make go`, part of `make check`, for every example in
 ## Not decided yet
 
 - Overflow: a sum is Go's `int32`, which wraps; the examples stay within range.
-- A part named `plus` or `minus` on a type with that operation: Go allows no field
-  and method of the same name.

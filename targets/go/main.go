@@ -133,6 +133,15 @@ func exported(name string) string {
 	return strings.ToUpper(name[:1]) + name[1:]
 }
 
+// fieldName is a part's field: `x` becomes `X`. `plus` and `minus` become `Plus_`
+// and `Minus_`, since Go allows no field named like a method, `Plus` or `Minus`.
+func fieldName(part string) string {
+	if part == "plus" || part == "minus" {
+		return exported(part) + "_"
+	}
+	return exported(part)
+}
+
 // method is an operation's method: `Plus` or `Minus`.
 func method(op string) string {
 	if op == "+" {
@@ -152,7 +161,7 @@ func choiceStruct(typ, tag string) string { return typ + "_" + exported(tag) }
 func (w writer) fields(typ string, fs []field) string {
 	parts := make([]string, len(fs))
 	for i, f := range fs {
-		parts[i] = exported(f.Name) + ": " + w.expr(f.Value)
+		parts[i] = fieldName(f.Name) + ": " + w.expr(f.Value)
 	}
 	return typ + "{" + strings.Join(parts, ", ") + "}"
 }
@@ -174,7 +183,7 @@ func (w writer) expr(e expr) string {
 	case e.Ref != nil:
 		return goName(*e.Ref)
 	case e.Part != nil:
-		return w.expr(*e.Of) + "." + exported(*e.Part)
+		return w.expr(*e.Of) + "." + fieldName(*e.Part)
 	default:
 		left := w.expr(*e.Left)
 		if e.Left.Number != nil {
@@ -187,7 +196,7 @@ func (w writer) expr(e expr) string {
 func structOf(parts []partType) string {
 	fs := make([]string, len(parts))
 	for i, p := range parts {
-		fs[i] = exported(p.Name) + " " + p.Type
+		fs[i] = fieldName(p.Name) + " " + p.Type
 	}
 	return "struct{ " + strings.Join(fs, "; ") + " }"
 }
@@ -238,7 +247,7 @@ func (w writer) show(types []typeDecl) string {
 			if i > 0 {
 				text += `", `
 			}
-			text += p.Name + ` = " + show(v.` + exported(p.Name) + `) + `
+			text += p.Name + ` = " + show(v.` + fieldName(p.Name) + `) + `
 		}
 		return text + `")"`
 	}
