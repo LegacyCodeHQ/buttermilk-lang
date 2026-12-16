@@ -1,0 +1,531 @@
+import Buttermilk.Check
+
+/-!
+# What values are
+
+The value each declaration names (notebook: targets/typescript). Numbers are whole
+numbers, `Int`, with no range yet: overflow is not handled, so `200 + 100` is 300
+and `3 - 5` is -2, as TypeScript gives. `Evaluates` says what a value is;
+`valid_evaluates` proves every value of a valid file is something, with its type's
+shape.
+-/
+
+namespace Buttermilk
+
+-- #region result
+/-- What a value is. -/
+inductive Result where
+  /-- A number. -/
+  | number (n : Int)
+  /-- Named parts, in order. -/
+  | parts (fields : List (String × Result))
+  /-- A tag and its parts, in order. -/
+  | tag (name : String) (fields : List (String × Result))
+  deriving Repr, Inhabited
+
+/-- The result reached by following parts: `p` then `x`. -/
+def Result.project : Result → List Name → Option Result
+  | r, [] => some r
+  | .parts fields, part :: rest =>
+    match fields.lookup part.text with
+    | some r => r.project rest
+    | none => none
+  | _, _ :: _ => none
+-- #endregion result
+
+-- #region shape
+mutual
+/-- A result has a type's shape: a number for a type stored as a primitive; the
+type's parts, in order, for a type with parts; one of its tags, with that choice's
+parts, for a type with choices. The range of the primitive is not part of it. -/
+inductive HasShape (file : File) : Result → String → Prop where
+  | number {n : Int} {name : String} {t : TypeDecl} {representation : Name} :
+      file.typeNamed? name = some t → t.body = .stored representation →
+      HasShape file (.number n) name
+  | parts {fields : List (String × Result)} {name : String} {t : TypeDecl}
+      {ps : List PartDecl} :
+      file.typeNamed? name = some t → t.body = .parts ps → ShapeParts file fields ps →
+      HasShape file (.parts fields) name
+  | tag {tag : String} {fields : List (String × Result)} {name : String} {t : TypeDecl}
+      {choices : List ChoiceDecl} {choice : ChoiceDecl} :
+      file.typeNamed? name = some t → t.body = .choices choices →
+      choices.find? (·.tag.text == tag) = some choice → ShapeParts file fields choice.parts →
+      HasShape file (.tag tag fields) name
+
+/-- Parts that are the parts declared, in order, each with its type's shape. -/
+inductive ShapeParts (file : File) : List (String × Result) → List PartDecl → Prop where
+  | nil : ShapeParts file [] []
+  | cons {name : String} {r : Result} {fields : List (String × Result)} {part : PartDecl}
+      {ps : List PartDecl} :
+      name = part.name.text → HasShape file r part.type.text → ShapeParts file fields ps →
+      ShapeParts file ((name, r) :: fields) (part :: ps)
+end
+-- #endregion shape
+
+-- #region evaluates
+mutual
+/-- `Evaluates file env v type r`: the value `v`, written where a `type` is
+expected, with the parameters in `env`, is `r`. A number is its digits. Parts and a
+tag are their parts' results. A name alone that is a tag is that tag. A name is its
+parameter's result, or its top-level value's, and a path follows parts from there.
+A sum or difference of a type stored as a primitive adds or subtracts; of a type
+with parts, it is the result of the type's defined operation. -/
+inductive Evaluates (file : File) : List (String × Result) → Value → String → Result → Prop where
+  | number {env : List (String × Result)} {text : String} {position : Position} {type : String} :
+      Evaluates file env (.number text position) type (.number text.toNat!)
+  | parts {env : List (String × Result)} {fields : List (Name × Value)} {position : Position}
+      {type : String} {results : List (String × Result)} :
+      EvaluatesFields file env fields (file.partTypes type) results →
+      Evaluates file env (.parts fields position) type (.parts results)
+  | tag {env : List (String × Result)} {tag : Name} {fields : List (Name × Value)} {type : String}
+      {results : List (String × Result)} :
+      EvaluatesFields file env fields (file.choicePartTypes type tag.text) results →
+      Evaluates file env (.tag tag fields) type (.tag tag.text results)
+  | tagAlone {env : List (String × Result)} {tag : Name} {type : String} {choice : ChoiceDecl} :
+      choiceOf? file type tag.text = some choice →
+      Evaluates file env (.path tag []) type (.tag tag.text [])
+  | param {env : List (String × Result)} {head : Name} {parts : List Name} {type : String}
+      {r result : Result} :
+      (parts = [] → choiceOf? file type head.text = none) →
+      env.lookup head.text = some r → r.project parts = some result →
+      Evaluates file env (.path head parts) type result
+  | value {env : List (String × Result)} {head : Name} {parts : List Name} {type : String}
+      {v : ValueDecl} {r result : Result} :
+      (parts = [] → choiceOf? file type head.text = none) →
+      env.lookup head.text = none → file.values.find? (·.name.text == head.text) = some v →
+      Evaluates file [] v.value v.type.text r → r.project parts = some result →
+      Evaluates file env (.path head parts) type result
+  | primitive {env : List (String × Result)} {op : OpSym} {left right : Value} {type : String}
+      {t : TypeDecl} {representation : Name} {a b : Int} :
+      file.typeNamed? type = some t → t.body = .stored representation →
+      Evaluates file env left type (.number a) → Evaluates file env right type (.number b) →
+      Evaluates file env (.binary op left right) type
+        (.number (match op.op with | .plus => a + b | .minus => a - b))
+  | defined {env : List (String × Result)} {op : OpSym} {left right : Value} {type : String}
+      {p q : Name} {body : Value} {a b result : Result} :
+      file.definedOp? type op.op = some (p, q, body) →
+      Evaluates file env left type a → Evaluates file env right type b →
+      Evaluates file [(p.text, a), (q.text, b)] body type result →
+      Evaluates file env (.binary op left right) type result
+
+/-- Given parts, each evaluated at the type of the part in its place. -/
+inductive EvaluatesFields (file : File) :
+    List (String × Result) → List (Name × Value) → List String → List (String × Result) → Prop where
+  | nil {env : List (String × Result)} {types : List String} :
+      EvaluatesFields file env [] types []
+  | cons {env : List (String × Result)} {name : Name} {value : Value}
+      {fields : List (Name × Value)} {type : String} {types : List String} {r : Result}
+      {results : List (String × Result)} :
+      Evaluates file env value type r → EvaluatesFields file env fields types results →
+      EvaluatesFields file env ((name, value) :: fields) (type :: types) ((name.text, r) :: results)
+end
+-- #endregion evaluates
+
+-- #region evaluate
+mutual
+/-- What a value is, worked out with at most `fuel` steps of depth. -/
+def evalValue (file : File) : Nat → List (String × Result) → Value → String → Option Result
+  | 0, _, _, _ => none
+  | _ + 1, _, .number text _, _ => some (.number text.toNat!)
+  | fuel + 1, env, .parts fields _, type =>
+    (evalFields file fuel env fields (file.partTypes type)).map .parts
+  | fuel + 1, env, .tag tg fields, type =>
+    (evalFields file fuel env fields (file.choicePartTypes type tg.text)).map (.tag tg.text)
+  | fuel + 1, env, .path head names, type =>
+    if names.isEmpty && (choiceOf? file type head.text).isSome then some (.tag head.text [])
+    else
+      match env.lookup head.text with
+      | some r => r.project names
+      | none =>
+        match file.values.find? (·.name.text == head.text) with
+        | some w => (evalValue file fuel [] w.value w.type.text).bind (·.project names)
+        | none => none
+  | fuel + 1, env, .binary sym left right, type =>
+    match evalValue file fuel env left type, evalValue file fuel env right type with
+    | some a, some b =>
+      match file.typeNamed? type, a, b with
+      | some { body := .stored _, .. }, .number x, .number y =>
+        some (.number (match sym.op with | .plus => x + y | .minus => x - y))
+      | some { body := .stored _, .. }, _, _ => none
+      | _, _, _ =>
+        match file.definedOp? type sym.op with
+        | some (p, q, body) => evalValue file fuel [(p.text, a), (q.text, b)] body type
+        | none => none
+    | _, _ => none
+termination_by fuel => (fuel, 0, 0)
+
+/-- What given parts are, each at the type of the part in its place. -/
+def evalFields (file : File) (fuel : Nat) (env : List (String × Result)) :
+    List (Name × Value) → List String → Option (List (String × Result))
+  | [], _ => some []
+  | (name, value) :: fields, type :: types =>
+    match evalValue file fuel env value type, evalFields file fuel env fields types with
+    | some r, some rs => some ((name.text, r) :: rs)
+    | _, _ => none
+  | _ :: _, [] => none
+termination_by fields => (fuel, 1, fields.length)
+end
+
+/-- The steps of depth the evaluator is given. -/
+def evalFuel : Nat := 10000
+
+/-- Each top-level value's name and what it is, in the order the file declares them. -/
+def evaluate (file : File) : List (String × Option Result) :=
+  file.values.map fun v => (v.name.text, evalValue file evalFuel [] v.value v.type.text)
+
+mutual
+/-- A result written as a Buttermilk value: `3`, `(x = 3, y = 7)`, `circle(radius = 5)`. -/
+def Result.show : Result → String
+  | .number n => toString n
+  | .parts fields => "(" ++ Result.showFields fields ++ ")"
+  | .tag name [] => name
+  | .tag name fields => name ++ "(" ++ Result.showFields fields ++ ")"
+
+/-- Parts written as `x = 3, y = 7`. -/
+def Result.showFields : List (String × Result) → String
+  | [] => ""
+  | [(name, r)] => name ++ " = " ++ r.show
+  | (name, r) :: fields => name ++ " = " ++ r.show ++ ", " ++ Result.showFields fields
+end
+
+/-- The lines a program prints: each value, `name = value`, in the file's order. -/
+def evaluateText (file : File) : String :=
+  "".intercalate ((evaluate file).map fun (name, r) =>
+    s!"{name} = {(r.map Result.show).getD "?"}\n")
+-- #endregion evaluate
+
+mutual
+/-- What the evaluator gives a value is what the value is. -/
+theorem evalValue_sound (file : File) : ∀ (fuel : Nat) (env : List (String × Result)) (v : Value)
+    (type : String) (r : Result), evalValue file fuel env v type = some r →
+    Evaluates file env v type r
+  | 0, _, _, _, _, h => by simp [evalValue] at h
+  | _ + 1, _, .number _ _, _, r, h => by
+    simp only [evalValue, Option.some.injEq] at h; subst h; exact .number
+  | fuel + 1, env, .parts fields _, type, r, h => by
+    simp only [evalValue, Option.map_eq_some_iff] at h
+    obtain ⟨rs, hrs, rfl⟩ := h
+    exact .parts (evalFields_sound file fuel env fields _ rs hrs)
+  | fuel + 1, env, .tag tg fields, type, r, h => by
+    simp only [evalValue, Option.map_eq_some_iff] at h
+    obtain ⟨rs, hrs, rfl⟩ := h
+    exact .tag (evalFields_sound file fuel env fields _ rs hrs)
+  | fuel + 1, env, .path head names, type, r, h => by
+    simp only [evalValue] at h
+    split at h
+    · rename_i hc
+      simp only [Bool.and_eq_true, List.isEmpty_iff, Option.isSome_iff_exists] at hc
+      obtain ⟨rfl, c, hc⟩ := hc
+      simp only [Option.some.injEq] at h; subst h
+      exact .tagAlone hc
+    · rename_i hc
+      have hcond : names = [] → choiceOf? file type head.text = none := by
+        intro hn; subst hn
+        cases hco : choiceOf? file type head.text with
+        | none => rfl
+        | some _ => simp [hco] at hc
+      split at h
+      · rename_i r' hl
+        exact .param hcond hl h
+      · rename_i hl
+        split at h
+        · rename_i w hw
+          simp only [Option.bind_eq_some_iff] at h
+          obtain ⟨rw, hrw, hp⟩ := h
+          exact .value hcond hl hw (evalValue_sound file fuel [] w.value w.type.text rw hrw) hp
+        · cases h
+  | fuel + 1, env, .binary sym left right, type, r, h => by
+    simp only [evalValue] at h
+    split at h
+    · rename_i a b ha hb
+      have hea := evalValue_sound file fuel env left type a ha
+      have heb := evalValue_sound file fuel env right type b hb
+      split at h
+      · rename_i t rep x y ht
+        simp only [Option.some.injEq] at h; subst h
+        exact .primitive (t := { name := t, body := .stored rep }) ht rfl hea heb
+      · cases h
+      · split at h
+        · rename_i p q body hdef
+          exact .defined hdef hea heb (evalValue_sound file fuel _ body type r h)
+        · cases h
+    · cases h
+termination_by fuel => (fuel, 0, 0)
+
+/-- What the evaluator gives parts is what they are. -/
+theorem evalFields_sound (file : File) (fuel : Nat) (env : List (String × Result)) :
+    ∀ (fields : List (Name × Value)) (types : List String) (rs : List (String × Result)),
+    evalFields file fuel env fields types = some rs → EvaluatesFields file env fields types rs
+  | [], _, rs, h => by simp only [evalFields, Option.some.injEq] at h; subst h; exact .nil
+  | (name, value) :: fields, type :: types, rs, h => by
+    simp only [evalFields] at h
+    split at h
+    · rename_i r rs' hr hrs
+      simp only [Option.some.injEq] at h; subst h
+      exact .cons (evalValue_sound file fuel env value type r hr)
+        (evalFields_sound file fuel env fields types rs' hrs)
+    · cases h
+  | _ :: _, [], _, h => by simp [evalFields] at h
+termination_by fields => (fuel, 1, fields.length)
+end
+
+-- #region evaluates-proof
+/-- A node whose value is something with its type's shape: a top-level value, or a
+defined operation, for any arguments of its type's shape. -/
+def NodeOK (file : File) : Node → Prop
+  | .value name => ∀ w, file.values.find? (·.name.text == name) = some w →
+      ∃ r, Evaluates file [] w.value w.type.text r ∧ HasShape file r w.type.text
+  | .op type op => ∀ p q body, file.definedOp? type op = some (p, q, body) →
+      ∀ a b, HasShape file a type → HasShape file b type →
+        ∃ r, Evaluates file [(p.text, a), (q.text, b)] body type r ∧ HasShape file r type
+
+/-- Parameters' results that match their types: the same names, and each result
+with its parameter's type's shape. -/
+def EnvOK (file : File) (env : List (String × String)) (envR : List (String × Result)) : Prop :=
+  (∀ n, env.lookup n = none ↔ envR.lookup n = none) ∧
+    ∀ n type, env.lookup n = some type → ∃ r, envR.lookup n = some r ∧ HasShape file r type
+
+/-- A name is in scope exactly when it is among the parameters' names. -/
+theorem lookup_eq_none_iff_not_mem (env : List (String × String)) (n : String) :
+    env.lookup n = none ↔ ¬ (env.map (·.1)).contains n := by
+  rw [List.lookup_eq_none_iff]
+  simp only [List.contains_iff_mem, List.mem_map, not_exists, not_and]
+  constructor
+  · intro h p hp heq; have := h p hp; simp_all
+  · intro h p hp; have := h p hp; simp only [bne_iff_ne, ne_eq]; intro heq; exact this heq.symm
+
+/-- Following parts of a result with a type's shape reaches a result with the shape
+of the type the parts lead to. -/
+theorem project_shape (file : File) : ∀ (parts : List Name) (r : Result) (type target : String),
+    HasShape file r type → followParts file type parts = some target →
+    ∃ r', r.project parts = some r' ∧ HasShape file r' target
+  | [], r, type, target, hs, hf => by
+    simp only [followParts, Option.some.injEq] at hf
+    subst hf; exact ⟨r, rfl, hs⟩
+  | part :: parts, r, type, target, hs, hf => by
+    simp only [followParts] at hf
+    cases ht : file.typeNamed? type with
+    | none => rw [ht] at hf; cases hf
+    | some t =>
+      obtain ⟨tn, body⟩ := t
+      cases body with
+      | stored _ => rw [ht] at hf; cases hf
+      | choices _ => rw [ht] at hf; cases hf
+      | parts ps =>
+        rw [ht] at hf
+        simp only at hf
+        cases hp : ps.find? (·.name.text == part.text) with
+        | none => rw [hp] at hf; cases hf
+        | some pd =>
+          rw [hp] at hf
+          cases hs with
+          | number ht' hb => rw [ht] at ht'; cases ht'; cases hb
+          | tag ht' hb _ _ => rw [ht] at ht'; cases ht'; cases hb
+          | @parts fields _ _ ps' ht' hb hsp =>
+            rw [ht] at ht'; cases ht'; cases hb
+            obtain ⟨f, hf', hfs⟩ := shapeParts_lookup file fields ps part.text pd hsp hp
+            obtain ⟨r', hr', hs'⟩ := project_shape file parts f pd.type.text target hfs hf
+            exact ⟨r', by simp [Result.project, hf', hr'], hs'⟩
+where
+  /-- Parts with their declared shapes have the result the declared part's type
+  says, under the part's name. -/
+  shapeParts_lookup (file : File) : ∀ (fields : List (String × Result)) (ps : List PartDecl)
+      (name : String) (pd : PartDecl), ShapeParts file fields ps →
+      ps.find? (·.name.text == name) = some pd →
+      ∃ f, fields.lookup name = some f ∧ HasShape file f pd.type.text
+    | [], [], _, _, _, h => by simp at h
+    | (n, r) :: fields, part :: ps, name, pd, hsp, h => by
+      cases hsp with
+      | cons hn hr hrest =>
+        by_cases heq : part.name.text = name
+        · have : pd = part := by simp [heq] at h; exact h.symm
+          subst this
+          exact ⟨r, by simp [hn, heq], hr⟩
+        · have h' : ps.find? (·.name.text == name) = some pd := by
+            simpa [List.find?_cons, heq] using h
+          obtain ⟨f, hf, hs⟩ := shapeParts_lookup file fields ps name pd hrest h'
+          refine ⟨f, ?_, hs⟩
+          have : (name == n) = false := by simp [hn]; exact fun h => heq h.symm
+          simp [List.lookup_cons, this, hf]
+    | [], _ :: _, _, _, hsp, _ => by cases hsp
+    | _ :: _, [], _, _, hsp, _ => by cases hsp
+
+/-- A type a valid file declares an operation for has a defined operation, when it
+has parts; and it has no choices. -/
+theorem declares_form (file : File) (hv : Valid file) (type : String) (op : Op)
+    (hd : Declares file type op) (t : TypeDecl) (ht : file.typeNamed? type = some t) :
+    (∀ ps, t.body = .parts ps → ∃ x, file.definedOp? type op = some x) ∧
+      ∀ cs, t.body ≠ .choices cs := by
+  obtain ⟨d, hdm, hdt, hop⟩ := hd
+  obtain ⟨t', ht', hform, _⟩ := hv.2.2.2.2.2.1 d hdm
+  rw [hdt, ht] at ht'
+  cases ht'
+  refine ⟨fun ps hb => ?_, fun cs hcs => ?_⟩
+  · rw [hb] at hform
+    cases hf : d.form with
+    | short _ => rw [hf] at hform; cases hform
+    | defined o p q body =>
+      have ho : o.op = op := by
+        simp only [OpDecl.symbols, hf, List.map_cons, List.map_nil, List.mem_singleton] at hop
+        exact hop.symm
+      cases hx : file.definedOp? type op with
+      | some x => exact ⟨x, rfl⟩
+      | none =>
+        unfold File.definedOp? at hx
+        have := List.findSome?_eq_none_iff.mp hx d hdm
+        simp [hf, hdt, ho] at this
+  · rw [hcs] at hform
+    cases hf : d.form <;> rw [hf] at hform <;> exact hform
+
+mutual
+/-- A value that fits its type, with parameters' results that match their types and
+everything it depends on something, is something with its type's shape. -/
+theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × String))
+    (envR : List (String × Result)) (he : EnvOK file env envR) :
+    ∀ {v : Value} {type : String}, Fits file env v type →
+      (∀ d ∈ v.deps file (env.map (·.1)) type, NodeOK file d) →
+      ∃ r, Evaluates file envR v type r ∧ HasShape file r type
+  | _, _, .number hn hb _ _ _, _ => ⟨_, .number, .number hn hb⟩
+  | .parts fields _, type, .parts (t := t) (parts := ps) hn hb hfp, hdeps => by
+    have htypes : file.partTypes type = ps.map (·.type.text) := by
+      obtain ⟨tn, tb⟩ := t; simp only at hb; subst hb; simp [File.partTypes, hn]
+    simp only [Value.deps, htypes] at hdeps
+    obtain ⟨rs, hev, hs⟩ := fitsParts_evaluates file hv env envR he hfp hdeps
+    exact ⟨_, .parts (by rw [htypes]; exact hev), .parts hn hb hs⟩
+  | .tag tag fields, type, .tag (t := t) (choices := cs) (choice := c) hn hb hc hfp, hdeps => by
+    have hco : choiceOf? file type tag.text = some c := by
+      obtain ⟨tn, tb⟩ := t; simp only at hb; subst hb; simp [choiceOf?, hn, hc]
+    have htypes : file.choicePartTypes type tag.text = c.parts.map (·.type.text) := by
+      simp [File.choicePartTypes, hco]
+    simp only [Value.deps, htypes] at hdeps
+    obtain ⟨rs, hev, hs⟩ := fitsParts_evaluates file hv env envR he hfp hdeps
+    exact ⟨_, .tag (by rw [htypes]; exact hev), .tag hn hb hc hs⟩
+  | .path tag [], type, .tagAlone (choice := c) hc hp, _ => by
+    refine ⟨_, .tagAlone hc, ?_⟩
+    unfold choiceOf? at hc
+    split at hc
+    · rename_i t cs hn
+      exact .tag hn rfl hc (by rw [hp]; exact .nil)
+    · cases hc
+  | .path head parts, type, .path (type := htype) hcond hnt hf, hdeps => by
+    cases hl : env.lookup head.text with
+    | some ty =>
+      have : htype = ty := by simp [nameType, hl] at hnt; exact hnt.symm
+      subst this
+      obtain ⟨r, hr, hs⟩ := he.2 _ _ hl
+      obtain ⟨r', hr', hs'⟩ := project_shape file parts r _ type hs hf
+      exact ⟨r', .param hcond hr hr', hs'⟩
+    | none =>
+      simp only [nameType, hl, Option.map_eq_some_iff] at hnt
+      obtain ⟨w, hw, hwt⟩ := hnt
+      have hnot : (env.map (·.1)).contains head.text = false := by
+        simpa using (lookup_eq_none_iff_not_mem env head.text).mp hl
+      have hmem : Node.value head.text ∈ (Value.path head parts).deps file (env.map (·.1)) type := by
+        simp only [Value.deps, hnot, Bool.false_eq_true, ↓reduceIte]
+        cases parts with
+        | nil => simp [hcond rfl]
+        | cons _ _ => simp
+      obtain ⟨rw, hrw, hsw⟩ := hdeps _ hmem w hw
+      rw [hwt] at hsw
+      obtain ⟨r', hr', hs'⟩ := project_shape file parts rw _ type hsw hf
+      exact ⟨r', .value hcond ((he.1 _).mp hl) hw (hwt ▸ hrw) hr', hs'⟩
+  | .binary op left right, type, .binary hd hl hr, hdeps => by
+    simp only [Value.deps, List.mem_cons, List.mem_append] at hdeps
+    obtain ⟨a, hea, hsa⟩ := fits_evaluates file hv env envR he hl (fun d h => hdeps d (Or.inr (Or.inl h)))
+    obtain ⟨b, heb, hsb⟩ := fits_evaluates file hv env envR he hr (fun d h => hdeps d (Or.inr (Or.inr h)))
+    cases hsa with
+    | @number n _ t rep hn hbody =>
+      cases hsb with
+      | number hn' _ =>
+        exact ⟨_, .primitive hn hbody hea heb, .number hn hbody⟩
+      | parts hn' hb' _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
+      | tag hn' hb' _ _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
+    | @parts fields _ t ps hn hbody _ =>
+      obtain ⟨⟨p, q, body⟩, hdef⟩ := (declares_form file hv type op.op hd t hn).1 ps hbody
+      obtain ⟨r, her, hsr⟩ := hdeps (.op type op.op) (Or.inl rfl) p q body hdef _ _
+        (.parts hn hbody (by assumption)) hsb
+      exact ⟨r, .defined hdef hea heb her, hsr⟩
+    | @tag _ _ _ t cs _ hn hbody _ _ =>
+      exact absurd hbody ((declares_form file hv type op.op hd t hn).2 cs)
+
+/-- Given parts that fit their declared parts are something, each with its part's
+type's shape. -/
+theorem fitsParts_evaluates (file : File) (hv : Valid file) (env : List (String × String))
+    (envR : List (String × Result)) (he : EnvOK file env envR) :
+    ∀ {fields : List (Name × Value)} {ps : List PartDecl}, FitsParts file env fields ps →
+      (∀ d ∈ Value.fieldDeps file (env.map (·.1)) fields (ps.map (·.type.text)), NodeOK file d) →
+      ∃ rs, EvaluatesFields file envR fields (ps.map (·.type.text)) rs ∧ ShapeParts file rs ps
+  | _, _, .nil, _ => ⟨[], .nil, .nil⟩
+  | (name, value) :: fields, part :: ps, .cons hn hf hrest, hdeps => by
+    simp only [List.map_cons, Value.fieldDeps, List.mem_append] at hdeps
+    obtain ⟨r, her, hsr⟩ := fits_evaluates file hv env envR he hf (fun d h => hdeps d (Or.inl h))
+    obtain ⟨rs, hers, hsrs⟩ := fitsParts_evaluates file hv env envR he hrest
+      (fun d h => hdeps d (Or.inr h))
+    exact ⟨_, .cons her hers, .cons hn hsr hsrs⟩
+end
+
+/-- In a valid file, nothing depends on itself: following what any node depends on
+always ends. -/
+theorem valid_acc (file : File) (hv : Valid file) (n : Node) : Acc (DependsOn file) n := by
+  by_cases hn : n ∈ file.nodes
+  · exact hv.2.2.2.2.2.2.2 n hn
+  · have : n.deps file = [] := by
+      refine Classical.byContradiction fun h => hn (mem_nodes_of_deps file n h)
+    exact Acc.intro n fun a ha => by unfold DependsOn at ha; rw [this] at ha; cases ha
+
+/-- In a valid file, every node is something with its type's shape. -/
+theorem valid_nodeOK (file : File) (hv : Valid file) (n : Node) : NodeOK file n := by
+  induction valid_acc file hv n with
+  | intro n _ ih =>
+    cases n with
+    | value name =>
+      intro w hw
+      have hwm := List.mem_of_find?_eq_some hw
+      obtain ⟨_, _, _, hfit⟩ := hv.2.2.2.1 w hwm
+      have hdeps : (Node.value name).deps file = w.value.deps file [] w.type.text := by
+        simp [Node.deps, hw]
+      exact fits_evaluates file hv [] [] ⟨fun _ => by simp, fun _ _ h => by simp at h⟩ hfit
+        (fun d hd => ih d (by unfold DependsOn; rw [hdeps]; exact hd))
+    | op type o =>
+      intro p q body hdef a b ha hb
+      have hdeps : (Node.op type o).deps file = body.deps file [p.text, q.text] type := by
+        simp [Node.deps, hdef]
+      obtain ⟨d, hdm, hfd⟩ := List.exists_of_findSome?_eq_some hdef
+      split at hfd
+      · rename_i o' p' q' body' hform
+        split at hfd
+        · rename_i hc
+          simp only [Bool.and_eq_true, beq_iff_eq] at hc
+          simp only [Option.some.injEq, Prod.mk.injEq] at hfd
+          obtain ⟨hp, hq, hbd⟩ := hfd
+          obtain ⟨t, _, _, hrest⟩ := hv.2.2.2.2.2.1 d hdm
+          rw [hform] at hrest
+          obtain ⟨_, hfit⟩ := hrest
+          rw [hc.1, hp, hq, hbd] at hfit
+          have he : EnvOK file [(p.text, type), (q.text, type)] [(p.text, a), (q.text, b)] := by
+            refine ⟨fun n => ?_, fun n ty h => ?_⟩
+            · simp only [List.lookup_cons, List.lookup_nil]
+              split <;> (try split) <;> simp
+            · simp only [List.lookup_cons, List.lookup_nil] at h ⊢
+              split at h
+              · cases h; exact ⟨a, rfl, ha⟩
+              · split at h
+                · cases h; exact ⟨b, by simp_all, hb⟩
+                · cases h
+          exact fits_evaluates file hv _ _ he hfit
+            (fun d hd => ih d (by unfold DependsOn; rw [hdeps]; simpa using hd))
+        · cases hfd
+      · cases hfd
+
+-- #region valid-evaluates
+/-- Every valid file evaluates: each value is something, with its type's shape. -/
+theorem valid_evaluates (file : File) (hv : Valid file) :
+    ∀ v ∈ file.values, ∃ r, Evaluates file [] v.value v.type.text r ∧ HasShape file r v.type.text := by
+  intro v hvm
+  obtain ⟨_, _, _, hfit⟩ := hv.2.2.2.1 v hvm
+  exact fits_evaluates file hv [] [] ⟨fun _ => by simp, fun _ _ h => by simp at h⟩ hfit
+    (fun d _ => valid_nodeOK file hv d)
+-- #endregion valid-evaluates
+-- #endregion evaluates-proof
+
+end Buttermilk

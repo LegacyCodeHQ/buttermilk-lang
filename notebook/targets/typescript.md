@@ -118,5 +118,10 @@ it agrees with TypeScript on every sum and difference, `3 - 5` included. The
 theorem: every valid file evaluates, each value to a result with its type's shape,
 a number, its parts, or one of its tags. The range of `u8` waits for overflow.
 
+<<< lean:lean/Buttermilk/Eval.lean#valid-evaluates
+
+`Evaluates` says what a value is. The evaluator that computes it, `evalValue`, is
+proved sound (`evalValue_sound`): whatever it gives is what `Evaluates` says.
+
 TypeScript is not proved: the tests run `tsc` on what `buttermilk ts` writes, run
 it with Node, and compare what it prints with what the Lean evaluator gives.

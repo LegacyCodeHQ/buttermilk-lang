@@ -194,23 +194,34 @@ inductive Node where
   | op (type : String) (op : Op)
   deriving DecidableEq, Repr
 
+/-- The operation a type defines with the defined form: the first such `op` line's
+parameters and result. -/
+def File.definedOp? (file : File) (type : String) (op : Op) : Option (Name × Name × Value) :=
+  file.ops.findSome? fun d =>
+    match d.form with
+    | .defined o left right body =>
+      if d.type.text == type && o.op == op then some (left, right, body) else none
+    | .short _ => none
+
+/-- The types of a type's parts, in order; none for a type without parts. -/
+def File.partTypes (file : File) (type : String) : List String :=
+  match file.typeNamed? type with
+  | some { body := .parts ps, .. } => ps.map (·.type.text)
+  | _ => []
+
+/-- The types of the parts of a type's choice, in order. -/
+def File.choicePartTypes (file : File) (type tag : String) : List String :=
+  match choiceOf? file type tag with
+  | some c => c.parts.map (·.type.text)
+  | none => []
+
 mutual
 /-- What a value depends on, given the type it must have and the parameters in
 scope: each top-level value it names, and each operation it uses. -/
 def Value.deps (file : File) (params : List String) : Value → String → List Node
   | .number .., _ => []
-  | .parts fields _, type =>
-    let partType := fun (part : String) =>
-      match file.typeNamed? type with
-      | some { body := .parts ps, .. } => ((ps.find? (·.name.text == part)).map (·.type.text)).getD ""
-      | _ => ""
-    Value.fieldDeps file params partType fields
-  | .tag tg fields, type =>
-    let partType := fun (part : String) =>
-      match choiceOf? file type tg.text with
-      | some c => ((c.parts.find? (·.name.text == part)).map (·.type.text)).getD ""
-      | none => ""
-    Value.fieldDeps file params partType fields
+  | .parts fields _, type => Value.fieldDeps file params fields (file.partTypes type)
+  | .tag tg fields, type => Value.fieldDeps file params fields (file.choicePartTypes type tg.text)
   | .path head names, type =>
     if params.contains head.text then []
     else if names.isEmpty && (choiceOf? file type head.text).isSome then []
@@ -218,13 +229,14 @@ def Value.deps (file : File) (params : List String) : Value → String → List 
   | .binary sym left right, type =>
     .op type sym.op :: (Value.deps file params left type ++ Value.deps file params right type)
 
-/-- What given parts depend on, each at its part's type. -/
-def Value.fieldDeps (file : File) (params : List String) (partType : String → String) :
-    List (Name × Value) → List Node
-  | [] => []
-  | (name, value) :: fields =>
-    Value.deps file params value (partType name.text) ++
-      Value.fieldDeps file params partType fields
+/-- What given parts depend on, each at the type of the part in its place. -/
+def Value.fieldDeps (file : File) (params : List String) :
+    List (Name × Value) → List String → List Node
+  | [], _ => []
+  | (_, value) :: fields, type :: types =>
+    Value.deps file params value type ++ Value.fieldDeps file params fields types
+  | (_, value) :: fields, [] =>
+    Value.deps file params value "" ++ Value.fieldDeps file params fields []
 end
 
 /-- What a node depends on: the value's own, or the defined operation's result's.
@@ -235,11 +247,7 @@ def Node.deps (file : File) : Node → List Node
     | some v => v.value.deps file [] v.type.text
     | none => []
   | .op type wanted =>
-    match file.ops.findSome? fun d =>
-        match d.form with
-        | .defined o left right body =>
-          if d.type.text == type && o.op == wanted then some (left, right, body) else none
-        | .short _ => none with
+    match file.definedOp? type wanted with
     | some (left, right, body) => body.deps file [left.text, right.text] type
     | none => []
 
