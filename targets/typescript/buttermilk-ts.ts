@@ -5,7 +5,10 @@
 // exit code. Each Buttermilk type keeps its name, every operation is a function,
 // and values come in the IR's order, each after what it uses.
 //
-// Usage: node buttermilk-ts.ts <file.json>     (or the IR on standard input)
+// Usage: node buttermilk-ts.ts [--test] <file.json>     (or the IR on standard input)
+//
+// With --test, the console prints each value in the reference's format, for the
+// check; without it, as Node's console.log does.
 
 import { readFileSync } from "node:fs";
 
@@ -107,8 +110,15 @@ const SHOW = [
   "}",
 ].join("\n");
 
-/** A program that runs `main`. */
-export function typescript(p: Program): string {
+/** The line after which normal and test mode differ. */
+export const CONSOLE_MARKER = "// The console main is given.";
+
+/**
+ * A program that runs `main`. Its console prints each value as Node does,
+ * `{ x: 0, y: 0 }`; with `test`, as the reference does, `(x = 0, y = 0)`, so a
+ * check can compare the two. Only what follows CONSOLE_MARKER differs.
+ */
+export function typescript(p: Program, test = false): string {
   if (p.version !== VERSION) {
     throw new Error(`IR version ${JSON.stringify(p.version)} is not one buttermilk-ts reads: it reads ${VERSION}`);
   }
@@ -120,14 +130,16 @@ export function typescript(p: Program): string {
       : `  ${s.service}.${s.operation}(${expr(s.argument)});`,
   );
   const params = main.needs.map((n) => `${n}: $${n}`).join(", ");
-  const services = main.needs.map(() => "{ print: (value) => console.log($show(value)) }").join(", ");
+  const print = test ? "console.log($show(value))" : "console.log(value)";
+  const services = main.needs.map(() => `{ print: (value) => ${print} }`).join(", ");
   const sections = [
     p.types.map(typeDecl),
     [CONSOLE],
     p.operations.map(operation),
     p.values.map((v) => `const ${tsName(v.name)}: ${v.type} = ${expr(v.value)};`),
     [`function $main(${params}): number {\n${[...steps, `  return ${expr(main.exitCode)};`].join("\n")}\n}`],
-    [SHOW],
+    [CONSOLE_MARKER],
+    test ? [SHOW] : [],
     ["declare const process: { exitCode: number };", `process.exitCode = $main(${services});`],
     ["export {};"],
   ].filter((s) => s.length > 0);
@@ -135,10 +147,12 @@ export function typescript(p: Program): string {
 }
 
 if (import.meta.main) {
-  const path = process.argv[2];
+  const args = process.argv.slice(2);
+  const test = args.includes("--test");
+  const path = args.find((a) => a !== "--test");
   try {
     const program = JSON.parse(readFileSync(path ?? 0, "utf8")) as Program;
-    process.stdout.write(`${typescript(program)}\n`);
+    process.stdout.write(`${typescript(program, test)}\n`);
   } catch (e) {
     process.stderr.write(`error: ${e instanceof Error ? e.message : String(e)}\n`);
     process.exitCode = 1;

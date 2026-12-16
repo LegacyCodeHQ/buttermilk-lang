@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { typescript } from "./buttermilk-ts.ts";
+import { CONSOLE_MARKER, typescript } from "./buttermilk-ts.ts";
 
 const at = { line: 1, column: 1 };
 const meters = { name: "Meters", builtin: false, at, stored: "int" };
@@ -29,7 +29,8 @@ test("a whole program: its type, operation, values and main", () => {
   assert.ok(out.includes("function Meters_plus(a: Meters, b: Meters): Meters { return (a + b) as Meters; }"));
   assert.ok(out.includes("const a: Meters = 3 as Meters;\nconst b: Meters = Meters_plus(a, 4 as Meters);"));
   assert.ok(out.includes("function $main(Console: $Console): number {\n  Console.print(b);\n  return 2 as ExitCode;\n}"));
-  assert.ok(out.includes("process.exitCode = $main({ print: (value) => console.log($show(value)) });"));
+  assert.ok(out.includes("process.exitCode = $main({ print: (value) => console.log(value) });"));
+  assert.ok(!out.includes("function $show"));
   assert.ok(out.endsWith("export {};"));
 });
 
@@ -105,6 +106,16 @@ test("a parameter named `_` gets a name of its own, as TypeScript allows each on
     main: { at, needs: [], steps: [], exitCode: exitCode(0) },
   }));
   assert.ok(out.includes("function Point_plus(_left: Point, _right: Point): Point {"));
+});
+
+test("test mode differs only in the console, which prints as the reference does", () => {
+  const p = program({ main: { at, needs: ["Console"], steps: [], exitCode: exitCode(0) } });
+  const native = typescript(p);
+  const testMode = typescript(p, true);
+  const before = (s: string) => s.slice(0, s.indexOf(CONSOLE_MARKER));
+  assert.equal(before(native), before(testMode));
+  assert.ok(testMode.includes("function $show(v: unknown): string {"));
+  assert.ok(testMode.includes("process.exitCode = $main({ print: (value) => console.log($show(value)) });"));
 });
 
 test("an IR version it does not know is refused", () => {

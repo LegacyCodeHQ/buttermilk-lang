@@ -35,9 +35,10 @@ conformance:
 	cd lean && lake build buttermilk
 	npm run conformance:check
 
-# Transpiles every example in targets/conformance/examples, type-checks it with `tsc --strict`,
-# runs it with Node, and fails if it prints or exits differently from the Lean evaluator
-# running `main` (`buttermilk-reference`).
+# Writes every example in targets/conformance/examples as TypeScript, in normal and
+# test mode; `tsc --strict` checks both, test mode must print and exit as the Lean
+# evaluator running `main` does (`buttermilk-reference`), and normal mode as
+# expected/ holds.
 typescript:
 	cd lean && lake build buttermilk buttermilk-reference
 	npm run typescript:check

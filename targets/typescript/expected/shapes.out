@@ -1,0 +1,5 @@
+{ '$tag': 'circle', radius: 5 }
+{ '$tag': 'square', side: 4 }
+{ '$tag': 'dot' }
+{ '$tag': 'on' }
+{ '$tag': 'off' }

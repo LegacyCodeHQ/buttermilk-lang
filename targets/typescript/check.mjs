@@ -1,15 +1,20 @@
-// The TypeScript target (notebook: targets/typescript): for every example, the
-// IR `buttermilk ir` writes, turned into TypeScript by buttermilk-ts, passes
-// `tsc --strict`, and running it with Node prints
-// exactly what `buttermilk-reference` prints, the Lean evaluator running `main`,
-// and exits with the same code. The Lean evaluator is the language, so a
-// difference is the transpiler's to fix.
+// The TypeScript target (notebook: targets/typescript): for every example,
+// buttermilk-ts writes the program twice, in normal mode and in test mode, and:
+//
+// 1. the two are the same before the console (`// The console main is given.`);
+// 2. `tsc --strict` accepts both;
+// 3. test mode, run with Node, prints exactly what `buttermilk-reference` prints,
+//    the Lean evaluator running `main`, and exits with the same code;
+// 4. normal mode prints what expected/<example>.out holds, Node's own format, and
+//    exits with the reference's code.
+//
+// The Lean evaluator is the language, so a difference is the transpiler's to fix.
 //
 // Usage: node check.mjs <path to buttermilk> <path to buttermilk-reference>
 
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -42,21 +47,30 @@ const examples = readdirSync(examplesDir).filter((f) => f.endsWith(".bm")).sort(
 const out = mkdtempSync(join(tmpdir(), "buttermilk-ts-"));
 let failed = 0;
 
+const MARKER = "// The console main is given.";
+const before = (text) => text.slice(0, text.indexOf(MARKER));
+
 try {
   const programs = [];
   for (const example of examples) {
+    const name = example.replace(/\.bm$/, "");
     const path = join(examplesDir, example);
-    const ir = join(out, example.replace(/\.bm$/, ".json"));
-    const program = join(out, example.replace(/\.bm$/, ".ts"));
+    const ir = join(out, `${name}.json`);
     writeFileSync(ir, (await run(buttermilk, ["ir", path])).stdout);
-    writeFileSync(program, (await run(process.execPath, [join(here, "buttermilk-ts.ts"), ir])).stdout);
-    programs.push({ example, path, program });
+    const modes = {};
+    for (const mode of ["native", "test"]) {
+      mkdirSync(join(out, mode), { recursive: true });
+      const args = [join(here, "buttermilk-ts.ts"), ...(mode === "test" ? ["--test"] : []), ir];
+      modes[mode] = join(out, mode, `${name}.ts`);
+      writeFileSync(modes[mode], (await run(process.execPath, args)).stdout);
+    }
+    programs.push({ example, name, path, ...modes });
   }
 
-  // Every program type-checks, with the strictest settings.
+  // Every program, in both modes, type-checks with the strictest settings.
   try {
     await run(tsc, ["--noEmit", "--strict", "--target", "es2022", "--module", "nodenext",
-      ...programs.map((p) => p.program)]);
+      ...programs.flatMap((p) => [p.native, p.test])]);
     await run(tsc, ["--noEmit", "--strict", "--target", "esnext", "--module", "nodenext",
       "--types", "node", "--allowImportingTsExtensions", join(here, "buttermilk-ts.ts")]);
   } catch (e) {
@@ -64,16 +78,32 @@ try {
     failed++;
   }
 
-  // Every program prints what the Lean evaluator gives, and exits with its code.
-  for (const { example, path, program } of programs) {
-    const expected = await outcome(reference, [path]);
-    const actual = await outcome(process.execPath, [program]);
-    if (actual.stdout === expected.stdout && actual.code === expected.code) {
-      console.log(`✓ ${example} (exit ${actual.code})`);
-    } else {
-      console.error(`✗ ${example}\n--- buttermilk-reference (exit ${expected.code})\n${expected.stdout}` +
-        `--- node (exit ${actual.code})\n${actual.stdout}`);
+  for (const { example, name, path, native, test } of programs) {
+    // The two modes are the same program until the console.
+    const nativeText = readFileSync(native, "utf8");
+    if (!nativeText.includes(MARKER) || before(nativeText) !== before(readFileSync(test, "utf8"))) {
+      console.error(`✗ ${example}: normal and test mode differ before the console`);
       failed++;
+      continue;
+    }
+    const expected = await outcome(reference, [path]);
+    const tested = await outcome(process.execPath, [test]);
+    const normal = await outcome(process.execPath, [native]);
+    const snapshot = join(here, "expected", `${name}.out`);
+    let saved = null;
+    try { saved = readFileSync(snapshot, "utf8"); } catch {}
+    if (tested.stdout !== expected.stdout || tested.code !== expected.code) {
+      console.error(`✗ ${example}: test mode differs from buttermilk-reference\n` +
+        `--- buttermilk-reference (exit ${expected.code})\n${expected.stdout}` +
+        `--- test mode (exit ${tested.code})\n${tested.stdout}`);
+      failed++;
+    } else if (normal.stdout !== saved || normal.code !== expected.code) {
+      console.error(`✗ ${example}: normal mode differs from expected/${name}.out\n` +
+        `--- expected/${name}.out (exit ${expected.code})\n${saved ?? "(missing)\n"}` +
+        `--- normal mode (exit ${normal.code})\n${normal.stdout}`);
+      failed++;
+    } else {
+      console.log(`✓ ${example} (exit ${expected.code})`);
     }
   }
 } finally {
@@ -81,4 +111,4 @@ try {
 }
 
 if (failed > 0) process.exit(1);
-console.log(`node and buttermilk-reference agree on ${examples.length} examples, and tsc accepts them`);
+console.log(`tsc accepts every program; on ${examples.length} examples, test mode agrees with buttermilk-reference, and normal mode with expected/`);
