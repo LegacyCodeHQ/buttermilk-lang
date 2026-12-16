@@ -114,7 +114,8 @@ term   = number | name "(" fields ")" | name { "." name } | "(" fields ")"
 ```
 
 `op` is a keyword. `+`, `-` and `.` are punctuation, so `p.x` and `a+b` are each
-three tokens. There are no negative literals: `-1` is an error (P6). The reading
+three tokens. A name ends at `-`, as in Rust and TypeScript: `type Celsius-C: u8`
+reads `Celsius`, then finds `-` where `:` belongs (P3), and `a-b` is `a - b`. There are no negative literals: `-1` is an error (P6). The reading
 errors are P12–P16 ([Errors](./errors#reading-errors)).
 
 ## Layout
