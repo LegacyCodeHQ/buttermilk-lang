@@ -25,8 +25,8 @@ never finds a declaration the checker would not:
 | A name written as        | Refers to                                                 |
 | ------------------------ | --------------------------------------------------------- |
 | A type, anywhere         | The first `type` declared with that name                  |
+| A name alone where a value of a type with choices is expected | That type's choice with that tag, when it has one, even if a value has the name |
 | A value's head, `total` or `p` in `p.x` | A parameter of the `op` it is in, or a value `main` declared before it, or else a value declared with `let` |
-| A name alone where a value of a type with choices is expected | That type's choice with that tag, when no value has the name |
 | A tag with parts, `circle(radius = 5)` | The choice of the expected type with that tag    |
 | A part in a value, `x` in `(x = 0)` or `p.x` | The part of that name declared in the type the value has |
 
