@@ -10,9 +10,10 @@ reference/editors). A use refers to a declaration by the rules the checker
 applies (`fitErrors`, `nameType`, `choiceOf?` and `stepsErrors` in Check.lean):
 
 - a type, to the first `type` declared with that name;
+- a name alone where a value of a type with choices is expected, to that type's
+  choice with that tag, when it has one (`fitErrors` reads it as a tag first);
 - a value's head, to a parameter of the `op` it is in or a value `main` declared
-  before it, or else to a value declared with `let`; else, alone where a value of a
-  type with choices is expected, to that type's choice;
+  before it, or else to a value declared with `let`;
 - a tag with parts, to the choice of the expected type;
 - a part in a value, to the part of that name the value's type declares.
 
@@ -104,12 +105,12 @@ def valueUses (file : File) (scope : Scope) : Value → String → List Occurren
     | some choice => ⟨tag, some choice.tag, expected⟩ :: fieldUses file scope fields choice.parts
     | none => fieldUses file scope fields []
   | .path head parts, expected =>
-    match valueDecl? file scope head.text with
-    | some (type, decl) => ⟨head, some decl, type⟩ :: partUses file type parts
-    | none =>
-      match parts, choiceOf? file expected head.text with
-      | [], some choice => [⟨head, some choice.tag, expected⟩]
-      | _, _ => []
+    match parts, choiceOf? file expected head.text with
+    | [], some choice => [⟨head, some choice.tag, expected⟩]
+    | _, _ =>
+      match valueDecl? file scope head.text with
+      | some (type, decl) => ⟨head, some decl, type⟩ :: partUses file type parts
+      | none => []
   | .binary _ left right, expected =>
     valueUses file scope left expected ++ valueUses file scope right expected
 

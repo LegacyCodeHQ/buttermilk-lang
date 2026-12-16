@@ -35,6 +35,9 @@ def types := "type Meters: int\ntype Point: (x: Meters, y: Meters)\nlet o: Point
 def tags := "type Light: on | off\nlet l: Light = on\nlet m: Light = off"
 #guard related tags 2 16 == [(1, 13), (2, 16)]
 #guard related tags 1 18 == [(1, 18), (3, 16)]
+-- Alone, a tag of the expected type is the tag, even when a value has its name.
+def tagFirst := "type Light: on | off\nlet on: Light = off\nlet m: Light = on"
+#guard related tagFirst 3 16 == [(1, 13), (3, 16)]
 def shapes := "type M: int\ntype S: c(r: M) | d\nlet s: S = c(r = 1)"
 #guard related shapes 3 12 == [(2, 9), (3, 12)]
 #guard related shapes 3 14 == [(2, 11), (3, 14)]
