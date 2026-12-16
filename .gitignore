@@ -21,6 +21,10 @@ lean/.lake/
 notebook/.vitepress/cache/
 notebook/.vitepress/dist/
 
+# What Zed fetches and builds inside its extension's folder.
+editors/zed/grammars/
+editors/zed/extension.wasm
+
 # The tree-sitter grammar built to WebAssembly. Its generated parser, src/, is
 # committed: editors such as Zed build the grammar from it.
 tree-sitter-buttermilk/tree-sitter-buttermilk.wasm
