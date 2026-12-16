@@ -35,7 +35,9 @@ A declaration refers to itself. A primitive (`int`), a built-in type
 (`ExitCode`) and a service (`Console`) are declared by no line in the file: each
 refers to the language's own declaration of it, so every use of `ExitCode`
 highlights the others, but there is no line to go to and it is not renamed. A
-service's operation (`print`), a number, and a name the checker does not resolve,
+service's operation (`print`) refers to the language's declaration of it too,
+so every `Console.print` highlights the others. A number, and a name the checker
+does not resolve,
 such as a misspelled one, refer to nothing. An operation is not renamed: its symbol
 is the language's.
 
@@ -51,7 +53,7 @@ applies:
 | A tag, `dot`                             | The type it is a choice of, `dot: Shape`, and the line that declares it |
 | A type the file declares                 | The line that declares it                 |
 | An operation, `+`                        | The `op` line that declares it            |
-| A primitive, a built-in type, a service  | What the language says it is: `ExitCode` is built in, stored as `int`, what `main` returns |
+| A primitive, a built-in type, a service, its operation | What the language says it is: `ExitCode` is built in, stored as `int`, what `main` returns |
 
 A number where no type is expected, such as `Console.print(1)`, shows nothing.
 
