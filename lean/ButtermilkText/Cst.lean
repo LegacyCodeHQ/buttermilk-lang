@@ -28,7 +28,7 @@ inductive NodeKind where
   | valueDecl
   /-- An operation declaration, `op Type: …`. -/
   | opDecl
-  /-- An operation's parameters, `(p, q)`. -/
+  /-- An operation's parameters, `(p, q)` or `(value: any)`. -/
   | params
   /-- A name and the parts it follows, `p.x`. -/
   | path
@@ -62,6 +62,14 @@ inductive NodeKind where
   | fields
   /-- One part of a value, `x = 0`. -/
   | field
+  /-- A contract, `contract Console { … }`. -/
+  | contractDecl
+  /-- A contract's operations, `{ fn print(value: any): Unit }`. -/
+  | contractBody
+  /-- An operation of a contract, `fn print(value: any): Unit`. -/
+  | opSig
+  /-- One parameter of a contract's operation, `value: any`. -/
+  | param
   deriving DecidableEq, Repr
 
 /-- A concrete syntax tree: tokens hold the text exactly as written, and nodes group

@@ -1,0 +1,18 @@
+contract Log {
+  fn write(level: Level, size: any): Unit
+  fn flush(): Unit
+}
+
+type Level: info | warn
+type Meters: int
+
+let first: Level = info
+let second: Level = warn
+let size: Meters = 12
+
+fn main(): ExitCode needs { Log } {
+  Log.write(first, size)
+  Log.write(second, size)
+  Log.flush()
+  return 1
+}

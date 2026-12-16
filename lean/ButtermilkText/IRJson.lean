@@ -74,11 +74,13 @@ def opDeclJson (d : OpDecl) : Json :=
     | .defined left right body =>
       [("left", Json.str left), ("right", Json.str right), ("body", exprJson body)])
 
-/-- A service and its operations. -/
-def serviceJson (s : Service) : Json :=
-  Json.mkObj [("name", s.name), ("builtin", s.builtin),
-    ("operations", Json.arr (s.operations.map fun o =>
-      Json.mkObj [("name", o.name), ("takes", o.takes), ("returns", o.returns)]).toArray)]
+/-- A contract and its operations, each with its parameters. -/
+def contractJson (c : Contract) : Json :=
+  Json.mkObj [("name", c.name),
+    ("operations", Json.arr (c.operations.map fun o =>
+      Json.mkObj [("name", o.name),
+        ("params", Json.arr (o.params.map fun p => Json.mkObj [("name", p.name), ("type", p.type)]).toArray),
+        ("returns", o.returns)]).toArray)]
 
 /-- A top-level value. -/
 def valueJson (v : ValueDecl) : Json :=
@@ -88,9 +90,9 @@ def valueJson (v : ValueDecl) : Json :=
 def stepJson : Step → Json
   | .bind name type at_ value =>
     Json.mkObj [("let", name), ("type", type), ("at", atJson at_), ("value", exprJson value)]
-  | .call service operation at_ argument =>
-    Json.mkObj [("service", service), ("operation", operation), ("at", atJson at_),
-      ("argument", exprJson argument)]
+  | .call contract operation at_ arguments =>
+    Json.mkObj [("contract", contract), ("operation", operation), ("at", atJson at_),
+      ("arguments", Json.arr (arguments.map exprJson).toArray)]
 
 /-- `main`. -/
 def mainJson (m : Main) : Json :=
@@ -102,7 +104,7 @@ def programJson (p : Program) : Json :=
   Json.mkObj [("version", p.version), ("source", p.source),
     ("types", Json.arr (p.types.map typeJson).toArray),
     ("operations", Json.arr (p.operations.map opDeclJson).toArray),
-    ("services", Json.arr (p.services.map serviceJson).toArray),
+    ("contracts", Json.arr (p.contracts.map contractJson).toArray),
     ("values", Json.arr (p.values.map valueJson).toArray),
     ("main", match p.main with | some m => mainJson m | none => Json.null)]
 -- #endregion ir-json

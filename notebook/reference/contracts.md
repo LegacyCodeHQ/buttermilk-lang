@@ -24,7 +24,7 @@ A contract nothing needs is unused (U8), as any other declaration.
 
 ## Syntax
 
-```bm unread
+```bm
 contract Console {
   fn print(value: any): Unit
 }
@@ -40,7 +40,7 @@ fn main(): ExitCode needs { Console } {
 
 | Part | Is |
 | ---- | -- |
-| `contract Console` | The keyword `contract`, then the contract's name, capitalised as a type's |
+| `contract Console` | The keyword `contract`, then the contract's name, capitalised as a type's (T3) |
 | `fn print(value: any): Unit` | An operation: written like `fn main`, without a body |
 | `value: any` | A parameter: `any`, or a type the file declares |
 | `: Unit` | What it returns: `Unit` only, for now |

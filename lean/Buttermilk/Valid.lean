@@ -72,7 +72,7 @@ inductive Writable (file : File) : String → Prop where
 
 /-- The names built into the language (notebook: reference/effects), which no type
 may take (M12). -/
-def builtinNames : List String := ["Console", "ExitCode", "Unit"]
+def builtinNames : List String := ["ExitCode", "Unit"]
 
 /-- A type declaration: a valid name (T3) that is not built in (M12), and a valid
 body. -/
@@ -297,19 +297,37 @@ def File.nodes (file : File) : List Node :=
 /-- `a` is one of what `b` depends on. -/
 def DependsOn (file : File) (a b : Node) : Prop := a ∈ b.deps file
 
-/-- What `Console.print` takes (M9): a name in scope, or a part of one. -/
-def PrintArg (file : File) (env : List (String × String)) : Value → Prop
-  | .path head parts => ∃ type, nameType file env head.text = some type ∧
-      (followParts file type parts).isSome
+/-- A value given to a parameter of this type (M9): a name in scope, or a part of
+one, whose type is the parameter's; any type, for `any`. -/
+def ArgFits (file : File) (env : List (String × String)) (type : String) : Value → Prop
+  | .path head parts => ∃ t, nameType file env head.text = some t ∧
+      ∃ t', followParts file t parts = some t' ∧ (type = "any" ∨ t' = type)
   | _ => False
+
+/-- A call's values (M9): one for each parameter, each fitting its parameter. -/
+def ArgsFit (file : File) (env : List (String × String)) (params : List ParamDecl)
+    (arguments : List Value) : Prop :=
+  params.length = arguments.length ∧
+    ∀ pa ∈ params.zip arguments, ArgFits file env pa.1.type.text pa.2
+
+/-- A call names an operation of its contract (M8), with values that fit it (M9). A
+contract the file does not declare is M4's. -/
+def CallFits (file : File) (env : List (String × String)) (contract operation : String)
+    (arguments : List Value) : Prop :=
+  match file.contractNamed? contract with
+  | some c =>
+    match c.opNamed? operation with
+    | some o => ArgsFit file env o.params arguments
+    | none => False
+  | none => True
 
 /-- `main`'s steps, in order, with `needs` its needs and `env` the values it has
 declared so far. A value's name is valid (V1) and not one `main` has already
 declared (M11), though it may hide a top-level value; its type is declared and no
 primitive (T2, V4); and its value fits it, seeing only the values declared before
-it. A call is to `Console` (M4), which `main` needs (M6), and its operation is
-`print` (M8), of a name or part (M9). After the steps, what `main` returns fits
-`ExitCode`, seeing every value `main` has declared. -/
+it. A call is to a declared contract (M4), which `main` needs (M6), and to one of
+its operations (M8), with values that fit it (M9). After the steps, what `main`
+returns fits `ExitCode`, seeing every value `main` has declared. -/
 def ValidSteps (file : File) (needs : List String) (returnValue : Value) :
     List (String × String) → List Step → Prop
   | env, [] => Fits file env returnValue "ExitCode"
@@ -317,18 +335,37 @@ def ValidSteps (file : File) (needs : List String) (returnValue : Value) :
     ValidLowerName name.text ∧ name.text ∉ env.map (·.1) ∧ ¬ IsPrimitive type.text ∧
       (file.typeNamed? type.text).isSome ∧ Fits file env value type.text ∧
       ValidSteps file needs returnValue ((name.text, type.text) :: env) steps
-  | env, .call service operation argument :: steps =>
-    service.text = "Console" ∧ service.text ∈ needs ∧ operation.text = "print" ∧
-      PrintArg file env argument ∧ ValidSteps file needs returnValue env steps
+  | env, .call contract operation arguments :: steps =>
+    (file.contractNamed? contract.text).isSome ∧ contract.text ∈ needs ∧
+      CallFits file env contract.text operation.text arguments ∧
+      ValidSteps file needs returnValue env steps
 
-/-- `main`: named `main` (M1), returning `ExitCode` (M3), needing only `Console`
-(M4), each need once (M5) and each used (M7), with valid steps and a value of
-`ExitCode` to return. -/
+/-- `main`: named `main` (M1), returning `ExitCode` (M3), needing only declared
+contracts (M4), each need once (M5) and each used (M7), with valid steps and a
+value of `ExitCode` to return. -/
 def ValidMain (file : File) (m : MainDecl) : Prop :=
   m.name.text = "main" ∧ m.result.text = "ExitCode" ∧
-    (∀ n ∈ m.needs, n.text = "Console") ∧ (m.needs.map (·.text)).Nodup ∧
-    (∀ n ∈ m.needs, ∃ s ∈ m.steps, s.service? = some n.text) ∧
+    (∀ n ∈ m.needs, (file.contractNamed? n.text).isSome) ∧ (m.needs.map (·.text)).Nodup ∧
+    (∀ n ∈ m.needs, ∃ s ∈ m.steps, s.contract? = some n.text) ∧
     ValidSteps file (m.needs.map (·.text)) m.returnValue [] m.steps
+
+/-- A parameter of a contract's operation: a valid name (V1), of type `any` or a
+declared type (C5). -/
+def ValidParam (file : File) (p : ParamDecl) : Prop :=
+  ValidLowerName p.name.text ∧ (p.type.text = "any" ∨ (file.typeNamed? p.type.text).isSome)
+
+/-- An operation of a contract: a valid name (V1), valid parameters, each named once
+(C3), returning `Unit` (C4). -/
+def ValidContractOp (file : File) (o : ContractOpDecl) : Prop :=
+  ValidLowerName o.name.text ∧ (∀ p ∈ o.params, ValidParam file p) ∧
+    (o.params.map (·.name.text)).Nodup ∧ o.result.text = "Unit"
+
+/-- A contract (notebook: reference/contracts): a valid type name (T3), not built in
+nor a type's (C1), with valid operations, each named once (C2). -/
+def ValidContractDecl (file : File) (c : ContractDecl) : Prop :=
+  ValidTypeName c.name.text ∧ c.name.text ∉ builtinNames ∧
+    c.name.text ∉ file.types.map (·.name.text) ∧
+    (∀ o ∈ c.ops, ValidContractOp file o) ∧ (c.ops.map (·.name.text)).Nodup
 
 -- #region used
 /-- What a declaration can be used as (notebook: reference/effects#unused). -/
@@ -345,6 +382,10 @@ inductive Use where
   | inScope (name : String)
   /-- A type's operation, by `+` or `-` on a value of the type. -/
   | op (type : String) (op : Op)
+  /-- A contract, by a function needing it. -/
+  | contract (name : String)
+  /-- An operation of a contract, by a call. -/
+  | contractOp (contract operation : String)
   deriving DecidableEq, Repr
 
 /-- The parts read by following parts from a value of this type: `x` in `p.x`. -/
@@ -401,7 +442,8 @@ def Value.fieldUses (file : File) (scope : List (String × String)) :
     Value.uses file scope value "" ++ Value.fieldUses file scope fields []
 end
 
-/-- What printing a value uses: the value, and every part of what it prints. -/
+/-- What giving a value to a contract uses: the value, and every part of it, since
+an implementation may read any of them. -/
 def printUses (file : File) (scope : List (String × String)) (argument : Value) : List Use :=
   Value.uses file scope argument "" ++
     match argument with
@@ -419,8 +461,9 @@ def stepUses (file : File) (returnValue : Value) :
   | scope, .bind name type value :: steps =>
     .type type.text :: Value.uses file scope value type.text ++
       stepUses file returnValue ((name.text, type.text) :: scope) steps
-  | scope, .call _ _ argument :: steps =>
-    printUses file scope argument ++ stepUses file returnValue scope steps
+  | scope, .call contract operation arguments :: steps =>
+    .contractOp contract.text operation.text :: arguments.flatMap (printUses file scope) ++
+      stepUses file returnValue scope steps
 
 /-- A type's parts, each with the tag of its choice, if it is in one. -/
 def TypeDecl.partDecls (t : TypeDecl) : List (Option String × PartDecl) :=
@@ -458,16 +501,20 @@ def Decl.uses (file : File) : Decl → List Use
   | .type t => (t.partDecls.map fun (_, p) => Use.type p.type.text).filter (· != .type t.name.text)
   | .value v => .type v.type.text :: Value.uses file [] v.value v.type.text
   | .op d => .type d.type.text :: d.bodyUses file
-  | .main m => .type m.result.text :: stepUses file m.returnValue [] m.steps
+  | .main m =>
+    .type m.result.text :: m.needs.map (fun n => Use.contract n.text) ++
+      stepUses file m.returnValue [] m.steps
+  | .contract c => c.ops.flatMap fun o => o.params.map fun p => Use.type p.type.text
 
 /-- What the whole file uses. -/
 def File.uses (file : File) : List Use := file.decls.flatMap (Decl.uses file)
 
-/-- U1–U7: a declaration is used by another declaration, or by `main`. A type by
+/-- U1–U9: a declaration is used by another declaration, or by `main`. A type by
 its name (U1), each of its choices by its tag (U2), and each of its parts by being
 read (U3); a value by its name (U4); each operation by `+` or `-` (U5); each value
 `main` declares by a later step or its `return` (U6); and each parameter by the
-result, unless it is `_` (U7). Only what nothing uses is unused: what is used only
+result, unless it is `_` (U7); each contract by a function needing it (U8), and each
+of its operations by a call (U9). Only what nothing uses is unused: what is used only
 by something unused is still used. -/
 def DeclUsed (file : File) (uses : List Use) : Decl → Prop
   | .type t =>
@@ -480,8 +527,10 @@ def DeclUsed (file : File) (uses : List Use) : Decl → Prop
       ∀ p ∈ d.params, p.text = "_" ∨ Use.inScope p.text ∈ d.bodyUses file
   | .main m =>
     ∀ n ∈ m.locals, Use.inScope n.text ∈ stepUses file m.returnValue [] m.steps
+  | .contract c =>
+    Use.contract c.name.text ∈ uses ∧ ∀ o ∈ c.ops, Use.contractOp c.name.text o.name.text ∈ uses
 
-/-- Every declaration in the file is used (U1–U7). -/
+/-- Every declaration in the file is used (U1–U9). -/
 def AllUsed (file : File) : Prop := ∀ d ∈ file.decls, DeclUsed file file.uses d
 -- #endregion used
 
@@ -491,8 +540,9 @@ value declaration is valid (V1, V3–V5, O4, O6, O7, O9), no two values share a 
 (V2), every `op` line is valid (O1, O2, O5), no type declares an operation twice
 (O3), nothing depends on itself (O8): every value and defined operation is
 reached by following what it depends on only finitely often, and there is at most
-one `main` (M2), which is valid (M1, M3–M12), and every declaration is used
-(U1–U7). Names are compared
+one `main` (M2), which is valid (M1, M3–M12), every contract is valid (T3, V1,
+C1–C5), no two contracts share a name (C1), and every declaration is used
+(U1–U9). Names are compared
 exactly, so `Celsius` and `CELSIUS` differ. -/
 def Valid (file : File) : Prop :=
   (∀ t ∈ file.types, ValidTypeDecl file t) ∧
@@ -505,6 +555,8 @@ def Valid (file : File) : Prop :=
     (∀ n ∈ file.nodes, Acc (DependsOn file) n) ∧
     (∀ m ∈ file.mains, ValidMain file m) ∧
     file.mains.length ≤ 1 ∧
+    (∀ c ∈ file.contracts, ValidContractDecl file c) ∧
+    (file.contracts.map (·.name.text)).Nodup ∧
     AllUsed file
 -- #endregion valid
 

@@ -64,9 +64,9 @@ From the root, `npm run <script> -w <project>` runs one project's script, and
 | `make tree-sitter` | The grammar's corpus and queries, then a drift report: where the grammar and `buttermilk ast` differ. Drift does not fail it |
 | `make tree-sitter-strict` | The same, failing on any drift                    |
 | `make conformance` | The IR of every example, against `targets/ir.schema.json`   |
-| `make typescript`  | `buttermilk-ts`'s tests, then every example through it in both modes, against the reference and `targets/typescript/expected/` |
-| `make go`          | `buttermilk-go`'s tests, then every example through it in both modes, against the reference and `targets/go/expected/` |
-| `make java`        | `buttermilk-java`'s tests, then every example through it in both modes, against the reference and `targets/java/expected/` |
+| `make typescript`  | `buttermilk-ts`'s tests, then every example through it with the recording implementations in `targets/typescript/check/`, against the reference |
+| `make go`          | `buttermilk-go`'s tests, then every example through it with the recording implementations in `targets/go/testdata/`, against the reference |
+| `make java`        | `buttermilk-java`'s tests, then every example through it with the recording implementations in `targets/java/check/`, against the reference |
 | `make editors`     | The extension's tests; `npm run vscode:package` builds `editors/vscode/buttermilk.vsix` |
 | `make check`       | All of them                                                 |
 

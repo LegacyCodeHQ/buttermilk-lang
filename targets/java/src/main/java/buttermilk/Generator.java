@@ -1,9 +1,12 @@
 package buttermilk;
 
 import buttermilk.Ir.Choice;
+import buttermilk.Ir.Contract;
+import buttermilk.Ir.ContractOp;
 import buttermilk.Ir.Expr;
 import buttermilk.Ir.Field;
 import buttermilk.Ir.Operation;
+import buttermilk.Ir.Param;
 import buttermilk.Ir.PartType;
 import buttermilk.Ir.Program;
 import buttermilk.Ir.Step;
@@ -12,20 +15,20 @@ import buttermilk.Ir.ValueDecl;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * Writes the Java program for an IR (notebook: targets/java): one file, Main.java,
- * whose first class is Main, so `java Main.java` runs it.
+ * Writes the Java program for an IR (notebook: targets/java): one file for each type, as
+ * Java has it: Main.java, Meters.java, Console.java, Show.java. Each contract is an
+ * interface; an agent writes its implementation, `ConsoleImpl`, in a file of its own,
+ * which the generator never touches (notebook: reference/contracts).
  */
 final class Generator {
   /** The IR version this target reads. */
   static final String VERSION = "0.0.0";
-
-  /** The line after which the two modes differ: only the console comes after it. */
-  static final String CONSOLE_MARKER = "// The console main is given.";
 
   /** Names Java takes for a value, parameter or part, and names the program needs. */
   private static final Set<String> RESERVED =
@@ -41,10 +44,7 @@ final class Generator {
           "toString", "hashCode", "equals", "getClass", "notify", "notifyAll", "wait", "clone",
           "finalize",
           // The program's own names.
-          "main", "console", "args", "java", "show");
-
-  /** Type names the program writes itself. */
-  private static final Set<String> RESERVED_TYPES = Set.of("Main", "Console", "Stdout");
+          "main", "args", "java", "show");
 
   /** Thrown for an IR this target does not read. */
   static final class Refused extends Exception {
@@ -58,17 +58,27 @@ final class Generator {
   private final Program program;
   private final Map<String, TypeDecl> types = new HashMap<>();
   private final Set<String> typeNames = new HashSet<>();
+  /** Names the program takes for a value: each contract's parameter of `main`. */
+  private final Set<String> reserved = new HashSet<>(RESERVED);
+  /** Type names the program writes itself: `Main`, `Show`, and each implementation. */
+  private final Set<String> reservedTypes = new HashSet<>(Set.of("Main", "Show"));
 
   private Generator(Program program) {
     this.program = program;
+    for (Contract c : program.contracts()) {
+      reservedTypes.add(c.name() + "Impl");
+    }
+    for (Contract c : program.contracts()) {
+      reserved.add(needName(c.name()));
+    }
     for (TypeDecl t : program.types()) {
       types.put(t.name(), t);
       typeNames.add(typeName(t.name()));
     }
   }
 
-  /** The Java program for the IR; test selects the console that prints as the reference. */
-  static String generate(Program program, boolean test) throws Refused {
+  /** The Java program for the IR: each file's name, then its text, in order. */
+  static Map<String, String> generate(Program program) throws Refused {
     if (!VERSION.equals(program.version())) {
       throw new Refused(
           "IR version \"" + program.version() + "\" is not one buttermilk-java reads: it reads \""
@@ -77,23 +87,33 @@ final class Generator {
     if (program.main() == null) {
       throw new Refused("no `main` to run: add `fn main(): ExitCode { return 0 }`");
     }
-    return new Generator(program).write(test);
+    return new Generator(program).write();
   }
 
   /** A value's, parameter's or part's name: `_` after a reserved one, until it is free. */
-  static String name(String name) {
-    while (RESERVED.contains(name)) {
+  private String name(String name) {
+    while (reserved.contains(name)) {
       name += "_";
     }
     return name;
   }
 
-  /** A type's name: `_` after one the program writes itself, `Main_`. */
-  static String typeName(String name) {
-    while (RESERVED_TYPES.contains(name)) {
+  /** A type's or contract's name: `_` after one the program writes itself, `Main_`. */
+  private String typeName(String name) {
+    while (reservedTypes.contains(name)) {
       name += "_";
     }
     return name;
+  }
+
+  /** The parameter of `main` for a contract it needs: `Console` is `console`. */
+  private static String needName(String contract) {
+    return Character.toLowerCase(contract.charAt(0)) + contract.substring(1);
+  }
+
+  /** A contract's implementation, which an agent writes: `ConsoleImpl`. */
+  private String implName(String contract) {
+    return typeName(contract) + "Impl";
   }
 
   /**
@@ -109,7 +129,7 @@ final class Generator {
   }
 
   /** A type as Java writes it where a value of it is stored: `int`, or the type's name. */
-  private static String javaType(String typ) {
+  private String javaType(String typ) {
     return typ.equals("int") ? "int" : typeName(typ);
   }
 
@@ -117,7 +137,7 @@ final class Generator {
     return op.equals("+") ? "plus" : "minus";
   }
 
-  private static String param(String name, String side) {
+  private String param(String name, String side) {
     return name.equals("_") ? "_" + side : name(name);
   }
 
@@ -182,7 +202,7 @@ final class Generator {
 
   // ---- Types and operations ----
 
-  private static String components(List<PartType> parts) {
+  private String components(List<PartType> parts) {
     List<String> cs = new ArrayList<>();
     for (PartType p : parts) {
       cs.add(javaType(p.type()) + " " + name(p.name()));
@@ -238,7 +258,7 @@ final class Generator {
   // ---- Test mode ----
 
   /** A Java expression giving `circle(radius = …)` for v, a value of a record with these parts. */
-  private static String shown(String prefix, List<PartType> parts) {
+  private String shown(String prefix, List<PartType> parts) {
     if (parts.isEmpty()) {
       return "\"" + prefix + "\"";
     }
@@ -249,10 +269,14 @@ final class Generator {
     return "\"" + prefix + "(" + String.join(", ", pieces) + ")\"";
   }
 
-  /** For test mode: each value as the reference prints it, 3, (x = 0, y = 0), dot. */
+  /**
+   * `Show`, which writes a value as Buttermilk does, 3, (x = 0, y = 0), dot: an
+   * implementation may use it.
+   */
   private String show() {
     StringBuilder b = new StringBuilder();
-    b.append("  static java.lang.String show(java.lang.Object value) {\n")
+    b.append("final class Show {\n  private Show() {}\n\n")
+        .append("  static java.lang.String show(java.lang.Object value) {\n")
         .append("    return switch (value) {\n")
         .append("      case java.lang.Integer v -> java.lang.String.valueOf(v);\n");
     for (TypeDecl t : program.types()) {
@@ -269,15 +293,29 @@ final class Generator {
       }
     }
     return b.append("      default -> throw new java.lang.IllegalArgumentException(\"no way to show \" + value);\n")
-        .append("    };\n  }\n")
+        .append("    };\n  }\n}\n")
         .toString();
+  }
+
+  /** A contract as an interface: `any` is `java.lang.Object`. */
+  private String contract(Contract c) {
+    StringBuilder b = new StringBuilder("interface " + typeName(c.name()) + " {\n");
+    for (ContractOp o : c.operations()) {
+      List<String> ps = new ArrayList<>();
+      for (Param p : o.params()) {
+        ps.add((p.type().equals("any") ? "java.lang.Object" : javaType(p.type())) + " " + name(p.name()));
+      }
+      b.append("  void ").append(name(o.name())).append("(").append(String.join(", ", ps)).append(");\n");
+    }
+    return b.append("}\n").toString();
   }
 
   // ---- The program ----
 
-  private String write(boolean test) {
-    StringBuilder b = new StringBuilder();
-    b.append("// Generated by buttermilk-java from ").append(program.source()).append(".\n\n");
+  private Map<String, String> write() {
+    String header = "// Generated by buttermilk-java from " + program.source() + ".\n\n";
+    Map<String, String> files = new LinkedHashMap<>();
+    StringBuilder b = new StringBuilder(header);
     b.append("final class Main {\n");
     for (ValueDecl v : program.values()) {
       b.append("  static final ").append(javaType(v.type())).append(" ").append(name(v.name()))
@@ -287,8 +325,10 @@ final class Generator {
       b.append("\n");
     }
     List<String> needs = new ArrayList<>();
+    List<String> impls = new ArrayList<>();
     for (String n : program.main().needs()) {
-      needs.add(n + " " + n.toLowerCase());
+      needs.add(typeName(n) + " " + needName(n));
+      impls.add("new " + implName(n) + "()");
     }
     b.append("  static ExitCode main(").append(String.join(", ", needs)).append(") {\n");
     for (Step s : program.main().steps()) {
@@ -296,32 +336,26 @@ final class Generator {
         b.append("    final ").append(javaType(s.type())).append(" ").append(name(s.let()))
             .append(" = ").append(expr(s.value(), Place.MAIN)).append(";\n");
       } else {
-        b.append("    ").append(s.service().toLowerCase()).append(".").append(s.operation())
-            .append("(").append(expr(s.argument(), Place.MAIN)).append(");\n");
+        List<String> args = new ArrayList<>();
+        for (Expr a : s.arguments()) {
+          args.add(expr(a, Place.MAIN));
+        }
+        b.append("    ").append(needName(s.contract())).append(".").append(name(s.operation()))
+            .append("(").append(String.join(", ", args)).append(");\n");
       }
     }
     b.append("    return ").append(expr(program.main().exitCode(), Place.MAIN)).append(";\n  }\n\n");
-    List<String> consoles = new ArrayList<>();
-    for (int i = 0; i < program.main().needs().size(); i++) {
-      consoles.add("new Stdout()");
-    }
     b.append("  public static void main(java.lang.String[] args) {\n")
-        .append("    java.lang.System.exit(main(").append(String.join(", ", consoles)).append(").value());\n")
+        .append("    java.lang.System.exit(main(").append(String.join(", ", impls)).append(").value());\n")
         .append("  }\n}\n");
+    files.put("Main.java", b.toString());
     for (TypeDecl t : program.types()) {
-      b.append("\n").append(typeDecl(t));
+      files.put(typeName(t.name()) + ".java", header + typeDecl(t));
     }
-    b.append("\ninterface Console {\n  void print(java.lang.Object value);\n}\n\n");
-    b.append(CONSOLE_MARKER).append("\n\n");
-    b.append("final class Stdout implements Console {\n");
-    if (test) {
-      b.append("  public void print(java.lang.Object value) {\n")
-          .append("    java.lang.System.out.println(show(value));\n  }\n\n")
-          .append(show());
-    } else {
-      b.append("  public void print(java.lang.Object value) {\n")
-          .append("    java.lang.System.out.println(value);\n  }\n");
+    for (Contract c : program.contracts()) {
+      files.put(typeName(c.name()) + ".java", header + contract(c));
     }
-    return b.append("}\n").toString();
+    files.put("Show.java", header + show());
+    return files;
   }
 }

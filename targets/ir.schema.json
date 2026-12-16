@@ -9,7 +9,7 @@
     "source",
     "types",
     "operations",
-    "services",
+    "contracts",
     "values",
     "main"
   ],
@@ -35,10 +35,10 @@
         "$ref": "#/$defs/operation"
       }
     },
-    "services": {
+    "contracts": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/service"
+        "$ref": "#/$defs/contract"
       }
     },
     "values": {
@@ -225,11 +225,11 @@
         }
       ]
     },
-    "service": {
+    "contract": {
+      "description": "A contract the file declares, with its operations (notebook: reference/contracts).",
       "type": "object",
       "required": [
         "name",
-        "builtin",
         "operations"
       ],
       "additionalProperties": false,
@@ -237,16 +237,13 @@
         "name": {
           "$ref": "#/$defs/name"
         },
-        "builtin": {
-          "type": "boolean"
-        },
         "operations": {
           "type": "array",
           "items": {
             "type": "object",
             "required": [
               "name",
-              "takes",
+              "params",
               "returns"
             ],
             "additionalProperties": false,
@@ -254,11 +251,28 @@
               "name": {
                 "$ref": "#/$defs/name"
               },
-              "takes": {
-                "type": "string"
+              "params": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "type"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "$ref": "#/$defs/name"
+                    },
+                    "type": {
+                      "description": "any, or a declared type.",
+                      "$ref": "#/$defs/name"
+                    }
+                  }
+                }
               },
               "returns": {
-                "type": "string"
+                "const": "Unit"
               }
             }
           }
@@ -471,14 +485,14 @@
         {
           "type": "object",
           "required": [
-            "service",
+            "contract",
             "operation",
             "at",
-            "argument"
+            "arguments"
           ],
           "additionalProperties": false,
           "properties": {
-            "service": {
+            "contract": {
               "$ref": "#/$defs/name"
             },
             "operation": {
@@ -487,8 +501,12 @@
             "at": {
               "$ref": "#/$defs/at"
             },
-            "argument": {
-              "$ref": "#/$defs/expr"
+            "arguments": {
+              "description": "One value for each parameter.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expr"
+              }
             }
           }
         }

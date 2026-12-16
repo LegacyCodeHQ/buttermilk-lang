@@ -87,17 +87,42 @@ def OpDecl.symbols (d : OpDecl) : List OpSym :=
   match d.form with
   | .short ops => ops
   | .defined op _ _ _ => [op]
+/-- A parameter of a contract's operation, `value: any`. -/
+structure ParamDecl where
+  name : Name
+  /-- `any`, or a declared type. -/
+  type : Name
+  deriving Repr
+
+/-- An operation of a contract, `fn print(value: any): Unit`: no body. -/
+structure ContractOpDecl where
+  name : Name
+  params : List ParamDecl
+  result : Name
+  deriving Repr
+
+/-- A contract, `contract Console { fn print(value: any): Unit }`, as written
+(notebook: reference/contracts). -/
+structure ContractDecl where
+  name : Name
+  ops : List ContractOpDecl
+  deriving Repr
+
+/-- The contract's operation of this name, if any. -/
+def ContractDecl.opNamed? (c : ContractDecl) (name : String) : Option ContractOpDecl :=
+  c.ops.find? (·.name.text == name)
+
 /-- One step of a function's body, run in order. -/
 inductive Step where
   /-- `let name: Type = value`: a value of the function's own. -/
   | bind (name : Name) (type : Name) (value : Value)
-  /-- `Service.operation(value)`: a call, such as `Console.print(a)`. -/
-  | call (service : Name) (operation : Name) (argument : Value)
+  /-- `Contract.operation(values)`: a call, such as `Console.print(a)`. -/
+  | call (contract : Name) (operation : Name) (arguments : List Value)
   deriving Repr
 
-/-- The service a step calls, if it is a call. -/
-def Step.service? : Step → Option String
-  | .call service _ _ => some service.text
+/-- The contract a step calls, if it is a call. -/
+def Step.contract? : Step → Option String
+  | .call contract _ _ => some contract.text
   | .bind .. => none
 
 /-- `fn main(): ExitCode needs { Console } { steps; return value }`, as written
@@ -107,7 +132,7 @@ structure MainDecl where
   name : Name
   /-- Its result type, `ExitCode`. -/
   result : Name
-  /-- The services it needs. -/
+  /-- The contracts it needs. -/
   needs : List Name
   /-- Its steps, in order. -/
   steps : List Step

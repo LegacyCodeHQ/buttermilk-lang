@@ -4,7 +4,7 @@ import ButtermilkText
 /-!
 # What nothing uses
 
-U1–U7: every declaration is used by another declaration or by `main` (notebook:
+U1–U9: every declaration is used by another declaration or by `main` (notebook:
 reference/effects#unused). Only what nothing uses is reported, one step at a time.
 -/
 
@@ -18,9 +18,10 @@ def unused (text : String) : List (ErrorId × String) :=
   | .ok file => (check file).map fun e => (e.id, match e.found with | .text t => t | _ => "")
   | .error _ => [(.P1, "not read")]
 
-/-- `main` printing `v`, with `body` before it. -/
+/-- `main` printing `v`, with `body` before it, and `Console` declared after it. -/
 def printing (body : String) (v : String) : String :=
-  s!"fn main(): ExitCode needs \{ Console } \{\n{body}  Console.print({v})\n  return 0\n}"
+  s!"fn main(): ExitCode needs \{ Console } \{\n{body}  Console.print({v})\n  return 0\n}" ++
+    "\ncontract Console {\n  fn print(value: any): Unit\n}"
 
 -- An empty file uses nothing and declares nothing.
 #guard unused "" == []
@@ -77,6 +78,14 @@ def usePoint := "let p: Point = (x = 1, y = 2) + (x = 3, y = 4)\n" ++ printing "
 -- O5: `_` is never read.
 #guard unused (point ++ "op Point: + (p, _) = (x = p.x + _.x, y = p.y)\n" ++ usePoint) ==
   [(.O5, "_")]
+
+-- U8: a contract nothing needs; U9: an operation nothing calls. A contract's
+-- parameter types are used by it.
+#guard unused "contract Console {\n  fn print(value: any): Unit\n}" == [(.U8, "Console"), (.U9, "print")]
+#guard unused ("type Meters: int\nlet a: Meters = 1\ncontract Log {\n  fn write(size: Meters): Unit\n" ++
+  "  fn flush(): Unit\n}\nfn main(): ExitCode needs { Log } { Log.write(a) return 0 }") == [(.U9, "flush")]
+#guard unused "type Meters: int\ncontract Log {\n  fn write(size: Meters): Unit\n}" ==
+  [(.U8, "Log"), (.U9, "write")]
 
 -- A built-in type is never unused.
 #guard unused "fn main(): ExitCode { return 0 }" == []

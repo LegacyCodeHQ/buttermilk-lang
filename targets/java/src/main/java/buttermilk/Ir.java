@@ -5,8 +5,7 @@ import java.util.List;
 
 /**
  * The IR `buttermilk ir` writes (targets/ir.schema.json), as far as buttermilk-java
- * reads it. Positions (`at`) and services are not read: a program needs only what
- * `main` names.
+ * reads it. Positions (`at`) are not read.
  */
 final class Ir {
   private Ir() {}
@@ -17,8 +16,19 @@ final class Ir {
       String source,
       List<TypeDecl> types,
       List<Operation> operations,
+      List<Contract> contracts,
       List<ValueDecl> values,
       MainDecl main) {}
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  record Param(String name, String type) {}
+
+  /** An operation of a contract: its parameters, each `any` or a declared type. */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  record ContractOp(String name, List<Param> params, String returns) {}
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  record Contract(String name, List<ContractOp> operations) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   record PartType(String name, String type) {}
@@ -57,10 +67,15 @@ final class Ir {
   @JsonIgnoreProperties(ignoreUnknown = true)
   record ValueDecl(String name, String type, Expr value) {}
 
-  /** A let (with type and value) or a service call (with service, operation, argument). */
+  /** A let (with type and value) or a call (with contract, operation, arguments). */
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Step(
-      String let, String type, Expr value, String service, String operation, Expr argument) {}
+      String let,
+      String type,
+      Expr value,
+      String contract,
+      String operation,
+      List<Expr> arguments) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   record MainDecl(List<String> needs, List<Step> steps, Expr exitCode) {}

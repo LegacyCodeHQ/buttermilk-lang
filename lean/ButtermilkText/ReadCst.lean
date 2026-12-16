@@ -64,7 +64,14 @@ end
 /-- A step's shape. -/
 def stepShape : Step → Shape
   | .bind _ _ value => .node .letStep [.token, .token, .token, .token, .token, valueShape value]
-  | .call _ _ argument => .node .callStep [.token, .token, .token, .token, valueShape argument, .token]
+  | .call _ _ arguments =>
+    .node .callStep ([.token, .token, .token, .token] ++ sepBy (arguments.map valueShape) ++ [.token])
+
+/-- A contract's operation's shape: `fn print(value: any): Unit`. -/
+def opSigShape (o : ContractOpDecl) : Shape :=
+  .node .opSig [.token, .token,
+    .node .params ([.token] ++ sepBy (o.params.map fun _ => .node .param [.token, .token, .token]) ++ [.token]),
+    .token, .token]
 
 /-- A declaration's shape. -/
 def declShape : Decl → Shape
@@ -82,6 +89,9 @@ def declShape : Decl → Shape
        else [.node .needs ([.token, .token] ++ sepBy (m.needs.map fun _ => .token) ++ [.token])]) ++
       [.node .body ([.token] ++ m.steps.map stepShape ++
         [.node .returnStep [.token, valueShape m.returnValue], .token])])
+  | .contract c =>
+    .node .contractDecl [.token, .token,
+      .node .contractBody ([.token] ++ c.ops.map opSigShape ++ [.token])]
 -- #endregion shape
 
 -- #region build-cst

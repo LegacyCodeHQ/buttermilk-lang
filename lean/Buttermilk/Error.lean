@@ -46,7 +46,7 @@ inductive ErrorId where
   | P16
   /-- Expected `()` after a function's name. -/
   | P17
-  /-- Expected `{`, a service, `,` or `}` in a function's needs. -/
+  /-- Expected `{`, a contract, `,` or `}` in a function's needs. -/
   | P18
   /-- Expected `{` to start a function's body. -/
   | P19
@@ -56,6 +56,8 @@ inductive ErrorId where
   | P21
   /-- Expected `}` after `return` and its value. -/
   | P22
+  /-- Expected `{`, `fn` or `}` in a contract. -/
+  | P23
   /-- The representation must be a primitive. -/
   | T1
   /-- A type name starts with an uppercase ASCII letter, then has only ASCII letters
@@ -130,7 +132,7 @@ inductive ErrorId where
   | M10
   /-- `main` declares each value once. -/
   | M11
-  /-- A type does not take a built-in name: `Console`, `ExitCode` or `Unit`. -/
+  /-- A type does not take a built-in name: `ExitCode` or `Unit`. -/
   | M12
   /-- A file name is snake_case: it starts with a lowercase letter, then has only
   lowercase letters, digits and `_`. -/
@@ -149,6 +151,20 @@ inductive ErrorId where
   | U6
   /-- A parameter is used by the result, unless it is `_`. -/
   | U7
+  /-- A contract is needed. -/
+  | U8
+  /-- An operation of a contract is called. -/
+  | U9
+  /-- A contract's name is not a type's, another contract's, `ExitCode` or `Unit`. -/
+  | C1
+  /-- A contract names each operation once. -/
+  | C2
+  /-- An operation names each parameter once. -/
+  | C3
+  /-- An operation returns `Unit`. -/
+  | C4
+  /-- A parameter's type is `any`, or a type the file declares. -/
+  | C5
   deriving DecidableEq, Repr
 
 /-- How an ID is written, such as `P3`. -/
@@ -175,6 +191,7 @@ def ErrorId.code : ErrorId → String
   | .P20 => "P20"
   | .P21 => "P21"
   | .P22 => "P22"
+  | .P23 => "P23"
   | .T1 => "T1"
   | .T3 => "T3"
   | .T4 => "T4"
@@ -220,6 +237,13 @@ def ErrorId.code : ErrorId → String
   | .U5 => "U5"
   | .U6 => "U6"
   | .U7 => "U7"
+  | .U8 => "U8"
+  | .U9 => "U9"
+  | .C1 => "C1"
+  | .C2 => "C2"
+  | .C3 => "C3"
+  | .C4 => "C4"
+  | .C5 => "C5"
 -- #endregion error-id
 
 -- #region found

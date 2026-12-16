@@ -42,7 +42,8 @@ end
 
 theorem Decl.mapPositions_comp (g h : Position → Position) (d : Decl) :
     (d.mapPositions g).mapPositions h = d.mapPositions (h ∘ g) := by
-  rcases d with ⟨name, body⟩ | ⟨name, type, value⟩ | ⟨type, form⟩ | ⟨name, result, needs, steps, rv⟩
+  rcases d with ⟨name, body⟩ | ⟨name, type, value⟩ | ⟨type, form⟩ | ⟨name, result, needs, steps, rv⟩ |
+    ⟨name, ops⟩
   · cases body <;> simp [Decl.mapPositions, Name.mapPosition, Function.comp_def]
   · simp [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp]
   · cases form <;> simp [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp,
@@ -51,7 +52,8 @@ theorem Decl.mapPositions_comp (g h : Position → Position) (d : Decl) :
     congr 2
     apply List.map_congr_left
     intro st _
-    cases st <;> simp [Value.mapPositions_comp]
+    cases st <;> simp [Value.mapPositions_comp, Function.comp_def]
+  · simp [Decl.mapPositions, Name.mapPosition, Function.comp_def]
 
 /-- Erasing positions forgets every earlier change of positions. -/
 theorem File.erase_mapPositions (file : File) (g : Position → Position) :

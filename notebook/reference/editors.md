@@ -30,15 +30,14 @@ never finds a declaration the checker would not:
 | A tag with parts, `circle(radius = 5)` | The choice of the expected type with that tag    |
 | A part in a value, `x` in `(x = 0)` or `p.x` | The part of that name declared in the type the value has |
 | An operation, `+` in `a + b` | The first `op` line that declares that operation for the type expected there |
+| A contract, `Console` in a need or a call | The first `contract` declared with that name |
+| A call's operation, `print` in `Console.print` | That contract's operation of that name |
 
-A declaration refers to itself. A primitive (`int`), a built-in type
-(`ExitCode`) and a service (`Console`) are declared by no line in the file: each
-refers to the language's own declaration of it, so every use of `ExitCode`
-highlights the others, but there is no line to go to and it is not renamed. A
-service's operation (`print`) refers to the language's declaration of it too,
-so every `Console.print` highlights the others. A number, and a name the checker
-does not resolve,
-such as a misspelled one, refer to nothing. An operation is not renamed: its symbol
+A declaration refers to itself. A primitive (`int`) and a built-in type
+(`ExitCode`) are declared by no line in the file: each refers to the language's
+own declaration of it, so every use of `ExitCode` highlights the others, but there
+is no line to go to and it is not renamed. A number, and a name the checker does
+not resolve, such as a misspelled one, refer to nothing. An operation is not renamed: its symbol
 is the language's.
 
 ## Hover
@@ -51,9 +50,10 @@ applies:
 | A number, `0` in `return 0`              | Its type, the one expected there: `0: ExitCode` |
 | A value, a parameter or a part           | Its type, `total: Meters`, and the line that declares it |
 | A tag, `dot`                             | The type it is a choice of, `dot: Shape`, and the line that declares it |
-| A type the file declares                 | The line that declares it                 |
+| A type or contract the file declares     | The line that declares it                 |
+| A call's operation, `print`              | Its line in the contract: `fn print(value: any): Unit` |
 | An operation, `+`                        | The `op` line that declares it            |
-| A primitive, a built-in type, a service, its operation | What the language says it is: `ExitCode` is built in, stored as `int`, what `main` returns |
+| A primitive, a built-in type             | What the language says it is: `ExitCode` is built in, stored as `int`, what `main` returns |
 
 A number where no type is expected, such as `Console.print(1)`, shows nothing.
 

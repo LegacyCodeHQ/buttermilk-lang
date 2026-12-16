@@ -1,12 +1,11 @@
 // The TypeScript target (notebook: targets/typescript): for every example,
-// buttermilk-ts writes the program twice, in normal mode and in test mode, and:
+// buttermilk-ts writes buttermilk.ts, and:
 //
-// 1. the two are the same before the console (`// The console main is given.`);
-// 2. `tsc --strict` accepts both;
-// 3. test mode, run with Node, prints exactly what `buttermilk-reference` prints,
-//    the Lean evaluator running `main`, and exits with the same code;
-// 4. normal mode prints what expected/<example>.out holds, Node's own format, and
-//    exits with the reference's code.
+// 1. `tsc --strict` accepts it with the check's own implementation of each contract
+//    the example declares, check/<contract>-impl.ts, which records each call:
+//    Console.print(3);
+// 2. run with Node, with `exit N` added at the end, it is exactly what
+//    `buttermilk-reference` records, the Lean evaluator running `main`.
 //
 // The Lean evaluator is the language, so a difference is the transpiler's to fix.
 //
@@ -14,10 +13,11 @@
 
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { implFile } from "./buttermilk-ts.ts";
 
 const run = promisify(execFile);
 const here = new URL(".", import.meta.url).pathname;
@@ -47,30 +47,34 @@ const examples = readdirSync(examplesDir).filter((f) => f.endsWith(".bm")).sort(
 const out = mkdtempSync(join(tmpdir(), "buttermilk-ts-"));
 let failed = 0;
 
-const MARKER = "// The console main is given.";
-const before = (text) => text.slice(0, text.indexOf(MARKER));
-
 try {
   const programs = [];
   for (const example of examples) {
     const name = example.replace(/\.bm$/, "");
     const path = join(examplesDir, example);
-    const ir = join(out, `${name}.json`);
-    writeFileSync(ir, (await run(buttermilk, ["ir", path])).stdout);
-    const modes = {};
-    for (const mode of ["native", "test"]) {
-      mkdirSync(join(out, mode), { recursive: true });
-      const args = [join(here, "buttermilk-ts.ts"), ...(mode === "test" ? ["--test"] : []), ir];
-      modes[mode] = join(out, mode, `${name}.ts`);
-      writeFileSync(modes[mode], (await run(process.execPath, args)).stdout);
-    }
-    programs.push({ example, name, path, ...modes });
+    const dir = join(out, name);
+    mkdirSync(dir, { recursive: true });
+    // A project of ES modules, as Node runs `.ts` files.
+    writeFileSync(join(dir, "package.json"), '{ "type": "module" }\n');
+    const ir = (await run(buttermilk, ["ir", path])).stdout;
+    const program = join(dir, "buttermilk.ts");
+    writeFileSync(join(dir, "ir.json"), ir);
+    writeFileSync(program, (await run(process.execPath, [join(here, "buttermilk-ts.ts"), join(dir, "ir.json")])).stdout);
+    const impls = JSON.parse(ir).contracts.map((c) => {
+      const file = join(dir, implFile(c.name));
+      copyFileSync(join(here, "check", implFile(c.name)), file);
+      return file;
+    });
+    programs.push({ example, path, program, files: [program, ...impls] });
   }
 
-  // Every program, in both modes, type-checks with the strictest settings.
+  // Every program, with its implementations, type-checks with the strictest settings,
+  // as Node runs it: imports end in .ts, and types are imported as types.
   try {
-    await run(tsc, ["--noEmit", "--strict", "--target", "es2022", "--module", "nodenext",
-      ...programs.flatMap((p) => [p.native, p.test])]);
+    for (const { files } of programs) {
+      await run(tsc, ["--noEmit", "--strict", "--target", "es2022", "--module", "nodenext",
+        "--allowImportingTsExtensions", "--verbatimModuleSyntax", ...files]);
+    }
     await run(tsc, ["--noEmit", "--strict", "--target", "esnext", "--module", "nodenext",
       "--types", "node", "--allowImportingTsExtensions", join(here, "buttermilk-ts.ts")]);
   } catch (e) {
@@ -78,32 +82,16 @@ try {
     failed++;
   }
 
-  for (const { example, name, path, native, test } of programs) {
-    // The two modes are the same program until the console.
-    const nativeText = readFileSync(native, "utf8");
-    if (!nativeText.includes(MARKER) || before(nativeText) !== before(readFileSync(test, "utf8"))) {
-      console.error(`✗ ${example}: normal and test mode differ before the console`);
-      failed++;
-      continue;
-    }
+  for (const { example, path, program } of programs) {
     const expected = await outcome(reference, [path]);
-    const tested = await outcome(process.execPath, [test]);
-    const normal = await outcome(process.execPath, [native]);
-    const snapshot = join(here, "expected", `${name}.out`);
-    let saved = null;
-    try { saved = readFileSync(snapshot, "utf8"); } catch {}
-    if (tested.stdout !== expected.stdout || tested.code !== expected.code) {
-      console.error(`✗ ${example}: test mode differs from buttermilk-reference\n` +
-        `--- buttermilk-reference (exit ${expected.code})\n${expected.stdout}` +
-        `--- test mode (exit ${tested.code})\n${tested.stdout}`);
-      failed++;
-    } else if (normal.stdout !== saved || normal.code !== expected.code) {
-      console.error(`✗ ${example}: normal mode differs from expected/${name}.out\n` +
-        `--- expected/${name}.out (exit ${expected.code})\n${saved ?? "(missing)\n"}` +
-        `--- normal mode (exit ${normal.code})\n${normal.stdout}`);
+    const actual = await outcome(process.execPath, [program]);
+    const recorded = `${actual.stdout}exit ${actual.code}\n`;
+    if (recorded !== expected.stdout) {
+      console.error(`✗ ${example}: TypeScript differs from buttermilk-reference\n` +
+        `--- buttermilk-reference\n${expected.stdout}--- TypeScript\n${recorded}`);
       failed++;
     } else {
-      console.log(`✓ ${example} (exit ${expected.code})`);
+      console.log(`✓ ${example}`);
     }
   }
 } finally {
@@ -111,4 +99,4 @@ try {
 }
 
 if (failed > 0) process.exit(1);
-console.log(`tsc accepts every program; on ${examples.length} examples, test mode agrees with buttermilk-reference, and normal mode with expected/`);
+console.log(`tsc accepts every program; on ${examples.length} examples, each records the calls buttermilk-reference records`);

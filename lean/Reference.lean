@@ -5,10 +5,11 @@ import Buttermilk
 # The reference runner, for tests only
 
 `buttermilk-reference <file>` lowers a valid file to its IR and runs the IR's
-`main` with the Lean evaluator, as targets run it: it prints each line
-`Console.print` prints and exits with `main`'s exit code. The
-TypeScript target is compared against it (`make typescript`). It is not one of
-`buttermilk`'s commands: users run a program through its target.
+`main` with the Lean evaluator. It cannot know what an implementation of a contract
+does, so it records each call `main` makes, `Console.print((x = 0, y = 0))`, then
+`exit N`, and exits with `main`'s exit code (notebook: reference/contracts). Each
+target is compared against it. It is not one of `buttermilk`'s commands: users run
+a program through its target.
 -/
 
 open Buttermilk ButtermilkText
@@ -27,6 +28,7 @@ def main (args : List String) : IO UInt32 := do
         | some (lines, code) =>
           for line in lines do IO.println line
           -- The OS keeps the lowest 8 bits, as Node and Go do.
+          IO.println s!"exit {code % 256}"
           pure (code % 256).toNat.toUInt32
         | none => IO.eprintln "error: no `main` to run, or it does not run"; pure 2
   | _ => IO.eprintln "usage: buttermilk-reference <file>"; pure 2

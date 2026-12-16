@@ -65,20 +65,20 @@ def hidden := "type M: int\nlet p: M = 1\nop M: + (p, q) = p"
 -- In `main`: a value declared before, and a value of `main`'s own.
 def steps :=
   "type M: int\nlet t: M = 1\nfn main(): ExitCode needs { Console } {\n  let a: M = t + 1\n" ++
-  "  Console.print(a)\n  return 0\n}"
+  "  Console.print(a)\n  return 0\n}" ++ "\ncontract Console {\n  fn print(value: any): Unit\n}"
 #guard related steps 4 14 == [(2, 5), (4, 14)]
 #guard related steps 5 17 == [(4, 7), (5, 17)]
 #guard related steps 4 10 == [(1, 6), (2, 8), (4, 10)]
 
--- A primitive, a built-in type and a service: every use of each, with no line
--- declaring it.
+-- A primitive and a built-in type: every use of each, with no line declaring it.
 #guard related types 1 14 == [(1, 14)]
 #guard related steps 3 12 == [(3, 12)]
-#guard related steps 5 3 == [(3, 29), (5, 3)]
-#guard related steps 3 29 == [(3, 29), (5, 3)]
+-- A contract: its declaration, every need and every call.
+#guard related steps 5 3 == [(3, 29), (5, 3), (8, 10)]
+#guard related steps 3 29 == [(3, 29), (5, 3), (8, 10)]
 
--- A service's operation: every call to it.
-#guard related steps 5 11 == [(5, 11)]
+-- A contract's operation: its declaration, and every call to it.
+#guard related steps 5 11 == [(5, 11), (9, 6)]
 
 -- Nothing for a number, or a name nothing declares.
 #guard related steps 6 10 == []
@@ -113,7 +113,7 @@ def typeAt (text : String) (line column : Nat) : Option String :=
 #guard typeAt tags 1 18 == some "Light"
 #guard typeAt shapes 3 12 == some "S"
 
--- A type, a built-in type and a service are not values.
+-- A type, a built-in type and a contract are not values.
 #guard typeAt types 1 6 == some ""
 #guard typeAt steps 3 12 == some ""
 #guard typeAt steps 3 29 == some ""

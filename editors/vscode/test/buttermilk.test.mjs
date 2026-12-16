@@ -29,7 +29,8 @@ test("a reading error at the end of the file covers nothing", async () => {
 });
 
 test("a valid file has no errors", async () => {
-  const text = "type Meters: int\nlet a: Meters = 1\n\nfn main(): ExitCode needs { Console } {\n  Console.print(a)\n  return 0\n}\n";
+  const text = "contract Console {\n  fn print(value: any): Unit\n}\n\ntype Meters: int\nlet a: Meters = 1\n\n" +
+    "fn main(): ExitCode needs { Console } {\n  Console.print(a)\n  return 0\n}\n";
   assert.deepEqual(await check(executable, text), []);
 });
 

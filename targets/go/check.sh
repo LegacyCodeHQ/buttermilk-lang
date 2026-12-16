@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 # The Go target (notebook: targets/go): for every example in
-# targets/conformance/examples, buttermilk-go writes the program twice, in normal
-# mode and in test mode, and:
+# targets/conformance/examples, buttermilk-go writes buttermilk.go, and:
 #
-# 1. the two are the same before the console (`// The console main is given.`);
-# 2. `go vet` accepts both;
-# 3. test mode prints exactly what buttermilk-reference prints, the Lean evaluator
-#    running `main`, and exits with the same code;
-# 4. normal mode prints what expected/<example>.out holds, Go's own format, and
-#    exits with the reference's code.
+# 1. `go vet` accepts it with the check's own implementation of each contract the
+#    example declares, testdata/<contract>_impl.go, which records each call:
+#    Console.print(3);
+# 2. run, with `exit N` added at the end, it is exactly what buttermilk-reference
+#    records.
 #
 # Usage: check.sh <path to buttermilk> <path to buttermilk-reference>
 set -euo pipefail
@@ -19,55 +17,40 @@ here=$(cd "$(dirname "$0")" && pwd)
 examples="$here/../conformance/examples"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-marker="// The console main is given."
-
-# A program up to and including the marker line.
-before() { awk -v marker="$marker" '{ print } $0 == marker { exit }' "$1"; }
 
 cd "$here"
 go vet ./...
 go test ./...
 go build -o "$out/buttermilk-go" .
 
+# A contract's implementation file: Console is console_impl.go, FileStore
+# file_store_impl.go.
+implFile() { echo "$1" | sed -E 's/([a-z0-9])([A-Z])/\1_\2/g' | tr '[:upper:]' '[:lower:]' | sed 's/$/_impl.go/'; }
+
 failed=0
 for path in "$examples"/*.bm; do
   name=$(basename "$path" .bm)
   dir="$out/$name"
-  mkdir -p "$dir/native" "$dir/test"
+  mkdir -p "$dir"
   "$buttermilk" ir "$path" > "$dir/ir.json"
-  "$out/buttermilk-go" "$dir/ir.json" > "$dir/native/main.go"
-  "$out/buttermilk-go" --test "$dir/ir.json" > "$dir/test/main.go"
-
-  before "$dir/native/main.go" > "$dir/native.before"
-  before "$dir/test/main.go" > "$dir/test.before"
-  if ! grep -qxF "$marker" "$dir/native.before" || ! cmp -s "$dir/native.before" "$dir/test.before"; then
-    echo "✗ $name: normal and test mode differ before the console" >&2
-    diff "$dir/native.before" "$dir/test.before" >&2 || true
-    failed=1
-    continue
-  fi
-  for mode in native test; do
-    (cd "$dir/$mode" && go vet main.go && go build -o program main.go)
+  "$out/buttermilk-go" "$dir/ir.json" > "$dir/buttermilk.go"
+  for contract in $(node -e 'for (const c of JSON.parse(require("fs").readFileSync(0, "utf8")).contracts) console.log(c.name)' < "$dir/ir.json"); do
+    cp "$here/testdata/$(implFile "$contract")" "$dir/"
   done
+  (cd "$dir" && go vet ./*.go && go build -o program ./*.go)
 
-  expected_code=0; "$reference" "$path" > "$dir/expected.txt" || expected_code=$?
-  test_code=0; "$dir/test/program" > "$dir/test.txt" || test_code=$?
-  native_code=0; "$dir/native/program" > "$dir/native.txt" || native_code=$?
+  "$reference" "$path" > "$dir/expected.txt" || true
+  code=0; "$dir/program" > "$dir/actual.txt" || code=$?
+  echo "exit $code" >> "$dir/actual.txt"
 
-  if ! cmp -s "$dir/expected.txt" "$dir/test.txt" || [ "$test_code" != "$expected_code" ]; then
-    echo "✗ $name: test mode differs from buttermilk-reference" >&2
-    echo "--- buttermilk-reference (exit $expected_code)" >&2; cat "$dir/expected.txt" >&2
-    echo "--- test mode (exit $test_code)" >&2; cat "$dir/test.txt" >&2
-    failed=1
-  elif ! cmp -s "$here/expected/$name.out" "$dir/native.txt" || [ "$native_code" != "$expected_code" ]; then
-    echo "✗ $name: normal mode differs from expected/$name.out" >&2
-    echo "--- expected/$name.out (exit $expected_code)" >&2; cat "$here/expected/$name.out" >&2 || true
-    echo "--- normal mode (exit $native_code)" >&2; cat "$dir/native.txt" >&2
-    failed=1
+  if cmp -s "$dir/expected.txt" "$dir/actual.txt"; then
+    echo "✓ $name"
   else
-    echo "✓ $name (exit $expected_code)"
+    echo "✗ $name: Go differs from buttermilk-reference" >&2
+    diff "$dir/expected.txt" "$dir/actual.txt" >&2 || true
+    failed=1
   fi
 done
 
 if [ "$failed" != 0 ]; then exit 1; fi
-echo "go vet accepts every program; test mode agrees with buttermilk-reference, and normal mode with expected/"
+echo "go vet accepts every program, and each records the calls buttermilk-reference records"

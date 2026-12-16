@@ -23,7 +23,7 @@ output. Recent Node runs a `.ts` file directly.
 The program runs `main` ([Dependencies and effects](../reference/effects)), gives
 it each contract's implementation, and exits with `main`'s exit code:
 
-```bm unread
+```bm
 contract Console {
   fn print(value: any): Unit
 }
@@ -69,7 +69,8 @@ export class ConsoleImpl implements Console {
 }
 ```
 
-The generated file also exports `$show`, written from the IR's types, which writes
+Types are exported, so an implementation can name them. The generated file also
+exports `$show`, written from the IR's types, which writes
 a value as Buttermilk does: `(x = 3, y = 7)`. Node's own printing gives
 `{ x: 3, y: 7 }`. `$` cannot appear in a Buttermilk name, so `$main` and `$show`
 clash with nothing. A type or contract named like an implementation,
@@ -172,6 +173,7 @@ TypeScript is not proved: it is tested by running it. `make typescript`, part of
 1. `buttermilk ir`, then `buttermilk-ts`.
 2. `tsc --strict` accepts `buttermilk.ts` with the check's own implementations, in
    `targets/typescript/check/`, which record each call: `Console.print(3)`.
+   Each example is a project of ES modules (`"type": "module"`), as Node runs it.
 3. Run with Node, with `exit N` added at the end, it is exactly what
    `buttermilk-reference` records, the Lean evaluator running the IR's `main`.
    That runner is for tests only: users run a program through its target.

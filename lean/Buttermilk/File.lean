@@ -16,6 +16,7 @@ inductive Decl where
   | value (decl : ValueDecl)
   | op (decl : OpDecl)
   | main (decl : MainDecl)
+  | contract (decl : ContractDecl)
   deriving Repr
 
 /-- A Buttermilk file: its declarations, in order. -/
@@ -38,6 +39,14 @@ def File.ops (file : File) : List OpDecl :=
 /-- The file's functions, in order: `main`, the only one so far. -/
 def File.mains (file : File) : List MainDecl :=
   file.decls.filterMap fun | .main m => some m | _ => none
+
+/-- The file's contracts, in order. -/
+def File.contracts (file : File) : List ContractDecl :=
+  file.decls.filterMap fun | .contract c => some c | _ => none
+
+/-- The first contract declared with this name, if any. -/
+def File.contractNamed? (file : File) (name : String) : Option ContractDecl :=
+  file.contracts.find? (·.name.text == name)
 
 /-- The types built into the language, as if every file declared them:
 `type ExitCode: int` (notebook: reference/effects). -/
@@ -102,8 +111,14 @@ def Decl.mapPositions (f : Position → Position) : Decl → Decl
             needs := m.needs.map (Name.mapPosition f),
             steps := m.steps.map fun
               | .bind n t v => .bind (n.mapPosition f) (t.mapPosition f) (v.mapPositions f)
-              | .call s o a => .call (s.mapPosition f) (o.mapPosition f) (a.mapPositions f),
+              | .call s o args => .call (s.mapPosition f) (o.mapPosition f) (args.map (Value.mapPositions f)),
             returnValue := m.returnValue.mapPositions f }
+  | .contract c =>
+    .contract { name := c.name.mapPosition f,
+                ops := c.ops.map fun o =>
+                  { name := o.name.mapPosition f,
+                    params := o.params.map fun p => { name := p.name.mapPosition f, type := p.type.mapPosition f },
+                    result := o.result.mapPosition f } }
 
 /-- A file with each position replaced. -/
 def File.mapPositions (f : Position → Position) (file : File) : File :=

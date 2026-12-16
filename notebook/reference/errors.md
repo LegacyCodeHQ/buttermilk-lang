@@ -64,8 +64,8 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 
 | ID  | Error                                                     | Write                          |
 | --- | --------------------------------------------------------- | ------------------------------ |
-| P1  | Expected `type`, `let`, `op` or `fn`                      | `type Celsius: int`             |
-| P2  | Expected a name after `type`, `let` or `op`               | `type Celsius: int`             |
+| P1  | Expected `type`, `let`, `op`, `fn` or `contract`          | `type Celsius: int`             |
+| P2  | Expected a name after `type`, `let`, `op`, `fn` or `contract` | `type Celsius: int`         |
 | P3  | Expected `:` after the name                               | `type Celsius: int`             |
 | P4  | Expected what follows `:`: what a type is stored as, or a value's type | `type Celsius: int`, `let room: Celsius = 25` |
 | P5  | Expected `=` after a value's type                         | `let room: Celsius = 25`       |
@@ -81,11 +81,12 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 | P15 | Expected `=` after an operation's parameters              | `(p, q) = …`                   |
 | P16 | Expected a part's name after `.`                          | `p.x`                          |
 | P17 | Expected `()` after a function's name                     | `fn main()`                    |
-| P18 | Expected `{`, a service, `,` or `}` in a function's needs | `needs { Console }`            |
+| P18 | Expected `{`, a contract, `,` or `}` in a function's needs | `needs { Console }`           |
 | P19 | Expected `{` to start a function's body                   | `fn main(): ExitCode { … }`    |
 | P20 | Expected a step: `let`, a call, or `return`               | `Console.print(a)`             |
 | P21 | Expected `.`, an operation, `(` or `)` in a call          | `Console.print(a)`             |
 | P22 | Expected `}` after `return` and its value                 | `return 0 }`                   |
+| P23 | Expected `{`, `fn` or `}` in a contract                   | `contract Console { fn print(value: any): Unit }` |
 
 ## Reading stops at the first error
 

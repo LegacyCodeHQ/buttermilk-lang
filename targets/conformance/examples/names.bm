@@ -1,3 +1,7 @@
+contract Console {
+  fn print(value: any): Unit
+}
+
 type Map: int
 op Map: +
 

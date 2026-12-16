@@ -574,11 +574,20 @@ def followAnyErrors (file : File) (head : Name) (whole : List Name) :
         found := .text part.text
         fix := s!"`{pathText head (whole.take (whole.length - parts.length - 1))}` alone" }]
 
-/-- The errors in what `Console.print` is given (M9, O6, O7). -/
-def printArgErrors (file : File) (env : List (String × String)) : Value → List Error
+/-- The errors in a value given to a parameter of this type (M9, O6, O7). -/
+def argErrors (file : File) (env : List (String × String)) (type : String) : Value → List Error
   | .path head parts =>
     match nameType file env head.text with
-    | some type => followAnyErrors file head parts type parts
+    | some t =>
+      match followParts file t parts with
+      | some t' =>
+        if type == "any" || t' == type then [] else [{
+          id := .M9
+          message := s!"`{pathText head parts}` is a `{t'}`, but the parameter takes a `{type}`"
+          position := head.position
+          found := .text (pathText head parts)
+          fix := s!"a value of `{type}`" }]
+      | none => followAnyErrors file head parts t parts
     | none => [{
         id := .O6
         message := s!"`{head.text}` is not a declared value"
@@ -587,10 +596,38 @@ def printArgErrors (file : File) (env : List (String × String)) : Value → Lis
         fix := s!"declare it first, `let {head.text}: Type = …`, or use a declared value" }]
   | v => [{
       id := .M9
-      message := "`Console.print` takes a name or a part of one"
+      message := "a call takes names, or parts of them"
       position := v.position
       found := .text (match v with | .number text _ => text | _ => "(")
-      fix := "name the value first, `let name: Type = …`, then print `name`" }]
+      fix := "name the value first, `let name: Type = …`, then pass `name`" }]
+
+/-- The errors in a call's values (M9): one for each parameter, each fitting it. -/
+def argsErrors (file : File) (env : List (String × String)) (contract operation : Name)
+    (params : List ParamDecl) (arguments : List Value) : List Error :=
+  if params.length == arguments.length then
+    (params.zip arguments).flatMap fun pa => argErrors file env pa.1.type.text pa.2
+  else [{
+    id := .M9
+    message := s!"`{contract.text}.{operation.text}` takes {params.length} values, not {arguments.length}"
+    position := operation.position
+    found := .text operation.text
+    fix := s!"{contract.text}.{operation.text}({", ".intercalate (params.map (·.name.text))})" }]
+
+/-- The errors in a call's operation and values (M8, M9), when its contract is
+declared. -/
+def callErrors (file : File) (env : List (String × String)) (contract operation : Name)
+    (arguments : List Value) : List Error :=
+  match file.contractNamed? contract.text with
+  | some c =>
+    match c.opNamed? operation.text with
+    | some o => argsErrors file env contract operation o.params arguments
+    | none => [{
+        id := .M8
+        message := s!"`{contract.text}` has no operation `{operation.text}`"
+        position := operation.position
+        found := .text operation.text
+        fix := s!"one of the operations of `{contract.text}`: {", ".intercalate (c.ops.map (·.name.text))}" }]
+  | none => []
 
 /-- An error for a name no value had yet, when `main` declares it later: M10 in
 place of O6. -/
@@ -637,37 +674,31 @@ def stepsErrors (file : File) (needs : List String) (returnValue : Value) :
           fix := s!"declare it, `type {type.text}: int`, or use a declared type" }]
         else (fitErrors file env value type.text).map (laterError (boundNames steps))) ++
       stepsErrors file needs returnValue ((name.text, type.text) :: env) steps
-  | env, .call service operation argument :: steps =>
-    (if service.text != "Console" then [{
+  | env, .call contract operation arguments :: steps =>
+    (if !(file.contractNamed? contract.text).isSome then [{
         id := .M4
-        message := s!"`{service.text}` is not a service: `Console` is the only one"
-        position := service.position
-        found := .text service.text
-        fix := "Console" }]
-      else if !needs.contains service.text then [{
+        message := s!"`{contract.text}` is not a declared contract"
+        position := contract.position
+        found := .text contract.text
+        fix := s!"declare it, `contract {contract.text} \{ fn {operation.text}(value: any): Unit }`" }]
+      else if !needs.contains contract.text then [{
         id := .M6
-        message := s!"`main` uses `{service.text}` but does not need it"
-        position := service.position
-        found := .text service.text
-        fix := s!"add it: `needs \{ {service.text} }`" }]
+        message := s!"`main` uses `{contract.text}` but does not need it"
+        position := contract.position
+        found := .text contract.text
+        fix := s!"add it: `needs \{ {contract.text} }`" }]
       else []) ++
-      (if operation.text != "print" then [{
-        id := .M8
-        message := s!"`{service.text}` has no operation `{operation.text}`: `print` is the only one"
-        position := operation.position
-        found := .text operation.text
-        fix := "print" }] else []) ++
-      (printArgErrors file env argument).map (laterError (boundNames steps)) ++
+      (callErrors file env contract operation arguments).map (laterError (boundNames steps)) ++
       stepsErrors file needs returnValue env steps
 
-/-- A need's own error (M4): it is a service. -/
-def needErrors (need : Name) : List Error :=
-  if need.text == "Console" then [] else [{
+/-- A need's own error (M4): it is a declared contract. -/
+def needErrors (file : File) (need : Name) : List Error :=
+  if (file.contractNamed? need.text).isSome then [] else [{
     id := .M4
-    message := s!"`{need.text}` is not a service: `Console` is the only one"
+    message := s!"`{need.text}` is not a declared contract"
     position := need.position
     found := .text need.text
-    fix := "Console" }]
+    fix := s!"declare it, `contract {need.text} \{ fn print(value: any): Unit }`" }]
 
 /-- The errors in `main`, in order: its name (M1), its result (M3), its needs (M4,
 M5), its steps and what it returns, then each need it does not use (M7). -/
@@ -684,9 +715,9 @@ def mainErrors (file : File) (m : MainDecl) : List Error :=
     position := m.result.position
     found := .text m.result.text
     fix := "ExitCode" }]) ++
-  walk id needErrors .M5 "need" [] m.needs ++
+  walk id (needErrors file) .M5 "need" [] m.needs ++
   stepsErrors file (m.needs.map (·.text)) m.returnValue [] m.steps ++
-  (m.needs.filter fun n => !m.steps.any (·.service? == some n.text)).map fun n => {
+  (m.needs.filter fun n => !m.steps.any (·.contract? == some n.text)).map fun n => {
     id := .M7
     message := s!"`main` needs `{n.text}` but never uses it"
     position := n.position
@@ -704,6 +735,42 @@ def mainRepeats (file : File) : List Error :=
       found := .text m.name.text
       fix := "remove this `main`" }
 -- #endregion main
+
+-- #region contracts
+/-- A contract's parameter's errors: its name (V1), then its type (C5). -/
+def contractParamErrors (file : File) (p : ParamDecl) : List Error :=
+  (lowerNameError? .V1 "a parameter name" p.name.text p.name.position).toList ++
+    (if p.type.text == "any" || isDeclared file p.type.text then [] else [{
+      id := .C5
+      message := s!"`{p.type.text}` is not `any` or a declared type"
+      position := p.type.position
+      found := .text p.type.text
+      fix := s!"`any`, or declare it, `type {p.type.text}: int`" }])
+
+/-- A contract's operation's errors: its name (V1), its parameters, each named once
+(C3), then what it returns (C4). -/
+def contractOpErrors (file : File) (o : ContractOpDecl) : List Error :=
+  (lowerNameError? .V1 "an operation name" o.name.text o.name.position).toList ++
+    walk (·.name) (contractParamErrors file) .C3 "parameter" [] o.params ++
+    (if o.result.text == "Unit" then [] else [{
+      id := .C4
+      message := s!"an operation returns `Unit`, not `{o.result.text}`"
+      position := o.result.position
+      found := .text o.result.text
+      fix := "Unit" }])
+
+/-- A contract's own errors: its name (T3, C1), then its operations, each named once
+(C2). -/
+def contractErrors (file : File) (c : ContractDecl) : List Error :=
+  (typeNameError? c.name.text c.name.position).toList ++
+    (if builtinNames.contains c.name.text || (file.types.map (·.name.text)).contains c.name.text then [{
+      id := .C1
+      message := s!"`{c.name.text}` is built in, or already a type's name"
+      position := c.name.position
+      found := .text c.name.text
+      fix := "a different name" }] else []) ++
+    walk (·.name) (contractOpErrors file) .C2 "operation" [] c.ops
+-- #endregion contracts
 
 -- #region check
 /-- A type declaration's own errors: what it is stored as, then its name (T3), then,
@@ -724,20 +791,25 @@ def typeErrors (file : File) (writableNames : List String) (t : TypeDecl) : List
       found := .text t.name.text
       fix := "add a choice that ends it, such as `| end`" }] else [])
 
-/-- The errors in declarations, given the type and value names declared before them. -/
+/-- The errors in declarations, given the type, value and contract names declared
+before them. -/
 def checkDecls (file : File) (writableNames : List String) :
-    List (String × Position) → List (String × Position) → List Decl → List Error
-  | _, _, [] => []
-  | types, values, .type t :: decls =>
+    List (String × Position) → List (String × Position) → List (String × Position) →
+      List Decl → List Error
+  | _, _, _, [] => []
+  | types, values, contracts, .type t :: decls =>
     typeErrors file writableNames t ++ repeatError .T4 "declaration" types t.name ++
-      checkDecls file writableNames (addSeen types t.name) values decls
-  | types, values, .value v :: decls =>
+      checkDecls file writableNames (addSeen types t.name) values contracts decls
+  | types, values, contracts, .value v :: decls =>
     valueErrors file v ++ repeatError .V2 "declaration" values v.name ++
-      checkDecls file writableNames types (addSeen values v.name) decls
-  | types, values, .op d :: decls =>
-    opErrors file d ++ checkDecls file writableNames types values decls
-  | types, values, .main m :: decls =>
-    mainErrors file m ++ checkDecls file writableNames types values decls
+      checkDecls file writableNames types (addSeen values v.name) contracts decls
+  | types, values, contracts, .op d :: decls =>
+    opErrors file d ++ checkDecls file writableNames types values contracts decls
+  | types, values, contracts, .main m :: decls =>
+    mainErrors file m ++ checkDecls file writableNames types values contracts decls
+  | types, values, contracts, .contract c :: decls =>
+    contractErrors file c ++ repeatError .C1 "contract" contracts c.name ++
+      checkDecls file writableNames types values (addSeen contracts c.name) decls
 
 -- #region unused
 /-- An error for a declaration that nothing uses (U1–U7). -/
@@ -748,7 +820,7 @@ def unusedError (id : ErrorId) (message : String) (name : Name)
 /-- The errors for what one declaration declares and nothing uses, given what the
 file uses: a type, then its choices, then its parts (U1–U3); a value (U4); an
 `op` line's operations, then its parameters (U5, U7); the values `main` declares
-(U6). -/
+(U6); a contract, then its operations (U8, U9). -/
 def declUnused (file : File) (uses : List Use) : Decl → List Error
   | .type t =>
     (if uses.contains (.type t.name.text) then []
@@ -772,16 +844,21 @@ def declUnused (file : File) (uses : List Use) : Decl → List Error
   | .main m =>
     (m.locals.filter fun n => !(stepUses file m.returnValue [] m.steps).contains (.inScope n.text)).map
       (fun n => unusedError .U6 s!"`{n.text}` is never used" n)
+  | .contract c =>
+    (if uses.contains (.contract c.name.text) then []
+      else [unusedError .U8 s!"contract `{c.name.text}` is never needed" c.name]) ++
+    (c.ops.filter fun o => !uses.contains (.contractOp c.name.text o.name.text)).map
+      (fun o => unusedError .U9 s!"operation `{o.name.text}` of `{c.name.text}` is never called" o.name)
 
-/-- The errors for everything nothing uses, declaration by declaration (U1–U7). -/
+/-- The errors for everything nothing uses, declaration by declaration (U1–U9). -/
 def unusedErrors (file : File) : List Error := file.decls.flatMap (declUnused file file.uses)
 -- #endregion unused
 
 /-- The errors in a file: declaration by declaration, in the order they are written,
 then each operation a type declares twice (O3), then each loop (O8), then a second
-`main` (M2), then what nothing uses (U1–U7). None means it is accepted. -/
+`main` (M2), then what nothing uses (U1–U9). None means it is accepted. -/
 def check (file : File) : List Error :=
-  checkDecls file (writable file) [] [] file.decls ++ opRepeats [] file.opSyms ++
+  checkDecls file (writable file) [] [] [] file.decls ++ opRepeats [] file.opSyms ++
     loopErrors file ++ mainRepeats file ++ unusedErrors file
 -- #endregion check
 
@@ -1539,20 +1616,56 @@ theorem followAnyErrors_eq_nil_iff (file : File) (head : Name) (whole : List Nam
       | stored _ => simp
       | choices _ => simp
 
-/-- The checker finds no error in what `Console.print` is given exactly when it is
-a name in scope or a part of one. -/
-theorem printArgErrors_eq_nil_iff (file : File) (env : List (String × String)) (v : Value) :
-    printArgErrors file env v = [] ↔ PrintArg file env v := by
+/-- The checker finds no error in a value given to a parameter exactly when it fits
+it. -/
+theorem argErrors_eq_nil_iff (file : File) (env : List (String × String)) (type : String)
+    (v : Value) : argErrors file env type v = [] ↔ ArgFits file env type v := by
   cases v with
   | path head parts =>
-    simp only [printArgErrors, PrintArg]
+    simp only [argErrors, ArgFits]
     cases hn : nameType file env head.text with
     | none => simp
-    | some type => simp [followAnyErrors_eq_nil_iff]
-  | number => simp [printArgErrors, PrintArg]
-  | parts => simp [printArgErrors, PrintArg]
-  | tag => simp [printArgErrors, PrintArg]
-  | binary => simp [printArgErrors, PrintArg]
+    | some t =>
+      cases hf : followParts file t parts with
+      | some t' =>
+        simp only [hf]
+        by_cases h1 : type = "any"
+        · simp [h1, hf]
+        · by_cases h2 : t' = type
+          · simp [h2, hf]
+          · simp [h1, h2, hf]
+      | none =>
+        have : followAnyErrors file head parts t parts ≠ [] := by
+          rw [Ne, followAnyErrors_eq_nil_iff, hf]; simp
+        simp only [hf]
+        simp [this, hf]
+  | number => simp [argErrors, ArgFits]
+  | parts => simp [argErrors, ArgFits]
+  | tag => simp [argErrors, ArgFits]
+  | binary => simp [argErrors, ArgFits]
+
+/-- The checker finds no error in a call's values exactly when they fit. -/
+theorem argsErrors_eq_nil_iff (file : File) (env : List (String × String)) (contract operation : Name)
+    (params : List ParamDecl) (arguments : List Value) :
+    argsErrors file env contract operation params arguments = [] ↔ ArgsFit file env params arguments := by
+  unfold argsErrors ArgsFit
+  by_cases h : params.length = arguments.length
+  · simp [h, List.flatMap_eq_nil_iff, argErrors_eq_nil_iff]
+  · simp [h]
+
+/-- The checker finds no error in a call's operation and values exactly when it fits. -/
+theorem callErrors_eq_nil_iff (file : File) (env : List (String × String)) (contract operation : Name)
+    (arguments : List Value) :
+    callErrors file env contract operation arguments = [] ↔
+      CallFits file env contract.text operation.text arguments := by
+  unfold callErrors CallFits
+  cases file.contractNamed? contract.text with
+  | none => simp
+  | some c =>
+    simp only
+    cases c.opNamed? operation.text with
+    | none => simp
+    | some o => exact argsErrors_eq_nil_iff file env contract operation o.params arguments
 
 /-- The checker finds no error in `main`'s steps exactly when they are valid. -/
 theorem stepsErrors_eq_nil_iff (file : File) (needs : List String) (returnValue : Value) :
@@ -1586,22 +1699,22 @@ theorem stepsErrors_eq_nil_iff (file : File) (needs : List String) (returnValue 
         simp [hnp, hs, and_assoc]
       · have hs : ¬ (file.typeNamed? type.text).isSome := fun h => hd ((isDeclared_iff _ _).mpr h)
         simp [hd, hs]
-  | env, .call service operation argument :: steps => by
+  | env, .call contract operation arguments :: steps => by
     simp only [stepsErrors, ValidSteps, List.append_eq_nil_iff, List.map_eq_nil_iff,
-      printArgErrors_eq_nil_iff, stepsErrors_eq_nil_iff file needs returnValue env steps]
-    by_cases hs : service.text = "Console"
-    · by_cases hn : needs.contains service.text = true
+      callErrors_eq_nil_iff, stepsErrors_eq_nil_iff file needs returnValue env steps]
+    by_cases hs : (file.contractNamed? contract.text).isSome = true
+    · by_cases hn : needs.contains contract.text = true
       · have hm := List.contains_iff_mem.mp hn
-        by_cases ho : operation.text = "print" <;> simp [hs, ho, and_assoc] at hm ⊢ <;> exact hm
-      · have hm : service.text ∉ needs := fun h => hn (List.contains_iff_mem.mpr h)
-        rw [hs] at hm
+        simp [hs, hm]
+      · have hm : contract.text ∉ needs := fun h => hn (List.contains_iff_mem.mpr h)
         simp [hs, hm]
     · simp [hs]
 
-/-- The checker finds no error in a need exactly when it is `Console`. -/
-theorem needErrors_eq_nil_iff (need : Name) : needErrors need = [] ↔ need.text = "Console" := by
+/-- The checker finds no error in a need exactly when it names a declared contract. -/
+theorem needErrors_eq_nil_iff (file : File) (need : Name) :
+    needErrors file need = [] ↔ (file.contractNamed? need.text).isSome := by
   unfold needErrors
-  by_cases h : need.text = "Console" <;> simp [h]
+  by_cases h : (file.contractNamed? need.text).isSome = true <;> simp [h]
 
 /-- The checker finds no error in `main` exactly when it is valid. -/
 theorem mainErrors_eq_nil_iff (file : File) (m : MainDecl) :
@@ -1625,8 +1738,8 @@ theorem mainErrors_eq_nil_iff (file : File) (m : MainDecl) :
       fix := "ExitCode" } : Error)]) = [] ↔ m.result.text = "ExitCode" := by
     by_cases h : m.result.text = "ExitCode" <;> simp [h]
   rw [hname, hresult]
-  have hused : (∀ n ∈ m.needs, ¬ (!m.steps.any (·.service? == some n.text)) = true) ↔
-      ∀ n ∈ m.needs, ∃ s ∈ m.steps, s.service? = some n.text := by
+  have hused : (∀ n ∈ m.needs, ¬ (!m.steps.any (·.contract? == some n.text)) = true) ↔
+      ∀ n ∈ m.needs, ∃ s ∈ m.steps, s.contract? = some n.text := by
     simp
   rw [hused]
   simp only [and_assoc]
@@ -1635,6 +1748,47 @@ theorem mainErrors_eq_nil_iff (file : File) (m : MainDecl) :
     exact ⟨h1, h2, h3, h4, h6, h5⟩
   · rintro ⟨h1, h2, h3, h4, h6, h5⟩
     exact ⟨h1, h2, h3, h4, h5, h6⟩
+
+/-- The checker finds no error in a contract's parameter exactly when it is valid. -/
+theorem contractParamErrors_eq_nil_iff (file : File) (p : ParamDecl) :
+    contractParamErrors file p = [] ↔ ValidParam file p := by
+  unfold contractParamErrors ValidParam
+  simp only [List.append_eq_nil_iff, Option.toList_eq_nil_iff, lowerNameError?_eq_none_iff]
+  apply and_congr Iff.rfl
+  by_cases ha : p.type.text = "any"
+  · simp [ha]
+  · by_cases hd : isDeclared file p.type.text = true
+    · simp [ha, hd, (isDeclared_iff _ _).mp hd]
+    · have hs : ¬ (file.typeNamed? p.type.text).isSome := fun h => hd ((isDeclared_iff _ _).mpr h)
+      simp [ha, hd, hs]
+
+/-- The checker finds no error in a contract's operation exactly when it is valid. -/
+theorem contractOpErrors_eq_nil_iff (file : File) (o : ContractOpDecl) :
+    contractOpErrors file o = [] ↔ ValidContractOp file o := by
+  unfold contractOpErrors ValidContractOp
+  simp only [List.append_eq_nil_iff, Option.toList_eq_nil_iff, lowerNameError?_eq_none_iff,
+    walk_eq_nil_iff, contractParamErrors_eq_nil_iff, List.not_mem_nil, false_implies,
+    implies_true, and_true, and_assoc]
+  by_cases hu : o.result.text = "Unit" <;> simp [hu]
+
+/-- The checker finds no error of a contract's own exactly when it is valid. -/
+theorem contractErrors_eq_nil_iff (file : File) (c : ContractDecl) :
+    contractErrors file c = [] ↔ ValidContractDecl file c := by
+  unfold contractErrors ValidContractDecl
+  simp only [List.append_eq_nil_iff, Option.toList_eq_nil_iff, typeNameError?_eq_none_iff,
+    walk_eq_nil_iff, contractOpErrors_eq_nil_iff, List.not_mem_nil, false_implies,
+    implies_true, and_true, and_assoc]
+  apply and_congr Iff.rfl
+  by_cases hb : builtinNames.contains c.name.text = true
+  · have := List.contains_iff_mem.mp hb
+    simp [this]
+  · have hb' : c.name.text ∉ builtinNames := fun h => hb (List.contains_iff_mem.mpr h)
+    by_cases ht : (file.types.map (·.name.text)).contains c.name.text = true
+    · have := List.contains_iff_mem.mp ht
+      simp [this]
+    · have ht' : c.name.text ∉ file.types.map (·.name.text) := fun h => ht (List.contains_iff_mem.mpr h)
+      simp only [hb, ht, Bool.or_self, Bool.false_eq_true, ↓reduceIte, true_and]
+      exact ⟨fun h => ⟨hb', ht', h⟩, fun h => h.2.2⟩
 
 /-- No second `main` exactly when there is at most one. -/
 theorem mainRepeats_eq_nil_iff (file : File) : mainRepeats file = [] ↔ file.mains.length ≤ 1 := by
@@ -1647,33 +1801,41 @@ theorem mainRepeats_eq_nil_iff (file : File) : mainRepeats file = [] ↔ file.ma
 the types, none among the values, each walked on its own, and none in an `op`
 line. -/
 theorem checkDecls_eq_nil_iff (file : File) (w : List String) :
-    ∀ (types values : List (String × Position)) (decls : List Decl),
-      checkDecls file w types values decls = [] ↔
+    ∀ (types values contracts : List (String × Position)) (decls : List Decl),
+      checkDecls file w types values contracts decls = [] ↔
         walk (·.name) (typeErrors file w) .T4 "declaration" types
             (decls.filterMap fun | .type t => some t | _ => none) = [] ∧
           walk (·.name) (valueErrors file) .V2 "declaration" values
             (decls.filterMap fun | .value v => some v | _ => none) = [] ∧
           (∀ d ∈ decls.filterMap (fun | .op d => some d | _ => none), opErrors file d = []) ∧
-          ∀ m ∈ decls.filterMap (fun | .main m => some m | _ => none), mainErrors file m = []
-  | _, _, [] => by simp [checkDecls, walk]
-  | types, values, .type t :: decls => by
+          (∀ m ∈ decls.filterMap (fun | .main m => some m | _ => none), mainErrors file m = []) ∧
+          walk (·.name) (contractErrors file) .C1 "contract" contracts
+            (decls.filterMap fun | .contract c => some c | _ => none) = []
+  | _, _, _, [] => by simp [checkDecls, walk]
+  | types, values, contracts, .type t :: decls => by
     simp only [checkDecls, List.filterMap_cons, walk, List.append_eq_nil_iff,
-      checkDecls_eq_nil_iff file w _ values decls, and_assoc]
-  | types, values, .value v :: decls => by
+      checkDecls_eq_nil_iff file w _ values contracts decls, and_assoc]
+  | types, values, contracts, .value v :: decls => by
     simp only [checkDecls, List.filterMap_cons, walk, List.append_eq_nil_iff,
-      checkDecls_eq_nil_iff file w types _ decls, and_assoc, and_left_comm]
-  | types, values, .op d :: decls => by
+      checkDecls_eq_nil_iff file w types _ contracts decls, and_assoc, and_left_comm]
+  | types, values, contracts, .op d :: decls => by
     simp only [checkDecls, List.filterMap_cons, List.append_eq_nil_iff,
-      checkDecls_eq_nil_iff file w types values decls, List.forall_mem_cons]
+      checkDecls_eq_nil_iff file w types values contracts decls, List.forall_mem_cons]
     constructor
-    · rintro ⟨h1, h2, h3, h4, h5⟩; exact ⟨h2, h3, ⟨h1, h4⟩, h5⟩
-    · rintro ⟨h2, h3, ⟨h1, h4⟩, h5⟩; exact ⟨h1, h2, h3, h4, h5⟩
-  | types, values, .main m :: decls => by
+    · rintro ⟨h1, h2, h3, h4, h5, h6⟩; exact ⟨h2, h3, ⟨h1, h4⟩, h5, h6⟩
+    · rintro ⟨h2, h3, ⟨h1, h4⟩, h5, h6⟩; exact ⟨h1, h2, h3, h4, h5, h6⟩
+  | types, values, contracts, .main m :: decls => by
     simp only [checkDecls, List.filterMap_cons, List.append_eq_nil_iff,
-      checkDecls_eq_nil_iff file w types values decls, List.forall_mem_cons]
+      checkDecls_eq_nil_iff file w types values contracts decls, List.forall_mem_cons]
     constructor
-    · rintro ⟨h1, h2, h3, h4, h5⟩; exact ⟨h2, h3, h4, h1, h5⟩
-    · rintro ⟨h2, h3, h4, h1, h5⟩; exact ⟨h1, h2, h3, h4, h5⟩
+    · rintro ⟨h1, h2, h3, h4, h5, h6⟩; exact ⟨h2, h3, h4, ⟨h1, h5⟩, h6⟩
+    · rintro ⟨h2, h3, h4, ⟨h1, h5⟩, h6⟩; exact ⟨h1, h2, h3, h4, h5, h6⟩
+  | types, values, contracts, .contract c :: decls => by
+    simp only [checkDecls, List.filterMap_cons, walk, List.append_eq_nil_iff,
+      checkDecls_eq_nil_iff file w types values _ decls]
+    constructor
+    · rintro ⟨⟨h1, h2⟩, h3, h4, h5, h6, h7⟩; exact ⟨h3, h4, h5, h6, ⟨h1, h2⟩, h7⟩
+    · rintro ⟨h3, h4, h5, h6, ⟨h1, h2⟩, h7⟩; exact ⟨⟨h1, h2⟩, h3, h4, h5, h6, h7⟩
 
 /-- Each operation as declared, without where it is written, is what the file
 declares. -/
@@ -1694,6 +1856,7 @@ theorem declUnused_eq_nil_iff (file : File) (uses : List Use) (d : Decl) :
     · apply forall_congr'; intro p; apply forall_congr'; intro _
       by_cases hu : p.text = "_" <;> simp [hu]
   | main m => simp [declUnused, DeclUsed, List.filter_eq_nil_iff]
+  | contract c => simp [declUnused, DeclUsed, List.filter_eq_nil_iff]
 
 /-- The checker finds nothing unused exactly when every declaration is used. -/
 theorem unusedErrors_eq_nil_iff (file : File) : unusedErrors file = [] ↔ AllUsed file := by
@@ -1706,10 +1869,12 @@ theorem check_eq_nil_iff (file : File) : check file = [] ↔ Valid file := by
   unfold check Valid
   rw [List.append_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff,
     List.append_eq_nil_iff,
-    checkDecls_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, opRepeats_eq_nil_iff, opSyms_map,
+    checkDecls_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, opRepeats_eq_nil_iff,
+    opSyms_map,
     loopErrors_eq_nil_iff, mainRepeats_eq_nil_iff, unusedErrors_eq_nil_iff]
-  simp only [File.types, File.values, File.ops, File.mains, typeErrors_eq_nil_iff,
-    valueErrors_eq_nil_iff, opErrors_eq_nil_iff, mainErrors_eq_nil_iff, mem_writable_iff,
+  simp only [File.types, File.values, File.ops, File.mains, File.contracts, typeErrors_eq_nil_iff,
+    valueErrors_eq_nil_iff, opErrors_eq_nil_iff, mainErrors_eq_nil_iff, contractErrors_eq_nil_iff,
+    mem_writable_iff,
     List.not_mem_nil, false_implies, implies_true, and_true]
   have hnodes : (∀ n ∈ file.nodes, n ∈ resolved file) ↔
       ∀ n ∈ file.nodes, Acc (DependsOn file) n :=
@@ -1718,10 +1883,10 @@ theorem check_eq_nil_iff (file : File) : check file = [] ↔ Valid file := by
   rw [hnodes]
   simp only [imp_and, forall_and, and_assoc]
   constructor
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h8, h9, h7, h10, h11⟩
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h8, h9, h7, h10, h11⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h10, h11, h7, h12, h8, h9, h13⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h10, h11, h7, h12, h8, h9, h13⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
 -- #endregion check-eq-nil-iff
 -- #endregion check-correct
 

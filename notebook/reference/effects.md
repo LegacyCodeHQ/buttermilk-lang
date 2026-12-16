@@ -73,7 +73,7 @@ compared against it.
 
 ## Syntax
 
-```bm unread
+```bm
 contract Console {
   fn print(value: any): Unit
 }

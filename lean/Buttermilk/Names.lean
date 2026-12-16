@@ -16,11 +16,12 @@ applies (`fitErrors`, `nameType`, `choiceOf?` and `stepsErrors` in Check.lean):
   before it, or else to a value declared with `let`;
 - a tag with parts, to the choice of the expected type;
 - a part in a value, to the part of that name the value's type declares;
-- an operation, to the first `op` line that declares it for the expected type.
+- an operation, to the first `op` line that declares it for the expected type;
+- a contract, in a need or a call, to the first `contract` declared with that name,
+  and a call's operation to that contract's operation of that name.
 
-A declaration refers to itself. A primitive, a built-in type and a service refer
-to the language's own declaration of them, which has no line in the file (line 0).
-A service's operation refers to the language's declaration of it too. A number
+A declaration refers to itself. A primitive and a built-in type refer to the
+language's own declaration of them, which has no line in the file (line 0). A number
 refers to nothing, but is listed with its type; a name the checker does not
 resolve is not listed.
 
@@ -32,7 +33,7 @@ namespace Buttermilk
 
 /-- A name as written, the declaration it refers to, and the type of the value it
 is: none for a number's declaration, and `""` for what is not a value, such as a
-type or a service. -/
+type or a contract. -/
 structure Occurrence where
   name : Name
   decl : Option Name
@@ -49,17 +50,12 @@ def builtinDecl (text : String) : Name := ⟨text, ⟨0, 0⟩⟩
 /-- Whether a declaration is the language's own, on no line of the file. -/
 def Name.isBuiltin (name : Name) : Bool := name.position.line == 0
 
-/-- What the language says a built-in is: a primitive, a built-in type or a
-service. -/
+/-- What the language says a built-in is: a primitive or a built-in type. -/
 def builtinDescription? (text : String) : Option String :=
   if (Primitive.ofName? text).isSome then
     some s!"`{text}`: a primitive, a signed 32-bit integer"
   else if text == "ExitCode" then
     some "`ExitCode`: built in, stored as `int`, what `main` returns"
-  else if text == "Console" then
-    some "`Console`: a built-in service; `Console.print` writes a value"
-  else if text == "Console.print" then
-    some "`Console.print(value)`: writes a value of any type on its own line, as Buttermilk writes values; returns `Unit`"
   else none
 
 /-- A use of a type: the first one the file declares with its name, or a built-in
@@ -68,19 +64,21 @@ def typeUse (file : File) (name : Name) : List Occurrence :=
   match file.types.find? (·.name.text == name.text) with
   | some t => [⟨name, some t.name, ""⟩]
   | none =>
-    if (builtinDescription? name.text).isSome && name.text != "Console" then
+    if (builtinDescription? name.text).isSome then
       [⟨name, some (builtinDecl name.text), ""⟩]
     else []
 
-/-- A use of a service, `Console`. -/
-def serviceUse (name : Name) : List Occurrence :=
-  if name.text == "Console" then [⟨name, some (builtinDecl name.text), ""⟩] else []
+/-- A use of a contract, `Console`: the first one the file declares with its name. -/
+def contractUse (file : File) (name : Name) : List Occurrence :=
+  match file.contractNamed? name.text with
+  | some c => [⟨name, some c.name, ""⟩]
+  | none => []
 
-/-- A use of a service's operation, `print` in `Console.print`. -/
-def operationUse (service operation : Name) : List Occurrence :=
-  if service.text == "Console" && operation.text == "print" then
-    [⟨operation, some (builtinDecl "Console.print"), ""⟩]
-  else []
+/-- A use of a contract's operation, `print` in `Console.print`. -/
+def operationUse (file : File) (contract operation : Name) : List Occurrence :=
+  match (file.contractNamed? contract.text).bind (·.opNamed? operation.text) with
+  | some o => [⟨operation, some o.name, ""⟩]
+  | none => []
 
 /-- The operation as written, as a name: `+` at its place. -/
 def OpSym.name (sym : OpSym) : Name := ⟨sym.op.symbol, sym.position⟩
@@ -158,8 +156,9 @@ def stepNames (file : File) (returnValue : Value) : Scope → List Step → List
   | scope, .bind name type value :: steps =>
     ⟨name, some name, type.text⟩ :: typeUse file type ++ valueUses file scope value type.text ++
       stepNames file returnValue ((name.text, type.text, name) :: scope) steps
-  | scope, .call service operation argument :: steps =>
-    serviceUse service ++ operationUse service operation ++ valueUses file scope argument "" ++ stepNames file returnValue scope steps
+  | scope, .call contract operation arguments :: steps =>
+    contractUse file contract ++ operationUse file contract operation ++
+      arguments.flatMap (valueUses file scope · "") ++ stepNames file returnValue scope steps
 
 /-- The names in one declaration. -/
 def declNames (file : File) : Decl → List Occurrence
@@ -179,8 +178,12 @@ def declNames (file : File) : Decl → List Occurrence
           valueUses file [(right.text, d.type.text, right), (left.text, d.type.text, left)] body
             d.type.text
   | .main m =>
-    ⟨m.name, some m.name, ""⟩ :: typeUse file m.result ++ m.needs.flatMap serviceUse ++
+    ⟨m.name, some m.name, ""⟩ :: typeUse file m.result ++ m.needs.flatMap (contractUse file) ++
       stepNames file m.returnValue [] m.steps
+  | .contract c =>
+    ⟨c.name, some c.name, ""⟩ :: c.ops.flatMap fun o =>
+      ⟨o.name, some o.name, ""⟩ :: (o.params.flatMap fun p =>
+        ⟨p.name, some p.name, p.type.text⟩ :: typeUse file p.type) ++ typeUse file o.result
 
 /-- Every name in the file that has a declaration, in it or in the language, and
 every number with a type, each with what it refers to and its type. -/

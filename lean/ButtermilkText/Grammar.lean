@@ -15,6 +15,9 @@ decl   = "type" name ":" body
        | "op" name ":" opSym { "," opSym }                       -- short form
        | "op" name ":" opSym "(" name "," name ")" "=" value     -- defined form
        | "fn" name "(" ")" ":" name [ needs ] "{" { step } "return" value "}"
+       | "contract" name "{" { opSig } "}"
+opSig  = "fn" name "(" [ param { "," param } ] ")" ":" name
+param  = name ":" name
 body   = name                                  -- a primitive
        | "(" part { "," part } ")"             -- parts
        | choice { "|" choice }                 -- choices
@@ -29,11 +32,11 @@ term   = [ "-" ] number                        -- a number, negative after "-"
 field  = name "=" value
 needs  = "needs" "{" name { "," name } "}"
 step   = "let" name ":" name "=" value
-       | name "." name "(" value ")"            -- a call: Console.print(a)
+       | name "." name "(" [ value { "," value } ] ")"   -- a call: Console.print(a)
 ```
 
-`type`, `let`, `op`, `fn`, `needs` and `return` are keywords, and no name may be
-one.
+`type`, `let`, `op`, `fn`, `needs`, `return` and `contract` are keywords, and no
+name may be one.
 
 The grammar reads tokens by their kind and text only. Each position it records is
 the index of a token, which `parseTokens` then replaces with where that token
@@ -50,7 +53,7 @@ abbrev Tok := LexKind × String
 /-- The keywords, which no name may be. -/
 def isKeyword (text : String) : Bool :=
   text == "type" || text == "let" || text == "op" || text == "fn" || text == "needs" ||
-    text == "return"
+    text == "return" || text == "contract"
 
 /-- A token's index, recorded as a position until `parseTokens` resolves it. -/
 def indexPos (i : Nat) : Position := ⟨0, i⟩
@@ -80,7 +83,7 @@ def nameAt (id : ErrorId) (message fix : String) (i : Nat) : Except Error (Name 
   | some (.word, text) =>
     if isKeyword text then
       .error (errorAt ts .P11 s!"`{text}` is a keyword, so it cannot be a name"
-        "a name that is not a keyword: `type`, `let`, `op`, `fn`, `needs` or `return`" i)
+        "a name that is not a keyword: `type`, `let`, `op`, `fn`, `needs`, `return` or `contract`" i)
     else .ok (⟨text, indexPos i⟩, i + 1)
   | _ => .error (errorAt ts id message fix i)
 
@@ -243,7 +246,7 @@ end
 def needsAt : Nat → Nat → List Name → Except Error (List Name × Nat)
   | 0, i, _ => .error (errorAt ts .P18 "expected `}` after the needs" "needs { Console }" i)
   | fuel + 1, i, acc => do
-    let (need, i) ← nameAt ts .P18 "expected a service in `needs`" "needs { Console }" i
+    let (need, i) ← nameAt ts .P18 "expected a contract in `needs`" "needs { Console }" i
     if isAt ts .comma i then needsAt fuel (i + 1) (need :: acc)
     else
       let i ← expectAt ts .closeBrace .P18 "expected `,` or `}` after a need" "needs { Console }" i
@@ -259,18 +262,68 @@ def letStepAt (i : Nat) : Except Error (Step × Nat) := do
   let (value, i) ← valueAt ts ts.size i
   .ok (.bind name type value, i)
 
-/-- A call: `Service.operation(value)`. -/
+/-- A call's values, each after `,`, then `)`. `fuel` bounds them. -/
+def argsAt (fix : String) : Nat → Nat → List Value → Except Error (List Value × Nat)
+  | 0, i, _ => .error (errorAt ts .P21 "expected `)` after the call's values" fix i)
+  | fuel + 1, i, acc => do
+    let (value, i) ← valueAt ts ts.size i
+    if isAt ts .comma i then argsAt fix fuel (i + 1) (value :: acc)
+    else
+      let i ← expectAt ts .closeParen .P21 "expected `,` or `)` after a value in a call" fix i
+      .ok ((value :: acc).reverse, i)
+
+/-- A call: `Contract.operation(values)`. -/
 def callStepAt (i : Nat) : Except Error (Step × Nat) := do
-  let (service, i) ← nameAt ts .P20 "expected a step: `let`, a call such as `Console.print(a)`, or `return`"
+  let (contract, i) ← nameAt ts .P20 "expected a step: `let`, a call such as `Console.print(a)`, or `return`"
     "Console.print(a)" i
-  let i ← expectAt ts .dot .P21 s!"expected `.` after `{service.text}`" s!"{service.text}.print(a)" i
-  let (operation, i) ← nameAt ts .P21 "expected an operation after `.`" s!"{service.text}.print(a)" i
-  let i ← expectAt ts .openParen .P21 s!"expected `(` after `{operation.text}`"
-    s!"{service.text}.{operation.text}(a)" i
-  let (argument, i) ← valueAt ts ts.size i
-  let i ← expectAt ts .closeParen .P21 "expected `)` after the call's value"
-    s!"{service.text}.{operation.text}(a)" i
-  .ok (.call service operation argument, i)
+  let i ← expectAt ts .dot .P21 s!"expected `.` after `{contract.text}`" s!"{contract.text}.print(a)" i
+  let (operation, i) ← nameAt ts .P21 "expected an operation after `.`" s!"{contract.text}.print(a)" i
+  let fix := s!"{contract.text}.{operation.text}(a)"
+  let i ← expectAt ts .openParen .P21 s!"expected `(` after `{operation.text}`" fix i
+  let (arguments, i) ←
+    if isAt ts .closeParen i then .ok ([], i + 1) else argsAt ts fix ts.size i []
+  .ok (.call contract operation arguments, i)
+
+/-- An operation's parameters, each after `,`, then `)`. `fuel` bounds them. -/
+def paramsAt (op : Name) : Nat → Nat → List ParamDecl → Except Error (List ParamDecl × Nat)
+  | 0, i, _ => .error (errorAt ts .P14 "expected `)` after the parameters" s!"fn {op.text}(value: any)" i)
+  | fuel + 1, i, acc => do
+    let (name, i) ← nameAt ts .P13 "expected a parameter's name" s!"fn {op.text}(value: any)" i
+    let i ← expectAt ts .colon .P3 s!"expected `:` after the parameter `{name.text}`"
+      s!"{name.text}: any" i
+    let (type, i) ← nameAt ts .P4 s!"expected the type of the parameter `{name.text}`"
+      s!"{name.text}: any" i
+    if isAt ts .comma i then paramsAt op fuel (i + 1) ({ name, type } :: acc)
+    else
+      let i ← expectAt ts .closeParen .P14 "expected `,` or `)` after a parameter"
+        s!"fn {op.text}({name.text}: {type.text})" i
+      .ok (({ name, type } :: acc).reverse, i)
+
+/-- An operation of a contract: `fn name(params): Type`, from `fn`. -/
+def contractOpAt (i : Nat) : Except Error (ContractOpDecl × Nat) := do
+  let (name, i) ← nameAt ts .P2 "expected the operation's name after `fn`"
+    "fn print(value: any): Unit" (i + 1)
+  let i ← expectAt ts .openParen .P17 s!"expected `(` after `{name.text}`"
+    s!"fn {name.text}(value: any): Unit" i
+  let (params, i) ←
+    if isAt ts .closeParen i then .ok ([], i + 1) else paramsAt ts name ts.size i []
+  let i ← expectAt ts .colon .P3 "expected `:` after the parameters" s!"fn {name.text}(…): Unit" i
+  let (result, i) ← nameAt ts .P4 "expected what the operation returns after `:`"
+    s!"fn {name.text}(…): Unit" i
+  .ok ({ name, params, result }, i)
+
+/-- A contract's operations, up to `}`. `fuel` bounds them. -/
+def contractOpsAt (contract : Name) : Nat → Nat → List ContractOpDecl →
+    Except Error (List ContractOpDecl × Nat)
+  | 0, i, _ => .error (errorAt ts .P23 "expected `}` to end the contract" "}" i)
+  | fuel + 1, i, acc =>
+    match ts[i]? with
+    | some (.closeBrace, _) => .ok (acc.reverse, i + 1)
+    | some (.word, "fn") => do
+      let (op, i) ← contractOpAt ts i
+      contractOpsAt contract fuel i (op :: acc)
+    | _ => .error (errorAt ts .P23 s!"expected `fn` or `}` in `{contract.text}`"
+        "fn print(value: any): Unit" i)
 
 /-- A function's steps, up to `return`, its value and `}`. -/
 def stepsAt : Nat → Nat → List Step → Except Error (List Step × Value × Nat)
@@ -343,7 +396,14 @@ def declAt (i : Nat) : Except Error (Decl × Nat) :=
       s!"fn {name.text}(): {result.text} \{ return 0 }" i
     let (steps, returnValue, i) ← stepsAt ts ts.size i []
     .ok (.main { name, result, needs, steps, returnValue }, i)
-  | _ => .error (errorAt ts .P1 "expected `type`, `let`, `op` or `fn`" "type Celsius: int" i)
+  | some (.word, "contract") => do
+    let (name, i) ← nameAt ts .P2 "expected the contract's name after `contract`"
+      "contract Console { fn print(value: any): Unit }" (i + 1)
+    let i ← expectAt ts .openBrace .P23 s!"expected `\{` after `{name.text}`"
+      s!"contract {name.text} \{ fn print(value: any): Unit }" i
+    let (ops, i) ← contractOpsAt ts name ts.size i []
+    .ok (.contract { name, ops }, i)
+  | _ => .error (errorAt ts .P1 "expected `type`, `let`, `op`, `fn` or `contract`" "type Celsius: int" i)
 
 /-- Declarations from this index to the end. `fuel` bounds them. -/
 def declsAt : Nat → Nat → List Decl → Except Error (List Decl)

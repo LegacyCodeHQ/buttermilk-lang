@@ -1,3 +1,7 @@
+contract Console {
+  fn print(value: any): Unit
+}
+
 type Meters: int
 op Meters: +
 

@@ -82,7 +82,7 @@ running it: `make go`, part of `make check`, for every example in
 
 1. `buttermilk ir`, then `buttermilk-go`.
 2. `go vet` accepts `buttermilk.go` with the check's own implementations, in
-   `targets/go/check/`, which record each call: `Console.print(3)`.
+   `targets/go/testdata/`, which record each call: `Console.print(3)`.
 3. Run, with `exit N` added at the end, it is exactly what `buttermilk-reference`
    records.
 

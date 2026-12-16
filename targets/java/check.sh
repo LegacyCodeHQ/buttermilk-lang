@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 # The Java target (notebook: targets/java): for every example in
-# targets/conformance/examples, buttermilk-java writes the program twice, in normal
-# mode and in test mode, and:
+# targets/conformance/examples, buttermilk-java writes Main.java and a file for each
+# type, and:
 #
-# 1. the two are the same before the console (`// The console main is given.`);
-# 2. `javac -Xlint:all -Werror` accepts both;
-# 3. test mode prints exactly what buttermilk-reference prints, the Lean evaluator
-#    running `main`, and exits with the same code;
-# 4. normal mode prints what expected/<example>.out holds, Java's own format, and
-#    exits with the reference's code.
+# 1. `javac -Xlint:all -Werror` compiles it with the check's own implementation of
+#    each contract the example declares, check/<Contract>Impl.java, which records
+#    each call: Console.print(3);
+# 2. run, with `exit N` added at the end, it is exactly what buttermilk-reference
+#    records.
 #
 # Needs Java 21 or later: JAVA_HOME's, or else the one macOS or Homebrew has.
 #
@@ -21,7 +20,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 examples="$here/../conformance/examples"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-marker="// The console main is given."
 
 # The major version of the Java at $1, or 0.
 major() { "$1/bin/java" -XshowSettings:properties -version 2>&1 | awk -F' = ' '/java.specification.version/ { print $2 }' || echo 0; }
@@ -41,9 +39,6 @@ fi
 java="$JAVA_HOME/bin/java"
 javac="$JAVA_HOME/bin/javac"
 
-# A program up to and including the marker line.
-before() { awk -v marker="$marker" '{ print } $0 == marker { exit }' "$1"; }
-
 cd "$here"
 ./gradlew --quiet test installDist
 tool="$here/build/install/buttermilk-java/bin/buttermilk-java"
@@ -52,41 +47,26 @@ failed=0
 for path in "$examples"/*.bm; do
   name=$(basename "$path" .bm)
   dir="$out/$name"
-  mkdir -p "$dir/native" "$dir/test"
+  mkdir -p "$dir/src" "$dir/classes"
   "$buttermilk" ir "$path" > "$dir/ir.json"
-  "$tool" "$dir/ir.json" > "$dir/native/Main.java"
-  "$tool" --test "$dir/ir.json" > "$dir/test/Main.java"
-
-  before "$dir/native/Main.java" > "$dir/native.before"
-  before "$dir/test/Main.java" > "$dir/test.before"
-  if ! grep -qxF "$marker" "$dir/native.before" || ! cmp -s "$dir/native.before" "$dir/test.before"; then
-    echo "✗ $name: normal and test mode differ before the console" >&2
-    diff "$dir/native.before" "$dir/test.before" >&2 || true
-    failed=1
-    continue
-  fi
-  for mode in native test; do
-    "$javac" -Xlint:all -Werror -d "$dir/$mode/classes" "$dir/$mode/Main.java"
+  "$tool" "$dir/ir.json" "$dir/src"
+  for contract in $(node -e 'for (const c of JSON.parse(require("fs").readFileSync(0, "utf8")).contracts) console.log(c.name)' < "$dir/ir.json"); do
+    cp "$here/check/${contract}Impl.java" "$dir/src/"
   done
+  "$javac" -Xlint:all -Werror -d "$dir/classes" "$dir/src"/*.java
 
-  expected_code=0; "$reference" "$path" > "$dir/expected.txt" || expected_code=$?
-  test_code=0; "$java" -cp "$dir/test/classes" Main > "$dir/test.txt" || test_code=$?
-  native_code=0; "$java" -cp "$dir/native/classes" Main > "$dir/native.txt" || native_code=$?
+  "$reference" "$path" > "$dir/expected.txt" || true
+  code=0; "$java" -cp "$dir/classes" Main > "$dir/actual.txt" || code=$?
+  echo "exit $code" >> "$dir/actual.txt"
 
-  if ! cmp -s "$dir/expected.txt" "$dir/test.txt" || [ "$test_code" != "$expected_code" ]; then
-    echo "✗ $name: test mode differs from buttermilk-reference" >&2
-    echo "--- buttermilk-reference (exit $expected_code)" >&2; cat "$dir/expected.txt" >&2
-    echo "--- test mode (exit $test_code)" >&2; cat "$dir/test.txt" >&2
-    failed=1
-  elif ! cmp -s "$here/expected/$name.out" "$dir/native.txt" || [ "$native_code" != "$expected_code" ]; then
-    echo "✗ $name: normal mode differs from expected/$name.out" >&2
-    echo "--- expected/$name.out (exit $expected_code)" >&2; cat "$here/expected/$name.out" >&2 || true
-    echo "--- normal mode (exit $native_code)" >&2; cat "$dir/native.txt" >&2
-    failed=1
+  if cmp -s "$dir/expected.txt" "$dir/actual.txt"; then
+    echo "✓ $name"
   else
-    echo "✓ $name (exit $expected_code)"
+    echo "✗ $name: Java differs from buttermilk-reference" >&2
+    diff "$dir/expected.txt" "$dir/actual.txt" >&2 || true
+    failed=1
   fi
 done
 
 if [ "$failed" != 0 ]; then exit 1; fi
-echo "javac accepts every program; test mode agrees with buttermilk-reference, and normal mode with expected/"
+echo "javac accepts every program, and each records the calls buttermilk-reference records"

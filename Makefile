@@ -35,25 +35,25 @@ conformance:
 	cd lean && lake build buttermilk
 	npm run conformance:check
 
-# Writes every example in targets/conformance/examples as TypeScript, in normal and
-# test mode; `tsc --strict` checks both, test mode must print and exit as the Lean
-# evaluator running `main` does (`buttermilk-reference`), and normal mode as
-# expected/ holds.
+# Writes every example in targets/conformance/examples as TypeScript; `tsc --strict`
+# checks it with the check's own implementation of each contract, which records each
+# call, and it must record the calls the Lean evaluator running `main` records
+# (`buttermilk-reference`).
 typescript:
 	cd lean && lake build buttermilk buttermilk-reference
 	npm run typescript:check
 
-# Writes every example in targets/conformance/examples as Go, in normal and test
-# mode; `go vet` checks both, test mode must print and exit as the Lean evaluator
-# running `main` does (`buttermilk-reference`), and normal mode as expected/ holds.
+# Writes every example in targets/conformance/examples as Go; `go vet` checks it
+# with the check's own implementation of each contract, which records each call, and
+# it must record the calls `buttermilk-reference` records.
 go:
 	cd lean && lake build buttermilk buttermilk-reference
 	targets/go/check.sh lean/.lake/build/bin/buttermilk lean/.lake/build/bin/buttermilk-reference
 
-# Writes every example in targets/conformance/examples as Java, in normal and test
-# mode; `javac -Xlint:all -Werror` checks both, test mode must print and exit as the
-# Lean evaluator running `main` does (`buttermilk-reference`), and normal mode as
-# expected/ holds. Needs Java 21.
+# Writes every example in targets/conformance/examples as Java; `javac -Xlint:all
+# -Werror` checks it with the check's own implementation of each contract, which
+# records each call, and it must record the calls `buttermilk-reference` records.
+# Needs Java 21.
 java:
 	cd lean && lake build buttermilk buttermilk-reference
 	targets/java/check.sh lean/.lake/build/bin/buttermilk lean/.lake/build/bin/buttermilk-reference

@@ -36,10 +36,11 @@ structure FmtCtx where
   /-- Whether the last token is a `-` that makes a number negative. -/
   sign : Bool := false
 
-/-- Whether a token starts a declaration: `type`, `let`, `op` or `fn` outside a
-function's body. -/
+/-- Whether a token starts a declaration: `type`, `let`, `op`, `fn` or `contract`
+outside a body. -/
 def FmtCtx.starts (c : FmtCtx) (t : Tok) : Bool :=
-  !c.body && t.1 == .word && (t.2 == "type" || t.2 == "let" || t.2 == "op" || t.2 == "fn")
+  !c.body && t.1 == .word &&
+    (t.2 == "type" || t.2 == "let" || t.2 == "op" || t.2 == "fn" || t.2 == "contract")
 
 /-- Whether a `-` after `prev` makes a number negative, rather than subtracting:
 it starts a value, after `=`, `(`, `,`, `+`, `-` or `return`. -/
