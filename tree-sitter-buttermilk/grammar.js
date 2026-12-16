@@ -22,14 +22,14 @@ export default grammar({
 
   // No name may be a keyword, wherever it is.
   reserved: {
-    global: () => ["type", "let"],
+    global: () => ["type", "let", "op"],
   },
 
   rules: {
     // file = { decl }
     file: ($) => repeat($._decl),
 
-    _decl: ($) => choice($.type_decl, $.value_decl),
+    _decl: ($) => choice($.type_decl, $.value_decl, $.op_decl),
 
     // decl = "type" name ":" body
     type_decl: ($) => seq("type", field("name", $.name), ":", field("body", $._body)),
@@ -52,10 +52,39 @@ export default grammar({
     value_decl: ($) =>
       seq("let", field("name", $.name), ":", field("type", $.name), "=", field("value", $._value)),
 
-    // value = number | name [ "(" field { "," field } ")" ] | "(" field { "," field } ")"
-    _value: ($) => choice($.number, $.tag_value, $.fields),
+    // decl = "op" name ":" opSym { "," opSym }                     -- short form
+    //      | "op" name ":" opSym "(" name "," name ")" "=" value   -- defined form
+    op_decl: ($) =>
+      seq(
+        "op",
+        field("type", $.name),
+        ":",
+        choice(
+          seq(field("operator", $._op_sym), repeat(seq(",", field("operator", $._op_sym)))),
+          seq(field("operator", $._op_sym), field("params", $.params), "=", field("body", $._value)),
+        ),
+      ),
 
-    tag_value: ($) => seq(field("tag", $.name), optional(field("fields", $.fields))),
+    params: ($) => seq("(", field("left", $.name), ",", field("right", $.name), ")"),
+
+    // opSym = "+" | "-"
+    _op_sym: () => choice("+", "-"),
+
+    // value = term { opSym term }   -- read left to right
+    _value: ($) => choice($.binary, $._term),
+
+    binary: ($) =>
+      prec.left(seq(field("left", $._value), field("operator", $._op_sym), field("right", $._term))),
+
+    // term = number
+    //      | name "(" field { "," field } ")"   -- a tag with parts
+    //      | name { "." name }                   -- a name, a tag, or a part of one
+    //      | "(" field { "," field } ")"
+    _term: ($) => choice($.number, $.tag_value, $.name, $.path, $.fields),
+
+    tag_value: ($) => seq(field("tag", $.name), field("fields", $.fields)),
+
+    path: ($) => seq($.name, repeat1(seq(".", field("part", $.name)))),
 
     fields: ($) => seq("(", commaSep1($.field), ")"),
 
@@ -71,6 +100,6 @@ export default grammar({
     part: ($) => seq(field("name", $.name), ":", field("type", $.name)),
 
     // A word: a run of characters that are not whitespace or punctuation.
-    name: () => /[^ \t\r\n:,()|=]+/,
+    name: () => /[^ \t\r\n:,()|=+\-.]+/,
   },
 });

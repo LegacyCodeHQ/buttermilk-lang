@@ -44,10 +44,13 @@ tests only the constructs the grammar has so far.
 ## Highlighting
 
 `queries/highlights.scm` says what each piece of a file is, in tree-sitter's
-common names, so editors color it without setup: `type` and `let` are keywords; a
-type's name, what it is stored as and a part's type are types; a choice and the
-tag that picks it are constructors; a part's name is a property; a value's name is
-a variable; and a number is a number. `make check` runs the queries on a sample,
+common names, so editors color it without setup: `type`, `let` and `op` are
+keywords; a type's name, what it is stored as, a part's type and the type an
+operation is on are types; a choice and the tag that picks it are constructors; a
+part's name is a property; a value's name is a variable; an operation's
+parameters are parameters; `+` and `-` are operators; and a number is a number. A
+name alone in a value, such as `on`, may be a tag or a value, and the grammar
+cannot tell which, so it is left uncolored. `make check` runs the queries on a sample,
 so a node they name that the grammar no longer has fails it.
 
 ## In this notebook
@@ -55,8 +58,7 @@ so a node they name that the grammar no longer has fails it.
 The notebook colors its `bm` examples with the same grammar and queries, built to
 WebAssembly, in place of a second grammar for the page renderer. An example the
 grammar does not read stops the build, unless it is marked `bm unread`: syntax
-decided here that the Lean reader does not read yet, such as
-[operations](./operations). Such an example is colored only as far as the grammar
+decided here that the Lean reader does not read yet. Such an example is colored only as far as the grammar
 reads it.
 
 ## Deferred

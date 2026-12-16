@@ -34,16 +34,29 @@ const constructs = [
   (r) => ["type", name(r), ":", ...sep(r, "|", () => [name(r), ...(r.int(2) ? parts(r) : [])])],
   // decl = "let" name ":" name "=" value
   (r) => ["let", name(r), ":", name(r), "=", ...value(r, 3)],
+  // decl = "op" name ":" opSym { "," opSym }
+  (r) => ["op", name(r), ":", ...sep(r, ",", () => [opSym(r)])],
+  // decl = "op" name ":" opSym "(" name "," name ")" "=" value
+  (r) => ["op", name(r), ":", opSym(r), "(", name(r), ",", name(r), ")", "=", ...value(r, 3)],
 ];
 
-// value = number | name [ "(" field { "," field } ")" ] | "(" field { "," field } ")"
-// field = name "=" value. `depth` bounds how deeply values nest.
+// opSym = "+" | "-"
+const opSym = (r) => r.pick(["+", "-"]);
+
+// value = term { opSym term }. `depth` bounds how deeply values nest.
 function value(r, depth) {
+  return sep(r, () => opSym(r), () => term(r, depth));
+}
+
+// term = number | name "(" field { "," field } ")" | name { "." name }
+//      | "(" field { "," field } ")";  field = name "=" value
+function term(r, depth) {
   const fields = () => ["(", ...sep(r, ",", () => [name(r), "=", ...value(r, depth - 1)]), ")"];
-  const kind = depth > 0 ? r.int(4) : r.int(2);
+  const kind = depth > 0 ? r.int(5) : r.int(3);
   if (kind === 0) return [r.pick(["0", "25", "256", "007"])];
   if (kind === 1) return [name(r)];
-  if (kind === 2) return [name(r), ...fields()];
+  if (kind === 2) return [name(r), ...Array.from({ length: 1 + r.int(2) }, () => [".", name(r)]).flat()];
+  if (kind === 3) return [name(r), ...fields()];
   return fields();
 }
 
@@ -52,14 +65,16 @@ function parts(r) {
   return ["(", ...sep(r, ",", () => [name(r), ":", name(r)]), ")"];
 }
 
-// One to three of something, a mark between each two.
+// One to three of something, a mark between each two. `mark` may be a function
+// that picks one.
 function sep(r, mark, one) {
   const items = Array.from({ length: 1 + r.int(3) }, one);
-  return items.flatMap((item, i) => (i === 0 ? item : [mark, ...item]));
+  const between = typeof mark === "function" ? mark : () => mark;
+  return items.flatMap((item, i) => (i === 0 ? item : [between(), ...item]));
 }
 
 // Every word and mark the constructs write, and some they never do, for mutations.
-const tokens = ["type", "let", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "="];
+const tokens = ["type", "let", "op", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", "."];
 
 // What goes between tokens. An empty one joins two words into one.
 const gaps = [" ", " ", " ", "\n", "\t", "\r\n", "  ", ""];

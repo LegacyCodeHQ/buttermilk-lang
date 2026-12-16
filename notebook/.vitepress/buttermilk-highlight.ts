@@ -35,6 +35,8 @@ const scopes: Record<string, string> = {
   constructor: "variable.other.enummember",
   property: "variable.other.property",
   variable: "variable",
+  "variable.parameter": "variable.parameter",
+  operator: "keyword.operator",
   number: "constant.numeric",
 };
 

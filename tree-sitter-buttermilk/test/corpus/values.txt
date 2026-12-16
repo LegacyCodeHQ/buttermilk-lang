@@ -13,7 +13,7 @@ let room: Celsius = 25
     value: (number)))
 
 ================================================================================
-Value that is a tag
+Value that is a bare name, a tag or another value
 ================================================================================
 
 let l: Light = on
@@ -24,11 +24,10 @@ let l: Light = on
   (value_decl
     name: (name)
     type: (name)
-    value: (tag_value
-      tag: (name))))
+    value: (name)))
 
 ================================================================================
-A word that starts with digits is a tag
+A word that starts with digits is a name
 ================================================================================
 
 let x: T = 12a
@@ -39,11 +38,10 @@ let x: T = 12a
   (value_decl
     name: (name)
     type: (name)
-    value: (tag_value
-      tag: (name))))
+    value: (name)))
 
 ================================================================================
-A word that starts with a number and runs into a keyword is a tag
+A word that starts with a number and runs into a keyword is a name
 ================================================================================
 
 let x: T = 25type
@@ -54,8 +52,7 @@ let x: T = 25type
   (value_decl
     name: (name)
     type: (name)
-    value: (tag_value
-      tag: (name))))
+    value: (name)))
 
 ================================================================================
 Value that is a tag with parts
