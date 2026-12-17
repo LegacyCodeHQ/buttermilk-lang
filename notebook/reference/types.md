@@ -177,8 +177,9 @@ The parser reads any run of characters other than whitespace and the punctuation
 
 ### Keywords
 
-`type`, `let`, `op`, `fn`, `needs`, `return`, `contract`, `entry`, `platform`, `in` and `out` are keywords, and no name may be one
-(P11), as in nearly every language.
+`type`, `let`, `op`, `fn`, `needs`, `return`, `entry`, `platform`, `in`, `out`, `test`,
+`returns`, `requires` and `ensures` are keywords. No name may be one (P11).
+Only [a postcondition](./verification) gives `result` its special meaning.
 
 ## Primitives
 

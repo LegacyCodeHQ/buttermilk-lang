@@ -112,8 +112,8 @@ def postErrors (file : File) (f : FnDecl) : List Error :=
   match f.post, f.params with
   | some c, [p] =>
     let bad := fun (why : String) => [{
-      id := ErrorId.K5, position := c.subject.position, found := Found.text (describe c)
-      message := s!"cannot prove the postcondition of `{f.name.text}`: {why}"
+      id := ErrorId.K5, position := c.subject.position, found := Found.text c.subject.text
+      message := s!"cannot prove `{describe c}` for `{f.name.text}`: {why}"
       fix := "check the return expression and the permitted inputs" : Error }]
     match bodyBounds file f.result.text f.returnValue
         [(p.name.text, some (input f.pre))] f.steps with

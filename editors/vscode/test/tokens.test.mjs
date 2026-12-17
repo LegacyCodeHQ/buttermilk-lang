@@ -98,3 +98,11 @@ test("an import: its path and the names it brings", () => {
     "lists namespace",
   ]);
 });
+
+test("verification keywords and operators stay inside the signature", () => {
+  const parts = shown("fn f(x: N): N requires x > 0 ensures result >= -1 { return x }");
+  assert.deepEqual(parts.slice(parts.indexOf("requires keyword"), -1), [
+    "requires keyword", "x parameter", "> operator", "0 number",
+    "ensures keyword", "result keyword", "> operator", "= operator", "-1 number",
+  ]);
+});

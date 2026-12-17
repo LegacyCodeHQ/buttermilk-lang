@@ -1,0 +1,18 @@
+type Stock: int
+op Stock: -
+
+fn removeOne(stock: Stock): Stock
+  requires stock > 0
+  ensures result >= 0
+{
+  return stock - 1
+}
+
+entry fn sell(): Stock {
+  let available: Stock = 5
+  return removeOne(available)
+}
+
+test sale {
+  sell()
+}

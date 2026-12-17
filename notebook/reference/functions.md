@@ -65,6 +65,9 @@ fn echo(body: Body): Response {
   (U11). `_` is for an `op`'s parameters only, whose shape is fixed; a function's
   are chosen by whoever writes it.
 
+A pure function can state a precondition for its caller and a postcondition
+for its result. See [Verification](./verification) for the rules.
+
 ## Calls
 
 ```bm

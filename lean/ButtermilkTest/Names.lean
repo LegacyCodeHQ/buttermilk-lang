@@ -140,4 +140,9 @@ def typeDeclAt (text : String) (line column : Nat) : Option (Nat × Nat) :=
 #guard typeDeclAt types 1 6 == none
 #guard typeDeclAt steps 6 10 == some (12, 12)
 
+-- Renaming the parameter updates requires. The result in ensures is contextual.
+def clauses := "type N: int\nfn f(result: N): N\n  requires result > 1\n  ensures result >= 0\n{ return result }"
+#guard related clauses 3 12 == [(2, 6), (3, 12), (5, 10)]
+#guard related clauses 4 12 == []
+
 end ButtermilkTest.Names

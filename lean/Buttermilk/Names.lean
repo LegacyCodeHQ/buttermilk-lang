@@ -233,6 +233,20 @@ def opDeclNames (file : File) (o : ContractOpDecl) : List Occurrence :=
   ⟨o.name, some o.name, ""⟩ :: (o.params.flatMap fun p =>
     ⟨p.name, some p.name, p.type.text⟩ :: typeUse file p.type) ++ typeUse file o.result
 
+/-- The subject of requires refers to the parameter. The result of ensures
+has the return type and no renamable declaration, even for a parameter named result. -/
+def clauseNames (f : FnDecl) : List Occurrence :=
+  let pre : List Occurrence := match f.pre, f.params with
+    | some c, [p] =>
+      if c.subject.text == p.name.text then
+        [⟨c.subject, some p.name, p.type.text⟩, ⟨⟨c.literal, c.position⟩, none, p.type.text⟩]
+      else []
+    | _, _ => []
+  let post : List Occurrence := match f.post with
+    | some c => [⟨c.subject, none, f.result.text⟩, ⟨⟨c.literal, c.position⟩, none, f.result.text⟩]
+    | none => []
+  pre ++ post
+
 /-- The names in one declaration. -/
 def declNames (file : File) : Decl → List Occurrence
   | .type t => typeDeclNames file t
@@ -252,7 +266,7 @@ def declNames (file : File) : Decl → List Occurrence
   | .fn f =>
     ⟨f.written, some f.written, ""⟩ :: typeUse file f.result ++
       f.params.flatMap (fun p => ⟨p.name, some p.name, p.type.text⟩ :: typeUse file p.type) ++
-      f.needs.flatMap (contractUse file) ++
+      f.needs.flatMap (contractUse file) ++ clauseNames f ++
       stepNames file f.result.text f.returnValue
         (f.params.reverse.map fun p => (p.name.text, p.type.text, p.name)) f.steps
   | .test t => ⟨t.name, some t.name, ""⟩ :: testLineNames file [] t.lines

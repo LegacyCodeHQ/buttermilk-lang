@@ -62,6 +62,7 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 | `M`    | `main`           | [Dependencies and effects](./effects#rules) |
 | `N`    | File names       | [Files](./files#rules)             |
 | `C`    | Contracts        | [Contracts](./contracts#rules)     |
+| `K`    | Verification     | [Verification](./verification#rules) |
 | `F`    | Functions        | [Functions](./functions#rules)     |
 | `B`    | The boundary: platform types, `any` and `unit` | [Platform types](./platform-types#rules), [Contracts](./contracts#rules) |
 | `U`    | Unused           | [Unused](./effects#unused)         |
@@ -99,6 +100,7 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 | P26 | Expected `in`, `out` or `in out`, then `type`, in a platform | `in type Request: (…)`     |
 | P27 | Expected `,` or `)` after a value in a call               | `twice(a)`                     |
 | P28 | Expected `let` or a call to an entry point in a test      | `handle(…)`                    |
+| P31 | Malformed, repeated or misplaced function clause | `requires stock > 0 ensures result >= 0` |
 
 ## Reading stops at the first error
 

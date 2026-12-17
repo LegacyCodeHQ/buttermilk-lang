@@ -37,6 +37,7 @@ const scopes: Record<string, string> = {
   property: "variable.other.property",
   variable: "variable",
   "variable.parameter": "variable.parameter",
+  "variable.parameter.reference": "variable.parameter",
   operator: "keyword.operator",
   function: "entity.name.function",
   "function.method": "entity.name.function",

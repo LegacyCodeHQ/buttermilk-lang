@@ -10,7 +10,7 @@ two different obligations.
 
 Removing one item from positive stock leaves at least zero items.
 
-```bm unread
+```bm
 type Stock: int
 op Stock: -
 
@@ -62,6 +62,23 @@ its own line, indented two spaces, with the opening brace on the next line.
 - Without `ensures` there is no return claim to discharge. The usual type
   and usage rules still apply. Check contracts at compile time before
   emitting IR. A failure stops transpilation. Tests cannot replace a proof.
+
+### Checking a file
+
+Run `buttermilk check` on the
+[stock example](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/targets/conformance/examples/stock.bm).
+Changing `available` to zero fails at the call (K4). Changing the return
+expression to `stock - 2` fails at the guarantee (K5). Checking a call
+does not run the function. The same checks run before `buttermilk ir`
+writes anything and whenever the language server checks a document.
+
+In Lean, `verified_calls` proves each collected obligation for every
+evaluation of its argument in a matching environment. `verified_returns`
+proves that the body of a verified function with a postcondition has a
+result for each admitted input, and that every such result satisfies the
+clause. Both are in
+[Verification.lean](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Verification.lean).
+The conformance example tests the generated programs against the reference.
 
 ### Deferred
 

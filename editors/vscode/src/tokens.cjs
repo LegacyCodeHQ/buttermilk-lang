@@ -22,6 +22,7 @@ const kinds = {
   constructor: ["enumMember"],
   property: ["property"],
   variable: ["variable", "declaration"],
+  "variable.parameter.reference": ["parameter"],
   "variable.parameter": ["parameter", "declaration"],
   number: ["number"],
   operator: ["operator"],

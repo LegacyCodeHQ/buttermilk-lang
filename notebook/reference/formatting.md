@@ -26,7 +26,7 @@ let s: Shape = circle(radius = 5)
 | F3   | One declaration per line                               |
 | F4   | The file ends with a single newline; a file with no declarations is empty |
 | F5   | Inside a declaration: no space before `:` or `,` and one after; one space on each side of `\|`, `=`, `+` and `-`; no space just inside parentheses, none between a tag and its `(`, and none around `.` |
-| F6   | A declaration is never broken across lines, however long it is |
+| F6   | Keep each declaration header on one line. Each [function clause](./verification) begins a new line indented two spaces, followed by the opening brace on its own line |
 | F7   | One blank line wherever the kind of declaration changes (`type`, `op`, `let`, `fn`), and none between declarations of the same kind, except functions: each function has a blank line before it, since a function spans lines. An `op` on the type declared just above it follows it with no blank line. Tests, like functions, each have a blank line before them. No other blank lines |
 | F8   | In a function's or test's body, each step on its own line, indented two spaces, and `}` on its own line |
 

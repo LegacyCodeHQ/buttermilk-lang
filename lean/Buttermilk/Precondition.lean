@@ -73,15 +73,25 @@ def obligations (file : File) : List Obligation :=
     | .test t => testCalls file [] t.lines
     | _ => []
 
+/-- Mark the first token of the argument, including when a name resolves to
+a different literal or an expression is outside this slice. -/
+def firstToken : Value → String
+  | .path n _ | .call n _ | .tag n _ => n.text
+  | .number text _ => text
+  | .binary _ left _ | .method left .. => firstToken left
+  | .list .. => "["
+  | .parts .. => "("
+  | .text .. => "\""
+
 /-- No proof is a compile-time failure, distinct from a known false comparison. -/
 def argumentErrors (file : File) (o : Obligation) : List Error :=
   let bad := fun (why : String) => [{
-    id := ErrorId.K4, position := o.arg.position, found := Found.text why
-    message := s!"cannot establish `{describe o.pre}` for `{o.fn}`"
+    id := ErrorId.K4, position := o.arg.position, found := Found.text (firstToken o.arg)
+    message := s!"cannot establish `{describe o.pre}` for `{o.fn}`: {why}"
     fix := "pass a literal or a name bound to a literal that meets the requirement" : Error }]
   match atom file o.scope file.values.length o.arg o.type with
-  | none => bad "unknown argument"
-  | some b => if lower o.pre ≤ b.lo then [] else bad (toString b.lo)
+  | none => bad "the argument is not a known literal"
+  | some b => if lower o.pre ≤ b.lo then [] else bad s!"the argument is {b.lo}"
 
 def preErrors (file : File) : List Error :=
   (obligations file).flatMap (argumentErrors file)

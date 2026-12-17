@@ -26,7 +26,7 @@ export default grammar({
 
   // No name may be a keyword, wherever it is.
   reserved: {
-    global: () => ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "import"],
+    global: () => ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "import", "requires", "ensures"],
   },
 
   rules: {
@@ -107,6 +107,7 @@ export default grammar({
       ),
 
     // decl = [ "entry" ] "fn" name "(" [ param { "," param } ] ")" ":" name [ needs ]
+    //        [ "requires" predicate ] [ "ensures" predicate ]
     //        "{" { step } "return" value "}"
     fn_decl: ($) =>
       seq(
@@ -118,8 +119,17 @@ export default grammar({
         ":",
         field("result", $.name),
         optional(field("needs", $.needs)),
+        optional($.precondition),
+        optional($.postcondition),
         field("body", $.body),
       ),
+
+    // The checker validates the subjects. Only the postcondition makes result special.
+    precondition: ($) => seq("requires", $._predicate),
+    postcondition: ($) => seq("ensures", $._predicate),
+    _predicate: ($) =>
+      seq(field("subject", $.name), ">", optional("="),
+        field("bound", choice($.number, $.negative, $._not_a_number))),
 
     // decl = "test" name "{" { line } "}"
     // line = "let" name ":" name "=" value

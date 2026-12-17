@@ -260,3 +260,20 @@ test("a saved file's name is checked too (N1), and an unsaved document's is not"
   });
   assert.deepEqual((await unsaved).params.diagnostics.map((d) => d.code), ["U1", "U13"]);
 });
+
+test("a failed requirement highlights the actual argument, including a named zero", async () => {
+  const sent = lsp.nextNotification();
+  const source = [
+    "type Stock: int",
+    "op Stock: -",
+    "fn removeOne(x: Stock): Stock requires x > 0 ensures result >= 0 { return x - 1 }",
+    "let empty: Stock = 0",
+    "entry fn run(): Stock { return removeOne(empty) }",
+  ].join("\n");
+  lsp.notify("textDocument/didOpen", {
+    textDocument: { uri: "file:///stock.bm", languageId: "buttermilk", version: 1, text: source },
+  });
+  const { params } = await sent;
+  assert.deepEqual(params.diagnostics.map((d) => [d.code, ...where(d.range)]), [["K4", 4, 41, 46]]);
+  assert.match(params.diagnostics[0].message, /x > 0/);
+});
