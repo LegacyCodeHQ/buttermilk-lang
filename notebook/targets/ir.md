@@ -87,5 +87,6 @@ IR (`evaluates_lower`), and that the IR runs only one way (`runsStepsIR_det`); w
 
 ## Not decided yet
 
-- How the version goes up after `0.0.0`. Contracts changed the IR's shape, and the
-  version stayed `0.0.0`.
+- How the version goes up after `0.0.0`. Until Buttermilk is released publicly it
+  stays `0.0.0`: the IR's shape changes with the language, and the examples, the
+  schema and every target change with it, in one repository.
