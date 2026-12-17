@@ -55,7 +55,7 @@ public final class ButtermilkJava {
     }
     delete(dir.resolve("tests"));
     Files.createDirectories(dir.resolve("tests"));
-    Files.writeString(dir.resolve("tests").resolve("Run_tests.java"), tests);
+    Files.writeString(dir.resolve("tests").resolve("TestRunner.java"), tests);
     for (Map.Entry<String, String> file : agent.entrySet()) {
       Path path = dir.resolve("agent").resolve(file.getKey());
       if (!Files.exists(path)) {

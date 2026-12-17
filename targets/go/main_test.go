@@ -244,9 +244,9 @@ func TestTestsRunMainThenEachTestThroughGenerated(t *testing.T) {
 	contains(t, generate(t, p), "func Value_one() Meters { return one }")
 	contains(t, TestRunner(p, "points"),
 		"\t\"points/generated\"",
-		"func (Console_recorder) Print(value any) {\n\tfmt.Println(run_indent + \"Console.print(\" + generated.Show(value) + \")\")\n}",
-		"\trun_code := generated.Main(Console_recorder{})",
-		"\t\tvar run_a0 generated.Request = generated.Request{Size: generated.Value_one()}",
-		"\t\trun_r := generated.Handle(Console_recorder{}, run_a0)",
-		"\tos.Exit(int(run_code))")
+		"func (ConsoleRecorder) Print(value any) {\n\tfmt.Println(indent + \"Console.print(\" + generated.Show(value) + \")\")\n}",
+		"func (tests) small() generated.Request {\n\treturn generated.Request{Size: generated.Value_one()}\n}",
+		"\tcode := generated.Main(ConsoleRecorder{})",
+		"\t\trequest := tests{}.small()\n\t\trecord(\"small\", \"handle\", []any{request}, func() any { return generated.Handle(ConsoleRecorder{}, request) })",
+		"\tos.Exit(int(code))")
 }

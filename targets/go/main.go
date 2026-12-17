@@ -151,7 +151,7 @@ func init() {
 		any append bool byte cap clear close complex complex64 complex128 copy delete error false
 		float32 float64 imag int int8 int16 int32 int64 iota len make max min new nil panic print
 		println real recover rune string true uint uint8 uint16 uint32 uint64 uintptr comparable
-		main init fmt strings show os generated`) {
+		main init fmt strings show os generated record tests`) {
 		reserved[w] = true
 	}
 }
@@ -488,7 +488,9 @@ func (w writer) entry(f function) string {
 
 // TestRunner is tests/run.go, package main: a recorder for each contract, then a
 // runner that runs `main` with them, then each test, printing what the reference
-// prints (notebook: reference/tests).
+// prints (notebook: reference/tests). It names what generated/ declares as
+// `generated.Meters`, and each test's values are in a method of their own, so no
+// name of the runner meets one of the program's.
 func TestRunner(p Program, module string) string {
 	w := writer{types: map[string]typeDecl{}, needNames: map[string]bool{}, impls: map[string]bool{}, pkg: "generated."}
 	for _, t := range p.Types {
@@ -504,10 +506,10 @@ func TestRunner(p Program, module string) string {
 		}
 	}
 	var b strings.Builder
-	b.WriteString("// run_indent is what a recorded call starts with: nothing in `main`, two spaces in a test.\n" +
-		"var run_indent = \"\"\n\n")
+	b.WriteString("// indent is what a recorded call starts with: nothing in `main`, two spaces in a test.\n" +
+		"var indent = \"\"\n\n")
 	for _, c := range p.Contracts {
-		b.WriteString("type " + c.Name + "_recorder struct{}\n\n")
+		b.WriteString("type " + c.Name + "Recorder struct{}\n\n")
 		for _, o := range c.Operations {
 			params := make([]string, len(o.Params))
 			shown := make([]string, len(o.Params))
@@ -523,23 +525,18 @@ func TestRunner(p Program, module string) string {
 			if len(shown) > 0 {
 				call = "\"" + c.Name + "." + o.Name + "(\" + " + strings.Join(shown, " + \", \" + ") + " + \")\""
 			}
-			b.WriteString("func (" + c.Name + "_recorder) " + exported(o.Name) + "(" + strings.Join(params, ", ") + ") {\n" +
-				"\tfmt.Println(run_indent + " + call + ")\n}\n\n")
+			b.WriteString("func (" + c.Name + "Recorder) " + exported(o.Name) + "(" + strings.Join(params, ", ") + ") {\n" +
+				"\tfmt.Println(indent + " + call + ")\n}\n\n")
 		}
 	}
 	given := func(needs []string) []string {
 		rs := make([]string, len(needs))
 		for i, n := range needs {
-			rs[i] = n + "_recorder{}"
+			rs[i] = n + "Recorder{}"
 		}
 		return rs
 	}
-	b.WriteString("func main() {\n")
-	if m := mainOf(p); m != nil {
-		b.WriteString("\trun_code := generated.Main(" + strings.Join(given(m.Needs), ", ") + ")\n")
-	} else {
-		b.WriteString("\trun_code := 0\n")
-	}
+	var methods, runs strings.Builder
 	for _, t := range p.Tests {
 		if t.Call.Apply == nil {
 			continue
@@ -553,33 +550,62 @@ func TestRunner(p Program, module string) string {
 		if g == nil {
 			continue
 		}
-		b.WriteString("\t{\n\t\tfmt.Println(" + strconv.Quote("test "+t.Name) + ")\n")
-		for _, st := range t.Steps {
-			if st.Let != nil {
-				b.WriteString("\t\tvar " + w.goName(*st.Let) + " generated." + w.typ(st.Type) + " = " + w.expr(*st.Value) + "\n")
+		names := make([]string, len(g.Params))
+		types := make([]string, len(g.Params))
+		for i, q := range g.Params {
+			names[i] = w.goName(q.Name)
+			types[i] = "generated." + w.typ(q.Type)
+		}
+		if len(g.Params) > 0 {
+			result := strings.Join(types, ", ")
+			if len(types) > 1 {
+				result = "(" + result + ")"
 			}
-		}
-		names := make([]string, len(t.Call.Args))
-		shown := make([]string, len(t.Call.Args))
-		for i, a := range t.Call.Args {
-			names[i] = fmt.Sprintf("run_a%d", i)
-			ty := a.Type
-			if i < len(g.Params) {
-				ty = g.Params[i].Type
+			methods.WriteString("func (tests) " + w.goName(t.Name) + "() " + result + " {\n")
+			for _, st := range t.Steps {
+				if st.Let != nil {
+					methods.WriteString("\tvar " + w.goName(*st.Let) + " generated." + w.typ(st.Type) + " = " + w.expr(*st.Value) + "\n")
+				}
 			}
-			b.WriteString("\t\tvar " + names[i] + " generated." + w.typ(ty) + " = " + w.expr(a) + "\n")
-			shown[i] = "generated.Show(" + names[i] + ")"
+			args := make([]string, len(t.Call.Args))
+			for i, a := range t.Call.Args {
+				args[i] = w.expr(a)
+			}
+			methods.WriteString("\treturn " + strings.Join(args, ", ") + "\n}\n\n")
 		}
-		line := "\"  " + *t.Call.Apply + "()\""
-		if len(shown) > 0 {
-			line = "\"  " + *t.Call.Apply + "(\" + " + strings.Join(shown, " + \", \" + ") + " + \")\""
+		runs.WriteString("\t{\n")
+		if len(g.Params) > 0 {
+			runs.WriteString("\t\t" + strings.Join(names, ", ") + " := tests{}." + w.goName(t.Name) + "()\n")
 		}
-		b.WriteString("\t\tfmt.Println(" + line + ")\n\t\trun_indent = \"  \"\n" +
-			"\t\trun_r := generated." + exported(*t.Call.Apply) + "(" + strings.Join(append(given(g.Needs), names...), ", ") + ")\n" +
-			"\t\trun_indent = \"\"\n\t\tfmt.Println(\"  returns \" + generated.Show(run_r))\n\t}\n")
+		runs.WriteString("\t\trecord(" + strconv.Quote(t.Name) + ", " + strconv.Quote(*t.Call.Apply) + ", []any{" +
+			strings.Join(names, ", ") + "}, func() any { return generated." + exported(*t.Call.Apply) + "(" +
+			strings.Join(append(given(g.Needs), names...), ", ") + ") })\n\t}\n")
 	}
-	b.WriteString("\tos.Exit(int(run_code))\n}\n")
+	if methods.Len() > 0 {
+		b.WriteString("// tests holds each test's values for its entry point.\ntype tests struct{}\n\n" + methods.String())
+	}
+	if runs.Len() > 0 {
+		b.WriteString("// record runs a test's entry point with its values, recording the call, each call\n" +
+			"// to a contract, and what it returns.\n" +
+			"func record(test, entry string, values []any, run func() any) {\n" +
+			"\tfmt.Println(\"test \" + test)\n" +
+			"\tshown := make([]string, len(values))\n" +
+			"\tfor i, v := range values {\n\t\tshown[i] = generated.Show(v)\n\t}\n" +
+			"\tfmt.Println(\"  \" + entry + \"(\" + strings.Join(shown, \", \") + \")\")\n" +
+			"\tindent = \"  \"\n\tresult := run()\n\tindent = \"\"\n" +
+			"\tfmt.Println(\"  returns \" + generated.Show(result))\n}\n\n")
+	}
+	b.WriteString("func main() {\n")
+	if m := mainOf(p); m != nil {
+		b.WriteString("\tcode := generated.Main(" + strings.Join(given(m.Needs), ", ") + ")\n")
+	} else {
+		b.WriteString("\tcode := 0\n")
+	}
+	b.WriteString(runs.String() + "\tos.Exit(int(code))\n}\n")
 	imports := "\t\"os\"\n"
+	if strings.Contains(b.String(), "strings.") {
+		imports = "\t\"strings\"\n" + imports
+	}
 	if strings.Contains(b.String(), "fmt.") {
 		imports = "\t\"fmt\"\n" + imports
 	}

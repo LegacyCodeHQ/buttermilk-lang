@@ -380,13 +380,14 @@ class GeneratorTest {
             .formatted(CONSOLE);
     String out = Generator.testRunner(new ObjectMapper().readValue(json, Ir.Program.class));
     contains(out,
-        "package tests;\n\nimport generated.*;\n",
-        "  static final class Console_recorder implements Console {\n",
-        "      java.lang.System.out.println(run_indent + \"Console.print(\" + Show.show(value) + \")\");\n",
-        "    final ExitCode run_code = Program.main(new Console_recorder());\n",
-        "      final Request run_a0 = new Request(Program.one);\n",
-        "      final Meters run_r = Program.handle(new Console_recorder(), run_a0);\n",
-        "    java.lang.System.exit(run_code.value());\n");
+        "package tests;\n\npublic final class TestRunner {\n",
+        "  static final class ConsoleRecorder implements generated.Console {\n",
+        "      java.lang.System.out.println(indent + \"Console.print(\" + generated.Show.show(value) + \")\");\n",
+        "    static java.lang.Object[] small() {\n      return new java.lang.Object[] {new generated.Request(generated.Program.one)};\n    }\n",
+        "    final generated.ExitCode code = generated.Program.main(new ConsoleRecorder());\n",
+        "    record(\"small\", \"handle\", Tests.small(), values -> generated.Program.handle(new ConsoleRecorder(), "
+            + "(generated.Request) values[0]));\n",
+        "    java.lang.System.exit(code.value());\n");
   }
 
   @Test

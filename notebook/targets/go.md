@@ -72,7 +72,7 @@ var s Shape = Shape_Circle{Radius: 5}
 
 ## Show
 
-`tests/run.go` holds a recorder for each contract, `Console_recorder`, and runs
+`tests/run.go` holds a recorder for each contract, `ConsoleRecorder`, and runs
 `main`, then each test ([Tests](../reference/tests)). It is another package, so
 `generated/` gives it each top-level value and each function that is no entry
 point through an exported accessor, `Value_one()` and `Func_twice(…)`: a
@@ -80,6 +80,10 @@ Buttermilk name has no `_`, so these clash with nothing. `generated/` also has
 `show`, exported as `Show`, written from the IR's types, which writes a value
 as Buttermilk does: `show(p)` is `(x = 0, y = 0)`. An implementation may use it.
 Go's own printing gives `{0 0}`.
+
+`tests/run.go` names what `generated/` declares as `generated.Meters`, and keeps
+each test's values in a method of its own, so no name of the runner meets one of
+the program's.
 
 ## How it is checked
 

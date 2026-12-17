@@ -73,6 +73,8 @@ const RESERVED = new Set([
   "true", "try", "typeof", "var", "void", "while", "with", "yield", "let", "static",
   "implements", "interface", "package", "private", "protected", "public", "await",
   "arguments", "eval", "undefined", "NaN", "Infinity", "console", "globalThis", "process",
+  // tests/run.ts imports generated/ under this name.
+  "generated",
 ]);
 
 /** A name in TypeScript: `_` after a reserved word. Buttermilk names have no `_`. */
@@ -91,6 +93,9 @@ const implName = (contract: string): string => `${ty(contract)}Impl`;
 export const implFile = (contract: string): string =>
   `${contract.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase()}-impl.ts`;
 
+/** What a name from generated/ starts with: nothing inside it, `generated.` in tests/. */
+let qual = "";
+
 /** The function for a type's operation: `Meters_plus`. */
 const opName = (type: string, op: Op): string => `${ty(type)}_${op === "+" ? "plus" : "minus"}`;
 
@@ -99,14 +104,14 @@ const object = (members: string[]): string => (members.length === 0 ? "{}" : `{ 
 
 /** A value as a TypeScript expression. */
 function expr(e: Expr): string {
-  if ("number" in e) return `${e.number} as ${ty(e.type)}`;
-  if ("text" in e) return `${JSON.stringify(e.text)} as ${ty(e.type)}`;
+  if ("number" in e) return `${e.number} as ${qual}${ty(e.type)}`;
+  if ("text" in e) return `${JSON.stringify(e.text)} as ${qual}${ty(e.type)}`;
   if ("tag" in e) return object([`$tag: "${e.tag}"`, ...e.parts.map((f) => `${f.name}: ${expr(f.value)}`)]);
   if ("parts" in e) return object(e.parts.map((f) => `${f.name}: ${expr(f.value)}`));
-  if ("ref" in e) return tsName(e.ref);
+  if ("ref" in e) return e.kind === "value" ? `${qual}${tsName(e.ref)}` : tsName(e.ref);
   if ("part" in e) return `${expr(e.of)}.${e.part}`;
-  if ("apply" in e) return `${tsName(e.apply)}(${e.arguments.map(expr).join(", ")})`;
-  return `${opName(e.type, e.call)}(${expr(e.left)}, ${expr(e.right)})`;
+  if ("apply" in e) return `${qual}${tsName(e.apply)}(${e.arguments.map(expr).join(", ")})`;
+  return `${qual}${opName(e.type, e.call)}(${expr(e.left)}, ${expr(e.right)})`;
 }
 
 /** A type's parts as object members. */
@@ -197,63 +202,72 @@ export function typescript(p: Program): string {
 /**
  * tests/run.ts: a recorder for each contract, then a runner that runs `main` with
  * them, then each test, printing what the reference prints (notebook:
- * reference/tests). Values and types come from generated/.
+ * reference/tests). It names what generated/ declares as `generated.Meters`, and
+ * each test's values are in a method of their own, so no name of the runner meets
+ * one of the program's.
  */
 export function testRunner(p: Program): string {
   impls = new Set(p.contracts.map((c) => `${c.name}Impl`));
-  const values = [
-    ...p.operations.map((o) => opName(o.type, o.op)),
-    ...p.functions.map((f) => tsName(f.name)),
-    ...p.values.map((v) => tsName(v.name)),
-    "$show",
-  ];
-  const types = [...p.types.map((t) => ty(t.name)), ...p.contracts.map((c) => ty(c.name))];
+  qual = "generated.";
+  const g = (name: string): string => `generated.${ty(name)}`;
   const recorder = (c: Contract): string => {
     const ops = c.operations.map((o) => {
-      const params = o.params.map((q) => `${tsName(q.name)}: ${q.type === "any" ? "unknown" : ty(q.type)}`);
-      const shown = o.params.map((q) => `\${$show(${tsName(q.name)})}`).join(", ");
-      return `  ${o.name}(${params.join(", ")}): void {\n    console.log(\`\${$indent}${c.name}.${o.name}(${shown})\`);\n  }`;
+      const params = o.params.map((q) => `${tsName(q.name)}: ${q.type === "any" ? "unknown" : g(q.type)}`);
+      const shown = o.params.map((q) => `\${generated.$show(${tsName(q.name)})}`).join(", ");
+      return `  ${o.name}(${params.join(", ")}): void {\n    console.log(\`\${indent}${c.name}.${o.name}(${shown})\`);\n  }`;
     });
-    return `class $${c.name}Recorder implements ${ty(c.name)} {\n${ops.join("\n")}\n}`;
+    return `class ${c.name}Recorder implements ${g(c.name)} {\n${ops.join("\n")}\n}`;
   };
-  const given = (needs: string[]): string[] => needs.map((n) => `new $${n}Recorder()`);
+  const given = (needs: string[]): string[] => needs.map((n) => `new ${n}Recorder()`);
   const main = p.functions.find((f) => f.entry && f.name === "main");
-  const tests = (p.tests ?? []).flatMap((t) => {
-    if (!("apply" in t.call)) return [];
+  const methods: string[] = [];
+  const runs: string[] = [];
+  for (const t of p.tests ?? []) {
+    if (!("apply" in t.call)) continue;
     const call = t.call;
-    const g = p.functions.find((f) => f.name === call.apply);
-    if (g === undefined) return [];
-    const lets = t.steps.flatMap((st) => ("let" in st ? [`  const ${tsName(st.let)}: ${ty(st.type)} = ${expr(st.value)};`] : []));
-    const args = call.arguments.map((a, i) => `  const $a${i}: ${ty(g.params[i]?.type ?? a.type)} = ${expr(a)};`);
-    const names = call.arguments.map((_, i) => `$a${i}`);
-    return [[
-      "{",
-      `  console.log(${JSON.stringify(`test ${t.name}`)});`,
+    const f = p.functions.find((fn) => fn.name === call.apply);
+    if (f === undefined) continue;
+    const types = f.params.map((q) => g(q.type));
+    const lets = t.steps.flatMap((st) => ("let" in st ? [`    const ${tsName(st.let)}: ${g(st.type)} = ${expr(st.value)};`] : []));
+    methods.push([
+      `  ${JSON.stringify(t.name)}(): [${types.join(", ")}] {`,
       ...lets,
-      ...args,
-      `  console.log(\`  ${call.apply}(${names.map((n) => `\${$show(${n})}`).join(", ")})\`);`,
-      '  $indent = "  ";',
-      `  const $r = ${tsName(call.apply)}(${[...given(g.needs), ...names].join(", ")});`,
-      '  $indent = "";',
-      "  console.log(`  returns ${$show($r)}`);",
-      "}",
-    ].join("\n")];
-  });
+      `    return [${call.arguments.map(expr).join(", ")}];`,
+      "  },",
+    ].join("\n"));
+    const params = f.params.map((q, i) => `${tsName(q.name)}: ${types[i]}`);
+    runs.push(`record(${JSON.stringify(t.name)}, ${JSON.stringify(call.apply)}, tests[${JSON.stringify(t.name)}](), ` +
+      `(${params.join(", ")}) => generated.${tsName(call.apply)}(${[...given(f.needs), ...f.params.map((q) => tsName(q.name))].join(", ")}));`);
+  }
+  qual = "";
   return [
     `// Generated by buttermilk-ts from ${p.source}. Rewritten on every run: do not edit.`,
     "// Runs `main`, then each test, recording each call to a contract (notebook: reference/tests).",
     "",
-    `import { ${[...values, ...types.map((t) => `type ${t}`)].join(", ")} } from "../generated/buttermilk.ts";`,
+    'import * as generated from "../generated/buttermilk.ts";',
     "",
     "declare const process: { exitCode: number };",
     "",
     "/** What a recorded call starts with: nothing in `main`, two spaces in a test. */",
-    'let $indent = "";',
+    'let indent = "";',
     "",
     ...p.contracts.map((c) => `${recorder(c)}\n`),
-    `const $code = ${main === undefined ? "0" : `${tsName(main.name)}(${given(main.needs).join(", ")})`};`,
-    ...tests,
-    "process.exitCode = $code;",
+    "/** Each test's values for its entry point. */",
+    `const tests = {\n${methods.join("\n")}\n};`,
+    "",
+    "/** Runs a test's entry point with its values, recording the call, each call to a contract, and what it returns. */",
+    "function record<A extends unknown[]>(test: string, entry: string, values: A, run: (...values: A) => unknown): void {",
+    "  console.log(`test ${test}`);",
+    '  console.log(`  ${entry}(${values.map(generated.$show).join(", ")})`);',
+    '  indent = "  ";',
+    "  const result = run(...values);",
+    '  indent = "";',
+    "  console.log(`  returns ${generated.$show(result)}`);",
+    "}",
+    "",
+    `const code = ${main === undefined ? "0" : `generated.${tsName(main.name)}(${given(main.needs).join(", ")})`};`,
+    ...runs,
+    "process.exitCode = code;",
     "",
   ].join("\n");
 }

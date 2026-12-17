@@ -17,8 +17,8 @@ It refuses an IR version other than `"0.0.0"`, and an IR without `main`, which t
 checker never gives: a file without `main` uses nothing it declares
 ([Unused](../reference/effects#unused)). It writes `generated/`, a file for each
 type, as Java has it, `Program.java`, `Meters.java`, `Console.java`, `Show.java`,
-on every run; `tests/Run_tests.java`, also on every run, a recorder for each
-contract, `Console_recorder`, and a runner for `main` and each test
+on every run; `tests/TestRunner.java`, also on every run, a recorder for each
+contract, `ConsoleRecorder`, and a runner for `main` and each test
 ([Tests](../reference/tests)); and `agent/`, a file only where none is: `Main.java`, which starts
 the program, and a placeholder for each contract's implementation and each other
 entry point ([Generated and agent code](./#generated-and-agent-code)). Each folder
@@ -88,6 +88,10 @@ sealed interface Shape {
 Buttermilk does: `Show.show(p)` is `(x = 0, y = 0)`. An implementation may use it.
 Java's own printing gives `Point[x=Meters[value=0], y=Meters[value=0]]`.
 
+`tests/TestRunner.java` names what `generated/` declares by its package,
+`generated.Meters`, and keeps each test's values in a method of its own, so no
+name of the runner meets one of the program's.
+
 ## How it is checked
 
 Buttermilk to IR is proved in Lean (`lower_preserves`). IR to Java is tested by
@@ -97,7 +101,7 @@ running it: `make java`, part of `make check`, for every example in
 1. `buttermilk ir`, then `buttermilk-java`.
 2. `javac -Xlint:all -Werror` compiles `generated/` with `tests/`, and
    `generated/` with `agent/`'s placeholders. A warning fails the check.
-3. `tests.Run_tests`, run, with `exit N` added at the end, is exactly what `buttermilk-reference`
+3. `tests.TestRunner`, run, with `exit N` added at the end, is exactly what `buttermilk-reference`
    records.
 
 ## The tool

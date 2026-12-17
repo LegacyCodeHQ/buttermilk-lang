@@ -175,13 +175,15 @@ test("tests/run.ts records main's calls, then each test's call, its contracts' c
     tests: [{ name: "small", at, steps: [{ let: "r", type: "Request", at, value: { parts: [{ name: "size", value: num(2) }], type: "Request" } }],
       call: { apply: "handle", arguments: [ref("r", "local", "Request")], type: "Meters" } }] };
   const out = testRunner(p);
-  assert.ok(/^import { .*handle.*\$show, type Meters.* } from "..\/generated\/buttermilk.ts";$/m.test(out));
-  assert.ok(out.includes("class $ConsoleRecorder implements Console {\n  print(value: unknown): void {\n" +
-    "    console.log(`${$indent}Console.print(${$show(value)})`);"));
-  assert.ok(out.includes("const $code = main(new $ConsoleRecorder());"));
-  assert.ok(out.includes('  console.log("test small");\n  const r: Request = { size: 2 as Meters };\n  const $a0: Request = r;'));
-  assert.ok(out.includes("  const $r = handle(new $ConsoleRecorder(), $a0);"));
-  assert.ok(out.endsWith("process.exitCode = $code;\n"));
+  assert.ok(out.includes('import * as generated from "../generated/buttermilk.ts";'));
+  assert.ok(out.includes("class ConsoleRecorder implements generated.Console {\n  print(value: unknown): void {\n" +
+    "    console.log(`${indent}Console.print(${generated.$show(value)})`);"));
+  assert.ok(out.includes('  "small"(): [generated.Request] {\n    const r: generated.Request = { size: 2 as generated.Meters };\n' +
+    "    return [r];\n  },"));
+  assert.ok(out.includes("const code = generated.main(new ConsoleRecorder());"));
+  assert.ok(out.includes('record("small", "handle", tests["small"](), (request: generated.Request) => ' +
+    "generated.handle(new ConsoleRecorder(), request));"));
+  assert.ok(out.endsWith("process.exitCode = code;\n"));
 });
 
 test("agent/ gets main filled in, a placeholder for each contract and each other entry point", () => {

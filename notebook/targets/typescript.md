@@ -81,11 +81,15 @@ its platform.
 
 Types, values, operations and functions are exported, so the agent's code and
 `tests/run.ts` can name them. `tests/run.ts` holds a recorder for each contract,
-`$ConsoleRecorder`, and runs `main`, then each test ([Tests](../reference/tests)). `generated/` also exports
+`ConsoleRecorder`, and runs `main`, then each test ([Tests](../reference/tests)). `generated/` also exports
 `$show`, written from the IR's types, which writes a value as Buttermilk does:
 `(x = 3, y = 7)`. Node's own printing gives `{ x: 3, y: 7 }`. `$` cannot appear in
 a Buttermilk name, so `$show` clashes with nothing. A type or contract named like
 an implementation, `ConsoleImpl`, gets `_` after it.
+
+`tests/run.ts` imports `generated/` as `generated`, names what it declares as
+`generated.Meters`, and keeps each test's values in a method of its own, so no
+name of the runner meets one of the program's.
 
 ## What it becomes
 
