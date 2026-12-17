@@ -95,69 +95,149 @@ def Program.importOf? (p : Program) (f : File) (key : String) : Option Import :=
   f.imports.find? fun i =>
     i.module == key || (p.deps.lookup i.module |>.map (p.reach ·) |>.getD []).any (·.1 == key)
 
-/-- The errors in a file's imports, in the program: names another file does not
-declare or may not give (I2), clashes (I3), names it uses but does not import (I4),
-and names it imports but does not use (U14). -/
-def Program.importErrors (p : Program) (f : File) : List Error :=
-  let combined := p.combined f
-  let own := f.decls.flatMap Decl.declaredNames
-  let reached := p.reach f
-  -- I2: each name taken is one the file gives.
-  let taken := f.imports.flatMap fun i =>
+/-- The names a declaration declares, each where it is written. -/
+def Decl.declaredNameDecls : Decl → List Name
+  | .type t => [t.name]
+  | .value v => [v.name]
+  | .fn f => [f.name]
+  | .platform p => p.name :: p.types.map (·.2.name)
+  | _ => []
+
+/-- Each name a file's imports take, with its import and the file it is taken
+from, for the files the program has. -/
+def Program.taken (p : Program) (f : File) : List (Import × Name × File) :=
+  f.imports.flatMap fun i =>
     match p.deps.lookup i.module with
     | none => []
     | some g => i.names.map fun n => (i, n, g)
+
+/-- Whether a file gives a name: declares it, as one another file may take. -/
+def gives (g : File) (n : String) : Bool := (g.decls.filterMap Decl.exportName?).contains n
+
+/-- The names a file declares, each where it is written. -/
+def ownSeen (f : File) : List (String × Position) :=
+  (f.decls.flatMap Decl.declaredNameDecls).map fun n => (n.text, n.position)
+
+/-- The names the other files of a file's program declare, each at the file's
+import that brings it. -/
+def Program.depNames (p : Program) (f : File) : List Name :=
+  (p.reach f).flatMap fun (key, g) =>
+    let at_ := ((p.importOf? f key).bind (·.path.head?)).map (·.position) |>.getD f.endsAt
+    (g.decls.flatMap Decl.declaredNames).map fun n => ⟨n, at_⟩
+
+/-- The top-level names a file uses: by name, or through a type or platform. -/
+def Program.owners (p : Program) (f : File) : List String :=
+  let combined := p.combined f
+  let uses := (f.decls.flatMap (Decl.uses combined)) ++
+    (f.decls.flatMap fun | .test t => t.bodyUses combined | _ => [])
+  (uses.filterMap Use.owner).eraseDups
+
+/-- The platform of the program that declares a type, if one does. -/
+def Program.platformOf (p : Program) (f : File) (n : String) : Option String :=
+  ((p.reach f).flatMap (·.2.decls)).findSome? fun
+    | .platform pd => if pd.types.any (·.2.name.text == n) then some pd.name.text else none
+    | _ => none
+
+/-- Whether a file sees a name: it declares it, imports it, or imports the platform
+that declares it. -/
+def Program.visible (p : Program) (f : File) (n : String) : Bool :=
+  let imported := (p.taken f).map (·.2.1.text)
+  (f.decls.flatMap Decl.declaredNames).contains n || builtinNames.contains n ||
+    imported.contains n || (p.platformOf f n).any imported.contains
+
+/-- Whether another file of the program declares a name. -/
+def Program.elsewhere (p : Program) (f : File) (n : String) : Bool :=
+  ((p.reach f).flatMap (·.2.decls.flatMap Decl.declaredNames)).contains n
+
+/-- Whether a file uses a name it imports: by name, or through a platform's type. -/
+def Program.uses (p : Program) (f : File) (n : String) : Bool :=
+  let owners := p.owners f
+  owners.contains n || (owners.filterMap (p.platformOf f)).contains n
+
+-- #region valid-imports
+/-- A file's imports in its program (notebook: reference/imports): each name taken
+is one its file gives (I2); no name is taken twice, nor taken and declared here
+(I3); no name is declared in two of the other files, nor in one of them and here
+but for one taken (I3); each name used from another file is seen here (I4); and
+each name taken is used (U14). -/
+def ValidImports (p : Program) (f : File) : Prop :=
+  (∀ x ∈ p.taken f, gives x.2.2 x.2.1.text = true) ∧
+    (((p.taken f).map (·.2.1)).map (·.text)).Nodup ∧
+    (∀ n ∈ (p.taken f).map (·.2.1), ∀ s ∈ ownSeen f, s.1 ≠ n.text) ∧
+    ((p.depNames f).map (·.text)).Nodup ∧
+    (∀ n ∈ p.depNames f, ∀ s ∈ (ownSeen f).filter (fun s => !((p.taken f).any (·.2.1.text == s.1))),
+      s.1 ≠ n.text) ∧
+    (∀ n ∈ p.owners f, p.elsewhere f n = true → p.visible f n = true) ∧
+    (∀ x ∈ p.taken f, p.uses f x.2.1.text = true ∨ gives x.2.2 x.2.1.text = false)
+-- #endregion valid-imports
+
+/-- The errors in a file's imports, in the program, in order: I2, I3, I4, U14. -/
+def Program.importErrors (p : Program) (f : File) : List Error :=
+  let taken := p.taken f
   let i2 := taken.filterMap fun (i, n, g) =>
-    if (g.decls.filterMap Decl.exportName?).contains n.text then none
+    if gives g n.text then none
     else some (errorAtName .I2
       (if (g.decls.flatMap Decl.declaredNames).contains n.text then
         s!"`{n.text}` in `{i.module}` is an entry point or a type's function, so no other file takes it"
        else s!"`{i.module}` declares no `{n.text}`")
       s!"take a type, a value, a function or a platform `{i.module}` declares" n)
-  -- I3: a name taken twice, or taken and declared here.
-  let names := taken.map (·.2.1)
-  let i3 := (names.zipIdx.filterMap fun (n, k) =>
-      if (names.take k).any (·.text == n.text) then
-        some (errorAtName .I3 s!"`{n.text}` is already imported" "take it once" n)
-      else if own.contains n.text then
-        some (errorAtName .I3 s!"`{n.text}` is declared in this file too" "take it, or declare it: not both" n)
-      else none) ++
-    -- names declared in two files of the program
-    (reached.zipIdx.flatMap fun ((key, g), k) =>
-      let earlier := (reached.take k).flatMap (·.2.decls.flatMap Decl.declaredNames) ++ own
-      ((g.decls.flatMap Decl.declaredNames).filter fun n =>
-          earlier.contains n && !(names.any (·.text == n))).eraseDups.filterMap fun n =>
-        (p.importOf? f key).map fun i =>
-          errorAtName .I3
-            (if own.contains n then s!"`{n}` is declared in `{key}` and in this file"
-             else s!"`{n}` is declared in `{key}` and in another file of the program")
-            "names are unique across a program: rename one" (i.path.headD ⟨key, f.endsAt⟩))
-  -- I4 and U14: what the file uses, against what it declares and imports.
-  let uses := (f.decls.flatMap (Decl.uses combined)) ++
-    (f.decls.flatMap fun | .test t => t.bodyUses combined | _ => [])
-  let owners := (uses.filterMap Use.owner).eraseDups
-  let platformOf := fun (n : String) =>
-    (reached.flatMap (·.2.decls)).findSome? fun
-      | .platform pd => if pd.types.any (·.2.name.text == n) then some pd.name.text else none
-      | _ => none
-  let imported := names.map (·.text)
-  let visible := fun (n : String) =>
-    own.contains n || builtinNames.contains n || imported.contains n ||
-      (platformOf n).any imported.contains
-  let elsewhere := reached.flatMap (·.2.decls.flatMap Decl.declaredNames)
-  let occurrences := (File.occurrences combined).filter (·.name.position.line != 0)
-  let i4 := owners.filterMap fun n =>
-    if elsewhere.contains n && !visible n then
+  let i3 := (walk id (fun _ => []) .I3 "import" (ownSeen f) (taken.map (·.2.1))).map (fun e =>
+      { e with
+        message := e.message.replace "is already declared at" "is already taken, or declared, at"
+        fix := "take each name once, and not one this file declares" }) ++
+    (walk id (fun _ => []) .I3 "declaration"
+      ((ownSeen f).filter fun s => !(taken.any (·.2.1.text == s.1))) (p.depNames f)).map (fun e =>
+      { e with
+        message := s!"{e.message.replace "is already declared at" "is declared in a file this import brings, and at"}"
+        fix := "names are unique across a program until there are namespaces: rename one" })
+  let occurrences := (File.occurrences (p.combined f)).filter (·.name.position.line != 0)
+  let i4 := (p.owners f).filterMap fun n =>
+    if p.elsewhere f n && !p.visible f n then
       let at_ := (occurrences.find? (·.name.text == n)).map (·.name) |>.getD ⟨n, f.endsAt⟩
       some (errorAtName .I4 s!"`{n}` is declared in another file, and this file does not import it"
         s!"import it: `import … \{ {n} }`" at_)
     else none
-  let used := owners ++ owners.filterMap platformOf
-  let refused := i2.map (·.position)
-  let u14 := (taken.map (·.2.1)).filterMap fun n =>
-    if used.contains n.text || refused.contains n.position then none
+  let u14 := taken.filterMap fun (_, n, g) =>
+    if p.uses f n.text || !gives g n.text then none
     else some (errorAtName .U14 s!"`{n.text}` is imported, but never used" "remove it from the import" n)
   i2 ++ i3 ++ i4 ++ u14
+
+/-- The checker finds no error in a file's imports exactly when they are valid. -/
+theorem importErrors_eq_nil_iff (p : Program) (f : File) :
+    p.importErrors f = [] ↔ ValidImports p f := by
+  have hI2 : ∀ (l : List (Import × Name × File)), (l.filterMap fun (x : Import × Name × File) =>
+      if gives x.2.2 x.2.1.text then none
+      else some (errorAtName .I2
+        (if (x.2.2.decls.flatMap Decl.declaredNames).contains x.2.1.text then
+          s!"`{x.2.1.text}` in `{x.1.module}` is an entry point or a type's function, so no other file takes it"
+         else s!"`{x.1.module}` declares no `{x.2.1.text}`")
+        s!"take a type, a value, a function or a platform `{x.1.module}` declares" x.2.1)) = [] ↔
+      ∀ x ∈ l, gives x.2.2 x.2.1.text = true := by
+    intro l
+    simp only [List.filterMap_eq_nil_iff]
+    apply forall_congr'; intro x; apply forall_congr'; intro _
+    cases h : gives x.2.2 x.2.1.text <;> simp [h]
+  have hI4 : ∀ (l : List String) (g : String → Name), (l.filterMap fun n =>
+      if p.elsewhere f n && !p.visible f n then
+        some (errorAtName .I4 s!"`{n}` is declared in another file, and this file does not import it"
+          s!"import it: `import … \{ {n} }`" (g n))
+      else none) = [] ↔ ∀ n ∈ l, p.elsewhere f n = true → p.visible f n = true := by
+    intro l g
+    simp only [List.filterMap_eq_nil_iff]
+    apply forall_congr'; intro n; apply forall_congr'; intro _
+    cases h1 : p.elsewhere f n <;> cases h2 : p.visible f n <;> simp [h1, h2]
+  have hU14 : ∀ (l : List (Import × Name × File)), (l.filterMap fun (x : Import × Name × File) =>
+      if p.uses f x.2.1.text || !gives x.2.2 x.2.1.text then none
+      else some (errorAtName .U14 s!"`{x.2.1.text}` is imported, but never used" "remove it from the import" x.2.1)) = [] ↔
+      ∀ x ∈ l, p.uses f x.2.1.text = true ∨ gives x.2.2 x.2.1.text = false := by
+    intro l
+    simp only [List.filterMap_eq_nil_iff]
+    apply forall_congr'; intro x; apply forall_congr'; intro _
+    cases h1 : p.uses f x.2.1.text <;> cases h2 : gives x.2.2 x.2.1.text <;> simp [h1, h2]
+  unfold Program.importErrors ValidImports
+  simp only [List.append_eq_nil_iff, List.map_eq_nil_iff, walk_eq_nil_iff, id, hI2, hI4, hU14, List.not_mem_nil,
+    implies_true, true_and, forall_const, and_assoc]
+
 
 /-- The errors in a file as part of a program: its imports', then its own, those of
 other files left out. -/

@@ -50,9 +50,12 @@ import std.lists { Count }
 Until there are namespaces, a program's files are combined into one, which the
 checker checks as it checks any file: what another file declares comes first,
 without its tests, and its errors are that file's, reported at the import that
-brings it (I5). `check_eq_nil_iff` holds for the combined file; the import rules
-around it are not yet stated in Lean as a specification, only as the checker's
-functions (`ButtermilkText/Program.lean`), and are tested.
+brings it (I5). `check_eq_nil_iff` holds for the combined file, and the import
+rules around it are stated in Lean, `ValidImports` in `ButtermilkText/Program.lean`,
+with `importErrors_eq_nil_iff`, the proof that the checker finds no error in a
+file's imports exactly when they are valid:
+
+<<< lean:lean/ButtermilkText/Program.lean#valid-imports
 
 The reference runs a program's own tests on the combined file. The IR says which
 file each declaration is in, and lists the files, each with its imports, so each
