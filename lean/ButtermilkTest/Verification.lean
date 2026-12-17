@@ -49,4 +49,25 @@ def program (clauses : String := both) (arg : String := "5") (body : String := "
 #guard (format "fn f(x:N):N requires x> -2 ensures result>= -3{return x}").toOption ==
   some "fn f(x: N): N\n  requires x > -2\n  ensures result >= -3\n{\n  return x\n}\n"
 
+-- The check is on the actual argument, even without an enclosing contract.
+#guard ids (program both "0") == ["K4"]
+#guard ids (program "requires stock >= 5" "5") == []
+#guard ids (program "requires stock > 5" "5") == ["K4"]
+#guard ids (program both "-1") == ["K4"]
+#guard ids (program both "5 - 1") == ["K4"]
+#guard ids (removal both ++ "entry fn sell(stock: Stock): Stock { return removeOne(stock) }") == ["K4"]
+#guard ids (removal both ++ "let result: Stock = removeOne(0) entry fn run(): Stock { return result }") == ["K4"]
+#guard ids (removal both ++ "entry fn run(): Stock { return removeOne(removeOne(0)) }") == ["K4", "K4"]
+#guard ids (removal both ++ "entry fn run(): Stock { let n: Stock = 5 - 2 return removeOne(n) }") == ["K4"]
+#guard ids (removal both ++ "entry fn run(): Stock { let n: Stock = 0 return removeOne(n) }") == ["K4"]
+#guard ids (removal both ++ "let a: Stock = b let b: Stock = 5 entry fn run(): Stock { let n: Stock = a return removeOne(n) }") == []
+-- A local or a parameter hides the positive global. A global alias uses its own scope.
+#guard ids (removal both ++ "let n: Stock = 5 entry fn get(): Stock { return n } entry fn run(n: Stock): Stock { return removeOne(n) }") == ["K4"]
+#guard ids (removal both ++ "let a: Stock = b let b: Stock = 0 entry fn run(): Stock { let b: Stock = 8 let c: Stock = removeOne(b) return c - removeOne(a) }") == ["K4"]
+#guard ids (removal both ++ "entry fn run(): Stock { return removeOne(1) } test a { let n: Stock = removeOne(0) take(n) } entry fn take(n: Stock): Stock { return n }") == ["K4"]
+#guard ids (stock ++ "fn (x: Stock) less(): Stock requires x > 0 { return x - 1 } let n: Stock = 0 entry fn run(): Stock { return n.less() }") == ["K4"]
+#guard (errors (program both "0")).map (fun e => (e.position.line, e.position.column)) == [(4, 42)]
+#guard (irCommand "stock.bm" (program both "0")).stdout == ""
+#guard (irCommand "stock.bm" (program both "0")).exit == 1
+
 end ButtermilkTest.Verification

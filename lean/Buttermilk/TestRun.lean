@@ -1,4 +1,5 @@
 import Buttermilk.IR
+import Buttermilk.Precondition
 
 /-!
 # Running tests in the checker
@@ -90,11 +91,13 @@ end Buttermilk.IR
 
 namespace Buttermilk
 
-/-- The errors in a file: `check`'s, or, for a valid file, those running its tests
-finds (notebook: reference/contracts). -/
+/-- Check types first, verify the contracts, then lower and run any tests. -/
 def checkAll (file : File) : List Error :=
   match check file with
-  | [] => IR.runErrors file
+  | [] =>
+    match Verification.preErrors file with
+    | [] => IR.runErrors file
+    | errors => errors
   | errors => errors
 
 /-- A file `checkAll` accepts is valid. -/
