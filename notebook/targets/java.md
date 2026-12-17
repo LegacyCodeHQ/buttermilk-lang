@@ -15,8 +15,8 @@ javac -d classes out/generated/*.java out/tests/*.java && java -cp classes tests
 
 It refuses an IR version other than `"0.0.0"`. It writes `generated/`, a file for each
 type, as Java has it, and a class for each `.bm` file's values and functions,
-`PointsBm.java` for `points.bm`, as Kotlin names a file's class `PointsKt`:
-`PointsBm.java`, `Meters.java`, `Console.java`, `Show.java`,
+`Points.java` for `points.bm`, `Money_.java` for `money.bm`, whose type `Money`
+keeps its name: `Points.java`, `Meters.java`, `Console.java`, `Show.java`,
 on every run; `tests/TestRunner.java`, also on every run, a recorder for each
 contract, `ConsoleRecorder`, and a runner for each test
 ([Tests](../reference/tests)); and `agent/`, a file only where none is: a
@@ -41,8 +41,8 @@ let s: Shape = circle(radius = 5)
 becomes
 
 ```java
-// PointsBm.java
-final class PointsBm {
+// Points.java
+final class Points {
   static final Point origin = new Point(new Meters(0), new Meters(0));
   static final Shape s = new Shape.Circle(new Meters(5));
   …
@@ -74,13 +74,13 @@ sealed interface Shape {
 | 2  | A type with parts is a `record`; a part is read with its accessor, `p.x()` |
 | 3  | A type with choices is a `sealed interface`, with a record for each choice nested in it: `Shape.Circle`, `Shape.Dot`. A choice whose record would take the name of a type gets `_` after it, `Length.Meters_`: inside the interface, the nested record would hide that type |
 | 4  | Every operation is a method, `plus` or `minus`, on its left type. A defined one names its left parameter from `this`: `final Point p = this;`. A part named `plus` does not clash: its accessor takes no argument |
-| 5  | Values and functions, entry points included, are in their file's class, `PointsBm`, and named by it, `GeometryBm.twice(…)`, from another file's; each type, contract and `Show` is in a file of its own, named after it, so an implementation can use them. What another package uses, `tests` or `agent`, is `public`: values, functions and operations. A top-level value is a `public static final` field that states its type, in the IR's order. An operation reads one as `PointsBm.one` |
+| 5  | Values and functions, entry points included, are in their file's class, `Points`, and named by it, `Geometry.twice(…)`, from another file's; each type, contract and `Show` is in a file of its own, named after it, so an implementation can use them. What another package uses, `tests` or `agent`, is `public`: values, functions and operations. A top-level value is a `public static final` field that states its type, in the IR's order. An operation reads one as `Points.one` |
 | 6  | A type made from `int` is a record with one part, `record Meters(int value)`, so a number of that type is `new Meters(3)`. A number of type `int` is bare |
 | 7  | `main` is `static ExitCode main(Console console)`, taking each contract it needs, named in lower case, then its parameter if it has one. A contract is an interface, `interface Console { void print(java.lang.Object value); }`: `any` is `java.lang.Object`. `ExitCode`, the program's own, is `record ExitCode(int value)` |
 | 8  | Each entry point gets a class in `agent/`, `Main.java` for `main`, with a placeholder for each conversion to or from a platform type. `Main.java` is filled in, but for its conversions: it calls `Program.main` with each contract's implementation, named `ConsoleImpl`, and the process's arguments, and exits with what it returns: `System.exit(fromExitCode(Program.main(new ConsoleImpl(), toArguments(args))))`. Each implementation starts as a placeholder that throws: `Console.print is not written yet` |
 | 9  | A value, parameter or part whose name Java takes, or the program does (a contract's parameter such as `console`, `java`, `args`, `toString`, `hashCode`, …), gets `_` after it until it is free: `new_`, `console_`. Buttermilk names have no `_`, so this clashes with nothing |
 | 10 | A parameter named `_` becomes `_left` or `_right`: Java allows no method parameter named `_`. Buttermilk names never start with `_` |
-| 11 | The program writes Java's own types in full, `java.lang.String`, so a Buttermilk type named `String` hides nothing it needs. A type or contract named like a file's class, `PointsBm`, or `Show`, like an entry point's class (`Main`, `Handle`), or like an implementation, `ConsoleImpl`, gets `_` after it: `Main_` |
+| 11 | The program writes Java's own types in full, `java.lang.String`, so a Buttermilk type named `String` hides nothing it needs. A type or contract named `Show`, like an entry point's class (`Main`, `Handle`), or like an implementation, `ConsoleImpl`, gets `_` after it: `Main_`. A file's class named like any of these, or like a type or contract, gets the `_` instead, and the type keeps its name: `Money_` |
 
 ## Show
 

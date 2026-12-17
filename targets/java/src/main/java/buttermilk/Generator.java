@@ -77,9 +77,11 @@ final class Generator {
   private String current = "";
 
   /**
-   * The class a `.bm` file's values and functions are in: `ShopBm` for `shop.bm`,
-   * `StdListsBm` for `std.lists`, as Kotlin names a file's class `ShopKt`; `Program`
-   * when the IR names no files.
+   * The class a `.bm` file's values and functions are in, named after the file:
+   * `Shop` for `shop.bm`, `StdLists` for `std.lists`; `Program` when the IR names no
+   * files. One named like a type, a contract, `Show`, an implementation or an entry
+   * point's class in agent/ gets `_` after it: `money.bm`, declaring `Money`, is
+   * `Money_`.
    */
   private String fileClass(String file) {
     if (program.files() == null || program.files().isEmpty()) {
@@ -91,7 +93,11 @@ final class Generator {
         b.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
       }
     }
-    return b.append("Bm").toString();
+    String name = b.toString();
+    while (typeNames.contains(name) || reservedTypes.contains(name)) {
+      name += "_";
+    }
+    return name;
   }
 
   /** The class a top-level value or function is in. */
@@ -101,13 +107,6 @@ final class Generator {
 
   private Generator(Program program) {
     this.program = program;
-    for (ValueDecl v : program.values()) {
-      owners.put(v.name(), fileClass(v.file()));
-    }
-    for (Function f : program.functions()) {
-      owners.put(f.name(), fileClass(f.file()));
-    }
-    reservedTypes.addAll(owners.values());
     for (Contract c : program.contracts()) {
       reservedTypes.add(c.name() + "Impl");
     }
@@ -122,6 +121,15 @@ final class Generator {
     for (TypeDecl t : program.types()) {
       types.put(t.name(), t);
       typeNames.add(typeName(t.name()));
+    }
+    for (Contract c : program.contracts()) {
+      typeNames.add(typeName(c.name()));
+    }
+    for (ValueDecl v : program.values()) {
+      owners.put(v.name(), fileClass(v.file()));
+    }
+    for (Function f : program.functions()) {
+      owners.put(f.name(), fileClass(f.file()));
     }
   }
 

@@ -80,7 +80,8 @@ A target writes a program into two folders, each owned by one writer:
 
 Each target writes a file of its own for each `.bm` file of the program
 ([Imports](../reference/imports)). Java's class for a file's values and functions is
-named after it, `PointsBm`, since `Main` starts the program in `agent/`.
+named after it, `Points` for `points.bm`, and `Money_` for `money.bm`, which
+declares a type `Money`.
 
 A target also writes `tests/` on every run: a recorder for each contract, and a
 runner that runs each test, printing what the reference prints
