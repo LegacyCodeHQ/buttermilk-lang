@@ -34,10 +34,9 @@ never finds a declaration the checker would not:
 | A platform, `Console` in a need or a call | The first `platform` declared with that name |
 | A call's operation, `print` in `Console.print` | That platform's operation of that name |
 
-A declaration refers to itself. A primitive (`int`) and a built-in type
-(`Count`) are declared by no line in the file: each refers to the language's
-own declaration of it, so every use of `Count` highlights the others, but there
-is no line to go to and it is not renamed. A platform's type, such as `ExitCode`,
+A declaration refers to itself. A primitive (`int`) is declared by no line in the
+file: it refers to the language's own declaration of it, so every use of `int`
+highlights the others, but there is no line to go to and it is not renamed. A platform's type, such as `ExitCode`,
 is the program's own, and goes to its line in the platform. A number, and a name the checker does
 not resolve, such as a misspelled one, refer to nothing. An operation is not renamed: its symbol
 is the language's.
@@ -56,7 +55,7 @@ applies:
 | A type or platform the file declares     | The line that declares it                 |
 | A call's operation, `print`              | Its line in the platform: `fn print(value: any): unit` |
 | An operation, `+`                        | The `op` line that declares it            |
-| A primitive, a built-in type             | What the language says it is: `int` is a primitive, a signed 32-bit integer; `Count` is built in, stored as `int`, what `count` gives |
+| A primitive                              | What the language says it is: `int` is a primitive, a signed 32-bit integer |
 
 An escape in text, `\n`, shows what it stands for: a line break. A number or text where no type is expected, such as `Console.print(1)`, shows nothing.
 
