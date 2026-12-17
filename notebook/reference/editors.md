@@ -13,6 +13,7 @@ editor.
 | Formatting       | The text in the [layout](./formatting), as `buttermilk fmt` writes it |
 | Highlight        | Every use of the name under the cursor, and its declaration    |
 | Go to definition | The declaration of the name under the cursor                   |
+| Go to type definition | The declaration of the type of what is under the cursor, when the file declares it |
 | References       | Every use of the name under the cursor, and its declaration    |
 | Rename           | The name under the cursor changed at its declaration and every use |
 | Hover            | The type of what is under the cursor, and the line that declares it |
