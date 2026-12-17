@@ -25,7 +25,7 @@ entry fn main(): ExitCode needs { Console } {
           left: (name)
           right: (number)))
       (call_step
-        contract: (name)
+        platform: (name)
         operation: (name)
         argument: (name))
       (return_step
@@ -85,7 +85,7 @@ entry fn main(): ExitCode needs { Console } { Console.print(p.x) return 0 }
       (name))
     body: (body
       (call_step
-        contract: (name)
+        platform: (name)
         operation: (name)
         argument: (path
           (name)
@@ -150,10 +150,10 @@ type A{: u8
 
 
 ==================
-A contract and calls with zero, one and two values
+A platform's operations, and calls with zero, one and two values
 ==================
 
-contract Log {
+platform Log {
   fn flush(): unit
   fn write(level: any, line: Line): unit
 }
@@ -166,9 +166,9 @@ entry fn main(): ExitCode needs { Log } {
 ---
 
 (file
-  (contract_decl
+  (platform_decl
     name: (name)
-    body: (contract_body
+    body: (platform_body
       (op_sig
         name: (name)
         params: (params)
@@ -191,10 +191,10 @@ entry fn main(): ExitCode needs { Log } {
       (name))
     body: (body
       (call_step
-        contract: (name)
+        platform: (name)
         operation: (name))
       (call_step
-        contract: (name)
+        platform: (name)
         operation: (name)
         argument: (name)
         argument: (name))

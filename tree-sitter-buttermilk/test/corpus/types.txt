@@ -221,47 +221,93 @@ type Light: on | off |
 --------------------------------------------------------------------------------
 
 ================================================================================
-Platform types, in, out and in out
+A platform's types, in, out and in out, among its operations
 ================================================================================
 
-platform in type Request: (body: Body)
-platform out type Response: (status: Code)
-platform in out type Session: (id: Id)
+platform Http {
+  in type Request: (body: Body)
+  out type Response: (status: Code)
+  fn log(line: Line): unit
+  in out type Session: Id
+}
+
+platform Empty {
+}
 
 --------------------------------------------------------------------------------
 
 (file
   (platform_decl
     name: (name)
-    body: (parts
-      (part
+    body: (platform_body
+      (platform_type
         name: (name)
-        type: (name))))
+        body: (parts
+          (part
+            name: (name)
+            type: (name))))
+      (platform_type
+        name: (name)
+        body: (parts
+          (part
+            name: (name)
+            type: (name))))
+      (op_sig
+        name: (name)
+        params: (params
+          (param
+            name: (name)
+            type: (name)))
+        result: (name))
+      (platform_type
+        name: (name)
+        body: (name))))
   (platform_decl
     name: (name)
-    body: (parts
-      (part
-        name: (name)
-        type: (name))))
-  (platform_decl
-    name: (name)
-    body: (parts
-      (part
-        name: (name)
-        type: (name)))))
+    body: (platform_body)))
 
 ================================================================================
-A platform type says in, out or in out
+A platform's type says in, out or in out
 :error
 ================================================================================
 
-platform type Request: (body: Body)
+platform Http {
+  type Request: (body: Body)
+}
 
 --------------------------------------------------------------------------------
 
 ================================================================================
 out comes after in, not before
 :error
+================================================================================
+
+platform Http {
+  out in type Request: (body: Body)
+}
+
+--------------------------------------------------------------------------------
+
+================================================================================
+A platform's type is inside its block
+:error
+================================================================================
+
+platform in type Request: (body: Body)
+
+--------------------------------------------------------------------------------
+
+================================================================================
+contract is gone: a platform holds operations
+:error
+================================================================================
+
+contract Console {
+  fn print(value: any): unit
+}
+
+--------------------------------------------------------------------------------
+
 ================================================================================
 
 platform out in type Request: (body: Body)

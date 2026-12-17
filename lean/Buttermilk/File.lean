@@ -10,25 +10,51 @@ A file is its declarations, types and values, in the order they are written.
 namespace Buttermilk
 
 -- #region file
+/-- What a platform holds: a type, with the direction its values go, or an
+operation Buttermilk calls. -/
+inductive PlatformItem where
+  /-- `in type Request: (body: Body)`: data the platform gives or takes. -/
+  | type (direction : Direction) (decl : TypeDecl)
+  /-- `fn print(value: any): unit`: an operation the agent implements. -/
+  | op (decl : ContractOpDecl)
+  deriving Repr
+
+/-- A platform, `platform Http { in type Request: (body: Body) }`: what the world
+outside Buttermilk provides, its data and its operations, in the order written
+(notebook: reference/platforms). -/
+structure PlatformDecl where
+  name : Name
+  items : List PlatformItem
+  deriving Repr
+
+/-- The platform's types, each with its direction. -/
+def PlatformDecl.types (p : PlatformDecl) : List (Direction × TypeDecl) :=
+  p.items.filterMap fun | .type d t => some (d, t) | .op _ => none
+
+/-- The platform's operations. -/
+def PlatformDecl.ops (p : PlatformDecl) : List ContractOpDecl :=
+  p.items.filterMap fun | .op o => some o | .type .. => none
+
+/-- The platform as what Buttermilk calls: its name and operations. -/
+def PlatformDecl.contract (p : PlatformDecl) : ContractDecl := { name := p.name, ops := p.ops }
+
 /-- A top-level declaration. -/
 inductive Decl where
   | type (decl : TypeDecl)
   | value (decl : ValueDecl)
   | op (decl : OpDecl)
   | fn (decl : FnDecl)
-  | contract (decl : ContractDecl)
-  /-- A platform type, `platform in type Request: (body: Body)`: the framework's, with
-  the parts Buttermilk uses. -/
-  | platform (direction : Direction) (decl : TypeDecl)
+  /-- A platform, its types and operations. -/
+  | platform (decl : PlatformDecl)
   /-- A test, `test hello { handle((body = "hi")) }` (notebook: reference/tests). -/
   | test (decl : TestDecl)
   deriving Repr
 
-/-- The type a declaration declares, a platform type's included. -/
-def Decl.typeDecl? : Decl → Option TypeDecl
-  | .type t => some t
-  | .platform _ t => some t
-  | _ => none
+/-- The types a declaration declares, a platform's included. -/
+def Decl.typeDecls : Decl → List TypeDecl
+  | .type t => [t]
+  | .platform p => p.types.map (·.2)
+  | _ => []
 
 /-- A Buttermilk file: its declarations, in order. -/
 structure File where
@@ -37,11 +63,15 @@ structure File where
 
 /-- The file's type declarations, platform types included, in order. -/
 def File.types (file : File) : List TypeDecl :=
-  file.decls.filterMap Decl.typeDecl?
+  file.decls.flatMap Decl.typeDecls
+
+/-- The file's platforms, in order. -/
+def File.platforms (file : File) : List PlatformDecl :=
+  file.decls.filterMap fun | .platform p => some p | _ => none
 
 /-- The file's platform types, in order. -/
 def File.platformTypes (file : File) : List TypeDecl :=
-  file.decls.filterMap fun | .platform _ t => some t | _ => none
+  file.platforms.flatMap fun p => p.types.map (·.2)
 
 /-- The direction of the type of this name, when it is a platform type: of the first
 type declared with the name, the one every rule finds by it (`typeNamed?`). A plain
@@ -49,7 +79,7 @@ type of the name has none, even when a platform type of the name follows it. -/
 def File.platformDir? (file : File) (name : String) : Option Direction :=
   (file.decls.findSome? fun
     | .type t => if t.name.text == name then some none else none
-    | .platform d t => if t.name.text == name then some (some d) else none
+    | .platform p => (p.types.find? (·.2.name.text == name)).map fun (d, _) => some d
     | _ => none).bind id
 
 /-- The file's value declarations, in order. -/
@@ -79,7 +109,7 @@ def File.fnNamed? (file : File) (name : String) : Option FnDecl :=
 
 /-- The file's contracts, in order. -/
 def File.contracts (file : File) : List ContractDecl :=
-  file.decls.filterMap fun | .contract c => some c | _ => none
+  file.platforms.map PlatformDecl.contract
 
 /-- The first contract declared with this name, if any. -/
 def File.contractNamed? (file : File) (name : String) : Option ContractDecl :=
@@ -92,7 +122,10 @@ def File.tests (file : File) : List TestDecl :=
 /-- The file as a test sees it: a test plays the platform's part, so it may make
 what comes in, and every `in` platform type is `in out` to it (B2). -/
 def File.forTest (file : File) : File :=
-  { decls := file.decls.map fun | .platform .in t => .platform .inOut t | d => d }
+  { decls := file.decls.map fun
+      | .platform p =>
+        .platform { p with items := p.items.map fun | .type .in t => .type .inOut t | i => i }
+      | d => d }
 
 /-- The types built into the language, as if every file declared them:
 `type ExitCode: int` (notebook: reference/effects). -/
@@ -140,23 +173,29 @@ end
 /-- A name with its position replaced. -/
 def Name.mapPosition (f : Position → Position) (name : Name) : Name := ⟨name.text, f name.position⟩
 
+/-- A type declaration with each position replaced. -/
+def TypeDecl.mapPositions (f : Position → Position) (t : TypeDecl) : TypeDecl :=
+  let part := fun (p : PartDecl) => ({ name := p.name.mapPosition f, type := p.type.mapPosition f } : PartDecl)
+  { name := t.name.mapPosition f,
+    body := match t.body with
+      | .stored r => .stored (r.mapPosition f)
+      | .parts ps => .parts (ps.map part)
+      | .choices cs => .choices (cs.map fun c => { tag := c.tag.mapPosition f, parts := c.parts.map part }) }
+
+/-- A contract's operation with each position replaced. -/
+def ContractOpDecl.mapPositions (f : Position → Position) (o : ContractOpDecl) : ContractOpDecl :=
+  { name := o.name.mapPosition f,
+    params := o.params.map fun p => { name := p.name.mapPosition f, type := p.type.mapPosition f },
+    result := o.result.mapPosition f }
+
 /-- A declaration with each position replaced. -/
 def Decl.mapPositions (f : Position → Position) : Decl → Decl
-  | .type t =>
-    let part := fun (p : PartDecl) => ({ name := p.name.mapPosition f, type := p.type.mapPosition f } : PartDecl)
-    .type { name := t.name.mapPosition f,
-            body := match t.body with
-              | .stored r => .stored (r.mapPosition f)
-              | .parts ps => .parts (ps.map part)
-              | .choices cs => .choices (cs.map fun c => { tag := c.tag.mapPosition f, parts := c.parts.map part }) }
-  | .platform d t =>
-    let part := fun (p : PartDecl) => ({ name := p.name.mapPosition f, type := p.type.mapPosition f } : PartDecl)
-    .platform d
-      { name := t.name.mapPosition f,
-        body := match t.body with
-          | .stored r => .stored (r.mapPosition f)
-          | .parts ps => .parts (ps.map part)
-          | .choices cs => .choices (cs.map fun c => { tag := c.tag.mapPosition f, parts := c.parts.map part }) }
+  | .type t => .type (t.mapPositions f)
+  | .platform p =>
+    .platform { name := p.name.mapPosition f,
+                items := p.items.map fun
+                  | .type d t => .type d (t.mapPositions f)
+                  | .op o => .op (o.mapPositions f) }
   | .value v => .value { name := v.name.mapPosition f, type := v.type.mapPosition f,
                          value := v.value.mapPositions f }
   | .op d =>
@@ -181,12 +220,6 @@ def Decl.mapPositions (f : Position → Position) : Decl → Decl
             lines := t.lines.map fun
               | .bind n ty v => .bind (n.mapPosition f) (ty.mapPosition f) (v.mapPositions f)
               | .run g args => .run (g.mapPosition f) (args.map (Value.mapPositions f)) }
-  | .contract c =>
-    .contract { name := c.name.mapPosition f,
-                ops := c.ops.map fun o =>
-                  { name := o.name.mapPosition f,
-                    params := o.params.map fun p => { name := p.name.mapPosition f, type := p.type.mapPosition f },
-                    result := o.result.mapPosition f } }
 
 /-- A file with each position replaced. -/
 def File.mapPositions (f : Position → Position) (file : File) : File :=

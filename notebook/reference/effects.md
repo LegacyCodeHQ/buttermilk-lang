@@ -76,7 +76,7 @@ compared against it.
 ## Syntax
 
 ```bm unread
-contract Console {
+platform Console {
   fn print(value: any): unit
 }
 

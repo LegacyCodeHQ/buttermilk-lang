@@ -35,10 +35,6 @@
         },
         {
           "type": "SYMBOL",
-          "name": "contract_decl"
-        },
-        {
-          "type": "SYMBOL",
           "name": "test_decl"
         }
       ]
@@ -79,6 +75,56 @@
           "type": "STRING",
           "value": "platform"
         },
+        {
+          "type": "FIELD",
+          "name": "name",
+          "content": {
+            "type": "SYMBOL",
+            "name": "name"
+          }
+        },
+        {
+          "type": "FIELD",
+          "name": "body",
+          "content": {
+            "type": "SYMBOL",
+            "name": "platform_body"
+          }
+        }
+      ]
+    },
+    "platform_body": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "{"
+        },
+        {
+          "type": "REPEAT",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "platform_type"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "op_sig"
+              }
+            ]
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "}"
+        }
+      ]
+    },
+    "platform_type": {
+      "type": "SEQ",
+      "members": [
         {
           "type": "FIELD",
           "name": "direction",
@@ -577,51 +623,6 @@
         }
       ]
     },
-    "contract_decl": {
-      "type": "SEQ",
-      "members": [
-        {
-          "type": "STRING",
-          "value": "contract"
-        },
-        {
-          "type": "FIELD",
-          "name": "name",
-          "content": {
-            "type": "SYMBOL",
-            "name": "name"
-          }
-        },
-        {
-          "type": "FIELD",
-          "name": "body",
-          "content": {
-            "type": "SYMBOL",
-            "name": "contract_body"
-          }
-        }
-      ]
-    },
-    "contract_body": {
-      "type": "SEQ",
-      "members": [
-        {
-          "type": "STRING",
-          "value": "{"
-        },
-        {
-          "type": "REPEAT",
-          "content": {
-            "type": "SYMBOL",
-            "name": "op_sig"
-          }
-        },
-        {
-          "type": "STRING",
-          "value": "}"
-        }
-      ]
-    },
     "op_sig": {
       "type": "SEQ",
       "members": [
@@ -860,7 +861,7 @@
       "members": [
         {
           "type": "FIELD",
-          "name": "contract",
+          "name": "platform",
           "content": {
             "type": "SYMBOL",
             "name": "name"
@@ -1446,10 +1447,6 @@
       {
         "type": "STRING",
         "value": "return"
-      },
-      {
-        "type": "STRING",
-        "value": "contract"
       },
       {
         "type": "STRING",

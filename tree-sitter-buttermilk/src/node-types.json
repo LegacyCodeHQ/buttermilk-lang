@@ -230,7 +230,7 @@
           }
         ]
       },
-      "contract": {
+      "operation": {
         "multiple": false,
         "required": true,
         "types": [
@@ -240,7 +240,7 @@
           }
         ]
       },
-      "operation": {
+      "platform": {
         "multiple": false,
         "required": true,
         "types": [
@@ -291,47 +291,6 @@
           "named": true
         }
       ]
-    }
-  },
-  {
-    "type": "contract_body",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "op_sig",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "contract_decl",
-    "named": true,
-    "fields": {
-      "body": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "contract_body",
-            "named": true
-          }
-        ]
-      },
-      "name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "name",
-            "named": true
-          }
-        ]
-      }
     }
   },
   {
@@ -416,10 +375,6 @@
       "multiple": true,
       "required": false,
       "types": [
-        {
-          "type": "contract_decl",
-          "named": true
-        },
         {
           "type": "fn_decl",
           "named": true
@@ -867,7 +822,52 @@
     }
   },
   {
+    "type": "platform_body",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "op_sig",
+          "named": true
+        },
+        {
+          "type": "platform_type",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "platform_decl",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "platform_body",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "platform_type",
     "named": true,
     "fields": {
       "body": {
@@ -1223,10 +1223,6 @@
   },
   {
     "type": "=",
-    "named": false
-  },
-  {
-    "type": "contract",
     "named": false
   },
   {

@@ -22,7 +22,7 @@ export default grammar({
 
   // No name may be a keyword, wherever it is.
   reserved: {
-    global: () => ["type", "let", "op", "fn", "needs", "return", "contract", "entry", "platform", "in", "out", "test"],
+    global: () => ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test"],
   },
 
   rules: {
@@ -30,15 +30,20 @@ export default grammar({
     file: ($) => repeat($._decl),
 
     _decl: ($) =>
-      choice($.type_decl, $.platform_decl, $.value_decl, $.op_decl, $.fn_decl, $.contract_decl, $.test_decl),
+      choice($.type_decl, $.platform_decl, $.value_decl, $.op_decl, $.fn_decl, $.test_decl),
 
     // decl = "type" name ":" body
     type_decl: ($) => seq("type", field("name", $.name), ":", field("body", $._body)),
 
-    // decl = "platform" ( "in" | "out" | "in" "out" ) "type" name ":" body
-    platform_decl: ($) =>
+    // decl = "platform" name "{" { platformItem } "}"
+    platform_decl: ($) => seq("platform", field("name", $.name), field("body", $.platform_body)),
+
+    platform_body: ($) => seq("{", repeat(choice($.platform_type, $.op_sig)), "}"),
+
+    // platformItem = ( "in" | "out" | "in" "out" ) "type" name ":" body
+    //              | opSig
+    platform_type: ($) =>
       seq(
-        "platform",
         field("direction", choice("in", "out", seq("in", "out"))),
         "type",
         field("name", $.name),
@@ -101,11 +106,6 @@ export default grammar({
     run_step: ($) =>
       seq(field("function", $.name), "(", optional(commaSep1(field("argument", $._value))), ")"),
 
-    // decl = "contract" name "{" { opSig } "}"
-    contract_decl: ($) => seq("contract", field("name", $.name), field("body", $.contract_body)),
-
-    contract_body: ($) => seq("{", repeat($.op_sig), "}"),
-
     // opSig = "fn" name "(" [ param { "," param } ] ")" ":" name
     op_sig: ($) =>
       seq(
@@ -135,7 +135,7 @@ export default grammar({
 
     call_step: ($) =>
       seq(
-        field("contract", $.name),
+        field("platform", $.name),
         ".",
         field("operation", $.name),
         "(",

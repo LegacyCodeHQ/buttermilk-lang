@@ -47,22 +47,38 @@ theorem Value.mapFields_comp (g h : Position → Position) :
     simp [Value.mapFields, Value.mapPositions_comp g h v, Value.mapFields_comp g h fs]
 end
 
+theorem TypeDecl.mapPositions_comp (g h : Position → Position) (t : TypeDecl) :
+    (t.mapPositions g).mapPositions h = t.mapPositions (h ∘ g) := by
+  obtain ⟨name, body⟩ := t
+  cases body <;> simp [TypeDecl.mapPositions, Name.mapPosition, Function.comp_def]
+
+theorem ContractOpDecl.mapPositions_comp (g h : Position → Position) (o : ContractOpDecl) :
+    (o.mapPositions g).mapPositions h = o.mapPositions (h ∘ g) := by
+  simp [ContractOpDecl.mapPositions, Name.mapPosition, Function.comp_def]
+
 theorem Decl.mapPositions_comp (g h : Position → Position) (d : Decl) :
     (d.mapPositions g).mapPositions h = d.mapPositions (h ∘ g) := by
-  rcases d with ⟨name, body⟩ | ⟨name, type, value⟩ | ⟨type, form⟩ | ⟨name, result, needs, steps, rv⟩ |
-    ⟨name, ops⟩ | ⟨dir, ⟨name, body⟩⟩ | ⟨name, lines⟩
-  · cases body <;> simp [Decl.mapPositions, Name.mapPosition, Function.comp_def]
-  · simp [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp]
-  · cases form <;> simp [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp,
+  cases d with
+  | type t => simp [Decl.mapPositions, TypeDecl.mapPositions_comp]
+  | value v => simp [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp]
+  | op d =>
+    obtain ⟨type, form⟩ := d
+    cases form <;> simp [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp,
       Function.comp_def]
-  · simp only [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp, List.map_map]
+  | fn m =>
+    simp only [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp, List.map_map]
     congr 2
     apply List.map_congr_left
     intro st _
     cases st <;> simp [Value.mapPositions_comp, Function.comp_def]
-  · simp [Decl.mapPositions, Name.mapPosition, Function.comp_def]
-  · cases body <;> simp [Decl.mapPositions, Name.mapPosition, Function.comp_def]
-  · simp only [Decl.mapPositions, Name.mapPosition, List.map_map]
+  | platform p =>
+    simp only [Decl.mapPositions, Name.mapPosition, List.map_map]
+    congr 2
+    apply List.map_congr_left
+    intro it _
+    cases it <;> simp [TypeDecl.mapPositions_comp, ContractOpDecl.mapPositions_comp]
+  | test t =>
+    simp only [Decl.mapPositions, Name.mapPosition, List.map_map]
     congr 2
     apply List.map_congr_left
     intro l _

@@ -65,7 +65,7 @@ def hidden := "type M: int\nlet p: M = 1\nop M: + (p, q) = p"
 -- In `main`: a value declared before, and a value of `main`'s own.
 def steps :=
   "type M: int\nlet t: M = 1\nentry fn main(): ExitCode needs { Console } {\n  let a: M = t + 1\n" ++
-  "  Console.print(a)\n  return 0\n}" ++ "\ncontract Console {\n  fn print(value: any): unit\n}"
+  "  Console.print(a)\n  return 0\n}" ++ "\nplatform Console {\n  fn print(value: any): unit\n}"
 #guard related steps 4 14 == [(2, 5), (4, 14)]
 #guard related steps 5 17 == [(4, 7), (5, 17)]
 #guard related steps 4 10 == [(1, 6), (2, 8), (4, 10)]

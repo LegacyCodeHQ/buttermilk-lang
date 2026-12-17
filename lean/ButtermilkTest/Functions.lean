@@ -40,7 +40,7 @@ def formatsAs (text formatted : String) : Bool :=
 
 def meters := "type Meters: int\nop Meters: +\n"
 def twice := "fn twice(length: Meters): Meters {\n  return length + length\n}\n"
-def console := "contract Console {\n  fn print(value: any): unit\n}\n"
+def console := "platform Console {\n  fn print(value: any): unit\n}\n"
 
 -- A function, called with a literal, a sum and another call.
 #guard all (meters ++ twice ++ "entry fn main(): ExitCode {\n  let a: Meters = twice(twice(1) + 2)\n" ++

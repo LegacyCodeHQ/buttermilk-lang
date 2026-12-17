@@ -195,20 +195,26 @@ def testLineNames (file : File) : Scope → List TestLine → List Occurrence
       | some f => ⟨fn, some f.name, ""⟩ :: argUses file scope arguments f.params
       | none => argUses file scope arguments []) ++ testLineNames file scope lines
 
+/-- The names in a type declaration. -/
+def typeDeclNames (file : File) (t : TypeDecl) : List Occurrence :=
+  ⟨t.name, some t.name, ""⟩ :: match t.body with
+    | .stored r => typeUse file r
+    | .parts ps => ps.flatMap (partDeclNames file)
+    | .choices cs =>
+      cs.flatMap fun c => ⟨c.tag, some c.tag, t.name.text⟩ :: c.parts.flatMap (partDeclNames file)
+
+/-- The names in an operation a platform declares. -/
+def opDeclNames (file : File) (o : ContractOpDecl) : List Occurrence :=
+  ⟨o.name, some o.name, ""⟩ :: (o.params.flatMap fun p =>
+    ⟨p.name, some p.name, p.type.text⟩ :: typeUse file p.type) ++ typeUse file o.result
+
 /-- The names in one declaration. -/
 def declNames (file : File) : Decl → List Occurrence
-  | .type t =>
-    ⟨t.name, some t.name, ""⟩ :: match t.body with
-      | .stored r => typeUse file r
-      | .parts ps => ps.flatMap (partDeclNames file)
-      | .choices cs =>
-        cs.flatMap fun c => ⟨c.tag, some c.tag, t.name.text⟩ :: c.parts.flatMap (partDeclNames file)
-  | .platform _ t =>
-    ⟨t.name, some t.name, ""⟩ :: match t.body with
-      | .stored r => typeUse file r
-      | .parts ps => ps.flatMap (partDeclNames file)
-      | .choices cs =>
-        cs.flatMap fun c => ⟨c.tag, some c.tag, t.name.text⟩ :: c.parts.flatMap (partDeclNames file)
+  | .type t => typeDeclNames file t
+  | .platform p =>
+    ⟨p.name, some p.name, ""⟩ :: p.items.flatMap fun
+      | .type _ t => typeDeclNames file t
+      | .op o => opDeclNames file o
   | .value v =>
     ⟨v.name, some v.name, v.type.text⟩ :: typeUse file v.type ++ valueUses file [] v.value v.type.text
   | .op d =>
@@ -225,10 +231,6 @@ def declNames (file : File) : Decl → List Occurrence
       stepNames file f.result.text f.returnValue
         (f.params.reverse.map fun p => (p.name.text, p.type.text, p.name)) f.steps
   | .test t => ⟨t.name, some t.name, ""⟩ :: testLineNames file [] t.lines
-  | .contract c =>
-    ⟨c.name, some c.name, ""⟩ :: c.ops.flatMap fun o =>
-      ⟨o.name, some o.name, ""⟩ :: (o.params.flatMap fun p =>
-        ⟨p.name, some p.name, p.type.text⟩ :: typeUse file p.type) ++ typeUse file o.result
 
 /-- Every name in the file that has a declaration, in it or in the language, and
 every number with a type, each with what it refers to and its type. -/

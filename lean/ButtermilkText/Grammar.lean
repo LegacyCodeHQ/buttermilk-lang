@@ -11,16 +11,17 @@ into its declarations (notebook: reference/types and reference/values):
 ```
 file   = { decl }
 decl   = "type" name ":" body
-       | "platform" ( "in" [ "out" ] | "out" ) "type" name ":" body
+       | "platform" name "{" { item } "}"
        | "let" name ":" name "=" value
        | "op" name ":" opSym { "," opSym }                       -- short form
        | "op" name ":" opSym "(" name "," name ")" "=" value     -- defined form
        | [ "entry" ] "fn" name "(" [ param { "," param } ] ")" ":" name [ needs ]
          "{" { step } "return" value "}"
-       | "contract" name "{" { opSig } "}"
        | "test" name "{" { line } "}"
 line   = "let" name ":" name "=" value
        | name "(" [ value { "," value } ] ")"     -- a call to an entry point
+item   = ( "in" [ "out" ] | "out" ) "type" name ":" body
+       | opSig
 opSig  = "fn" name "(" [ param { "," param } ] ")" ":" name
 param  = name ":" name
 body   = name                                  -- a primitive
@@ -42,8 +43,8 @@ step   = "let" name ":" name "=" value
        | name "." name "(" [ value { "," value } ] ")"   -- a call: Console.print(a)
 ```
 
-`type`, `let`, `op`, `fn`, `needs`, `return`, `contract`, `entry`, `platform`,
-`in`, `out` and `test` are keywords, and no name may be one.
+`type`, `let`, `op`, `fn`, `needs`, `return`, `entry`, `platform`, `in`, `out`
+and `test` are keywords, and no name may be one.
 
 The grammar reads tokens by their kind and text only. Each position it records is
 the index of a token, which `parseTokens` then replaces with where that token
@@ -60,7 +61,7 @@ abbrev Tok := LexKind × String
 /-- The keywords, which no name may be. -/
 def isKeyword (text : String) : Bool :=
   text == "type" || text == "let" || text == "op" || text == "fn" || text == "needs" ||
-    text == "return" || text == "contract" || text == "entry" || text == "platform" ||
+    text == "return" || text == "entry" || text == "platform" ||
     text == "in" || text == "out" || text == "test"
 
 /-- A token's index, recorded as a position until `parseTokens` resolves it. -/
@@ -91,7 +92,7 @@ def nameAt (id : ErrorId) (message fix : String) (i : Nat) : Except Error (Name 
   | some (.word, text) =>
     if isKeyword text then
       .error (errorAt ts .P11 s!"`{text}` is a keyword, so it cannot be a name"
-        "a name that is not a keyword: `type`, `let`, `op`, `fn`, `needs`, `return`, `contract`, `entry`, `platform`, `in`, `out` or `test`" i)
+        "a name that is not a keyword: `type`, `let`, `op`, `fn`, `needs`, `return`, `entry`, `platform`, `in`, `out` or `test`" i)
     else .ok (⟨text, indexPos i⟩, i + 1)
   | _ => .error (errorAt ts id message fix i)
 
@@ -358,19 +359,6 @@ def contractOpAt (i : Nat) : Except Error (ContractOpDecl × Nat) := do
     s!"fn {name.text}(…): unit" i
   .ok ({ name, params, result }, i)
 
-/-- A contract's operations, up to `}`. `fuel` bounds them. -/
-def contractOpsAt (contract : Name) : Nat → Nat → List ContractOpDecl →
-    Except Error (List ContractOpDecl × Nat)
-  | 0, i, _ => .error (errorAt ts .P23 "expected `}` to end the contract" "}" i)
-  | fuel + 1, i, acc =>
-    match ts[i]? with
-    | some (.closeBrace, _) => .ok (acc.reverse, i + 1)
-    | some (.word, "fn") => do
-      let (op, i) ← contractOpAt ts i
-      contractOpsAt contract fuel i (op :: acc)
-    | _ => .error (errorAt ts .P23 s!"expected `fn` or `}` in `{contract.text}`"
-        "fn print(value: any): unit" i)
-
 /-- A function's steps, up to `return`, its value and `}`. -/
 def stepsAt : Nat → Nat → List Step → Except Error (List Step × Value × Nat)
   | 0, i, _ => .error (errorAt ts .P20 "expected `return`" "return 0" i)
@@ -425,6 +413,33 @@ def typeDeclAt (i : Nat) : Except Error (TypeDecl × Nat) := do
   let (body, i) ← bodyAt ts i
   .ok ({ name, body }, i)
 
+/-- A platform's items, up to `}`: each `in`, `out` or `in out` type, and each
+operation, `fn`. `fuel` bounds them. -/
+def platformItemsAt (platform : Name) : Nat → Nat → List PlatformItem →
+    Except Error (List PlatformItem × Nat)
+  | 0, i, _ => .error (errorAt ts .P23 "expected `}` to end the platform" "}" i)
+  | fuel + 1, i, acc =>
+    match ts[i]? with
+    | some (.closeBrace, _) => .ok (acc.reverse, i + 1)
+    | some (.word, "fn") => do
+      let (op, i) ← contractOpAt ts i
+      platformItemsAt platform fuel i (.op op :: acc)
+    | some (.word, "in") | some (.word, "out") => do
+      let (direction, i) := match ts[i]?, ts[i + 1]? with
+        | some (.word, "in"), some (.word, "out") => (Direction.inOut, i + 2)
+        | some (.word, "in"), _ => (Direction.in, i + 1)
+        | _, _ => (Direction.out, i + 1)
+      if ts[i]? == some (.word, "type") then do
+        let (t, i) ← typeDeclAt ts i
+        platformItemsAt platform fuel i (.type direction t :: acc)
+      else .error (errorAt ts .P26 s!"expected `type` after `{direction.name}`"
+        s!"{direction.name} type Request: (body: Body)" i)
+    | some (.word, "type") => .error (errorAt ts .P26
+        "expected `in`, `out` or `in out` before `type`: a platform's type says which way it goes"
+        "in type Request: (body: Body)" i)
+    | _ => .error (errorAt ts .P23 s!"expected `in`, `out`, `fn` or `}` in `{platform.text}`"
+        "fn print(value: any): unit" i)
+
 /-- A function, from `fn`: `fn name(params): Type [needs] { steps return value }`. -/
 def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
   let (name, i) ← nameAt ts .P2 "expected the function's name after `fn`"
@@ -452,17 +467,12 @@ def declAt (i : Nat) : Except Error (Decl × Nat) :=
     let (t, i) ← typeDeclAt ts i
     .ok (.type t, i)
   | some (.word, "platform") => do
-    let (direction, i) ← match ts[i + 1]?, ts[i + 2]? with
-      | some (.word, "in"), some (.word, "out") => .ok (Direction.inOut, i + 3)
-      | some (.word, "in"), _ => .ok (Direction.in, i + 2)
-      | some (.word, "out"), _ => .ok (Direction.out, i + 2)
-      | _, _ => .error (errorAt ts .P26 "expected `in`, `out` or `in out` after `platform`"
-          "platform in type Request: (body: Body)" (i + 1))
-    if ts[i]? == some (.word, "type") then do
-      let (t, i) ← typeDeclAt ts i
-      .ok (.platform direction t, i)
-    else .error (errorAt ts .P26 s!"expected `type` after `platform {direction.name}`"
-      s!"platform {direction.name} type Request: (body: Body)" i)
+    let (name, i) ← nameAt ts .P2 "expected the platform's name after `platform`"
+      "platform Console { fn print(value: any): unit }" (i + 1)
+    let i ← expectAt ts .openBrace .P23 s!"expected `\{` after `{name.text}`"
+      s!"platform {name.text} \{ fn print(value: any): unit }" i
+    let (items, i) ← platformItemsAt ts name ts.size i []
+    .ok (.platform { name, items }, i)
   | some (.word, "let") => do
     let (name, i) ← nameAt ts .P2 "expected the value's name after `let`" "let room: Celsius = 25" (i + 1)
     let i ← expectAt ts .colon .P3 "expected `:` after the value's name"
@@ -497,14 +507,7 @@ def declAt (i : Nat) : Except Error (Decl × Nat) :=
   | some (.word, "entry") =>
     if isAt ts .word (i + 1) && ts[i + 1]? == some (.word, "fn") then fnAt ts true (i + 1)
     else .error (errorAt ts .P2 "expected `fn` after `entry`" "entry fn main(): ExitCode { return 0 }" (i + 1))
-  | some (.word, "contract") => do
-    let (name, i) ← nameAt ts .P2 "expected the contract's name after `contract`"
-      "contract Console { fn print(value: any): unit }" (i + 1)
-    let i ← expectAt ts .openBrace .P23 s!"expected `\{` after `{name.text}`"
-      s!"contract {name.text} \{ fn print(value: any): unit }" i
-    let (ops, i) ← contractOpsAt ts name ts.size i []
-    .ok (.contract { name, ops }, i)
-  | _ => .error (errorAt ts .P1 "expected `type`, `let`, `op`, `fn`, `entry`, `contract`, `platform` or `test`"
+  | _ => .error (errorAt ts .P1 "expected `type`, `let`, `op`, `fn`, `entry`, `platform` or `test`"
       "type Celsius: int" i)
 
 /-- Declarations from this index to the end. `fuel` bounds them. -/

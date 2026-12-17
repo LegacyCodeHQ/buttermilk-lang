@@ -68,13 +68,13 @@ tests only the constructs the grammar has so far.
 
 `queries/highlights.scm` says what each piece of a file is, in tree-sitter's
 common names, so editors color it without setup: `type`, `let`, `op`, `fn`,
-`needs`, `return`, `contract`, `entry`, `platform`, `in`, `out` and `test` are
+`needs`, `return`, `entry`, `platform`, `in`, `out` and `test` are
 keywords; a type's name, what it is stored
 as, a part's type, the type an operation is on, what a function returns, a
-contract's name and the contracts a function needs are types; a function's name,
-where declared and where called, and the entry point a test calls, is a function, and a contract's operation, where declared and where called, is a
+platform's name, a platform type's name and the platforms a function needs are types; a function's name,
+where declared and where called, and the entry point a test calls, is a function, and a platform's operation, where declared and where called, is a
 method; a choice and the tag that picks it are constructors; a part's name is a
-property; a value's name is a variable; an operation's parameters and a contract
+property; a value's name is a variable; an operation's parameters and a platform
 operation's parameters are parameters; `+` and `-` are operators; a number is a number; text is a string, and an escape in it (`\n`) is an escape. A
 name alone in a value, such as `on`, may be a tag or a value, and the grammar
 cannot tell which, so it is left uncolored. `make check` runs the queries on a sample,
@@ -82,7 +82,7 @@ so a node they name that the grammar no longer has fails it.
 
 `queries/outline.scm` gives an editor's outline: each declaration, listed by its
 name with the keyword before it (`type Point`, `entry fn main`, `test hello`), and inside a type
-its parts and choices, inside a contract its operations. `make check` runs it on
+its parts and choices, inside a platform its types and operations. `make check` runs it on
 the sample too.
 
 ## In editors

@@ -62,18 +62,18 @@ inductive NodeKind where
   | fields
   /-- One part of a value, `x = 0`. -/
   | field
-  /-- A contract, `contract Console { … }`. -/
-  | contractDecl
-  /-- A contract's operations, `{ fn print(value: any): unit }`. -/
-  | contractBody
+  /-- A platform's types and operations, `{ fn print(value: any): unit }`. -/
+  | platformBody
   /-- An operation of a contract, `fn print(value: any): unit`. -/
   | opSig
   /-- One parameter of a function or a contract's operation, `value: any`. -/
   | param
   /-- A call of a function in a value, `echo(request.body)`. -/
   | call
-  /-- A platform type, `platform in type Request: (body: Body)`. -/
+  /-- A platform, `platform Console { fn print(value: any): unit }`. -/
   | platformDecl
+  /-- A platform's type, `in type Request: (body: Body)`. -/
+  | platformType
   /-- A test, `test hello { handle((body = "hi")) }`. -/
   | testDecl
   /-- A test's call to an entry point, `handle((body = "hi"))`. -/

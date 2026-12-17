@@ -1,4 +1,4 @@
-contract Log {
+platform Log {
   fn write(level: Level, size: any): unit
   fn flush(): unit
 }

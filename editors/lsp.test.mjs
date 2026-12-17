@@ -41,7 +41,7 @@ const text = [
   "  return 0",
   "}",
   "",
-  "contract Console {",
+  "platform Console {",
   "  fn print(value: any): unit",
   "}",
   "",
@@ -122,12 +122,12 @@ test("hover says what a built-in is", async () => {
   assert.match(result.contents.value, /^`ExitCode`: built in/);
 });
 
-test("hover on a call's operation shows its line in the contract", async () => {
+test("hover on a call's operation shows its line in the platform", async () => {
   const { result } = await lsp.request("textDocument/hover", at(5, 11));
   assert.equal(result.contents.value, "```buttermilk\nfn print(value: any): unit\n```");
 });
 
-test("a contract highlights its need, its calls and its declaration", async () => {
+test("a platform highlights its need, its calls and its declaration", async () => {
   const highlight = await lsp.request("textDocument/documentHighlight", at(5, 3));
   assert.deepEqual(highlight.result.map((h) => where(h.range)), [[4, 34, 41], [5, 2, 9], [9, 9, 16]]);
   const definition = await lsp.request("textDocument/definition", at(5, 3));

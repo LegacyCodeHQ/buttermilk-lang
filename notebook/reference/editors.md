@@ -31,8 +31,8 @@ never finds a declaration the checker would not:
 | A tag with parts, `circle(radius = 5)` | The choice of the expected type with that tag    |
 | A part in a value, `x` in `(x = 0)` or `p.x` | The part of that name declared in the type the value has |
 | An operation, `+` in `a + b` | The first `op` line that declares that operation for the type expected there |
-| A contract, `Console` in a need or a call | The first `contract` declared with that name |
-| A call's operation, `print` in `Console.print` | That contract's operation of that name |
+| A platform, `Console` in a need or a call | The first `platform` declared with that name |
+| A call's operation, `print` in `Console.print` | That platform's operation of that name |
 
 A declaration refers to itself. A primitive (`int`) and a built-in type
 (`ExitCode`) are declared by no line in the file: each refers to the language's
@@ -52,8 +52,8 @@ applies:
 | Text, `"hi"` in `let a: Body = "hi"`     | Its type, the one expected there: `"hi": Body` |
 | A value, a parameter or a part           | Its type, `total: Meters`, and the line that declares it |
 | A tag, `dot`                             | The type it is a choice of, `dot: Shape`, and the line that declares it |
-| A type or contract the file declares     | The line that declares it                 |
-| A call's operation, `print`              | Its line in the contract: `fn print(value: any): unit` |
+| A type or platform the file declares     | The line that declares it                 |
+| A call's operation, `print`              | Its line in the platform: `fn print(value: any): unit` |
 | An operation, `+`                        | The `op` line that declares it            |
 | A primitive, a built-in type             | What the language says it is: `ExitCode` is built in, stored as `int`, what `main` returns |
 

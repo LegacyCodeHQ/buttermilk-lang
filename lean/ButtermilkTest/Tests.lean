@@ -26,7 +26,7 @@ def formatsAs (text formatted : String) : Bool :=
   | .error _ => false
 
 def echo := "type Status: int\ntype Body: string\n\n" ++
-  "platform in type Request: (body: Body)\nplatform out type Response: (status: Status, body: Body)\n\n" ++
+  "platform Http {\n  in type Request: (body: Body)\n  out type Response: (status: Status, body: Body)\n}\n\n" ++
   "entry fn handle(request: Request): Response {\n  return (status = 200, body = request.body)\n}\n\n" ++
   "entry fn main(): ExitCode {\n  return 0\n}\n"
 
@@ -38,27 +38,27 @@ def echo := "type Status: int\ntype Body: string\n\n" ++
 
 -- X1: two tests share a name.
 #guard all (echo ++ "test a {\n  handle((body = \"1\"))\n}\ntest a {\n  handle((body = \"2\"))\n}") ==
-  [(.X1, 17, 6)]
+  [(.X1, 19, 6)]
 -- X2: no call, two calls, a call to a function that is no entry point.
-#guard all (echo ++ "test a {\n}") == [(.X2, 14, 6)]
-#guard all (echo ++ "test a {\n  handle((body = \"1\"))\n  handle((body = \"2\"))\n}") == [(.X2, 16, 3)]
+#guard all (echo ++ "test a {\n}") == [(.X2, 16, 6)]
+#guard all (echo ++ "test a {\n  handle((body = \"1\"))\n  handle((body = \"2\"))\n}") == [(.X2, 18, 3)]
 #guard all ("type Body: string\nfn twice(b: Body): Body {\n  return b\n}\n" ++
   "entry fn main(): ExitCode {\n  return 0\n}\ntest a {\n  twice(\"x\")\n}") ==
   [(.X2, 9, 3), (.U10, 2, 4)]
 -- X3: a test does not call `main`.
-#guard all (echo ++ "test a {\n  main()\n}") == [(.X3, 15, 3)]
+#guard all (echo ++ "test a {\n  main()\n}") == [(.X3, 17, 3)]
 -- F5: a test calls a declared function.
-#guard all (echo ++ "test a {\n  nothing()\n}") == [(.F5, 15, 3)]
+#guard all (echo ++ "test a {\n  nothing()\n}") == [(.F5, 17, 3)]
 -- F5 and B2 outside a test.
 #guard all (echo ++ "let r: Request = (body = \"x\")") |>.any (·.1 == .B2)
 
 -- What only a test uses is unused; a `let` after the call is used by nothing.
 #guard all (echo ++ "let sample: Body = \"hi\"\ntest a {\n  handle((body = sample))\n}") ==
-  [(.U4, 14, 5)]
-#guard all (echo ++ "test a {\n  handle((body = \"x\"))\n  let late: Body = \"z\"\n}") == [(.U6, 16, 7)]
+  [(.U4, 16, 5)]
+#guard all (echo ++ "test a {\n  handle((body = \"x\"))\n  let late: Body = \"z\"\n}") == [(.U6, 18, 7)]
 
 -- P28: a test holds `let`s and calls.
-#guard all (echo ++ "test a {\n  return 0\n}") == [(.P28, 15, 3)]
+#guard all (echo ++ "test a {\n  return 0\n}") == [(.P28, 17, 3)]
 -- `test` is a keyword.
 #guard all "let test: ExitCode = 0" == [(.P11, 1, 5)]
 
@@ -72,9 +72,9 @@ def recorded (text : String) : List (String × Option (List String)) :=
   | .ok file => IR.runTestsIR (IR.lower "echo.bm" file)
   | .error _ => []
 
-#guard recorded ("contract Console {\n  fn print(value: any): unit\n}\n" ++
+#guard recorded ("platform Console {\n  fn print(value: any): unit\n}\n" ++
   "type Status: int\ntype Body: string\n" ++
-  "platform in type Request: (body: Body)\nplatform out type Response: (status: Status, body: Body)\n" ++
+  "platform Http {\n  in type Request: (body: Body)\n  out type Response: (status: Status, body: Body)\n}\n" ++
   "entry fn handle(request: Request): Response needs { Console } {\n  Console.print(request)\n" ++
   "  return (status = 200, body = request.body)\n}\n" ++
   "entry fn main(): ExitCode {\n  return 0\n}\n" ++

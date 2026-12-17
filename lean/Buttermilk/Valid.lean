@@ -628,18 +628,27 @@ not count as a use of it. A test's uses do not count: what only tests use is
 unused. -/
 def Decl.uses (file : File) : Decl → List Use
   | .type t => (t.partDecls.map fun (_, p) => Use.type p.type.text).filter (· != .type t.name.text)
-  | .platform _ t =>
-    (t.partDecls.map fun (_, p) => Use.type p.type.text).filter (· != .type t.name.text)
+  | .platform p =>
+    (p.types.flatMap fun (_, t) =>
+      (t.partDecls.map fun (_, q) => Use.type q.type.text).filter (· != .type t.name.text)) ++
+    p.ops.flatMap fun o => o.params.map fun q => Use.type q.type.text
   | .value v => .type v.type.text :: Value.uses file [] v.value v.type.text
   | .op d => .type d.type.text :: d.bodyUses file
   | .fn f =>
     .type f.result.text :: f.params.map (fun p => Use.type p.type.text) ++
       f.needs.map (fun n => Use.contract n.text) ++ f.bodyUses file
-  | .contract c => c.ops.flatMap fun o => o.params.map fun p => Use.type p.type.text
   | .test _ => []
 
 /-- What the whole file uses. -/
 def File.uses (file : File) : List Use := file.decls.flatMap (Decl.uses file)
+
+/-- A platform's type is used: by its name (U1), each choice by its tag (U2), and,
+for one that comes in, each part by being read (U3); Buttermilk makes what goes
+out, so its parts are the platform's to read. -/
+def PlatformTypeUsed (uses : List Use) (d : Direction) (t : TypeDecl) : Prop :=
+  Use.type t.name.text ∈ uses ∧
+    (∀ c ∈ t.choiceDecls, Use.choice t.name.text c.tag.text ∈ uses) ∧
+    ∀ tp ∈ t.partDecls, d = .in → Use.part t.name.text tp.1 tp.2.name.text ∈ uses
 
 /-- U1–U9: a declaration is used by another declaration, or by `main`. A type by
 its name (U1), each of its choices by its tag (U2), and each of its parts by being
@@ -653,10 +662,10 @@ def DeclUsed (file : File) (uses : List Use) : Decl → Prop
     Use.type t.name.text ∈ uses ∧
       (∀ c ∈ t.choiceDecls, Use.choice t.name.text c.tag.text ∈ uses) ∧
       ∀ tp ∈ t.partDecls, Use.part t.name.text tp.1 tp.2.name.text ∈ uses
-  | .platform d t =>
-    Use.type t.name.text ∈ uses ∧
-      (∀ c ∈ t.choiceDecls, Use.choice t.name.text c.tag.text ∈ uses) ∧
-      ∀ tp ∈ t.partDecls, d = .in → Use.part t.name.text tp.1 tp.2.name.text ∈ uses
+  | .platform p =>
+    (p.ops ≠ [] → Use.contract p.name.text ∈ uses) ∧
+      (∀ o ∈ p.ops, Use.contractOp p.name.text o.name.text ∈ uses) ∧
+      ∀ dt ∈ p.types, PlatformTypeUsed uses dt.1 dt.2
   | .value v => Use.value v.name.text ∈ uses
   | .op d =>
     (∀ o ∈ d.symbols, Use.op d.type.text o.op ∈ uses) ∧
@@ -665,8 +674,6 @@ def DeclUsed (file : File) (uses : List Use) : Decl → Prop
     (f.entry = true ∨ Use.fn f.name.text ∈ uses) ∧
       (∀ p ∈ f.params, Use.inScope p.name.text ∈ f.bodyUses file) ∧
       ∀ n ∈ f.locals, Use.inScope n.text ∈ f.bodyUses file
-  | .contract c =>
-    Use.contract c.name.text ∈ uses ∧ ∀ o ∈ c.ops, Use.contractOp c.name.text o.name.text ∈ uses
   | .test t => ∀ n ∈ t.locals, Use.inScope n.text ∈ t.bodyUses file
 
 /-- Every declaration in the file is used (U1–U11). -/
@@ -698,6 +705,7 @@ def Valid (file : File) : Prop :=
     (∀ c ∈ file.contracts, ValidContractDecl file c) ∧
     (file.contracts.map (·.name.text)).Nodup ∧
     (∀ t ∈ file.platformTypes, ∃ ps, t.body = .parts ps) ∧
+    (∀ p ∈ file.platforms, p.items ≠ []) ∧
     (∀ t ∈ file.tests, ValidTest file t) ∧
     (file.tests.map (·.name.text)).Nodup ∧
     AllUsed file

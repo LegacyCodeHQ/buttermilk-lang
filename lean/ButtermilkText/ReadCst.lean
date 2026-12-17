@@ -88,12 +88,19 @@ def paramsShape (params : List ParamDecl) : Shape :=
 def opSigShape (o : ContractOpDecl) : Shape :=
   .node .opSig [.token, .token, paramsShape o.params, .token, .token]
 
+/-- A platform's item's shape: `in type Request: (body: Body)`, or an operation. -/
+def platformItemShape : PlatformItem → Shape
+  | .type d t =>
+    .node .platformType ((if d == .inOut then [.token, .token] else [.token]) ++
+      [.token, .token, .token] ++ bodyShape t.body)
+  | .op o => opSigShape o
+
 /-- A declaration's shape. -/
 def declShape : Decl → Shape
   | .type t => .node .typeDecl ([.token, .token, .token] ++ bodyShape t.body)
-  | .platform d t =>
-    .node .platformDecl ([.token] ++ (if d == .inOut then [.token, .token] else [.token]) ++
-      [.token, .token, .token] ++ bodyShape t.body)
+  | .platform p =>
+    .node .platformDecl [.token, .token,
+      .node .platformBody ([.token] ++ p.items.map platformItemShape ++ [.token])]
   | .value v => .node .valueDecl [.token, .token, .token, .token, .token, valueShape v.value]
   | .op d =>
     .node .opDecl ([.token, .token, .token] ++
@@ -108,9 +115,6 @@ def declShape : Decl → Shape
        else [.node .needs ([.token, .token] ++ sepBy (m.needs.map fun _ => .token) ++ [.token])]) ++
       [.node .body ([.token] ++ m.steps.map stepShape ++
         [.node .returnStep [.token, valueShape m.returnValue], .token])])
-  | .contract c =>
-    .node .contractDecl [.token, .token,
-      .node .contractBody ([.token] ++ c.ops.map opSigShape ++ [.token])]
   | .test t =>
     .node .testDecl [.token, .token, .node .body ([.token] ++ t.lines.map testLineShape ++ [.token])]
 -- #endregion shape

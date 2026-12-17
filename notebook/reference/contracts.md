@@ -25,7 +25,7 @@ A contract nothing needs is unused (U8), as any other declaration.
 ## Syntax
 
 ```bm unread
-contract Console {
+platform Console {
   fn print(value: any): unit
 }
 

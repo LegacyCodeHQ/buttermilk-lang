@@ -93,10 +93,10 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 | P20 | Expected a step: `let`, a call, or `return`               | `Console.print(a)`             |
 | P21 | Expected `.`, an operation, `(` or `)` in a call          | `Console.print(a)`             |
 | P22 | Expected `}` after `return` and its value                 | `return 0 }`                   |
-| P23 | Expected `{`, `fn` or `}` in a contract                   | `contract Console { fn print(value: any): unit }` |
+| P23 | Expected `{`, then `in`, `out`, `fn` or `}`, in a platform | `platform Console { fn print(value: any): unit }` |
 | P24 | A `\` that starts no escape in a text literal            | `\"`, `\\`, `\n` or `\t`         |
 | P25 | A text literal with no closing `"` on its line            | `"hello"`                      |
-| P26 | Expected `in` or `out` after `platform`, then `type`      | `platform in type Request: (…)` |
+| P26 | Expected `in`, `out` or `in out`, then `type`, in a platform | `in type Request: (…)`     |
 | P27 | Expected `,` or `)` after a value in a call               | `twice(a)`                     |
 | P28 | Expected `let` or a call to an entry point in a test      | `handle(…)`                    |
 

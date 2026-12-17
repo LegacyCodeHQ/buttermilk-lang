@@ -36,15 +36,15 @@ structure FmtCtx where
   /-- Whether the last token is a `-` that makes a number negative. -/
   sign : Bool := false
 
-/-- Whether a token starts a declaration: `type`, `let`, `op`, `fn` or `contract`
+/-- Whether a token starts a declaration: `type`, `let`, `op`, `fn`, `entry`, `platform` or `test`
 outside a body. -/
 def FmtCtx.starts (c : FmtCtx) (t : Tok) : Bool :=
   !c.body && t.1 == .word &&
-    (t.2 == "type" || t.2 == "let" || t.2 == "op" || t.2 == "fn" || t.2 == "contract" ||
-      t.2 == "entry" || t.2 == "platform" || t.2 == "test")
+    (t.2 == "type" || t.2 == "let" || t.2 == "op" || t.2 == "fn" || t.2 == "entry" ||
+      t.2 == "platform" || t.2 == "test")
 
 /-- Whether a keyword leads the keywords after it on the same line: `entry fn`,
-`platform in out type`. -/
+`in out type`. -/
 def leadsKeyword (t : Tok) : Bool :=
   t.1 == .word && (t.2 == "entry" || t.2 == "platform" || t.2 == "in" || t.2 == "out")
 
@@ -73,7 +73,8 @@ def FmtCtx.step (c : FmtCtx) (prev next : Tok) : FmtCtx :=
 name after it being `following`. Not before the first, nor between declarations
 of one kind, but functions, nor before an `op` on the type declared just above it. -/
 def FmtCtx.blankBefore (c : FmtCtx) (next : Tok) (following : Option Tok) : Bool :=
-  c.decl != "" && (c.decl != next.2 || next.2 == "fn" || next.2 == "entry" || next.2 == "test") &&
+  c.decl != "" &&
+    (c.decl != next.2 || next.2 == "fn" || next.2 == "entry" || next.2 == "test" || next.2 == "platform") &&
     !(next.2 == "op" && c.decl == "type" && (following.map (·.2)) == some c.name)
 
 /-- The whitespace the layout puts between two significant tokens; `following` is

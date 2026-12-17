@@ -1,0 +1,57 @@
+# Platforms
+
+**Status:** Decided
+
+## The problem
+
+What the world outside Buttermilk provides was declared two ways: a contract with
+a keyword of its own, `contract Console { … }`, and a platform type with a
+modifier, `platform in type Request: …`. Both describe the same boundary, behaviour
+the platform provides and data it provides, yet nothing in `contract` said
+"platform".
+
+## A platform
+
+A `platform` declares what one platform provides, in one place: the data that
+comes and goes, and the operations Buttermilk calls.
+
+```bm
+platform Console {
+  fn print(value: any): unit
+}
+
+platform Http {
+  in type Request: (body: Body)
+  out type Response: (status: Status, body: Body)
+}
+
+platform Store {
+  out type Record: (id: Id, body: Body)
+  fn save(record: Record): unit
+}
+```
+
+- **What it holds:** types, each `in`, `out` or `in out`
+  ([Platform types](./platform-types)), and operations, each a `fn` the agent
+  implements ([Contracts](./contracts)), in any order. It may hold only types, as
+  a web server that calls Buttermilk does; only operations, as a console
+  Buttermilk calls; or both. It holds no logic.
+- **Names:** its types are named on their own, `Request`, not `Http.Request`; an
+  entry point needs a platform by its name, `needs { Console }`.
+- `contract` is no longer a keyword: a contract is a platform's operations.
+
+## Rules
+
+| ID | Rule |
+| -- | ---- |
+| C1 | A platform's name is no type's, no built-in's and no other platform's |
+| C6 | A platform declares something: a type or an operation |
+| U8 | A platform with operations is needed by an entry point |
+
+Its types follow [Platform types](./platform-types)' rules, B1 and B2, and its
+operations [Contracts](./contracts)' rules, C2 to C5.
+
+## In the IR
+
+The IR is as before: each platform type is a type with its direction, and each
+platform with operations a contract. A platform with only types has no contract.

@@ -175,6 +175,8 @@ inductive ErrorId where
   | C4
   /-- A parameter's type is `any`, or a type the file declares. -/
   | C5
+  /-- A platform declares a type or an operation. -/
+  | C6
   /-- `any` is only a contract operation's parameter's type. -/
   | B3
   /-- `unit` is only a contract operation's result. -/
@@ -293,6 +295,7 @@ def ErrorId.code : ErrorId → String
   | .C3 => "C3"
   | .C4 => "C4"
   | .C5 => "C5"
+  | .C6 => "C6"
   | .B3 => "B3"
   | .B4 => "B4"
   | .B1 => "B1"

@@ -23,7 +23,7 @@ rewritten on every run, and `out/agent/`, a file only where none is
 ## What the program does
 
 ```bm
-contract Console {
+platform Console {
   fn print(value: any): unit
 }
 

@@ -18,14 +18,17 @@ There are three kinds of thing a program declares:
 
 ## Direction
 
-A platform type comes in, goes out, or both, and the declaration says which:
+A platform type is declared in a platform ([Platforms](./platforms)). It comes in,
+goes out, or both, and the declaration says which:
 
 ```bm
 type Status: int
 type Body: string
 
-platform in type Request: (body: Body)
-platform out type Response: (status: Status, body: Body)
+platform Http {
+  in type Request: (body: Body)
+  out type Response: (status: Status, body: Body)
+}
 
 entry fn echo(request: Request): Response {
   return (status = 200, body = request.body)
