@@ -41,6 +41,7 @@
 
 (negative) @number
 (number) @number
+(text) @string
 
 ["+" "-"] @operator
 

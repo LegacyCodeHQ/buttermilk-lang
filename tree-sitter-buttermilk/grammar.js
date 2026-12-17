@@ -137,7 +137,8 @@ export default grammar({
     //      | name "(" field { "," field } ")"   -- a tag with parts
     //      | name { "." name }                   -- a name, a tag, or a part of one
     //      | "(" field { "," field } ")"
-    _term: ($) => choice($.number, $.negative, $.tag_value, $.name, $.path, $.fields),
+    //      | text                                  -- text: "hello"
+    _term: ($) => choice($.number, $.text, $.negative, $.tag_value, $.name, $.path, $.fields),
 
     // A negative number: `-` where a term starts, then a number. After a term, `-`
     // is subtraction, so `a - -3` is `a` minus negative 3.
@@ -170,7 +171,12 @@ export default grammar({
     // part = name ":" name
     part: ($) => seq(field("name", $.name), ":", field("type", $.name)),
 
+    // Text, "hello": from a quote to the next quote that no `\` escapes, on one line.
+    // Lean reads only the escapes \" \\ \n and \t (P24), and a quote nothing
+    // closes is an error (P25); neither is text here, so neither parses.
+    text: () => token(seq('"', repeat(choice(/[^"\\\n]/, /\\["\\nt]/)), '"')),
+
     // A word: a run of characters that are not whitespace or punctuation.
-    name: () => /[^ \t\r\n:,()|=+\-.{}]+/,
+    name: () => /[^ \t\r\n:,()|=+\-.{}"]+/,
   },
 });

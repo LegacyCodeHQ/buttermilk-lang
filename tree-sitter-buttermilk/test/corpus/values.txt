@@ -162,3 +162,55 @@ A value is not a keyword
 let x: T = type
 
 --------------------------------------------------------------------------------
+
+==================
+Text, with its escapes
+==================
+
+let a: Body = "say \"hi\"\tand \\ go\n"
+let b: Note = (title = "café ☕", text = "")
+
+---
+
+(file
+  (value_decl
+    name: (name)
+    type: (name)
+    value: (text))
+  (value_decl
+    name: (name)
+    type: (name)
+    value: (fields
+      (field
+        name: (name)
+        value: (text))
+      (field
+        name: (name)
+        value: (text)))))
+
+==================
+Text takes only the escapes Lean reads
+:error
+==================
+
+let a: Body = "a\qb"
+
+---
+
+==================
+A quote nothing closes
+:error
+==================
+
+let a: Body = "open
+
+---
+
+==================
+A quote ends a word
+:error
+==================
+
+let a"b: Body = 1
+
+---

@@ -77,7 +77,10 @@ function value(r, depth) {
 function term(r, depth) {
   const fields = () => ["(", ...sep(r, ",", () => [name(r), "=", ...value(r, depth - 1)]), ")"];
   const kind = depth > 0 ? r.int(5) : r.int(3);
-  if (kind === 0) return r.int(3) ? [r.pick(["0", "25", "256", "007"])] : ["-", r.pick(["0", "5", "256"])];
+  if (kind === 0) {
+    if (!r.int(4)) return [r.pick(['"hi"', '""', '"a \\"b\\" \\\\ \\n\\t"', '"café ☕"', '"\\q"', '"open'])];
+    return r.int(3) ? [r.pick(["0", "25", "256", "007"])] : ["-", r.pick(["0", "5", "256"])];
+  }
   if (kind === 1) return [name(r)];
   if (kind === 2) return [name(r), ...Array.from({ length: 1 + r.int(2) }, () => [".", name(r)]).flat()];
   if (kind === 3) return [name(r), ...fields()];
@@ -98,7 +101,7 @@ function sep(r, mark, one) {
 }
 
 // Every word and mark the constructs write, and some they never do, for mutations.
-const tokens = ["type", "let", "op", "fn", "needs", "return", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}"];
+const tokens = ["type", "let", "op", "fn", "needs", "return", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", '"', '"a"', '"\\"', '"\\\\"'];
 
 // What goes between tokens. An empty one joins two words into one.
 const gaps = [" ", " ", " ", "\n", "\t", "\r\n", "  ", ""];
@@ -196,12 +199,12 @@ async function repository() {
   return texts;
 }
 
-// A tree's nodes as `buttermilk-shape` prints them: no field names, and no `name`
-// or `number`, which are tokens in Lean's CST.
+// A tree's nodes as `buttermilk-shape` prints them: no field names, and no `name`,
+// `number` or `text`, which are tokens in Lean's CST.
 function nodesOnly(tree) {
   return tree
     .replace(/\w+: /g, "")
-    .replace(/\((name|number)\)/g, "")
+    .replace(/\((name|number|text)\)/g, "")
     .replace(/\s+/g, " ")
     .replace(/ \)/g, ")")
     .trim();
@@ -244,7 +247,7 @@ function leanInventory() {
 }
 
 // The same, in the generated grammar: its reserved words, the punctuation that
-// ends a name, and its named nodes but `name` and `number`, which are tokens in
+// ends a name, and its named nodes but `name`, `number` and `text`, which are tokens in
 // Lean's CST, and `never`, a token no text matches.
 function grammarInventory() {
   const grammar = JSON.parse(readFileSync(join(here, "src", "grammar.json"), "utf8"));
@@ -253,7 +256,7 @@ function grammarInventory() {
   return {
     keywords: grammar.reserved.global.map((r) => r.value),
     punctuation: [...notInName.replace(/\\[trn]|\s/g, "").replace(/\\(.)/g, "$1")],
-    nodes: nodes.filter((n) => n.named && !["name", "number", "never"].includes(n.type)).map((n) => n.type),
+    nodes: nodes.filter((n) => n.named && !["name", "number", "text", "never"].includes(n.type)).map((n) => n.type),
   };
 }
 

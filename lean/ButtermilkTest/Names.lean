@@ -99,6 +99,11 @@ def typeAt (text : String) (line column : Nat) : Option String :=
 #guard typeAt steps 6 10 == some "ExitCode"
 #guard typeAt steps 4 18 == some "M"
 #guard typeAt types 3 21 == some "Meters"
+-- Text too, over all it is written as, its quotes and escapes included.
+def texts := "type B: string\nlet a: B = \"say \\\"hi\\\"\\n\""
+#guard typeAt texts 2 12 == some "B"
+#guard typeAt texts 2 25 == some "B"
+#guard typeAt texts 2 26 == none
 -- A number where any type may be written is not listed.
 #guard typeAt "fn main(): ExitCode needs { Console } {\n  Console.print(1)\n  return 0\n}" 2 17 == none
 

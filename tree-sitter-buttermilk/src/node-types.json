@@ -34,6 +34,10 @@
           {
             "type": "tag_value",
             "named": true
+          },
+          {
+            "type": "text",
+            "named": true
           }
         ]
       },
@@ -77,6 +81,10 @@
           },
           {
             "type": "tag_value",
+            "named": true
+          },
+          {
+            "type": "text",
             "named": true
           }
         ]
@@ -140,6 +148,10 @@
           },
           {
             "type": "tag_value",
+            "named": true
+          },
+          {
+            "type": "text",
             "named": true
           }
         ]
@@ -292,6 +304,10 @@
           },
           {
             "type": "tag_value",
+            "named": true
+          },
+          {
+            "type": "text",
             "named": true
           }
         ]
@@ -446,6 +462,10 @@
           {
             "type": "tag_value",
             "named": true
+          },
+          {
+            "type": "text",
+            "named": true
           }
         ]
       }
@@ -523,6 +543,10 @@
           },
           {
             "type": "tag_value",
+            "named": true
+          },
+          {
+            "type": "text",
             "named": true
           }
         ]
@@ -763,6 +787,10 @@
           {
             "type": "tag_value",
             "named": true
+          },
+          {
+            "type": "text",
+            "named": true
           }
         ]
       }
@@ -883,6 +911,10 @@
           {
             "type": "tag_value",
             "named": true
+          },
+          {
+            "type": "text",
+            "named": true
           }
         ]
       }
@@ -955,6 +987,10 @@
   {
     "type": "return",
     "named": false
+  },
+  {
+    "type": "text",
+    "named": true
   },
   {
     "type": "type",

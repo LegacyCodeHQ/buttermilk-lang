@@ -21,7 +21,7 @@ applies (`fitErrors`, `nameType`, `choiceOf?` and `stepsErrors` in Check.lean):
   and a call's operation to that contract's operation of that name.
 
 A declaration refers to itself. A primitive and a built-in type refer to the
-language's own declaration of them, which has no line in the file (line 0). A number
+language's own declaration of them, which has no line in the file (line 0). A number or text
 refers to nothing, but is listed with its type; a name the checker does not
 resolve is not listed.
 
@@ -108,13 +108,26 @@ def partUses (file : File) : String → List Name → List Occurrence
       | none => []
     | _ => []
 
+/-- Text as written, from what it holds: in quotes, with a quote, a backslash, a line break
+and a tab escaped. A tab written as itself is written back as `\t`, one character
+longer, so hover over it reaches one character past its closing quote. -/
+def textWritten (text : String) : String :=
+  let escape : Char → String
+    | '"' => "\\\""
+    | '\\' => "\\\\"
+    | '\n' => "\\n"
+    | '\t' => "\\t"
+    | c => c.toString
+  "\"" ++ String.join (text.toList.map escape) ++ "\""
+
 mutual
 /-- The names in a value that must have the type `expected`, `""` when any type
 may be written there. -/
 def valueUses (file : File) (scope : Scope) : Value → String → List Occurrence
   | .number digits position, expected =>
     if expected.isEmpty then [] else [⟨⟨digits, position⟩, none, expected⟩]
-  | .text .., _ => []
+  | .text text position, expected =>
+    if expected.isEmpty then [] else [⟨⟨textWritten text, position⟩, none, expected⟩]
   | .parts fields _, expected =>
     match file.typeNamed? expected with
     | some { body := .parts ps, .. } => fieldUses file scope fields ps

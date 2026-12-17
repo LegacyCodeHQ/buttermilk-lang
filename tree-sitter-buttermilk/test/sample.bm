@@ -8,3 +8,5 @@ let s: Shape = circle(radius = 5)
 contract Console {
   fn print(value: any): unit
 }
+
+let greeting: Body = "hello\n"
