@@ -48,6 +48,16 @@ and it cannot be set per language. Turning it off affects every language:
 
 ## VS Code and Cursor
 
-The extension is in `editors/vscode/` (its README says how to install it). It
-colors with the grammar and reports errors and formats through `buttermilk`; it
-does not use `buttermilk lsp` yet.
+The extension is in `editors/vscode/`. It colors `.bm` files with the grammar and
+starts `buttermilk lsp` for everything else, as Zed does: errors, formatting,
+highlight, go to definition and type definition, references, rename and hover.
+
+### Install
+
+1. Build `buttermilk`: `make lean`.
+2. From the repository root, `npm run vscode:package`, then
+   `code --install-extension editors/vscode/buttermilk.vsix` (or `cursor`).
+3. Open the `buttermilk-lang` folder, then any `.bm` file.
+
+The `buttermilk.path` setting points it at another `buttermilk`. After the server
+is rebuilt, run **Developer: Reload Window** to start the new one.
