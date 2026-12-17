@@ -76,6 +76,10 @@ def http := "platform Http {\n  in type Request: (body: Body)\n  out type Respon
   "  out type Response: (status: Status, body: Body)\n}\n" ++ echo) == [.U3]
 #guard all (base ++ http ++ echo ++ "platform Console {\n  fn print(value: any): unit\n}") == [.U8, .U9]
 
+-- M4: a platform with only types has nothing to call, so nothing needs it.
+#guard errors (base ++ http ++ "entry fn handle(request: Request): Response needs { Http } {\n" ++
+  "  return (status = 200, body = request.body)\n}") == [(.M4, 7, 53), (.M7, 7, 53)]
+
 -- Reading errors.
 #guard errors "platform Http {\n  type X: (a: X)\n}" == [(.P26, 2, 3)]
 #guard errors "platform Http {\n  in X: int\n}" == [(.P26, 2, 6)]

@@ -702,8 +702,8 @@ def Valid (file : File) : Prop :=
     (∀ f ∈ file.fns, ValidFn file f) ∧
     file.mains.length ≤ 1 ∧
     (file.otherFns.map (·.name.text)).Nodup ∧
-    (∀ c ∈ file.contracts, ValidContractDecl file c) ∧
-    (file.contracts.map (·.name.text)).Nodup ∧
+    (∀ p ∈ file.platforms, ValidContractDecl file p.contract) ∧
+    (file.platforms.map (·.name.text)).Nodup ∧
     (∀ t ∈ file.platformTypes, ∃ ps, t.body = .parts ps) ∧
     (∀ p ∈ file.platforms, p.items ≠ []) ∧
     (∀ t ∈ file.tests, ValidTest file t) ∧

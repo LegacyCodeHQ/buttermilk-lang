@@ -51,7 +51,13 @@ platform Store {
 Its types follow [Platform types](./platform-types)' rules, B1 and B2, and its
 operations [Contracts](./contracts)' rules, C2 to C5.
 
+Only a platform with operations is something to call: an entry point needs it,
+and a target writes an interface for it, and a placeholder the agent implements.
+A platform with only types is never needed: `needs { Http }` is M4, whose fix
+says to remove it. The agent's work for it is converting its types, in the entry
+point's file in `agent/`.
+
 ## In the IR
 
 The IR is as before: each platform type is a type with its direction, and each
-platform with operations a contract. A platform with only types has no contract.
+platform with operations a contract.

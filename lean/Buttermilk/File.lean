@@ -109,7 +109,7 @@ def File.fnNamed? (file : File) (name : String) : Option FnDecl :=
 
 /-- The file's contracts, in order. -/
 def File.contracts (file : File) : List ContractDecl :=
-  file.platforms.map PlatformDecl.contract
+  (file.platforms.filter (!·.ops.isEmpty)).map PlatformDecl.contract
 
 /-- The first contract declared with this name, if any. -/
 def File.contractNamed? (file : File) (name : String) : Option ContractDecl :=

@@ -755,10 +755,10 @@ def stepsErrors (file : File) (needs : List String) (result : String) (returnVal
   | env, .call contract operation arguments :: steps =>
     (if !(file.contractNamed? contract.text).isSome then [{
         id := .M4
-        message := s!"`{contract.text}` is not a declared contract"
+        message := s!"`{contract.text}` is not a platform with operations to call"
         position := contract.position
         found := .text contract.text
-        fix := s!"declare it, `contract {contract.text} \{ fn {operation.text}(value: any): unit }`" }]
+        fix := s!"declare it, `platform {contract.text} \{ fn {operation.text}(value: any): unit }`" }]
       else if !needs.contains contract.text then [{
         id := .M6
         message := s!"`main` uses `{contract.text}` but does not need it"
@@ -773,10 +773,12 @@ def stepsErrors (file : File) (needs : List String) (result : String) (returnVal
 def needErrors (file : File) (need : Name) : List Error :=
   if (file.contractNamed? need.text).isSome then [] else [{
     id := .M4
-    message := s!"`{need.text}` is not a declared contract"
+    message := s!"`{need.text}` is not a platform with operations to call"
     position := need.position
     found := .text need.text
-    fix := s!"declare it, `contract {need.text} \{ fn print(value: any): unit }`" }]
+    fix := if file.platforms.any (·.name.text == need.text) then
+        s!"remove it from `needs`: `{need.text}` has only types, which an entry point takes or returns"
+      else s!"declare it, `platform {need.text} \{ fn print(value: any): unit }`" }]
 
 /-- A function's parameter's errors: its name (V1), then its type (F3). -/
 def fnParamErrors (file : File) (p : ParamDecl) : List Error :=
@@ -2372,6 +2374,7 @@ theorem check_eq_nil_iff (file : File) : check file = [] ↔ Valid file := by
   simp only [File.types, File.values, File.ops, File.fns, File.contracts, typeErrors_eq_nil_iff,
     valueErrors_eq_nil_iff, opErrors_eq_nil_iff, fnErrors_eq_nil_iff, contractErrors_eq_nil_iff,
     platformErrors_eq_nil_iff, File.platformTypes, File.platforms, platformEmptyErrors_eq_nil_iff,
+    List.forall_mem_map, List.map_map, Function.comp_def, PlatformDecl.contract,
     testErrors_eq_nil_iff,
     mem_writable_iff,
     List.not_mem_nil, false_implies, implies_true, and_true]

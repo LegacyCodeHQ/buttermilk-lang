@@ -364,8 +364,7 @@ def lower (source : String) (file : File) : Program :=
         { lowerType false t with platform := (file.platformDir? t.name.text).map Direction.name }) ++
       builtinTypes.map (lowerType true),
     operations := file.ops.flatMap (lowerOp file),
-    -- A platform with no operations has nothing for Buttermilk to call.
-    contracts := (file.contracts.filter (!·.ops.isEmpty)).map lowerContract,
+    contracts := file.contracts.map lowerContract,
     values := (valueOrder file).map (lowerValueDecl file),
     functions := file.fns.map (lowerFn file),
     tests := file.tests.map (lowerTest file) }
