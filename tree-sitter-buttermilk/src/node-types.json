@@ -20,6 +20,10 @@
             "named": true
           },
           {
+            "type": "list_value",
+            "named": true
+          },
+          {
             "type": "name",
             "named": true
           },
@@ -82,6 +86,10 @@
             "named": true
           },
           {
+            "type": "list_value",
+            "named": true
+          },
+          {
             "type": "name",
             "named": true
           },
@@ -127,6 +135,10 @@
           },
           {
             "type": "fields",
+            "named": true
+          },
+          {
+            "type": "list_value",
             "named": true
           },
           {
@@ -218,6 +230,10 @@
             "named": true
           },
           {
+            "type": "list_value",
+            "named": true
+          },
+          {
             "type": "name",
             "named": true
           },
@@ -267,6 +283,10 @@
           },
           {
             "type": "fields",
+            "named": true
+          },
+          {
+            "type": "list_value",
             "named": true
           },
           {
@@ -353,6 +373,10 @@
             "named": true
           },
           {
+            "type": "list_value",
+            "named": true
+          },
+          {
             "type": "name",
             "named": true
           },
@@ -408,6 +432,10 @@
           },
           {
             "type": "fields",
+            "named": true
+          },
+          {
+            "type": "list_value",
             "named": true
           },
           {
@@ -527,6 +555,10 @@
           },
           {
             "type": "fields",
+            "named": true
+          },
+          {
+            "type": "list_value",
             "named": true
           },
           {
@@ -715,6 +747,88 @@
             "named": true
           },
           {
+            "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "path",
+            "named": true
+          },
+          {
+            "type": "tag_value",
+            "named": true
+          },
+          {
+            "type": "text",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "list_type",
+    "named": true,
+    "fields": {
+      "item": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      },
+      "one_or_more": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "+",
+            "named": false
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "list_value",
+    "named": true,
+    "fields": {
+      "item": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "binary",
+            "named": true
+          },
+          {
+            "type": "call",
+            "named": true
+          },
+          {
+            "type": "fields",
+            "named": true
+          },
+          {
+            "type": "list_value",
+            "named": true
+          },
+          {
             "type": "name",
             "named": true
           },
@@ -801,6 +915,10 @@
             "named": true
           },
           {
+            "type": "list_value",
+            "named": true
+          },
+          {
             "type": "name",
             "named": true
           },
@@ -836,6 +954,14 @@
           },
           {
             "type": "-",
+            "named": false
+          },
+          {
+            "type": "count",
+            "named": false
+          },
+          {
+            "type": "first",
             "named": false
           }
         ]
@@ -1085,6 +1211,10 @@
             "named": true
           },
           {
+            "type": "list_type",
+            "named": true
+          },
+          {
             "type": "name",
             "named": true
           },
@@ -1141,6 +1271,10 @@
             "named": true
           },
           {
+            "type": "list_value",
+            "named": true
+          },
+          {
             "type": "name",
             "named": true
           },
@@ -1186,6 +1320,10 @@
           },
           {
             "type": "fields",
+            "named": true
+          },
+          {
+            "type": "list_value",
             "named": true
           },
           {
@@ -1306,6 +1444,10 @@
             "named": true
           },
           {
+            "type": "list_type",
+            "named": true
+          },
+          {
             "type": "name",
             "named": true
           },
@@ -1365,6 +1507,10 @@
           },
           {
             "type": "fields",
+            "named": true
+          },
+          {
+            "type": "list_value",
             "named": true
           },
           {
@@ -1428,7 +1574,27 @@
     "named": false
   },
   {
+    "type": "<",
+    "named": false
+  },
+  {
     "type": "=",
+    "named": false
+  },
+  {
+    "type": ">",
+    "named": false
+  },
+  {
+    "type": "[",
+    "named": false
+  },
+  {
+    "type": "]",
+    "named": false
+  },
+  {
+    "type": "count",
     "named": false
   },
   {
@@ -1440,6 +1606,10 @@
     "named": true
   },
   {
+    "type": "first",
+    "named": false
+  },
+  {
     "type": "fn",
     "named": false
   },
@@ -1449,6 +1619,10 @@
   },
   {
     "type": "let",
+    "named": false
+  },
+  {
+    "type": "list",
     "named": false
   },
   {

@@ -1,6 +1,6 @@
 # Lists
 
-**Status:** In design
+**Status:** Decided; `main`'s arguments being built
 
 ## The problem
 
@@ -26,7 +26,7 @@ list. Buttermilk follows Dafny: a sequence, which every target has as an array.
 - **Through a declared type only**, as every primitive is: a list of names means
   something in the domain, so it has a name.
 
-  ```bm unread
+  ```bm
   type Names: list<Name>          // zero or more
   type Arguments: list<Text>+     // one or more
   ```
@@ -37,7 +37,7 @@ list. Buttermilk follows Dafny: a sequence, which every target has as an array.
 - **A list is written in brackets**, each item fitting the item type; `[]` is the
   empty list, an error for a one-or-more list:
 
-  ```bm unread
+  ```bm
   let names: Names = ["Ada", "Bo"]
   let none: Names = []
   let args: Arguments = ["build"]
@@ -49,7 +49,7 @@ list. Buttermilk follows Dafny: a sequence, which every target has as an array.
   unused, as U5. `first` is granted only to a one-or-more list, where it cannot
   fail.
 
-  ```bm unread
+  ```bm
   op Arguments: first, count
   ```
 

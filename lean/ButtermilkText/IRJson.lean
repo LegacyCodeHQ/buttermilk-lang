@@ -18,10 +18,12 @@ open Buttermilk (Op)
 /-- A source position. -/
 def atJson (a : At) : Json := Json.mkObj [("line", a.line), ("column", a.column)]
 
-/-- `+` or `-`. -/
+/-- `+`, `-`, `count` or `first`. -/
 def opJson : Op → Json
   | .plus => "+"
   | .minus => "-"
+  | .count => "count"
+  | .first => "first"
 
 /-- What a name refers to. -/
 def refKindJson : RefKind → String
@@ -48,6 +50,7 @@ def exprJson : Expr → Json
       ("type", type), ("left", exprJson left), ("right", exprJson right)]
   | .apply fn arguments type =>
     Json.mkObj [("apply", fn), ("arguments", Json.arr (argsList arguments).toArray), ("type", type)]
+  | .list type items => Json.mkObj [("list", Json.arr (argsList items).toArray), ("type", type)]
 
 /-- Given parts: each part's name and value. -/
 def fieldsJson : List (String × Expr) → Json
@@ -73,7 +76,8 @@ def typeJson (t : TypeDecl) : Json :=
     | .stored primitive => [("stored", Json.str primitive)]
     | .parts parts => [("parts", partsJson parts)]
     | .choices choices => [("choices", Json.arr (choices.map fun (tag, parts) =>
-        Json.mkObj [("tag", tag), ("parts", partsJson parts)]).toArray)])
+        Json.mkObj [("tag", tag), ("parts", partsJson parts)]).toArray)]
+    | .list item nonEmpty => [("list", Json.str item), ("nonEmpty", Json.bool nonEmpty)])
 
 /-- An operation. -/
 def opDeclJson (d : OpDecl) : Json :=

@@ -1,0 +1,22 @@
+platform Console {
+  fn print(value: any): unit
+}
+
+type Name: string
+type Names: list<Name>
+type Arguments: list<Name>+
+op Arguments: first, count
+
+let names: Names = ["Ada", "Bo"]
+let none: Names = []
+
+entry fn main(): ExitCode needs { Console } {
+  let args: Arguments = ["build"]
+  let n: Count = args.count
+  let f: Name = args.first
+  Console.print(names)
+  Console.print(none)
+  Console.print(n)
+  Console.print(f)
+  return 0
+}

@@ -167,6 +167,20 @@ def bodyErrors (file : File) (t : TypeDecl) : List Error :=
       found := .text t.name.text
       fix := "add a second choice, such as `on | off`" }] else []) ++
       walk (·.tag) (choiceErrors file) .T8 "choice" [] choices
+  | .list item _ =>
+    if isPrimitive item.text then [{
+      id := .L1
+      message := "a list's items are of a declared type, not a primitive"
+      position := item.position
+      found := .text item.text
+      fix := s!"a declared type, such as `Name` for `type Name: {item.text}`" }]
+    else if !isDeclared file item.text then [{
+      id := .L1
+      message := s!"`{item.text}` is not a declared type"
+      position := item.position
+      found := .text item.text
+      fix := s!"declare it, `type {item.text}: string`, or use a declared type" }]
+    else []
 -- #endregion types
 
 -- #region writable
@@ -201,6 +215,7 @@ def canWrite (file : File) (known : List String) (name : String) : Bool :=
     | .parts parts => parts.all (fun part => known.contains part.type.text)
     | .choices choices =>
       choices.any (fun choice => choice.parts.all (fun part => known.contains part.type.text))
+    | .list item nonEmpty => !nonEmpty || known.contains item.text
 
 /-- The names of the file's types that have a value that can be written: from those
 in `known`, add every type that can be written given them, until none is added. -/
@@ -250,6 +265,29 @@ def followErrors (file : File) (head : Name) (whole : List Name) (expected : Str
           position := part.position
           found := .text part.text
           fix := s!"one of the parts of `{type}`: {", ".intercalate (ps.map (·.name.text))}" }]
+    | some { body := .list item _, .. } =>
+      if part.text == "count" then
+        if file.declaredOps.contains (type, .count) then followErrors file head whole expected "Count" parts
+        else [{
+          id := .O4
+          message := s!"`{type}` does not declare `count`"
+          position := part.position
+          found := .text part.text
+          fix := s!"add `op {type}: count`" }]
+      else if part.text == "first" then
+        if file.declaredOps.contains (type, .first) then followErrors file head whole expected item.text parts
+        else [{
+          id := .O4
+          message := s!"`{type}` does not declare `first`"
+          position := part.position
+          found := .text part.text
+          fix := s!"add `op {type}: first`" }]
+      else [{
+        id := .O7
+        message := s!"`{type}` is a list, so it has no part `{part.text}`"
+        position := part.position
+        found := .text part.text
+        fix := "`count`, or `first`, granted on its `op` line" }]
     | _ => [{
         id := .O7
         message := s!"`{type}` has no parts, so it has no part `{part.text}`"
@@ -361,7 +399,7 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
       | none => named
     else named
   | .binary op left right, name =>
-    (if declares file name op.op then [] else [{
+    (if declares file name op.op && !op.op.onList then [] else [{
       id := .O4
       message := s!"`{name}` does not declare `{op.op.symbol}`"
       position := op.position
@@ -391,6 +429,27 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
         found := .text fn.text
         fix := s!"a call that returns `{name}`, or another value of that type" }]
       else callArgsErrors file env fn arguments f.params
+
+  | .list items position, name =>
+    match file.typeNamed? name with
+    | some { body := .list item nonEmpty, .. } =>
+      (if nonEmpty && items.isEmpty then [{
+        id := .L2
+        message := s!"`{name}` holds one or more items, so it cannot be empty"
+        position
+        found := .text "["
+        fix := "give it at least one item" }] else []) ++ itemsErrors file env items item.text
+    | _ => [{
+        id := .L3
+        message := s!"`{name}` is not a list, so it is not written in brackets"
+        position
+        found := .text "["
+        fix := s!"a value `{name}` can hold" }]
+
+/-- The errors in a list's items, each at the item type. -/
+def itemsErrors (file : File) (env : List (String × String)) : List Value → String → List Error
+  | [], _ => []
+  | v :: vs, type => fitErrors file env v type ++ itemsErrors file env vs type
 
 /-- The errors in parts given for the parts declared: the same names, in order, each
 value fitting its part's type (V3, V5). -/
@@ -489,7 +548,14 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
   | some t =>
     match t.body, d.form with
     | .stored r, .short ops =>
-      if r.text == "int" then [] else [{
+      if r.text == "int" then
+        (ops.filter (·.op.onList)).map fun o => {
+          id := .O2
+          message := s!"`{d.type.text}` is no list, so it has no `{o.op.symbol}`"
+          position := o.position
+          found := .text o.op.symbol
+          fix := "+, or -" }
+      else [{
         id := .O2
         message := s!"`{d.type.text}` is stored as `{r.text}`, which has no operations"
         position := (ops.head?.map (·.position)).getD d.type.position
@@ -516,6 +582,25 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
         position := d.type.position
         found := .text d.type.text
         fix := s!"op {d.type.text}: {(ops.head?.map (·.op.symbol)).getD "+"} (a, b) = (…)" }]
+    | .list _ nonEmpty, .short ops =>
+      (ops.filter (!·.op.onList)).map (fun o => {
+          id := .O2
+          message := s!"`{d.type.text}` is a list, so its operations are `count` and `first`"
+          position := o.position
+          found := .text o.op.symbol
+          fix := "count, or first" }) ++
+      (if nonEmpty then [] else (ops.filter (·.op == .first)).map fun o => {
+          id := .L4
+          message := s!"`{d.type.text}` may be empty, so it has no `first`"
+          position := o.position
+          found := .text "first"
+          fix := "make it one or more, `list<…>+`, or remove `first`" })
+    | .list .., .defined .. => [{
+        id := .O2
+        message := s!"`{d.type.text}` is a list, so it takes the short form"
+        position := d.type.position
+        found := .text d.type.text
+        fix := s!"op {d.type.text}: count" }]
     | .choices _, _ => [{
         id := .O2
         message := s!"`{d.type.text}` has choices, and a type with choices has no operations yet"
@@ -645,6 +730,29 @@ def followAnyErrors (file : File) (head : Name) (whole : List Name) :
           position := part.position
           found := .text part.text
           fix := s!"one of the parts of `{type}`: {", ".intercalate (ps.map (·.name.text))}" }]
+    | some { body := .list item _, .. } =>
+      if part.text == "count" then
+        if file.declaredOps.contains (type, .count) then followAnyErrors file head whole "Count" parts
+        else [{
+          id := .O4
+          message := s!"`{type}` does not declare `count`"
+          position := part.position
+          found := .text part.text
+          fix := s!"add `op {type}: count`" }]
+      else if part.text == "first" then
+        if file.declaredOps.contains (type, .first) then followAnyErrors file head whole item.text parts
+        else [{
+          id := .O4
+          message := s!"`{type}` does not declare `first`"
+          position := part.position
+          found := .text part.text
+          fix := s!"add `op {type}: first`" }]
+      else [{
+        id := .O7
+        message := s!"`{type}` is a list, so it has no part `{part.text}`"
+        position := part.position
+        found := .text part.text
+        fix := "`count`, or `first`, granted on its `op` line" }]
     | _ => [{
         id := .O7
         message := s!"`{type}` has no parts, so it has no part `{part.text}`"
@@ -676,7 +784,7 @@ def argErrors (file : File) (env : List (String × String)) (type : String) : Va
       id := .M9
       message := "a call takes names, or parts of them"
       position := v.position
-      found := .text (match v with | .number digits _ => digits | .text .. => "\"" | _ => "(")
+      found := .text (match v with | .number digits _ => digits | .text .. => "\"" | .list .. => "[" | _ => "(")
       fix := "name the value first, `let name: Type = …`, then pass `name`" }]
 
 /-- The errors in a call's values (M9): one for each parameter, each fitting it. -/
@@ -1480,6 +1588,15 @@ theorem bodyErrors_eq_nil_iff (file : File) (t : TypeDecl) :
       constructor
       · rintro ⟨hown, hnd, _⟩; exact ⟨by omega, hnd, hown⟩
       · rintro ⟨_, hnd, hown⟩; exact ⟨hown, hnd, by simp⟩
+  | list item _ =>
+    simp only [ValidBody]
+    by_cases hp : isPrimitive item.text = true
+    · simp [hp, (isPrimitive_iff _).mp hp]
+    · have hnp : ¬ IsPrimitive item.text := fun h => hp ((isPrimitive_iff _).mpr h)
+      by_cases hd : isDeclared file item.text = true
+      · simp [hp, hd, hnp, (isDeclared_iff _ _).mp hd]
+      · have hs : ¬ (file.typeNamed? item.text).isSome := fun h => hd ((isDeclared_iff _ _).mpr h)
+        simp [hp, hd, hs]
 
 /-- A type found by name is one of the file's types, with that name. -/
 theorem typeNamed?_mem {file : File} {name : String} {t : TypeDecl}
@@ -1505,6 +1622,12 @@ theorem canWrite_sound (file : File) (known : List String)
       simp only [hb, List.any_eq_true, List.all_eq_true, List.contains_iff_mem] at h
       obtain ⟨choice, hc, hall⟩ := h
       exact .choice hn hb hc (fun part hp => hknown _ (hall part hp))
+    | list item ne =>
+      simp only [hb, Bool.or_eq_true, Bool.not_eq_true', List.contains_iff_mem] at h
+      refine .list hn hb (fun hne => ?_)
+      rcases h with h | h
+      · rw [hne] at h; cases h
+      · exact hknown _ h
 
 /-- Everything `writableFrom` finds is writable, when all it starts from is. -/
 theorem writableFrom_sound (file : File) : ∀ (known : List String),
@@ -1574,6 +1697,15 @@ theorem mem_writable_iff (file : File) (name : String) :
       simp only [canWrite, hn, hb, List.any_eq_false, List.all_eq_true,
         List.contains_iff_mem] at hc
       exact hc c hc' (fun part hp => by simpa using ih part hp)
+    | @list name t item ne hn hb _ ih =>
+      refine Classical.byContradiction fun hout => ?_
+      have hc := (writableFrom_closed file []).2 name
+        (List.mem_map.mpr ⟨t, (typeNamed?_mem hn).1, (typeNamed?_mem hn).2⟩) hout
+      simp only [canWrite, hn, hb, Bool.or_eq_false_iff, Bool.not_eq_eq_eq_not, Bool.not_false,
+        List.contains_iff_mem] at hc
+      obtain ⟨hne, hnot⟩ := hc
+      have := ih hne
+      simp_all
 
 /-- Following parts gives no error exactly when it reaches the type expected. -/
 theorem followErrors_eq_nil_iff (file : File) (head : Name) (whole : List Name)
@@ -1597,6 +1729,26 @@ theorem followErrors_eq_nil_iff (file : File) (head : Name) (whole : List Name)
         | some p => exact followErrors_eq_nil_iff file head whole expected p.type.text parts
       | stored _ => simp
       | choices _ => simp
+      | list item _ =>
+        simp only
+        by_cases hc : part.text = "count"
+        · by_cases hd : file.declaredOps.contains (type, .count) = true
+          · simp only [hc, hd, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+            exact followErrors_eq_nil_iff file head whole expected "Count" parts
+          · have hd' : (type, Op.count) ∉ file.declaredOps := by simpa using hd
+            simp [hc, hd']
+        · by_cases hf : part.text = "first"
+          · by_cases hd : file.declaredOps.contains (type, .first) = true
+            · have hcb : (part.text == "count") = false := by simpa using hc
+              simp only [hcb, hf, hd, beq_self_eq_true, Bool.and_self, Bool.false_and, ↓reduceIte,
+                Bool.false_eq_true]
+              exact followErrors_eq_nil_iff file head whole expected item.text parts
+            · have hcb : (part.text == "count") = false := by simpa using hc
+              have hd' : (type, Op.first) ∉ file.declaredOps := by simpa using hd
+              simp [hcb, hf, hd']
+          · have hcb : (part.text == "count") = false := by simpa using hc
+            have hfb : (part.text == "first") = false := by simpa using hf
+            simp [hcb, hfb]
 
 /-- `declares` is the specification's `Declares`. -/
 theorem declares_iff (file : File) (type : String) (op : Op) :
@@ -1640,6 +1792,9 @@ theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀
       | choices cs =>
         simp only [reduceCtorEq, false_iff]
         intro hf; cases hf; simp_all
+      | list item ne =>
+        simp only [reduceCtorEq, false_iff]
+        intro hf; cases hf; simp_all
   | .text _ position, name => by
     unfold fitErrors
     cases hn : file.typeNamed? name with
@@ -1666,6 +1821,9 @@ theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀
         simp only [reduceCtorEq, false_iff]
         intro hf; cases hf; simp_all
       | choices cs =>
+        simp only [reduceCtorEq, false_iff]
+        intro hf; cases hf; simp_all
+      | list item ne =>
         simp only [reduceCtorEq, false_iff]
         intro hf; cases hf; simp_all
   | .parts fields position, name => by
@@ -1698,6 +1856,9 @@ theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀
       | choices cs =>
         simp only [reduceCtorEq, false_iff]
         intro hf; cases hf; simp_all
+      | list item ne =>
+        simp only [reduceCtorEq, false_iff]
+        intro hf; cases hf; simp_all
   | .tag tag fields, name => by
     unfold fitErrors
     cases hn : file.typeNamed? name with
@@ -1728,6 +1889,9 @@ theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀
         simp only [reduceCtorEq, false_iff]
         intro hf; cases hf; simp_all
       | parts ps =>
+        simp only [reduceCtorEq, false_iff]
+        intro hf; cases hf; simp_all
+      | list item ne =>
         simp only [reduceCtorEq, false_iff]
         intro hf; cases hf; simp_all
   | .path head parts, name => by
@@ -1800,14 +1964,15 @@ theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀
       fitErrors_eq_nil_iff file env right]
     constructor
     · rintro ⟨⟨hd, hl⟩, hr⟩
-      have : declares file name op.op = true := by
-        cases h : declares file name op.op
+      have : (declares file name op.op && !op.op.onList) = true := by
+        cases h : (declares file name op.op && !op.op.onList)
         · simp [h] at hd
         · rfl
-      exact .binary ((declares_iff _ _ _).mp this) hl hr
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at this
+      exact .binary ((declares_iff _ _ _).mp this.1) this.2 hl hr
     · intro hf
       cases hf with
-      | binary hd hl hr => simp [(declares_iff _ _ _).mpr hd, hl, hr]
+      | binary hd hno hl hr => simp [(declares_iff _ _ _).mpr hd, hno, hl, hr]
   | .call fn arguments, name => by
     unfold fitErrors
     cases hf : file.fnNamed? fn.text with
@@ -1836,6 +2001,52 @@ theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀
           cases h with
           | call hf' _ hr' _ => rw [hf] at hf'; cases hf'; exact hr hr'
 
+  | .list items position, name => by
+    unfold fitErrors
+    cases hn : file.typeNamed? name with
+    | none =>
+      simp only [reduceCtorEq, false_iff]
+      intro hf; cases hf; simp_all
+    | some t =>
+      obtain ⟨tn, body⟩ := t
+      cases body with
+      | list item ne =>
+        simp only [List.append_eq_nil_iff, itemsErrors_eq_nil_iff file env items item.text]
+        constructor
+        · rintro ⟨hne, hi⟩
+          refine .list hn rfl (fun h he => ?_) hi
+          subst he; simp [h] at hne
+        · intro hf
+          cases hf with
+          | list hn' hb hne hi =>
+            rw [hn] at hn'; cases hn'; cases hb
+            refine ⟨?_, hi⟩
+            cases ne
+            · simp
+            · cases items with
+              | nil => exact absurd rfl (hne rfl)
+              | cons _ _ => simp
+      | stored r =>
+        simp only [reduceCtorEq, false_iff]
+        intro hf; cases hf; simp_all
+      | parts ps =>
+        simp only [reduceCtorEq, false_iff]
+        intro hf; cases hf; simp_all
+      | choices cs =>
+        simp only [reduceCtorEq, false_iff]
+        intro hf; cases hf; simp_all
+
+/-- The checker finds no error in a list's items exactly when each fits the item type. -/
+theorem itemsErrors_eq_nil_iff (file : File) (env : List (String × String)) :
+    ∀ (vs : List Value) (type : String), itemsErrors file env vs type = [] ↔ FitsItems file env vs type
+  | [], _ => by simp [itemsErrors]; exact .nil
+  | v :: vs, type => by
+    unfold itemsErrors
+    simp only [List.append_eq_nil_iff, fitErrors_eq_nil_iff file env v,
+      itemsErrors_eq_nil_iff file env vs type]
+    constructor
+    · rintro ⟨h1, h2⟩; exact .cons h1 h2
+    · intro h; cases h with | cons h1 h2 => exact ⟨h1, h2⟩
 
 theorem fieldsErrors_eq_nil_iff (file : File) (env : List (String × String)) :
     ∀ (fields : List (Name × Value)) (parts : List PartDecl) (position : Position),
@@ -1909,9 +2120,29 @@ theorem opErrors_eq_nil_iff (file : File) (d : OpDecl) :
   | some t =>
     obtain ⟨tn, body⟩ := t
     obtain ⟨dtype, form⟩ := d
-    cases body <;> cases form <;>
+    cases body <;> cases form
+    case stored.short r ops =>
+      by_cases hr : r.text = "int" <;> simp [FormFits, hr, List.filter_eq_nil_iff]
+    case list.short item ne ops =>
+      simp only [Option.some.injEq, exists_eq_left', FormFits, and_true, List.append_eq_nil_iff,
+        List.map_eq_nil_iff, List.filter_eq_nil_iff]
+      constructor
+      · rintro ⟨h1, h2⟩ o ho
+        refine ⟨by simpa using h1 o ho, fun hf => ?_⟩
+        cases ne
+        · simp at h2; exact absurd hf (by simpa using h2 o ho)
+        · rfl
+      · intro h
+        refine ⟨fun o ho => by simpa using (h o ho).1, ?_⟩
+        cases ne
+        · simp only [Bool.false_eq_true, ↓reduceIte, List.map_eq_nil_iff, List.filter_eq_nil_iff]
+          intro o ho hf
+          have := (h o ho).2 (by simpa using hf)
+          cases this
+        · simp
+    all_goals
       simp [FormFits, List.append_eq_nil_iff, paramErrors_eq_nil_iff, fitErrors_eq_nil_iff,
-        underscoreErrors_eq_nil_iff, ValidParams, and_assoc]
+        underscoreErrors_eq_nil_iff, ValidParams, and_assoc, List.filter_eq_nil_iff, Op.onList]
 
 /-- No operation is declared twice exactly when the operations, after those already
 seen, are all different and none was seen. -/
@@ -2125,6 +2356,24 @@ theorem followAnyErrors_eq_nil_iff (file : File) (head : Name) (whole : List Nam
         | some p => exact followAnyErrors_eq_nil_iff file head whole p.type.text parts
       | stored _ => simp
       | choices _ => simp
+      | list item _ =>
+        simp only
+        by_cases hc : part.text = "count"
+        · by_cases hd : file.declaredOps.contains (type, .count) = true
+          · simp only [hc, hd, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+            exact followAnyErrors_eq_nil_iff file head whole "Count" parts
+          · have hd' : (type, Op.count) ∉ file.declaredOps := by simpa using hd
+            simp [hc, hd']
+        · have hcb : (part.text == "count") = false := by simpa using hc
+          by_cases hf : part.text = "first"
+          · by_cases hd : file.declaredOps.contains (type, .first) = true
+            · simp only [hcb, hf, hd, beq_self_eq_true, Bool.and_self, Bool.false_and, ↓reduceIte,
+                Bool.false_eq_true]
+              exact followAnyErrors_eq_nil_iff file head whole item.text parts
+            · have hd' : (type, Op.first) ∉ file.declaredOps := by simpa using hd
+              simp [hcb, hf, hd']
+          · have hfb : (part.text == "first") = false := by simpa using hf
+            simp [hcb, hfb]
 
 /-- The checker finds no error in a value given to a parameter exactly when it fits
 it. -/
@@ -2155,6 +2404,7 @@ theorem argErrors_eq_nil_iff (file : File) (env : List (String × String)) (type
   | parts => simp [argErrors, ArgFits]
   | tag => simp [argErrors, ArgFits]
   | binary => simp [argErrors, ArgFits]
+  | list => simp [argErrors, ArgFits]
 
 /-- The checker finds no error in a call's values exactly when they fit. -/
 theorem argsErrors_eq_nil_iff (file : File) (env : List (String × String)) (contract operation : Name)

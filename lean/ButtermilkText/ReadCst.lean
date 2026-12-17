@@ -41,6 +41,8 @@ def bodyShape : TypeBody → List Shape
   | .choices choices =>
     [.node .choices (sepBy (choices.map fun c =>
       .node .choice (.token :: if c.parts.isEmpty then [] else [partsShape c.parts])))]
+  | .list _ nonEmpty =>
+    [.node .listType ([.token, .token, .token, .token] ++ if nonEmpty then [.token] else [])]
 
 mutual
 /-- A value's shape. -/
@@ -52,6 +54,7 @@ def valueShape : Value → Shape
   | .path _ parts => if parts.isEmpty then .token else .node .path (.token :: parts.flatMap fun _ => [.token, .token])
   | .binary _ left right => .node .binary [valueShape left, .token, valueShape right]
   | .call _ arguments => .node .call ([.token, .token] ++ sepBy (argShapes arguments) ++ [.token])
+  | .list items _ => .node .listValue ([.token] ++ sepBy (argShapes items) ++ [.token])
 
 /-- Each value a call gives. -/
 def argShapes : List Value → List Shape

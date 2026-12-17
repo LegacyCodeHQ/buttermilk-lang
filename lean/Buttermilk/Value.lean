@@ -24,12 +24,23 @@ inductive Op where
   | plus
   /-- `-` -/
   | minus
+  /-- `count`: how many items a list holds (notebook: reference/lists). -/
+  | count
+  /-- `first`: a one-or-more list's first item. -/
+  | first
   deriving DecidableEq, Repr
 
 /-- How an operation is written. -/
 def Op.symbol : Op → String
   | .plus => "+"
   | .minus => "-"
+  | .count => "count"
+  | .first => "first"
+
+/-- Whether an operation is a list's: `count` or `first`. -/
+def Op.onList : Op → Bool
+  | .count | .first => true
+  | _ => false
 
 /-- An operation as written, and where. -/
 structure OpSym where
@@ -54,6 +65,8 @@ inductive Value where
   | binary (op : OpSym) (left right : Value)
   /-- A call of a function, `echo(request.body)`: one value for each parameter. -/
   | call (fn : Name) (arguments : List Value)
+  /-- A list, `["Ada", "Bo"]` or `[]`, and where `[` is. -/
+  | list (items : List Value) (position : Position)
   deriving Repr
 
 /-- Where a value starts. -/
@@ -65,6 +78,7 @@ def Value.position : Value → Position
   | .path name _ => name.position
   | .binary _ left _ => left.position
   | .call fn _ => fn.position
+  | .list _ position => position
 
 /-- A value declaration, `let name: Type = value`, as written. -/
 structure ValueDecl where

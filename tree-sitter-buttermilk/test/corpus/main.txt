@@ -417,3 +417,36 @@ returns is a keyword
 let returns: Body = 1
 
 --------------------------------------------------------------------------------
+
+================================================================================
+An entry point's ignored parameter, and a test that calls main with a list
+================================================================================
+
+entry fn main(_: Arguments): ExitCode {
+  return 0
+}
+
+test hello {
+  main(["Ada"])
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (fn_decl
+    name: (name)
+    params: (params
+      (param
+        name: (name)
+        type: (name)))
+    result: (name)
+    body: (body
+      (return_step
+        value: (number))))
+  (test_decl
+    name: (name)
+    body: (body
+      (run_step
+        function: (name)
+        argument: (list_value
+          item: (text))))))

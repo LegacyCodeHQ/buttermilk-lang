@@ -61,7 +61,9 @@ final class Ir {
       String stored,
       List<PartType> parts,
       List<Choice> choices,
-      String platform) {}
+      String platform,
+      String list,
+      Boolean nonEmpty) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Field(String name, Expr value) {}
@@ -82,7 +84,8 @@ final class Ir {
       Expr left,
       Expr right,
       String apply,
-      List<Expr> arguments) {}
+      List<Expr> arguments,
+      List<Expr> list) {}
 
   /** Primitive, or defined with a left and right parameter and a body. */
   @JsonIgnoreProperties(ignoreUnknown = true)

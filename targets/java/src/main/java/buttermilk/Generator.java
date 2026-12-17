@@ -252,7 +252,20 @@ final class Generator {
       return (place == Place.OPERATION ? pkg + "Program." : "") + name(e.apply()) + "(" + String.join(", ", args) + ")";
     }
     if (e.part() != null) {
+      TypeDecl of = types.get(e.of().type());
+      if (of != null && of.list() != null) {
+        return e.part().equals("count")
+            ? "new " + pkg + "Count(" + expr(e.of(), place) + ".value().size())"
+            : expr(e.of(), place) + ".value().get(0)";
+      }
       return expr(e.of(), place) + "." + name(e.part()) + "()";
+    }
+    if (e.list() != null) {
+      List<String> items = new ArrayList<>();
+      for (Expr item : e.list()) {
+        items.add(expr(item, place));
+      }
+      return "new " + pkg + typeName(e.type()) + "(java.util.List.of(" + String.join(", ", items) + "))";
     }
     String left = expr(e.left(), place);
     String right = expr(e.right(), place);
@@ -300,7 +313,7 @@ final class Generator {
   private String operations(TypeDecl t, String indent, boolean inInterface) {
     StringBuilder b = new StringBuilder();
     for (Operation o : program.operations()) {
-      if (o.type().equals(t.name())) {
+      if (o.type().equals(t.name()) && (o.op().equals("+") || o.op().equals("-"))) {
         b.append(inInterface
             ? operation(o, indent).replaceFirst("^" + indent, indent + "default ")
             : operation(o, indent).replaceFirst("^" + indent, indent + "public "));
@@ -322,6 +335,9 @@ final class Generator {
         b.append("\n").append(ops);
       }
       return b.append("}\n").toString();
+    }
+    if (t.list() != null) {
+      return "public record " + n + "(java.util.List<" + javaType(t.list()) + "> value) {}\n";
     }
     String stored = t.stored() == null ? null
         : t.stored().equals("string") ? "java.lang.String" : javaType(t.stored());
@@ -360,6 +376,9 @@ final class Generator {
         b.append("      case ").append(n).append(" v -> showText(v.value());\n");
       } else if (t.stored() != null) {
         b.append("      case ").append(n).append(" v -> show(v.value());\n");
+      } else if (t.list() != null) {
+        b.append("      case ").append(n).append(" v -> \"[\" + v.value().stream().map(Show::show)")
+            .append(".collect(java.util.stream.Collectors.joining(\", \")) + \"]\";\n");
       } else if (t.choices() != null) {
         for (Choice c : t.choices()) {
           b.append("      case ").append(n).append(".").append(choiceRecord(t.name(), c.tag()))

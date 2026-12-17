@@ -44,6 +44,8 @@ type typeDecl struct {
 	Stored   *string    `json:"stored"`
 	Parts    []partType `json:"parts"`
 	Choices  []choice   `json:"choices"`
+	// List is a list type's item type (notebook: reference/lists).
+	List *string `json:"list"`
 }
 
 type field struct {
@@ -66,6 +68,7 @@ type expr struct {
 	Right  *expr    `json:"right"`
 	Type   string   `json:"type"`
 	Apply  *string  `json:"apply"`
+	List   *[]expr  `json:"list"`
 	Args   []expr   `json:"arguments"`
 }
 
@@ -268,7 +271,19 @@ func (w writer) expr(e expr) string {
 		}
 		return w.pkg + w.exportName(*e.Apply) + "(" + strings.Join(args, ", ") + ")"
 	case e.Part != nil:
+		if t, ok := w.types[e.Of.Type]; ok && t.List != nil {
+			if *e.Part == "count" {
+				return w.pkg + "Count(len(" + w.expr(*e.Of) + "))"
+			}
+			return w.expr(*e.Of) + "[0]"
+		}
 		return w.expr(*e.Of) + "." + fieldName(*e.Part)
+	case e.List != nil:
+		items := make([]string, len(*e.List))
+		for i, item := range *e.List {
+			items[i] = w.expr(item)
+		}
+		return w.pkg + w.typ(e.Type) + "{" + strings.Join(items, ", ") + "}"
 	default:
 		left := w.expr(*e.Left)
 		if e.Left.Number != nil {
@@ -288,6 +303,8 @@ func (w writer) structOf(parts []partType) string {
 
 func (w writer) typeDecl(t typeDecl) string {
 	switch {
+	case t.List != nil:
+		return "type " + w.typ(t.Name) + " []" + w.typ(*t.List)
 	case t.Stored != nil && *t.Stored == "string":
 		return "type " + w.typ(t.Name) + " string"
 	case t.Stored != nil:
@@ -385,6 +402,10 @@ func (w writer) show(types []typeDecl) string {
 			for _, c := range t.Choices {
 				lines = append(lines, "\tcase "+w.choiceStruct(t.Name, c.Tag)+":", "\t\treturn "+parts(c.Tag, c.Parts))
 			}
+		case t.List != nil:
+			lines = append(lines, "\tcase "+w.typ(t.Name)+":", "\t\titems := make([]string, len(v))",
+				"\t\tfor i, item := range v {", "\t\t\titems[i] = show(item)", "\t\t}",
+				`		return "[" + strings.Join(items, ", ") + "]"`)
 		default:
 			lines = append(lines, "\tcase "+w.typ(t.Name)+":", "\t\treturn "+parts("", t.Parts))
 		}
@@ -428,7 +449,9 @@ func Generate(p Program) (string, error) {
 		b.WriteString(w.typeDecl(t) + "\n\n")
 	}
 	for _, o := range p.Operations {
-		b.WriteString(w.operation(o) + "\n\n")
+		if o.Op == "+" || o.Op == "-" {
+			b.WriteString(w.operation(o) + "\n\n")
+		}
 	}
 	for _, c := range p.Contracts {
 		b.WriteString(w.contract(c) + "\n\n")

@@ -56,6 +56,7 @@ def ValidBody (file : File) : TypeBody → Prop
   | .choices choices =>
     2 ≤ choices.length ∧ (choices.map (·.tag.text)).Nodup ∧
       ∀ choice ∈ choices, ValidLowerName choice.tag.text ∧ ValidParts file choice.parts
+  | .list item _ => ¬ IsPrimitive item.text ∧ (file.typeNamed? item.text).isSome
 
 /-- T9: the types that have at least one value that can be written. A type stored as
 a primitive has one; a type with parts has one when every part's type does; a type
@@ -69,10 +70,13 @@ inductive Writable (file : File) : String → Prop where
   | choice {name : String} {t : TypeDecl} {choices : List ChoiceDecl} {choice : ChoiceDecl} :
       file.typeNamed? name = some t → t.body = .choices choices → choice ∈ choices →
       (∀ part ∈ choice.parts, Writable file part.type.text) → Writable file name
+  | list {name : String} {t : TypeDecl} {item : Name} {nonEmpty : Bool} :
+      file.typeNamed? name = some t → t.body = .list item nonEmpty →
+      (nonEmpty = true → Writable file item.text) → Writable file name
 
 /-- The names built into the language (notebook: reference/effects), which no type
 may take (M12). -/
-def builtinNames : List String := ["ExitCode"]
+def builtinNames : List String := ["ExitCode", "Count"]
 
 /-- A type declaration: a valid name (T3) that is not built in (M12), and a valid
 body. -/
@@ -100,6 +104,10 @@ def nameType (file : File) (env : List (String × String)) (name : String) : Opt
   | some type => some type
   | none => (file.values.find? (·.name.text == name)).map (·.type.text)
 
+/-- Each type's operations, as declared on every `op` line, in order. -/
+def File.declaredOps (file : File) : List (String × Op) :=
+  file.ops.flatMap fun d => d.symbols.map fun o => (d.type.text, o.op)
+
 /-- The type reached by following parts from a type: `Point` then `x` is `Meters`. -/
 def followParts (file : File) : String → List Name → Option String
   | type, [] => some type
@@ -109,6 +117,12 @@ def followParts (file : File) : String → List Name → Option String
       match ps.find? (·.name.text == part.text) with
       | some p => followParts file p.type.text parts
       | none => none
+    | some { body := .list item _, .. } =>
+      if part.text == "count" && file.declaredOps.contains (type, .count) then
+        followParts file "Count" parts
+      else if part.text == "first" && file.declaredOps.contains (type, .first) then
+        followParts file item.text parts
+      else none
     | _ => none
 
 /-- The choice of this tag, when the type of this name has choices. -/
@@ -160,12 +174,24 @@ inductive Fits (file : File) (env : List (String × String)) : Value → String 
       nameType file env head.text = some type → followParts file type parts = some name →
       Fits file env (.path head parts) name
   | binary {op : OpSym} {left right : Value} {name : String} :
-      Declares file name op.op → Fits file env left name → Fits file env right name →
+      Declares file name op.op → op.op.onList = false → Fits file env left name →
+      Fits file env right name →
       Fits file env (.binary op left right) name
   | call {fn : Name} {arguments : List Value} {name : String} {f : FnDecl} :
       file.fnNamed? fn.text = some f → f.entry = false → f.result.text = name →
       FitsArgs file env arguments f.params →
       Fits file env (.call fn arguments) name
+  | list {items : List Value} {position : Position} {name : String} {t : TypeDecl} {item : Name}
+      {nonEmpty : Bool} :
+      file.typeNamed? name = some t → t.body = .list item nonEmpty →
+      (nonEmpty = true → items ≠ []) → FitsItems file env items item.text →
+      Fits file env (.list items position) name
+
+/-- A list's items, each fitting the item type. -/
+inductive FitsItems (file : File) (env : List (String × String)) : List Value → String → Prop where
+  | nil {type : String} : FitsItems file env [] type
+  | cons {v : Value} {vs : List Value} {type : String} :
+      Fits file env v type → FitsItems file env vs type → FitsItems file env (v :: vs) type
 
 /-- The parts given are the parts declared, in order, each fitting its type. -/
 inductive FitsParts (file : File) (env : List (String × String)) :
@@ -195,7 +221,8 @@ def ValidValueDecl (file : File) (v : ValueDecl) : Prop :=
 the defined form on a type with parts, and no form on a type stored as `string` or
 with choices. -/
 def FormFits : TypeBody → OpForm → Prop
-  | .stored r, .short _ => r.text = "int"
+  | .stored r, .short ops => r.text = "int" ∧ ∀ o ∈ ops, o.op.onList = false
+  | .list _ nonEmpty, .short ops => ∀ o ∈ ops, o.op.onList = true ∧ (o.op = .first → nonEmpty = true)
   | .parts _, .defined .. => True
   | _, _ => False
 
@@ -219,6 +246,7 @@ def Value.heads : Value → List Name
   | .path head _ => [head]
   | .binary _ left right => Value.heads left ++ Value.heads right
   | .call _ arguments => Value.argHeads arguments
+  | .list items _ => Value.argHeads items
 
 /-- The names the given parts' values start paths with. -/
 def Value.fieldHeads : List (Name × Value) → List Name
@@ -241,10 +269,6 @@ def ValidOpDecl (file : File) (d : OpDecl) : Prop :=
     | .defined _ left right body =>
       ValidParams left right ∧ (∀ head ∈ body.heads, head.text ≠ "_") ∧
         Fits file [(left.text, d.type.text), (right.text, d.type.text)] body d.type.text
-
-/-- Each type's operations, as declared on every `op` line, in order. -/
-def File.declaredOps (file : File) : List (String × Op) :=
-  file.ops.flatMap fun d => d.symbols.map fun o => (d.type.text, o.op)
 
 /-- What a value or a defined operation is worked out from. -/
 inductive Node where
@@ -277,6 +301,12 @@ def File.paramTypes (file : File) (fn : String) : List String :=
   | some f => f.params.map (·.type.text)
   | none => []
 
+/-- A list type's item type. -/
+def File.listItem? (file : File) (type : String) : Option String :=
+  match file.typeNamed? type with
+  | some { body := .list item _, .. } => some item.text
+  | _ => none
+
 /-- The types of the parts of a type's choice, in order. -/
 def File.choicePartTypes (file : File) (type tag : String) : List String :=
   match choiceOf? file type tag with
@@ -299,6 +329,8 @@ def Value.deps (file : File) (params : List String) : Value → String → List 
     .op type sym.op :: (Value.deps file params left type ++ Value.deps file params right type)
   | .call fn arguments, _ =>
     .fn fn.text :: Value.argDeps file params arguments (file.paramTypes fn.text)
+  | .list items _, type =>
+    Value.argDeps file params items (items.map fun _ => (file.listItem? type).getD "")
 
 /-- What given parts depend on, each at the type of the part in its place. -/
 def Value.fieldDeps (file : File) (params : List String) :
@@ -552,6 +584,10 @@ def partReads (file : File) : String → List Name → List Use
       match ps.find? (·.name.text == part.text) with
       | some p => .part type none part.text :: partReads file p.type.text rest
       | none => []
+    | some { body := .list item _, .. } =>
+      if part.text == "count" then .op type .count :: partReads file "Count" rest
+      else if part.text == "first" then .op type .first :: partReads file item.text rest
+      else []
     | _ => []
 
 /-- The parts read by printing a value of this type: every part, of every choice,
@@ -566,6 +602,7 @@ def shows (file : File) : Nat → String → List Use
     | some { body := .choices cs, .. } =>
       cs.flatMap fun c => c.parts.flatMap fun p =>
         .part type (some c.tag.text) p.name.text :: shows file fuel p.type.text
+    | some { body := .list item _, .. } => shows file fuel item.text
     | _ => []
 
 mutual
@@ -589,6 +626,8 @@ def Value.uses (file : File) (scope : List (String × String)) : Value → Strin
     .op type sym.op :: (Value.uses file scope left type ++ Value.uses file scope right type)
   | .call fn arguments, _ =>
     .fn fn.text :: Value.argUses file scope arguments (file.paramTypes fn.text)
+  | .list items _, type =>
+    Value.argUses file scope items (items.map fun _ => (file.listItem? type).getD "")
 
 /-- What given parts use, each at the type of the part in its place. -/
 def Value.fieldUses (file : File) (scope : List (String × String)) :
@@ -640,6 +679,7 @@ def TypeDecl.partDecls (t : TypeDecl) : List (Option String × PartDecl) :=
   | .stored _ => []
   | .parts ps => ps.map fun p => (none, p)
   | .choices cs => cs.flatMap fun c => c.parts.map fun p => (some c.tag.text, p)
+  | .list .. => []
 
 /-- A type's choices; none for a type without choices. -/
 def TypeDecl.choiceDecls (t : TypeDecl) : List ChoiceDecl :=

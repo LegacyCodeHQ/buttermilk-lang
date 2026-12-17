@@ -88,7 +88,9 @@
     "op": {
       "enum": [
         "+",
-        "-"
+        "-",
+        "count",
+        "first"
       ]
     },
     "partTypes": {
@@ -171,6 +173,14 @@
             "out",
             "in out"
           ]
+        },
+        "list": {
+          "description": "A list's item type (notebook: reference/lists).",
+          "$ref": "#/$defs/name"
+        },
+        "nonEmpty": {
+          "description": "Whether the list holds one or more items.",
+          "type": "boolean"
         }
       },
       "additionalProperties": false,
@@ -188,6 +198,12 @@
         {
           "required": [
             "choices"
+          ]
+        },
+        {
+          "required": [
+            "list",
+            "nonEmpty"
           ]
         }
       ]
@@ -500,6 +516,25 @@
               "$ref": "#/$defs/name"
             },
             "arguments": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expr"
+              }
+            },
+            "type": {
+              "$ref": "#/$defs/name"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "list",
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "list": {
               "type": "array",
               "items": {
                 "$ref": "#/$defs/expr"

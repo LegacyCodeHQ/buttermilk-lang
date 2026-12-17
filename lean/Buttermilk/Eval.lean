@@ -23,6 +23,8 @@ inductive Result where
   | parts (fields : List (String × Result))
   /-- A tag and its parts, in order. -/
   | tag (name : String) (fields : List (String × Result))
+  /-- A list's items, in order. -/
+  | list (items : List Result)
   deriving Repr, Inhabited
 
 mutual
@@ -40,10 +42,30 @@ def Result.decEq : (a b : Result) → Decidable (a = b)
       | isTrue h => isTrue (ha ▸ h ▸ rfl)
       | isFalse h => isFalse (fun e => by cases e; exact h rfl)
     else isFalse (fun e => by cases e; exact ha rfl)
-  | .number _, .text _ | .number _, .parts _ | .number _, .tag _ _
-  | .text _, .number _ | .text _, .parts _ | .text _, .tag _ _
-  | .parts _, .number _ | .parts _, .text _ | .parts _, .tag _ _
-  | .tag _ _, .number _ | .tag _ _, .text _ | .tag _ _, .parts _ => isFalse (fun e => by cases e)
+  | .list as, .list bs =>
+    match Result.decEqList as bs with
+    | isTrue h => isTrue (h ▸ rfl)
+    | isFalse h => isFalse (fun e => by cases e; exact h rfl)
+  | .number _, .text _
+  | .number _, .parts _
+  | .number _, .tag _ _
+  | .number _, .list _
+  | .text _, .number _
+  | .text _, .parts _
+  | .text _, .tag _ _
+  | .text _, .list _
+  | .parts _, .number _
+  | .parts _, .text _
+  | .parts _, .tag _ _
+  | .parts _, .list _
+  | .tag _ _, .number _
+  | .tag _ _, .text _
+  | .tag _ _, .parts _
+  | .tag _ _, .list _
+  | .list _, .number _
+  | .list _, .text _
+  | .list _, .parts _
+  | .list _, .tag _ _ => isFalse (fun e => by cases e)
 
 /-- Whether two lists of named results are the same. -/
 def Result.decEqFields : (a b : List (String × Result)) → Decidable (a = b)
@@ -56,6 +78,16 @@ def Result.decEqFields : (a b : List (String × Result)) → Decidable (a = b)
       | isFalse h1, _ => isFalse (fun e => by cases e; exact h1 rfl)
       | _, isFalse h2 => isFalse (fun e => by cases e; exact h2 rfl)
     else isFalse (fun e => by cases e; exact hn rfl)
+
+/-- Whether two lists of results are the same. -/
+def Result.decEqList : (a b : List Result) → Decidable (a = b)
+  | [], [] => isTrue rfl
+  | [], _ :: _ | _ :: _, [] => isFalse (fun e => by cases e)
+  | r :: rs, s :: ss =>
+    match Result.decEq r s, Result.decEqList rs ss with
+    | isTrue h1, isTrue h2 => isTrue (h1 ▸ h2 ▸ rfl)
+    | isFalse h1, _ => isFalse (fun e => by cases e; exact h1 rfl)
+    | _, isFalse h2 => isFalse (fun e => by cases e; exact h2 rfl)
 end
 
 instance : DecidableEq Result := Result.decEq
@@ -67,6 +99,13 @@ def Result.project : Result → List Name → Option Result
     match fields.lookup part.text with
     | some r => r.project rest
     | none => none
+  | .list items, part :: rest =>
+    if part.text == "count" then (Result.number items.length).project rest
+    else if part.text == "first" then
+      match items.head? with
+      | some r => r.project rest
+      | none => none
+    else none
   | _, _ :: _ => none
 -- #endregion result
 
@@ -91,6 +130,16 @@ inductive HasShape (file : File) : Result → String → Prop where
       file.typeNamed? name = some t → t.body = .choices choices →
       choices.find? (·.tag.text == tag) = some choice → ShapeParts file fields choice.parts →
       HasShape file (.tag tag fields) name
+  | list {items : List Result} {name : String} {t : TypeDecl} {item : Name} {nonEmpty : Bool} :
+      file.typeNamed? name = some t → t.body = .list item nonEmpty →
+      (nonEmpty = true → items ≠ []) → ShapeItems file items item.text →
+      HasShape file (.list items) name
+
+/-- A list's items, each with the item type's shape. -/
+inductive ShapeItems (file : File) : List Result → String → Prop where
+  | nil {type : String} : ShapeItems file [] type
+  | cons {r : Result} {rs : List Result} {type : String} :
+      HasShape file r type → ShapeItems file rs type → ShapeItems file (r :: rs) type
 
 /-- Parts that are the parts declared, in order, each with its type's shape. -/
 inductive ShapeParts (file : File) : List (String × Result) → List PartDecl → Prop where
@@ -147,13 +196,17 @@ inductive Evaluates (file : File) : List (String × Result) → Value → String
       file.typeNamed? type = some t → t.body = .stored representation →
       Evaluates file env left type (.number a) → Evaluates file env right type (.number b) →
       Evaluates file env (.binary op left right) type
-        (.number (match op.op with | .plus => a + b | .minus => a - b))
+        (.number (match op.op with | .plus => a + b | .minus => a - b | _ => a))
   | defined {env : List (String × Result)} {op : OpSym} {left right : Value} {type : String}
       {p q : Name} {body : Value} {a b result : Result} :
       file.definedOp? type op.op = some (p, q, body) →
       Evaluates file env left type a → Evaluates file env right type b →
       Evaluates file [(p.text, a), (q.text, b)] body type result →
       Evaluates file env (.binary op left right) type result
+  | list {env : List (String × Result)} {items : List Value} {position : Position} {type : String}
+      {rs : List Result} :
+      EvaluatesItems file env items ((file.listItem? type).getD "") rs →
+      Evaluates file env (.list items position) type (.list rs)
   | call {env : List (String × Result)} {fn : Name} {arguments : List Value} {type : String}
       {f : FnDecl} {rs : List Result} {r : Result} :
       file.fnNamed? fn.text = some f →
@@ -180,6 +233,15 @@ inductive EvaluatesArgs (file : File) :
       {types : List String} {r : Result} {rs : List Result} :
       Evaluates file env value type r → EvaluatesArgs file env values types rs →
       EvaluatesArgs file env (value :: values) (type :: types) (r :: rs)
+
+/-- A list's items, each at the item type. -/
+inductive EvaluatesItems (file : File) :
+    List (String × Result) → List Value → String → List Result → Prop where
+  | nil {env : List (String × Result)} {type : String} : EvaluatesItems file env [] type []
+  | cons {env : List (String × Result)} {v : Value} {vs : List Value} {type : String} {r : Result}
+      {rs : List Result} :
+      Evaluates file env v type r → EvaluatesItems file env vs type rs →
+      EvaluatesItems file env (v :: vs) type (r :: rs)
 
 /-- A function's body: each value it declares, in order, then what it returns. -/
 inductive EvaluatesBody (file : File) :
@@ -219,13 +281,15 @@ def evalValue (file : File) : Nat → List (String × Result) → Value → Stri
     | some a, some b =>
       match file.typeNamed? type, a, b with
       | some { body := .stored _, .. }, .number x, .number y =>
-        some (.number (match sym.op with | .plus => x + y | .minus => x - y))
+        some (.number (match sym.op with | .plus => x + y | .minus => x - y | _ => x))
       | some { body := .stored _, .. }, _, _ => none
       | _, _, _ =>
         match file.definedOp? type sym.op with
         | some (p, q, body) => evalValue file fuel [(p.text, a), (q.text, b)] body type
         | none => none
     | _, _ => none
+  | fuel + 1, env, .list items _, type =>
+    (evalItems file fuel env items ((file.listItem? type).getD "")).map .list
   | fuel + 1, env, .call fn arguments, _ =>
     match file.fnNamed? fn.text with
     | some f =>
@@ -257,6 +321,16 @@ def evalArgs (file : File) (fuel : Nat) (env : List (String × Result)) :
     | _, _ => none
   | _ :: _, [] => none
 termination_by values => (fuel, 1, values.length)
+
+/-- What a list's items are, each at the item type. -/
+def evalItems (file : File) (fuel : Nat) (env : List (String × Result)) :
+    List Value → String → Option (List Result)
+  | [], _ => some []
+  | v :: vs, type =>
+    match evalValue file fuel env v type, evalItems file fuel env vs type with
+    | some r, some rs => some (r :: rs)
+    | _, _ => none
+termination_by vs => (fuel, 1, vs.length)
 
 /-- What a function's body gives: its values in order, then what it returns. -/
 def evalBody (file : File) (fuel : Nat) (env : List (String × Result)) :
@@ -292,12 +366,19 @@ def Result.show : Result → String
   | .parts fields => "(" ++ Result.showFields fields ++ ")"
   | .tag name [] => name
   | .tag name fields => name ++ "(" ++ Result.showFields fields ++ ")"
+  | .list items => "[" ++ Result.showItems items ++ "]"
 
 /-- Parts written as `x = 3, y = 7`. -/
 def Result.showFields : List (String × Result) → String
   | [] => ""
   | [(name, r)] => name ++ " = " ++ r.show
   | (name, r) :: fields => name ++ " = " ++ r.show ++ ", " ++ Result.showFields fields
+
+/-- A list's items written as `"Ada", "Bo"`. -/
+def Result.showItems : List Result → String
+  | [] => ""
+  | [r] => r.show
+  | r :: rs => r.show ++ ", " ++ Result.showItems rs
 end
 
 /-- The lines a program prints: each value, `name = value`, in the file's order. -/
@@ -367,6 +448,10 @@ theorem evalValue_sound (file : File) : ∀ (fuel : Nat) (env : List (String × 
           exact .defined hdef hea heb (evalValue_sound file fuel _ body type r h)
         · cases h
     · cases h
+  | fuel + 1, env, .list items _, type, r, h => by
+    simp only [evalValue, Option.map_eq_some_iff] at h
+    obtain ⟨rs, hrs, rfl⟩ := h
+    exact .list (evalItems_sound file fuel env items _ rs hrs)
   | fuel + 1, env, .call fn arguments, type, r, h => by
     simp only [evalValue] at h
     split at h
@@ -378,6 +463,20 @@ theorem evalValue_sound (file : File) : ∀ (fuel : Nat) (env : List (String × 
       · cases h
     · cases h
 termination_by fuel => (fuel, 0, 0)
+
+/-- What `evalItems` gives is what a list's items are. -/
+theorem evalItems_sound (file : File) (fuel : Nat) (env : List (String × Result)) :
+    ∀ (vs : List Value) (type : String) (rs : List Result), evalItems file fuel env vs type = some rs →
+      EvaluatesItems file env vs type rs
+  | [], _, rs, h => by simp only [evalItems, Option.some.injEq] at h; subst h; exact .nil
+  | v :: vs, type, rs, h => by
+    simp only [evalItems] at h
+    split at h
+    · rename_i r rs' hr hrs
+      simp only [Option.some.injEq] at h; subst h
+      exact .cons (evalValue_sound file fuel env v type r hr) (evalItems_sound file fuel env vs type rs' hrs)
+    · cases h
+termination_by vs => (fuel, 1, vs.length)
 
 /-- What the evaluator gives parts is what they are. -/
 theorem evalFields_sound (file : File) (fuel : Nat) (env : List (String × Result)) :
@@ -720,9 +819,16 @@ theorem lookup_eq_none_iff_not_mem (env : List (String × String)) (n : String) 
   · intro h p hp heq; have := h p hp; simp_all
   · intro h p hp; have := h p hp; simp only [bne_iff_ne, ne_eq]; intro heq; exact this heq.symm
 
+/-- What a valid file's lists need: `Count` is stored as a primitive, and only a
+one-or-more list declares `first`. -/
+def ListOK (file : File) : Prop :=
+  (∃ t r, file.typeNamed? "Count" = some t ∧ t.body = .stored r) ∧
+    ∀ type t item nonEmpty, file.typeNamed? type = some t → t.body = .list item nonEmpty →
+      (type, Op.first) ∈ file.declaredOps → nonEmpty = true
+
 /-- Following parts of a result with a type's shape reaches a result with the shape
 of the type the parts lead to. -/
-theorem project_shape (file : File) : ∀ (parts : List Name) (r : Result) (type target : String),
+theorem project_shape (file : File) (hl : ListOK file) : ∀ (parts : List Name) (r : Result) (type target : String),
     HasShape file r type → followParts file type parts = some target →
     ∃ r', r.project parts = some r' ∧ HasShape file r' target
   | [], r, type, target, hs, hf => by
@@ -751,8 +857,42 @@ theorem project_shape (file : File) : ∀ (parts : List Name) (r : Result) (type
           | @parts fields _ _ ps' ht' hb hsp =>
             rw [ht] at ht'; cases ht'; cases hb
             obtain ⟨f, hf', hfs⟩ := shapeParts_lookup file fields ps part.text pd hsp hp
-            obtain ⟨r', hr', hs'⟩ := project_shape file parts f pd.type.text target hfs hf
+            obtain ⟨r', hr', hs'⟩ := project_shape file hl parts f pd.type.text target hfs hf
             exact ⟨r', by simp [Result.project, hf', hr'], hs'⟩
+          | list ht' hb _ _ => rw [ht] at ht'; cases ht'; cases hb
+      | list item ne =>
+        rw [ht] at hf
+        simp only at hf
+        cases hs with
+        | number ht' hb => rw [ht] at ht'; cases ht'; cases hb
+        | text ht' hb _ => rw [ht] at ht'; cases ht'; cases hb
+        | parts ht' hb _ => rw [ht] at ht'; cases ht'; cases hb
+        | tag ht' hb _ _ => rw [ht] at ht'; cases ht'; cases hb
+        | @list items _ _ _ _ ht' hb hne hsi =>
+          rw [ht] at ht'; cases ht'; cases hb
+          by_cases hc : part.text = "count"
+          · simp only [hc, beq_self_eq_true, Bool.true_and] at hf
+            split at hf
+            · obtain ⟨ct, cr, hct, hcb⟩ := hl.1
+              obtain ⟨r', hr', hs'⟩ := project_shape file hl parts (.number items.length) "Count" target
+                (.number hct hcb) hf
+              exact ⟨r', by simp [Result.project, hc, hr'], hs'⟩
+            · cases hf
+          · have hcb : (part.text == "count") = false := by simpa using hc
+            simp only [hcb, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hf
+            by_cases hfst : part.text = "first"
+            · simp only [hfst, beq_self_eq_true, Bool.true_and] at hf
+              split at hf
+              · rename_i hdecl
+                have hne' := hl.2 type _ item _ ht rfl (by simpa using hdecl)
+                cases hsi with
+                | nil => exact absurd rfl (hne hne')
+                | @cons r0 rs _ hr0 _ =>
+                  obtain ⟨r', hr', hs'⟩ := project_shape file hl parts r0 item.text target hr0 hf
+                  exact ⟨r', by simp [Result.project, hcb, hfst, hr'], hs'⟩
+              · cases hf
+            · have hfb : (part.text == "first") = false := by simpa using hfst
+              simp [hfb] at hf
 where
   /-- Parts with their declared shapes have the result the declared part's type
   says, under the part's name. -/
@@ -782,12 +922,13 @@ has parts; and it has no choices. -/
 theorem declares_form (file : File) (hv : Valid file) (type : String) (op : Op)
     (hd : Declares file type op) (t : TypeDecl) (ht : file.typeNamed? type = some t) :
     (∀ ps, t.body = .parts ps → ∃ x, file.definedOp? type op = some x) ∧
-      (∀ cs, t.body ≠ .choices cs) ∧ ∀ r, t.body = .stored r → r.text = "int" := by
+      (∀ cs, t.body ≠ .choices cs) ∧ (∀ r, t.body = .stored r → r.text = "int") ∧
+      ∀ item ne, t.body = .list item ne → op.onList = true := by
   obtain ⟨d, hdm, hdt, hop⟩ := hd
   obtain ⟨t', ht', hform, _⟩ := hv.2.2.2.2.2.1 d hdm
   rw [hdt, ht] at ht'
   cases ht'
-  refine ⟨fun ps hb => ?_, fun cs hcs => ?_, fun r hr => ?_⟩
+  refine ⟨fun ps hb => ?_, fun cs hcs => ?_, fun r hr => ?_, fun item ne hl => ?_⟩
   · rw [hb] at hform
     cases hf : d.form with
     | short _ => rw [hf] at hform; cases hform
@@ -805,8 +946,50 @@ theorem declares_form (file : File) (hv : Valid file) (type : String) (op : Op)
     cases hf : d.form <;> rw [hf] at hform <;> exact hform
   · rw [hr] at hform
     cases hf : d.form <;> rw [hf] at hform
-    · exact hform
+    · exact hform.1
     · exact hform.elim
+  · rw [hl] at hform
+    cases hf : d.form with
+    | short ops =>
+      rw [hf] at hform
+      have ho : ∃ o ∈ ops, o.op = op := by
+        simpa [OpDecl.symbols, hf] using hop
+      obtain ⟨o, hom, rfl⟩ := ho
+      exact (hform o hom).1
+    | defined o p q body => rw [hf] at hform; exact hform.elim
+
+/-- `Count` is the built-in type in a valid file: none of its types takes the name. -/
+theorem count_stored (file : File) (hv : Valid file) :
+    file.typeNamed? "Count" = some ⟨⟨"Count", ⟨0, 0⟩⟩, .stored ⟨"int", ⟨0, 0⟩⟩⟩ := by
+  unfold File.typeNamed? File.allTypes
+  rw [List.find?_append]
+  have : file.types.find? (·.name.text == "Count") = none := by
+    rw [List.find?_eq_none]
+    intro t ht heq
+    have := (hv.1 t ht).2.1
+    simp only [beq_iff_eq] at heq
+    rw [heq] at this
+    exact this (by simp [builtinNames])
+  rw [this]
+  rfl
+
+/-- A valid file's lists are as `ListOK` says. -/
+theorem valid_listOK (file : File) (hv : Valid file) : ListOK file := by
+  refine ⟨⟨_, _, count_stored file hv, rfl⟩, fun type t item ne ht hb hdecl => ?_⟩
+  simp only [File.declaredOps, List.mem_flatMap, List.mem_map] at hdecl
+  obtain ⟨d, hdm, o, ho, heq⟩ := hdecl
+  simp only [Prod.mk.injEq] at heq
+  obtain ⟨hdt, hop⟩ := heq
+  obtain ⟨t', ht', hform, _⟩ := hv.2.2.2.2.2.1 d hdm
+  rw [hdt, ht] at ht'
+  cases ht'
+  rw [hb] at hform
+  cases hf : d.form with
+  | short ops =>
+    rw [hf] at hform
+    have ho' : o ∈ ops := by simpa [OpDecl.symbols, hf] using ho
+    exact (hform o ho').2 hop
+  | defined o p q body => rw [hf] at hform; exact hform.elim
 
 mutual
 /-- A value that fits its type, with parameters' results that match their types and
@@ -845,7 +1028,7 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
       have : htype = ty := by simp [nameType, hl] at hnt; exact hnt.symm
       subst this
       obtain ⟨r, hr, hs⟩ := he.2 _ _ hl
-      obtain ⟨r', hr', hs'⟩ := project_shape file parts r _ type hs hf
+      obtain ⟨r', hr', hs'⟩ := project_shape file (valid_listOK file hv) parts r _ type hs hf
       exact ⟨r', .param hcond hr hr', hs'⟩
     | none =>
       simp only [nameType, hl, Option.map_eq_some_iff] at hnt
@@ -859,9 +1042,9 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
         | cons _ _ => simp
       obtain ⟨rw, hrw, hsw⟩ := hdeps _ hmem w hw
       rw [hwt] at hsw
-      obtain ⟨r', hr', hs'⟩ := project_shape file parts rw _ type hsw hf
+      obtain ⟨r', hr', hs'⟩ := project_shape file (valid_listOK file hv) parts rw _ type hsw hf
       exact ⟨r', .value hcond ((he.1 _).mp hl) hw (hwt ▸ hrw) hr', hs'⟩
-  | .binary op left right, type, .binary hd hl hr, hdeps => by
+  | .binary op left right, type, .binary hd hno hl hr, hdeps => by
     simp only [Value.deps, List.mem_cons, List.mem_append] at hdeps
     obtain ⟨a, hea, hsa⟩ := fits_evaluates file hv env envR he hl (fun d h => hdeps d (Or.inr (Or.inl h)))
     obtain ⟨b, heb, hsb⟩ := fits_evaluates file hv env envR he hr (fun d h => hdeps d (Or.inr (Or.inr h)))
@@ -872,12 +1055,16 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
         exact ⟨_, .primitive hn hbody hea heb, .number hn hbody⟩
       | text hn' hb' hs' =>
         rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
-        have := (declares_form file hv type op.op hd t hn).2.2 rep hbody
+        have := (declares_form file hv type op.op hd t hn).2.2.1 rep hbody
         rw [this] at hs'; exact absurd hs' (by decide)
       | parts hn' hb' _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
       | tag hn' hb' _ _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
+      | list hn' hb' _ _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
+    | @list _ _ t item ne hn hbody _ _ =>
+      have := (declares_form file hv type op.op hd t hn).2.2.2 item ne hbody
+      rw [this] at hno; cases hno
     | @text _ _ t rep hn hbody hs =>
-      have := (declares_form file hv type op.op hd t hn).2.2 rep hbody
+      have := (declares_form file hv type op.op hd t hn).2.2.1 rep hbody
       rw [this] at hs; exact absurd hs (by decide)
     | @parts fields _ t ps hn hbody _ =>
       obtain ⟨⟨p, q, body⟩, hdef⟩ := (declares_form file hv type op.op hd t hn).1 ps hbody
@@ -894,6 +1081,29 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
     obtain ⟨rs, hev, hs⟩ := fitsArgs_evaluates file hv env envR he ha (fun d h => hdeps d (Or.inr h))
     obtain ⟨r, hb, hsr⟩ := hdeps (.fn fn.text) (Or.inl rfl) f hf hent rs hs
     exact ⟨r, .call hf hev hb, hr ▸ hsr⟩
+  | .list items _, type, .list (t := t) (item := item) hn hb hne hfi, hdeps => by
+    have hitem : file.listItem? type = some item.text := by
+      obtain ⟨tn, tb⟩ := t; simp only at hb; subst hb; simp [File.listItem?, hn]
+    simp only [Value.deps, hitem, Option.getD_some] at hdeps
+    obtain ⟨rs, hev, hs⟩ := fitsItems_evaluates file hv env envR he hfi hdeps
+    refine ⟨_, .list (by rw [hitem]; exact hev), .list hn hb (fun h hrs => ?_) hs⟩
+    subst hrs
+    cases hev
+    exact hne h rfl
+
+/-- A list's items that fit the item type are something, each with its shape. -/
+theorem fitsItems_evaluates (file : File) (hv : Valid file) (env : List (String × String))
+    (envR : List (String × Result)) (he : EnvOK file env envR) :
+    ∀ {vs : List Value} {type : String}, FitsItems file env vs type →
+      (∀ d ∈ Value.argDeps file (env.map (·.1)) vs (vs.map fun _ => type), NodeOK file d) →
+      ∃ rs, EvaluatesItems file envR vs type rs ∧ ShapeItems file rs type
+  | _, _, .nil, _ => ⟨[], .nil, .nil⟩
+  | v :: vs, type, .cons hf hrest, hdeps => by
+    simp only [List.map_cons, Value.argDeps, List.mem_append] at hdeps
+    obtain ⟨r, her, hsr⟩ := fits_evaluates file hv env envR he hf (fun d h => hdeps d (Or.inl h))
+    obtain ⟨rs, hers, hsrs⟩ := fitsItems_evaluates file hv env envR he hrest
+      (fun d h => hdeps d (Or.inr h))
+    exact ⟨_, .cons her hers, .cons hsr hsrs⟩
 
 /-- Given parts that fit their declared parts are something, each with its part's
 type's shape. -/
@@ -1068,6 +1278,7 @@ theorem exitCode_number (file : File) (hv : Valid file) (r : Result)
   | text ht hb hs => rw [exitCode_stored file hv] at ht; cases ht; cases hb; exact absurd hs (by decide)
   | parts ht hb _ => rw [exitCode_stored file hv] at ht; cases ht; cases hb
   | tag ht hb _ _ => rw [exitCode_stored file hv] at ht; cases ht; cases hb
+  | list ht hb _ _ => rw [exitCode_stored file hv] at ht; cases ht; cases hb
 
 /-- A value that fits a parameter is something. -/
 theorem argFits_prints (file : File) (hv : Valid file) (env : List (String × String))
@@ -1080,14 +1291,14 @@ theorem argFits_prints (file : File) (hv : Valid file) (env : List (String × St
       have : t = ty := by simp [nameType, hlk] at hnt; exact hnt.symm
       subst this
       obtain ⟨r0, hr0, hs0⟩ := he.2 _ _ hlk
-      obtain ⟨r, hr, _⟩ := project_shape file parts r0 _ target hs0 ht
+      obtain ⟨r, hr, _⟩ := project_shape file (valid_listOK file hv) parts r0 _ target hs0 ht
       exact ⟨r, .local hr0 hr⟩
     | none =>
       simp only [nameType, hlk, Option.map_eq_some_iff] at hnt
       obtain ⟨w, hw, hwt⟩ := hnt
       obtain ⟨r0, hr0, hs0⟩ := valid_nodeOK file hv (.value head.text) w hw
       rw [hwt] at hs0
-      obtain ⟨r, hr, _⟩ := project_shape file parts r0 _ target hs0 ht
+      obtain ⟨r, hr, _⟩ := project_shape file (valid_listOK file hv) parts r0 _ target hs0 ht
       exact ⟨r, .value ((he.1 _).mp hlk) hw hr0 hr⟩
   | .number .., h => by cases h
   | .parts .., h => by cases h

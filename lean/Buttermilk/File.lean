@@ -128,9 +128,11 @@ def File.forTest (file : File) : File :=
       | d => d }
 
 /-- The types built into the language, as if every file declared them:
-`type ExitCode: int` (notebook: reference/effects). -/
+`type ExitCode: int` (notebook: reference/effects), and `type Count: int`, what
+a list's `count` gives (notebook: reference/lists). -/
 def builtinTypes : List TypeDecl :=
-  [{ name := ⟨"ExitCode", ⟨0, 0⟩⟩, body := .stored ⟨"int", ⟨0, 0⟩⟩ }]
+  [{ name := ⟨"ExitCode", ⟨0, 0⟩⟩, body := .stored ⟨"int", ⟨0, 0⟩⟩ },
+   { name := ⟨"Count", ⟨0, 0⟩⟩, body := .stored ⟨"int", ⟨0, 0⟩⟩ }]
 
 /-- The file's types, then the built-in ones. -/
 def File.allTypes (file : File) : List TypeDecl := file.types ++ builtinTypes
@@ -157,6 +159,7 @@ def Value.mapPositions (f : Position → Position) : Value → Value
   | .binary sym left right =>
     .binary ⟨sym.op, f sym.position⟩ (Value.mapPositions f left) (Value.mapPositions f right)
   | .call fn arguments => .call ⟨fn.text, f fn.position⟩ (Value.mapArgs f arguments)
+  | .list items position => .list (Value.mapArgs f items) (f position)
 
 /-- Values with each position replaced. -/
 def Value.mapArgs (f : Position → Position) : List Value → List Value
@@ -180,7 +183,8 @@ def TypeDecl.mapPositions (f : Position → Position) (t : TypeDecl) : TypeDecl 
     body := match t.body with
       | .stored r => .stored (r.mapPosition f)
       | .parts ps => .parts (ps.map part)
-      | .choices cs => .choices (cs.map fun c => { tag := c.tag.mapPosition f, parts := c.parts.map part }) }
+      | .choices cs => .choices (cs.map fun c => { tag := c.tag.mapPosition f, parts := c.parts.map part })
+      | .list item nonEmpty => .list (item.mapPosition f) nonEmpty }
 
 /-- A contract's operation with each position replaced. -/
 def ContractOpDecl.mapPositions (f : Position → Position) (o : ContractOpDecl) : ContractOpDecl :=

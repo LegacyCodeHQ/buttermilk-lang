@@ -61,6 +61,8 @@ inductive Expr where
   | call (type : String) (op : Op) (kind : OpKind) (left right : Expr)
   /-- A call of a function: one value for each parameter. -/
   | apply (fn : String) (arguments : List Expr) (type : String)
+  /-- A list of this type, its items in order. -/
+  | list (type : String) (items : List Expr)
   deriving Repr
 
 /-- What a type is stored as. -/
@@ -68,6 +70,8 @@ inductive TypeBody where
   | stored (primitive : String)
   | parts (parts : List (String × String))
   | choices (choices : List (String × List (String × String)))
+  /-- A list: its item type, and whether it holds one or more. -/
+  | list (item : String) (nonEmpty : Bool)
   deriving Repr
 
 /-- A type declaration: one of the file's, or one built into the language, which
@@ -244,6 +248,8 @@ def lowerValue (file : File) (kind : String → RefKind) (names : List (String �
       (lowerValue file kind names left type) (lowerValue file kind names right type)
   | .call fn arguments, type =>
     .apply fn.text (lowerArgs file kind names arguments (file.paramTypes fn.text)) type
+  | .list items _, type =>
+    .list type (lowerArgs file kind names items (items.map fun _ => (file.listItem? type).getD ""))
 
 /-- Given parts, each at the type of the part in its place. -/
 def lowerFields (file : File) (kind : String → RefKind) (names : List (String × String)) :
@@ -297,7 +303,8 @@ def lowerType (builtin : Bool) (t : Buttermilk.TypeDecl) : TypeDecl :=
     body := match t.body with
       | .stored r => .stored r.text
       | .parts ps => .parts (parts ps)
-      | .choices cs => .choices (cs.map fun c => (c.tag.text, parts c.parts)) }
+      | .choices cs => .choices (cs.map fun c => (c.tag.text, parts c.parts))
+      | .list item nonEmpty => .list item.text nonEmpty }
 
 /-- An `op` line's operations in the IR. -/
 def lowerOp (file : File) (d : Buttermilk.OpDecl) : List OpDecl :=
@@ -444,11 +451,19 @@ inductive EvalIR (p : Program) : List (String × Result) → Expr → Result →
       {fields : List (String × Result)} {r : Result} :
       EvalIR p env base (.parts fields) → fields.lookup name = some r →
       EvalIR p env (.part base name type) r
+  | count {env : List (String × Result)} {base : Expr} {name type : String} {rs : List Result} :
+      (name == "count") = true → EvalIR p env base (.list rs) →
+      EvalIR p env (.part base name type) (.number rs.length)
+  | first {env : List (String × Result)} {base : Expr} {name type : String} {r : Result}
+      {rs : List Result} :
+      (name == "first") = true → EvalIR p env base (.list (r :: rs)) → EvalIR p env (.part base name type) r
+  | list {env : List (String × Result)} {type : String} {items : List Expr} {rs : List Result} :
+      EvalArgsIR p env items rs → EvalIR p env (.list type items) (.list rs)
   | primitive {env : List (String × Result)} {type : String} {op : Op} {left right : Expr}
       {a b : Int} :
       EvalIR p env left (.number a) → EvalIR p env right (.number b) →
       EvalIR p env (.call type op .primitive left right)
-        (.number (match op with | .plus => a + b | .minus => a - b))
+        (.number (match op with | .plus => a + b | .minus => a - b | _ => a))
   | defined {env : List (String × Result)} {type : String} {op : Op} {left right : Expr}
       {l r : String} {body : Expr} {a b result : Result} :
       p.definedOp? type op = some (l, r, body) →
@@ -572,16 +587,21 @@ def evalExpr (p : Program) : Nat → List (String × Result) → Expr → Option
   | fuel + 1, env, .part base name _ =>
     match evalExpr p fuel env base with
     | some (.parts fields) => fields.lookup name
+    | some (.list rs) =>
+      if name = "count" then some (.number rs.length)
+      else if name = "first" then rs.head?
+      else none
     | _ => none
   | fuel + 1, env, .call _ op .primitive left right =>
     match evalExpr p fuel env left, evalExpr p fuel env right with
     | some (.number a), some (.number b) =>
-      some (.number (match op with | .plus => a + b | .minus => a - b))
+      some (.number (match op with | .plus => a + b | .minus => a - b | _ => a))
     | _, _ => none
   | fuel + 1, env, .call type op .defined left right =>
     match evalExpr p fuel env left, evalExpr p fuel env right, p.definedOp? type op with
     | some a, some b, some (l, r, body) => evalExpr p fuel [(l, a), (r, b)] body
     | _, _, _ => none
+  | fuel + 1, env, .list _ items => (evalArgsIR p fuel env items).map .list
   | fuel + 1, env, .apply fn arguments _ =>
     match p.functions.find? (·.name == fn) with
     | some g =>
@@ -731,7 +751,21 @@ theorem evalExpr_sound (p : Program) : ∀ (fuel : Nat) (env : List (String × R
     simp only [evalExpr] at h
     split at h
     · rename_i fields hb; exact .part (evalExpr_sound p fuel env base _ hb) h
+    · rename_i rs hb
+      have hb' := evalExpr_sound p fuel env base _ hb
+      by_cases hc : name = "count"
+      · simp only [hc, ↓reduceIte, Option.some.injEq] at h; subst h; exact .count (by simp [hc]) hb'
+      · by_cases hf : name = "first"
+        · subst hf
+          cases rs with
+          | nil => simp at h
+          | cons r0 rs => simp at h; subst h; exact .first (by simp) hb'
+        · simp [hc, hf] at h
     · cases h
+  | fuel + 1, env, .list _ items, r, h => by
+    simp only [evalExpr, Option.map_eq_some_iff] at h
+    obtain ⟨rs, hrs, rfl⟩ := h
+    exact .list (evalArgsIR_sound p fuel env items rs hrs)
   | fuel + 1, env, .call _ op .primitive left right, r, h => by
     simp only [evalExpr] at h
     split at h
@@ -1047,6 +1081,7 @@ theorem definedOp_not_stored (file : File) (hv : Valid file) (type : String) (op
       | stored _ => cases hff
       | parts _ => rfl
       | choices _ => rfl
+      | list _ _ => rfl
     · cases hfd
   · cases hfd
 
@@ -1071,6 +1106,32 @@ theorem lowerParts_eval (file : File) (p : Program) (env : List (String × Resul
     | number => simp [Result.project] at hp
     | text => simp [Result.project] at hp
     | tag => simp [Result.project] at hp
+    | list rs =>
+      simp only [Result.project] at hp
+      by_cases hc : part.text = "count"
+      · simp only [hc, beq_self_eq_true, ↓reduceIte] at hp
+        have hpe : lowerParts file e type (part :: parts) =
+            lowerParts file (.part e "count" ((followParts file type [part]).getD ""))
+              ((followParts file type [part]).getD "") parts := by
+          simp [lowerParts, hc]
+        rw [hpe]
+        exact lowerParts_eval file p env parts _ _ _ r (.count (by simp [hc]) he) hp
+      · have hcb : (part.text == "count") = false := by simpa using hc
+        simp only [hcb, Bool.false_eq_true, ↓reduceIte] at hp
+        by_cases hf : part.text = "first"
+        · simp only [hf, beq_self_eq_true, ↓reduceIte] at hp
+          cases rs with
+          | nil => cases hp
+          | cons r0 rs =>
+            simp only [List.head?_cons] at hp
+            have hpe : lowerParts file e type (part :: parts) =
+                lowerParts file (.part e "first" ((followParts file type [part]).getD ""))
+                  ((followParts file type [part]).getD "") parts := by
+              simp [lowerParts, hf]
+            rw [hpe]
+            exact lowerParts_eval file p env parts _ _ r0 r (.first (by simp [hf]) he) hp
+        · have hfb : (part.text == "first") = false := by simpa using hf
+          simp [hfb] at hp
 
 /-- A call's values give one result for each parameter's type. -/
 theorem evaluatesArgs_length {file : File} :
@@ -1114,6 +1175,8 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
     (∀ n, kind n ≠ .value) → ScopeOK names env → EvalIR (lower source file) env (lowerValue file kind names v type) r
   | _, _, _, _, .number, kind, names, _, _ => by simp only [lowerValue]; exact .number
   | _, _, _, _, .text, kind, names, _, _ => by simp only [lowerValue]; exact .text
+  | _, _, _, _, .list hi, kind, names, hk, hs => by
+    simp only [lowerValue]; exact .list (evaluatesItems_lower file hv hi kind names hk hs)
   | _, _, _, _, .parts hf, kind, names, hk, hs => by
     simp only [lowerValue]; exact .parts (evaluatesFields_lower file hv hf kind names hk hs)
   | _, _, _, _, .tag hf, kind, names, hk, hs => by
@@ -1199,6 +1262,18 @@ theorem evaluatesFields_lower (file : File) (hv : Valid file) :
     simp only [lowerFields]
     exact .cons (evaluates_lower file hv he kind names hk hs)
       (evaluatesFields_lower file hv hrest kind names hk hs)
+
+/-- Lowering keeps what a list's items are. -/
+theorem evaluatesItems_lower (file : File) (hv : Valid file) :
+    ∀ {env : List (String × Result)} {vs : List Value} {type : String} {rs : List Result},
+    EvaluatesItems file env vs type rs → ∀ (kind : String → RefKind) (names : List (String × String)),
+    (∀ n, kind n ≠ .value) → ScopeOK names env →
+      EvalArgsIR (lower source file) env (lowerArgs file kind names vs (vs.map fun _ => type)) rs
+  | _, _, _, _, .nil, _, _, _, _ => by simp only [List.map_nil, lowerArgs]; exact .nil
+  | _, _, _, _, .cons he hrest, kind, names, hk, hs => by
+    simp only [List.map_cons, lowerArgs]
+    exact .cons (evaluates_lower file hv he kind names hk hs)
+      (evaluatesItems_lower file hv hrest kind names hk hs)
 
 /-- Lowering keeps what a call's values are. -/
 theorem evaluatesArgs_lower (file : File) (hv : Valid file) :
@@ -1404,6 +1479,15 @@ theorem evalIR_det {p : Program} :
     rw [hv] at hv'; cases hv'; exact evalIR_det he he'
   | _, _, _, _, .part hb hl, .part hb' hl' => by
     have := evalIR_det hb hb'; cases this; rw [hl] at hl'; cases hl'; rfl
+  | _, _, _, _, .part hb _, .count _ hb' => by have := evalIR_det hb hb'; cases this
+  | _, _, _, _, .count _ hb, .part hb' _ => by have := evalIR_det hb hb'; cases this
+  | _, _, _, _, .part hb _, .first _ hb' => by have := evalIR_det hb hb'; cases this
+  | _, _, _, _, .first _ hb, .part hb' _ => by have := evalIR_det hb hb'; cases this
+  | _, _, _, _, .count _ hb, .count _ hb' => by have := evalIR_det hb hb'; cases this; rfl
+  | _, _, _, _, .first _ hb, .first _ hb' => by have := evalIR_det hb hb'; cases this; rfl
+  | _, _, _, _, .count h1 _, .first h2 _ => by simp only [beq_iff_eq] at h1 h2; rw [h1] at h2; exact absurd h2 (by decide)
+  | _, _, _, _, .first h1 _, .count h2 _ => by simp only [beq_iff_eq] at h1 h2; rw [h1] at h2; exact absurd h2 (by decide)
+  | _, _, _, _, .list h, .list h' => by rw [evalArgsIR_det h h']
   | _, _, _, _, .primitive ha hb, .primitive ha' hb' => by
     have h1 := evalIR_det ha ha'; have h2 := evalIR_det hb hb'
     cases h1; cases h2; rfl

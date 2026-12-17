@@ -49,6 +49,9 @@ inductive TypeBody where
   | parts (parts : List PartDecl)
   /-- One of several choices: `circle(radius: Meters) | square(side: Meters)`. -/
   | choices (choices : List ChoiceDecl)
+  /-- A list of items of one type, `list<Name>`; one or more of them, `list<Name>+`
+  (notebook: reference/lists). -/
+  | list (item : Name) (nonEmpty : Bool)
   deriving DecidableEq, Repr
 
 /-- Which way a platform type goes (notebook: reference/platform-types): in, made

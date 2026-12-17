@@ -78,6 +78,10 @@ inductive NodeKind where
   | testDecl
   /-- A test's call to an entry point, `handle((body = "hi"))`. -/
   | runStep
+  /-- A list type, `list<Name>` or `list<Name>+`. -/
+  | listType
+  /-- A list, `["Ada", "Bo"]`. -/
+  | listValue
   /-- A value a call answers, `let user: User = Users.find(id)`. -/
   | askStep
   /-- A test's answer to a call, `Users.find(7) returns (id = 7, name = "Ada")`. -/

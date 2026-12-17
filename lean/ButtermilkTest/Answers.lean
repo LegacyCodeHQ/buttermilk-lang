@@ -65,6 +65,10 @@ def answered := "test known {\n  let ada: User = (name = \"Ada\")\n  Users.find(
 -- P28: a test asks for nothing itself.
 #guard all (users ++ "test known {\n  let u: User = Users.find(7)\n  handle((id = 7))\n}") == [(.P28, 25, 17)]
 
+-- A keyword is no platform's name, in an answer or a `let`, as in a call (P11).
+#guard all "test a {\n  type.b() returns c\n}" == [(.P11, 2, 3)]
+#guard all "entry fn h(r: R): R {\n  let x: T = let.b()\n  return x\n}" == [(.P11, 2, 14)]
+
 -- What running the test finds: a call with no answer (X4), a second answer to a call
 -- (X6), an answer no call uses (U12).
 #guard all (users ++ "test known {\n  Users.find(7) returns (name = \"Ada\")\n  handle((id = 8))\n}") ==

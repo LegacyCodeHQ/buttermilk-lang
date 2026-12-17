@@ -150,6 +150,10 @@ def bodyAt (i : Nat) : Except Error (TypeBody × Nat) :=
         let (first, j) ← choiceAt ts i
         let (rest, j) ← moreChoicesAt ts ts.size j []
         .ok (.choices (first :: rest), j)
+      else if text == "list" && isAt ts .less (i + 1) then do
+        let (item, j) ← nameAt ts .P30 "expected the items' type after `list<`" "list<Name>" (i + 2)
+        let j ← expectAt ts .greater .P30 s!"expected `>` after `list<{item.text}`" s!"list<{item.text}>" j
+        if isAt ts .plus j then .ok (.list item true, j + 1) else .ok (.list item false, j)
       else if isKeyword text then
         .error (errorAt ts .P4 "expected what the type is stored as after `:`" "int" i)
       else .ok (.stored ⟨text, indexPos i⟩, i + 1)
@@ -179,7 +183,9 @@ def opSymAt (i : Nat) : Except Error (OpSym × Nat) :=
   match ts[i]? with
   | some (.plus, _) => .ok (⟨.plus, indexPos i⟩, i + 1)
   | some (.minus, _) => .ok (⟨.minus, indexPos i⟩, i + 1)
-  | _ => .error (errorAt ts .P12 "expected an operation, `+` or `-`" "+" i)
+  | some (.word, "count") => .ok (⟨.count, indexPos i⟩, i + 1)
+  | some (.word, "first") => .ok (⟨.first, indexPos i⟩, i + 1)
+  | _ => .error (errorAt ts .P12 "expected an operation, `+`, `-`, `count` or `first`" "+" i)
 
 /-- More operations, each after `,`. -/
 def moreOpsAt : Nat → Nat → List OpSym → Except Error (List OpSym × Nat)
@@ -234,6 +240,11 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
   if isAt ts .openParen i then do
     let (fields, j) ← fieldsAt depth ts.size (i + 1) []
     .ok (.parts fields (indexPos i), j)
+  else if isAt ts .openBracket i then
+    if isAt ts .closeBracket (i + 1) then .ok (.list [] (indexPos i), i + 2)
+    else do
+      let (items, j) ← itemsAt depth ts.size (i + 1) []
+      .ok (.list items (indexPos i), j)
   else
     match ts[i]? with
     | some (.minus, _) =>
@@ -278,6 +289,17 @@ def fieldsAt (depth : Nat) : Nat → Nat → List (Name × Value) → Except Err
       .ok (((name, value) :: acc).reverse, i)
 termination_by count _ _ => (4 * depth + 1, count)
 
+/-- The rest of a list, after `[`: each item after `,`, then `]`. -/
+def itemsAt (depth : Nat) : Nat → Nat → List Value → Except Error (List Value × Nat)
+  | 0, i, _ => .error (errorAt ts .P29 "expected `]`" "]" i)
+  | count + 1, i, acc => do
+    let (value, i) ← valueAt depth i
+    if isAt ts .comma i then itemsAt depth count (i + 1) (value :: acc)
+    else
+      let i ← expectAt ts .closeBracket .P29 "expected `,` or `]` after an item" ", or ]" i
+      .ok ((value :: acc).reverse, i)
+termination_by count _ _ => (4 * depth + 1, count)
+
 /-- The rest of a call's values, after `(`: each after `,`, then `)`. -/
 def callArgsAt (depth : Nat) : Nat → Nat → List Value → Except Error (List Value × Nat)
   | 0, i, _ => .error (errorAt ts .P27 "expected `)`" ")" i)
@@ -316,8 +338,8 @@ def callAt (i : Nat) : Bool :=
 
 /-- A call to an operation, from its contract's name: `Contract.operation(values)`. -/
 def opCallAt (i : Nat) : Except Error (Name × Name × List Value × Nat) := do
-  let contract : Name := ⟨(ts[i]?.map (·.2)).getD "", indexPos i⟩
-  let operation : Name := ⟨(ts[i + 2]?.map (·.2)).getD "", indexPos (i + 2)⟩
+  let (contract, _) ← nameAt ts .P20 "expected a platform's name" "Users.find(id)" i
+  let (operation, _) ← nameAt ts .P21 "expected an operation after `.`" s!"{contract.text}.find(id)" (i + 2)
   let (arguments, i) ←
     if isAt ts .closeParen (i + 4) then .ok ([], i + 5)
     else argsAt ts s!"{contract.text}.{operation.text}(a)" ts.size (i + 4) []
@@ -516,7 +538,9 @@ def declAt (i : Nat) : Except Error (Decl × Nat) :=
     let (type, i) ← nameAt ts .P2 "expected the type's name after `op`" "op Meters: +" (i + 1)
     let i ← expectAt ts .colon .P3 "expected `:` after the type's name" s!"op {type.text}: +" i
     let (first, i) ← opSymAt ts i
-    if isAt ts .openParen i then do
+    if isAt ts .openParen i && first.op.onList then
+      .error (errorAt ts .P12 "expected `+` or `-` to define an operation" "+" (i - 1))
+    else if isAt ts .openParen i then do
       let (left, i) ← nameAt ts .P13 "expected a parameter's name"
         s!"op {type.text}: {first.op.symbol} (a, b) = …" (i + 1)
       let i ← expectAt ts .comma .P14 "expected `,` after the first parameter"

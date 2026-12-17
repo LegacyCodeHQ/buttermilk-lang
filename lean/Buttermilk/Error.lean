@@ -68,6 +68,10 @@ inductive ErrorId where
   | P27
   /-- Expected `let` or a call to an entry point in a test. -/
   | P28
+  /-- Expected `,` or `]` in a list. -/
+  | P29
+  /-- Expected `<`, a type and `>` after `list`. -/
+  | P30
   /-- The representation must be a primitive. -/
   | T1
   /-- A type name starts with an uppercase ASCII letter, then has only ASCII letters
@@ -211,6 +215,14 @@ inductive ErrorId where
   | U11
   /-- A test's answer is given to a call. -/
   | U12
+  /-- A list's items are of a declared type. -/
+  | L1
+  /-- A one-or-more list is not empty. -/
+  | L2
+  /-- Only a list type is written in brackets. -/
+  | L3
+  /-- Only a one-or-more list has `first`. -/
+  | L4
   /-- No two tests have the same name. -/
   | X1
   /-- A test calls one entry point. -/
@@ -255,6 +267,8 @@ def ErrorId.code : ErrorId → String
   | .P26 => "P26"
   | .P27 => "P27"
   | .P28 => "P28"
+  | .P29 => "P29"
+  | .P30 => "P30"
   | .T1 => "T1"
   | .T3 => "T3"
   | .T4 => "T4"
@@ -322,6 +336,10 @@ def ErrorId.code : ErrorId → String
   | .M14 => "M14"
   | .M15 => "M15"
   | .M16 => "M16"
+  | .L1 => "L1"
+  | .L2 => "L2"
+  | .L3 => "L3"
+  | .L4 => "L4"
   | .X1 => "X1"
   | .X2 => "X2"
   | .X3 => "X3"

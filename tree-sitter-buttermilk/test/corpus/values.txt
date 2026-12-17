@@ -219,3 +219,50 @@ A quote ends a word
 let a"b: Body = 1
 
 ---
+
+================================================================================
+Lists: of values, and empty
+================================================================================
+
+let names: Names = ["Ada", "Bo" , b.c]
+let none: Names = []
+let nested: Groups = [[1], []]
+
+--------------------------------------------------------------------------------
+
+(file
+  (value_decl
+    name: (name)
+    type: (name)
+    value: (list_value
+      item: (text)
+      item: (text)
+      item: (path
+        (name)
+        part: (name))))
+  (value_decl
+    name: (name)
+    type: (name)
+    value: (list_value))
+  (value_decl
+    name: (name)
+    type: (name)
+    value: (list_value
+      item: (list_value
+        item: (number))
+      item: (list_value))))
+
+================================================================================
+A list's brackets end a word
+================================================================================
+
+let a: Names = [b]
+
+--------------------------------------------------------------------------------
+
+(file
+  (value_decl
+    name: (name)
+    type: (name)
+    value: (list_value
+      item: (name))))

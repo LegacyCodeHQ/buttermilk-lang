@@ -150,6 +150,12 @@ def valueUses (file : File) (scope : Scope) : Value → String → List Occurren
     match file.fnNamed? fn.text with
     | some f => ⟨fn, some f.name, ""⟩ :: argUses file scope arguments f.params
     | none => argUses file scope arguments []
+  | .list items _, expected => itemUses file scope items ((file.listItem? expected).getD "")
+
+/-- The names in a list's items, each against the item type. -/
+def itemUses (file : File) (scope : Scope) : List Value → String → List Occurrence
+  | [], _ => []
+  | value :: values, type => valueUses file scope value type ++ itemUses file scope values type
 
 /-- The names in parts given against the parts declared, matched by name. -/
 def fieldUses (file : File) (scope : Scope) :
@@ -212,6 +218,7 @@ def typeDeclNames (file : File) (t : TypeDecl) : List Occurrence :=
     | .parts ps => ps.flatMap (partDeclNames file)
     | .choices cs =>
       cs.flatMap fun c => ⟨c.tag, some c.tag, t.name.text⟩ :: c.parts.flatMap (partDeclNames file)
+    | .list item _ => typeUse file item
 
 /-- The names in an operation a platform declares. -/
 def opDeclNames (file : File) (o : ContractOpDecl) : List Occurrence :=

@@ -32,7 +32,8 @@ def meters := "type Meters: int\nop Meters: +\n"
 #guard irJson (meters ++ "let a: Meters = 1\nlet b: Meters = a + 2") ==
   "{\"contracts\":[],\"functions\":[],\"operations\":[{\"at\":{\"column\":12,\"line\":2},\"op\":\"+\",\"primitive\":true,\"type\":\"Meters\"}]," ++
   "\"source\":\"points.bm\",\"tests\":[],\"types\":[{\"at\":{\"column\":6,\"line\":1},\"builtin\":false,\"name\":\"Meters\",\"stored\":\"int\"}," ++
-  "{\"at\":null,\"builtin\":true,\"name\":\"ExitCode\",\"stored\":\"int\"}]," ++
+  "{\"at\":null,\"builtin\":true,\"name\":\"ExitCode\",\"stored\":\"int\"}," ++
+  "{\"at\":null,\"builtin\":true,\"name\":\"Count\",\"stored\":\"int\"}]," ++
   "\"values\":[{\"at\":{\"column\":5,\"line\":3},\"name\":\"a\",\"type\":\"Meters\",\"value\":{\"number\":1,\"type\":\"Meters\"}}," ++
   "{\"at\":{\"column\":5,\"line\":4},\"name\":\"b\",\"type\":\"Meters\",\"value\":{\"call\":\"+\",\"kind\":\"primitive\"," ++
   "\"left\":{\"kind\":\"value\",\"ref\":\"a\",\"type\":\"Meters\"},\"right\":{\"number\":2,\"type\":\"Meters\"},\"type\":\"Meters\"}}]," ++

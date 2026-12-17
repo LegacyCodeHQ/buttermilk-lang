@@ -34,6 +34,7 @@ theorem Value.mapPositions_comp (g h : Position → Position) :
   | .binary _ left right => by
     simp [Value.mapPositions, Value.mapPositions_comp g h left, Value.mapPositions_comp g h right]
   | .call _ args => by simp [Value.mapPositions, Value.mapArgs_comp g h args]
+  | .list items _ => by simp [Value.mapPositions, Value.mapArgs_comp g h items]
 
 theorem Value.mapArgs_comp (g h : Position → Position) :
     ∀ vs : List Value, Value.mapArgs h (Value.mapArgs g vs) = Value.mapArgs (h ∘ g) vs

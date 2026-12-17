@@ -18,7 +18,7 @@ import { join } from "node:path";
 const VERSION = "0.0.0";
 
 type At = { line: number; column: number };
-type Op = "+" | "-";
+type Op = "+" | "-" | "count" | "first";
 type PartType = { name: string; type: string };
 type Field = { name: string; value: Expr };
 type Expr =
@@ -29,11 +29,13 @@ type Expr =
   | { ref: string; kind: "value" | "local" | "param"; type: string }
   | { part: string; of: Expr; type: string }
   | { call: Op; kind: "primitive" | "defined"; type: string; left: Expr; right: Expr }
-  | { apply: string; arguments: Expr[]; type: string };
+  | { apply: string; arguments: Expr[]; type: string }
+  | { list: Expr[]; type: string };
 type TypeDecl = { platform?: string } & (
   | { name: string; builtin: boolean; at: At | null; stored: string }
   | { name: string; builtin: boolean; at: At | null; parts: PartType[] }
-  | { name: string; builtin: boolean; at: At | null; choices: { tag: string; parts: PartType[] }[] });
+  | { name: string; builtin: boolean; at: At | null; choices: { tag: string; parts: PartType[] }[] }
+  | { name: string; builtin: boolean; at: At | null; list: string; nonEmpty: boolean });
 type Operation =
   | { type: string; op: Op; at: At; primitive: true }
   | { type: string; op: Op; at: At; left: string; right: string; body: Expr };
@@ -106,8 +108,12 @@ let qual = "";
 /** The function for a type's operation: `plusMeters`. */
 const opName = (type: string, op: Op): string => `${op === "+" ? "plus" : "minus"}${ty(type)}`;
 
+/** The program's list types, by name, each with its item type. */
+let lists = new Map<string, string>();
+
 /** Set what the program names itself, for the program `p`. */
 function takeNames(p: Program): void {
+  lists = new Map(p.types.flatMap((t) => ("list" in t ? [[t.name, t.list] as [string, string]] : [])));
   impls = new Set(p.contracts.map((c) => `${c.name}Impl`));
   taken = new Set(["show", ...p.operations.map((o) => opName(o.type, o.op))]);
 }
@@ -122,7 +128,14 @@ function expr(e: Expr): string {
   if ("tag" in e) return object([`$tag: "${e.tag}"`, ...e.parts.map((f) => `${f.name}: ${expr(f.value)}`)]);
   if ("parts" in e) return object(e.parts.map((f) => `${f.name}: ${expr(f.value)}`));
   if ("ref" in e) return e.kind === "value" ? `${qual}${tsName(e.ref)}` : tsName(e.ref);
-  if ("part" in e) return `${expr(e.of)}.${e.part}`;
+  if ("part" in e) {
+    if (lists.has(e.of.type) && e.part === "count") return `(${expr(e.of)}.length as ${qual}Count)`;
+    if (lists.has(e.of.type) && e.part === "first") return `${expr(e.of)}[0]!`;
+    return `${expr(e.of)}.${e.part}`;
+  }
+  if ("list" in e) {
+    return `[${e.list.map(expr).join(", ")}] as readonly ${qual}${ty(lists.get(e.type) ?? "")}[] as ${qual}${ty(e.type)}`;
+  }
   if ("apply" in e) return `${qual}${tsName(e.apply)}(${e.arguments.map(expr).join(", ")})`;
   return `${qual}${opName(e.type, e.call)}(${expr(e.left)}, ${expr(e.right)})`;
 }
@@ -138,6 +151,7 @@ function typeDecl(t: TypeDecl): string {
     return `export type ${name} = ${base} & { readonly __type: "${t.name}" };`;
   }
   if ("parts" in t) return t.parts.length === 0 ? `export type ${name} = {};` : `export type ${name} = { ${members(t.parts).join("; ")} };`;
+  if ("list" in t) return `export type ${name} = readonly ${ty(t.list)}[] & { readonly __type: "${t.name}" };`;
   const choices = t.choices.map((c) => `  | { ${[`readonly $tag: "${c.tag}"`, ...members(c.parts)].join("; ")} }`);
   return `export type ${name} =\n${choices.join("\n")};`;
 }
@@ -174,6 +188,7 @@ function fn(f: Fn): string {
 const SHOW = [
   "export function show(v: unknown): string {",
   '  if (typeof v === "number") return String(v);',
+  '  if (Array.isArray(v)) return `[${v.map((x) => show(x)).join(", ")}]`;',
   String.raw`  if (typeof v === "string") return '"' + v.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("\n", "\\n").replaceAll("\t", "\\t") + '"';`,
   "  const o = v as { readonly [k: string]: unknown };",
   '  const parts = Object.keys(o).filter((k) => k !== "$tag").map((k) => `${k} = ${show(o[k])}`);',
@@ -207,7 +222,7 @@ export function typescript(p: Program): string {
   const sections = [
     p.types.map(typeDecl),
     p.contracts.map(contract),
-    p.operations.map(operation),
+    p.operations.filter((o) => o.op === "+" || o.op === "-").map(operation),
     p.functions.filter((f) => !f.entry).map(fn),
     p.values.map((v) => `export const ${tsName(v.name)}: ${ty(v.type)} = ${expr(v.value)};`),
     p.functions.filter((f) => f.entry).map(entry),

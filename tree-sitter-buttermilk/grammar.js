@@ -55,21 +55,29 @@ export default grammar({
     //      | "(" part { "," part } ")"   -- parts
     //      | choice { "|" choice }       -- choices
     // A name alone is a primitive; it is a choice when parts or `|` follow it.
-    _body: ($) => choice($.name, $.parts, $.choices),
+    _body: ($) => choice($._body_word, $.list_type, $.parts, $.choices),
+
+    // `list` is no keyword: where a body starts, it is the word `list` unless `<` follows.
+    _body_word: ($) => choice($.name, alias("list", $.name)),
+
+    // body = "list" "<" name ">" [ "+" ]   -- a list: zero or more, or with + one or more
+    list_type: ($) =>
+      seq("list", "<", field("item", $.name), ">", optional(field("one_or_more", "+"))),
 
     choices: ($) =>
       choice(seq($.choice, repeat1(seq("|", $.choice))), alias($._choice_with_parts, $.choice)),
 
     // choice = name [ "(" part { "," part } ")" ]
-    choice: ($) => seq(field("tag", $.name), optional(field("parts", $.parts))),
+    choice: ($) => seq(field("tag", $._body_word), optional(field("parts", $.parts))),
 
-    _choice_with_parts: ($) => seq(field("tag", $.name), field("parts", $.parts)),
+    _choice_with_parts: ($) => seq(field("tag", $._body_word), field("parts", $.parts)),
 
     // decl = "let" name ":" name "=" value
     value_decl: ($) =>
       seq("let", field("name", $.name), ":", field("type", $.name), "=", field("value", $._value)),
 
-    // decl = "op" name ":" opSym { "," opSym }                     -- short form
+    // decl = "op" name ":" granted { "," granted }                 -- short form
+    //   granted = opSym | "first" | "count"
     //      | "op" name ":" opSym "(" name "," name ")" "=" value   -- defined form
     op_decl: ($) =>
       seq(
@@ -77,7 +85,7 @@ export default grammar({
         field("type", $.name),
         ":",
         choice(
-          seq(field("operator", $._op_sym), repeat(seq(",", field("operator", $._op_sym)))),
+          seq(field("operator", $._granted), repeat(seq(",", field("operator", $._granted)))),
           seq(field("operator", $._op_sym), field("params", $.params), "=", field("body", $._value)),
         ),
       ),
@@ -181,6 +189,9 @@ export default grammar({
     // opSym = "+" | "-"
     _op_sym: () => choice("+", "-"),
 
+    // What a short op line grants: a symbol, or a list's `first` or `count`.
+    _granted: ($) => choice($._op_sym, "first", "count"),
+
     // value = term { opSym term }   -- read left to right
     _value: ($) => choice($.binary, $._term),
 
@@ -193,7 +204,11 @@ export default grammar({
     //      | "(" field { "," field } ")"
     //      | text                                  -- text: "hello"
     //      | name "(" [ value { "," value } ] ")"  -- a call: echo(request.body)
-    _term: ($) => choice($.number, $.text, $.negative, $.tag_value, $.call, $.name, $.path, $.fields),
+    //      | "[" [ value { "," value } ] "]"     -- a list: ["Ada", "Bo"]
+    _term: ($) =>
+      choice($.number, $.text, $.negative, $.tag_value, $.call, $.name, $.path, $.fields, $.list_value),
+
+    list_value: ($) => seq("[", optional(commaSep1(field("item", $._value))), "]"),
 
     // A call is told from a tag with parts as Lean tells them: after `name(`, a
     // word then `=` is a part; anything else is a value.
@@ -231,7 +246,7 @@ export default grammar({
     // part = name ":" name
     part: ($) => seq(field("name", $.name), ":", field("type", $.name)),
 
-    // Text, "hello": from a quote to the next quote that no `\` escapes, on one line.
+    // Text, "hello": from a quote to the next quote that no `` escapes, on one line.
     // Lean reads only the escapes \" \\ \n and \t (P24), and a quote nothing
     // closes is an error (P25); neither is text here, so neither parses.
     // Its escapes are nodes of their own, for coloring; Lean reads the whole text as
@@ -246,6 +261,6 @@ export default grammar({
     escape_sequence: () => token.immediate(/\\["\\nt]/),
 
     // A word: a run of characters that are not whitespace or punctuation.
-    name: () => /[^ \t\r\n:,()|=+\-.{}"]+/,
+    name: () => /[^ \t\r\n:,()|=+\-.{}"<>\[\]]+/,
   },
 });

@@ -40,6 +40,14 @@ inductive LexKind where
   | openBrace
   /-- `}` -/
   | closeBrace
+  /-- `[` -/
+  | openBracket
+  /-- `]` -/
+  | closeBracket
+  /-- `<` -/
+  | less
+  /-- `>` -/
+  | greater
   /-- A run of spaces, tabs and line breaks. -/
   | whitespace
   /-- A text literal, `"hello"`: from a quote to the next quote that no `\` escapes,
@@ -69,6 +77,10 @@ def LexKind.of (c : Char) : LexKind :=
   else if c == '.' then .dot
   else if c == '{' then .openBrace
   else if c == '}' then .closeBrace
+  else if c == '[' then .openBracket
+  else if c == ']' then .closeBracket
+  else if c == '<' then .less
+  else if c == '>' then .greater
   else if c == '"' then .quote
   else if c.isWhitespace then .whitespace
   else .word

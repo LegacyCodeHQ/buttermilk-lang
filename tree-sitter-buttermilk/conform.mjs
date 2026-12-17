@@ -34,18 +34,20 @@ if (!buttermilk) {
 // The constructs the grammar has so far. Each writes a declaration from a source
 // of choices, as the grammar at the top of lean/ButtermilkText/Grammar.lean does.
 // A construct joins this list when the grammar gains it.
-const name = (r) => r.pick(["A", "u8", "Meters", "typed", "x1", "12a", "é"]);
+const name = (r) => r.pick(["A", "u8", "Meters", "typed", "x1", "12a", "é", "_", "first", "count", "list"]);
 const constructs = [
   // decl = "type" name ":" body;  body = name
   (r) => ["type", name(r), ":", name(r)],
+  // body = "list" "<" name ">" [ "+" ]
+  (r) => ["type", name(r), ":", "list", "<", name(r), ">", ...(r.int(2) ? ["+"] : [])],
   // body = "(" part { "," part } ")";  part = name ":" name
   (r) => ["type", name(r), ":", ...parts(r)],
   // body = choice { "|" choice };  choice = name [ "(" part { "," part } ")" ]
   (r) => ["type", name(r), ":", ...sep(r, "|", () => [name(r), ...(r.int(2) ? parts(r) : [])])],
   // decl = "let" name ":" name "=" value
   (r) => ["let", name(r), ":", name(r), "=", ...value(r, 3)],
-  // decl = "op" name ":" opSym { "," opSym }
-  (r) => ["op", name(r), ":", ...sep(r, ",", () => [opSym(r)])],
+  // decl = "op" name ":" granted { "," granted };  granted = opSym | "first" | "count"
+  (r) => ["op", name(r), ":", ...sep(r, ",", () => [r.pick(["+", "-", "first", "count"])])],
   // decl = "op" name ":" opSym "(" name "," name ")" "=" value
   (r) => ["op", name(r), ":", opSym(r), "(", name(r), ",", name(r), ")", "=", ...value(r, 3)],
   // decl = [ "entry" ] "fn" name "(" [ param { "," param } ] ")" ":" name [ needs ]
@@ -120,7 +122,7 @@ function term(r, depth) {
     if (!r.int(4)) return [r.pick(['"hi"', '""', '"a \\"b\\" \\\\ \\n\\t"', '"café ☕"', '"\\q"', '"open'])];
     return r.int(3) ? [r.pick(["0", "25", "256", "007"])] : ["-", r.pick(["0", "5", "256"])];
   }
-  if (kind === 1) return [name(r)];
+  if (kind === 1) return r.int(5) ? [name(r)] : ["[", ...(r.int(3) ? sep(r, ",", () => value(r, depth - 1)) : []), "]"];
   if (kind === 2) return [name(r), ...Array.from({ length: 1 + r.int(2) }, () => [".", name(r)]).flat()];
   if (kind === 3) return [name(r), ...fields()];
   if (kind === 4 && r.int(2)) {
@@ -144,7 +146,7 @@ function sep(r, mark, one) {
 }
 
 // Every word and mark the constructs write, and some they never do, for mutations.
-const tokens = ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", '"', '"a"', '"\\"', '"\\\\"'];
+const tokens = ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "list", "first", "count", "_", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", "[", "]", "<", ">", '"', '"a"', '"\\"', '"\\\\"'];
 
 // What goes between tokens. An empty one joins two words into one.
 const gaps = [" ", " ", " ", "\n", "\t", "\r\n", "  ", ""];

@@ -186,7 +186,11 @@
       "members": [
         {
           "type": "SYMBOL",
-          "name": "name"
+          "name": "_body_word"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "list_type"
         },
         {
           "type": "SYMBOL",
@@ -195,6 +199,65 @@
         {
           "type": "SYMBOL",
           "name": "choices"
+        }
+      ]
+    },
+    "_body_word": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "name"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "STRING",
+            "value": "list"
+          },
+          "named": true,
+          "value": "name"
+        }
+      ]
+    },
+    "list_type": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "list"
+        },
+        {
+          "type": "STRING",
+          "value": "<"
+        },
+        {
+          "type": "FIELD",
+          "name": "item",
+          "content": {
+            "type": "SYMBOL",
+            "name": "name"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ">"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "FIELD",
+              "name": "one_or_more",
+              "content": {
+                "type": "STRING",
+                "value": "+"
+              }
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
         }
       ]
     },
@@ -245,7 +308,7 @@
           "name": "tag",
           "content": {
             "type": "SYMBOL",
-            "name": "name"
+            "name": "_body_word"
           }
         },
         {
@@ -274,7 +337,7 @@
           "name": "tag",
           "content": {
             "type": "SYMBOL",
-            "name": "name"
+            "name": "_body_word"
           }
         },
         {
@@ -358,7 +421,7 @@
                   "name": "operator",
                   "content": {
                     "type": "SYMBOL",
-                    "name": "_op_sym"
+                    "name": "_granted"
                   }
                 },
                 {
@@ -375,7 +438,7 @@
                         "name": "operator",
                         "content": {
                           "type": "SYMBOL",
-                          "name": "_op_sym"
+                          "name": "_granted"
                         }
                       }
                     ]
@@ -1189,6 +1252,23 @@
         }
       ]
     },
+    "_granted": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "_op_sym"
+        },
+        {
+          "type": "STRING",
+          "value": "first"
+        },
+        {
+          "type": "STRING",
+          "value": "count"
+        }
+      ]
+    },
     "_value": {
       "type": "CHOICE",
       "members": [
@@ -1269,6 +1349,64 @@
         {
           "type": "SYMBOL",
           "name": "fields"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "list_value"
+        }
+      ]
+    },
+    "list_value": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "["
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "FIELD",
+                  "name": "item",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_value"
+                  }
+                },
+                {
+                  "type": "REPEAT",
+                  "content": {
+                    "type": "SEQ",
+                    "members": [
+                      {
+                        "type": "STRING",
+                        "value": ","
+                      },
+                      {
+                        "type": "FIELD",
+                        "name": "item",
+                        "content": {
+                          "type": "SYMBOL",
+                          "name": "_value"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "STRING",
+          "value": "]"
         }
       ]
     },
@@ -1604,7 +1742,7 @@
     },
     "name": {
       "type": "PATTERN",
-      "value": "[^ \\t\\r\\n:,()|=+\\-.{}\"]+"
+      "value": "[^ \\t\\r\\n:,()|=+\\-.{}\"<>\\[\\]]+"
     }
   },
   "extras": [
