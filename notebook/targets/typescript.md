@@ -45,7 +45,7 @@ contracts it needs, then its parameters:
 export interface Console { print(value: unknown): void }
 
 export function main(Console: Console): ExitCode {
-  const b: Meters = Meters_plus(a, 4 as Meters);
+  const b: Meters = plusMeters(a, 4 as Meters);
   Console.print(b);
   return 0 as ExitCode;
 }
@@ -82,9 +82,10 @@ its platform.
 Types, values, operations and functions are exported, so the agent's code and
 `tests/run.ts` can name them. `tests/run.ts` holds a recorder for each contract,
 `ConsoleRecorder`, and runs `main`, then each test ([Tests](../reference/tests)). `generated/` also exports
-`$show`, written from the IR's types, which writes a value as Buttermilk does:
-`(x = 3, y = 7)`. Node's own printing gives `{ x: 3, y: 7 }`. `$` cannot appear in
-a Buttermilk name, so `$show` clashes with nothing. A type or contract named like
+`show`, written from the IR's types, which writes a value as Buttermilk does:
+`(x = 3, y = 7)`. Node's own printing gives `{ x: 3, y: 7 }`. A value, function or
+parameter named `show`, or like an operation's function, `plusMeters`, gets `_`
+after it: `show_`. A type or contract named like
 an implementation, `ConsoleImpl`, gets `_` after it.
 
 `tests/run.ts` imports `generated/` as `generated`, names what it declares as
@@ -108,20 +109,19 @@ becomes
 type Meters = number & { readonly __type: "Meters" };
 type Point = { readonly x: Meters; readonly y: Meters };
 
-function Meters_plus(a: Meters, b: Meters): Meters { return (a + b) as Meters; }
-function Point_plus(p: Point, q: Point): Point {
-  return { x: Meters_plus(p.x, q.x), y: Meters_plus(p.y, q.y) };
+function plusMeters(a: Meters, b: Meters): Meters { return (a + b) as Meters; }
+function plusPoint(p: Point, q: Point): Point {
+  return { x: plusMeters(p.x, q.x), y: plusMeters(p.y, q.y) };
 }
 
 const a: Meters = 3 as Meters;
-const o: Point = Point_plus({ x: a, y: 1 as Meters }, { x: 2 as Meters, y: 2 as Meters });
+const o: Point = plusPoint({ x: a, y: 1 as Meters }, { x: 2 as Meters, y: 2 as Meters });
 ```
 
 - Each type keeps its name. `Meters` and `Celsius` are both numbers, and `tsc`
   still refuses one for the other.
-- Every operation is a function, `Meters_plus` or `Point_minus`, so `+` always
-  means the type's own. Buttermilk names have no `_`, so these never clash with
-  one.
+- Every operation is a function, `plusMeters` or `minusPoint`, so `+` always
+  means the type's own. A Buttermilk name written like one gets `_` after it.
 - Values are `const` and parts `readonly`: values do not change.
 
 A type with choices is a union, each choice marked by `$tag`:

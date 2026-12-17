@@ -36,10 +36,10 @@ test("a whole program: its type, operation, values and main", () => {
     "export type Meters = number & { readonly __type: \"Meters\" };\n\n"));
   assert.ok(!out.includes("import "));
   assert.ok(out.includes("export interface Console {\n  print(value: unknown): void;\n}"));
-  assert.ok(out.includes("export function Meters_plus(a: Meters, b: Meters): Meters { return (a + b) as Meters; }"));
-  assert.ok(out.includes("export const a: Meters = 3 as Meters;\nexport const b: Meters = Meters_plus(a, 4 as Meters);"));
+  assert.ok(out.includes("export function plusMeters(a: Meters, b: Meters): Meters { return (a + b) as Meters; }"));
+  assert.ok(out.includes("export const a: Meters = 3 as Meters;\nexport const b: Meters = plusMeters(a, 4 as Meters);"));
   assert.ok(out.includes("export function main(Console: Console): ExitCode {\n  Console.print(b);\n  return 2 as ExitCode;\n}"));
-  assert.ok(out.includes("export function $show(v: unknown): string {"));
+  assert.ok(out.includes("export function show(v: unknown): string {"));
 });
 
 test("main with no needs takes nothing", () => {
@@ -67,8 +67,8 @@ test("parts, choices and a defined operation", () => {
   assert.ok(out.includes("export type Light ="));
   assert.ok(out.includes('  | { readonly $tag: "on" }'));
   assert.ok(out.includes('  | { readonly $tag: "off" };'));
-  assert.ok(out.includes("export function Point_plus(p: Point, q: Point): Point {"));
-  assert.ok(out.includes("  return { x: Meters_plus(p.x, q.x), y: q.y };"));
+  assert.ok(out.includes("export function plusPoint(p: Point, q: Point): Point {"));
+  assert.ok(out.includes("  return { x: plusMeters(p.x, q.x), y: q.y };"));
   assert.ok(out.includes('export const l: Light = { $tag: "on" };'));
 });
 
@@ -112,7 +112,7 @@ test("a parameter named `_` gets a name of its own, as TypeScript allows each on
     operations: [{ type: "Point", op: "+", at, left: "_", right: "_", body: { parts: [{ name: "x", value: num(1) }], type: "Point" } }],
     main: { at, needs: [], steps: [], exitCode: exitCode(0) },
   }));
-  assert.ok(out.includes("export function Point_plus(_left: Point, _right: Point): Point {"));
+  assert.ok(out.includes("export function plusPoint(_left: Point, _right: Point): Point {"));
 });
 
 test("a contract with several parameters, or none, and its implementation's file", () => {
@@ -139,7 +139,7 @@ test("a contract with several parameters, or none, and its implementation's file
   assert.equal(implFile("FileStore"), "file-store-impl.ts");
 });
 
-test("text: a branded string, a literal in JSON's escapes, and $show's quotes", () => {
+test("text: a branded string, a literal in JSON's escapes, and show's quotes", () => {
   const body = { name: "Body", builtin: false, at, stored: "string" };
   const out = lines(typescript(program({
     types: [body],
@@ -161,7 +161,7 @@ test("a function is a function, and a call calls it", () => {
   })));
   assert.ok(out.includes("export function twice(length: Meters): Meters {"));
   assert.ok(out.includes("  const new_: Meters = length;"));
-  assert.ok(out.includes("  return Meters_plus(new_, length);"));
+  assert.ok(out.includes("  return plusMeters(new_, length);"));
   assert.ok(out.includes("export const a: Meters = twice(2 as Meters);"));
 });
 
@@ -177,7 +177,7 @@ test("tests/run.ts records main's calls, then each test's call, its contracts' c
   const out = testRunner(p);
   assert.ok(out.includes('import * as generated from "../generated/buttermilk.ts";'));
   assert.ok(out.includes("class ConsoleRecorder implements generated.Console {\n  print(value: unknown): void {\n" +
-    "    console.log(`${indent}Console.print(${generated.$show(value)})`);"));
+    "    console.log(`${indent}Console.print(${generated.show(value)})`);"));
   assert.ok(out.includes('  "small"(): [generated.Request] {\n    const r: generated.Request = { size: 2 as generated.Meters };\n' +
     "    return [r];\n  },"));
   assert.ok(out.includes("const code = generated.main(new ConsoleRecorder());"));

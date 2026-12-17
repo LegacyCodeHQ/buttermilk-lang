@@ -77,8 +77,11 @@ const RESERVED = new Set([
   "generated",
 ]);
 
-/** A name in TypeScript: `_` after a reserved word. Buttermilk names have no `_`. */
-const tsName = (name: string): string => (RESERVED.has(name) ? `${name}_` : name);
+/** Names generated/ takes for itself: `show`, and each operation's function, `plusMeters`. */
+let taken = new Set<string>();
+
+/** A name in TypeScript: `_` after a reserved word, or one the program takes. Buttermilk names have no `_`. */
+const tsName = (name: string): string => (RESERVED.has(name) || taken.has(name) ? `${name}_` : name);
 
 /** Names of the implementations the program imports, `ConsoleImpl`, which no type takes. */
 let impls = new Set<string>();
@@ -96,8 +99,14 @@ export const implFile = (contract: string): string =>
 /** What a name from generated/ starts with: nothing inside it, `generated.` in tests/. */
 let qual = "";
 
-/** The function for a type's operation: `Meters_plus`. */
-const opName = (type: string, op: Op): string => `${ty(type)}_${op === "+" ? "plus" : "minus"}`;
+/** The function for a type's operation: `plusMeters`. */
+const opName = (type: string, op: Op): string => `${op === "+" ? "plus" : "minus"}${ty(type)}`;
+
+/** Set what the program names itself, for the program `p`. */
+function takeNames(p: Program): void {
+  impls = new Set(p.contracts.map((c) => `${c.name}Impl`));
+  taken = new Set(["show", ...p.operations.map((o) => opName(o.type, o.op))]);
+}
 
 /** An object of members: `{ a, b }`, or `{}` with none. */
 const object = (members: string[]): string => (members.length === 0 ? "{}" : `{ ${members.join(", ")} }`);
@@ -154,13 +163,13 @@ function fn(f: Fn): string {
   return `export function ${tsName(f.name)}(${params}): ${ty(f.result)} {\n${[...steps, `  return ${expr(f.returnValue)};`].join("\n")}\n}`;
 }
 
-/** `$show`, which writes a value as Buttermilk does: an implementation may use it. */
+/** `show`, which writes a value as Buttermilk does: an implementation may use it. */
 const SHOW = [
-  "export function $show(v: unknown): string {",
+  "export function show(v: unknown): string {",
   '  if (typeof v === "number") return String(v);',
   String.raw`  if (typeof v === "string") return '"' + v.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("\n", "\\n").replaceAll("\t", "\\t") + '"';`,
   "  const o = v as { readonly [k: string]: unknown };",
-  '  const parts = Object.keys(o).filter((k) => k !== "$tag").map((k) => `${k} = ${$show(o[k])}`);',
+  '  const parts = Object.keys(o).filter((k) => k !== "$tag").map((k) => `${k} = ${show(o[k])}`);',
   '  if ("$tag" in o) return parts.length === 0 ? String(o.$tag) : `${String(o.$tag)}(${parts.join(", ")})`;',
   '  return `(${parts.join(", ")})`;',
   "}",
@@ -185,7 +194,7 @@ export function typescript(p: Program): string {
   if (!p.functions.some((f) => f.name === "main" && f.entry)) {
     throw new Error("no `main` to run: add `entry fn main(): ExitCode { return 0 }`");
   }
-  impls = new Set(p.contracts.map((c) => `${c.name}Impl`));
+  takeNames(p);
   const sections = [
     p.types.map(typeDecl),
     p.contracts.map(contract),
@@ -207,13 +216,13 @@ export function typescript(p: Program): string {
  * one of the program's.
  */
 export function testRunner(p: Program): string {
-  impls = new Set(p.contracts.map((c) => `${c.name}Impl`));
+  takeNames(p);
   qual = "generated.";
   const g = (name: string): string => `generated.${ty(name)}`;
   const recorder = (c: Contract): string => {
     const ops = c.operations.map((o) => {
       const params = o.params.map((q) => `${tsName(q.name)}: ${q.type === "any" ? "unknown" : g(q.type)}`);
-      const shown = o.params.map((q) => `\${generated.$show(${tsName(q.name)})}`).join(", ");
+      const shown = o.params.map((q) => `\${generated.show(${tsName(q.name)})}`).join(", ");
       return `  ${o.name}(${params.join(", ")}): void {\n    console.log(\`\${indent}${c.name}.${o.name}(${shown})\`);\n  }`;
     });
     return `class ${c.name}Recorder implements ${g(c.name)} {\n${ops.join("\n")}\n}`;
@@ -258,11 +267,11 @@ export function testRunner(p: Program): string {
     "/** Runs a test's entry point with its values, recording the call, each call to a contract, and what it returns. */",
     "function record<A extends unknown[]>(test: string, entry: string, values: A, run: (...values: A) => unknown): void {",
     "  console.log(`test ${test}`);",
-    '  console.log(`  ${entry}(${values.map(generated.$show).join(", ")})`);',
+    '  console.log(`  ${entry}(${values.map(generated.show).join(", ")})`);',
     '  indent = "  ";',
     "  const result = run(...values);",
     '  indent = "";',
-    "  console.log(`  returns ${generated.$show(result)}`);",
+    "  console.log(`  returns ${generated.show(result)}`);",
     "}",
     "",
     `const code = ${main === undefined ? "0" : `generated.${tsName(main.name)}(${given(main.needs).join(", ")})`};`,
@@ -278,7 +287,7 @@ const owned = (p: Program, what: string): string =>
 
 /** agent/: each file's name and its first text, a placeholder where the agent writes. */
 export function agentFiles(p: Program): Map<string, string> {
-  impls = new Set(p.contracts.map((c) => `${c.name}Impl`));
+  takeNames(p);
   const files = new Map<string, string>();
   const main = p.functions.find((f) => f.name === "main" && f.entry);
   if (main !== undefined) {
