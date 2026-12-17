@@ -1,5 +1,5 @@
 contract Console {
-  fn print(value: any): Unit
+  fn print(value: any): unit
 }
 
 type Meters: int

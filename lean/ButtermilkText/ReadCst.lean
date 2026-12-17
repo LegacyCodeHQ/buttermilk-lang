@@ -67,7 +67,7 @@ def stepShape : Step → Shape
   | .call _ _ arguments =>
     .node .callStep ([.token, .token, .token, .token] ++ sepBy (arguments.map valueShape) ++ [.token])
 
-/-- A contract's operation's shape: `fn print(value: any): Unit`. -/
+/-- A contract's operation's shape: `fn print(value: any): unit`. -/
 def opSigShape (o : ContractOpDecl) : Shape :=
   .node .opSig [.token, .token,
     .node .params ([.token] ++ sepBy (o.params.map fun _ => .node .param [.token, .token, .token]) ++ [.token]),

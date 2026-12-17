@@ -41,22 +41,22 @@ def meters := "type Meters: int\nop Meters: +\n"
 -- A name alone that is a tag becomes a tag; a local hides a top-level value.
 #guard (irJson "type Light: on | off\nlet l: Light = on").contains "\"tag\":\"on\""
 #guard (irJson (meters ++ "let a: Meters = 1\nfn main(): ExitCode needs { Console } {\n" ++
-  "  let a: Meters = 2\n  Console.print(a)\n  return 0\n}" ++ "\ncontract Console {\n  fn print(value: any): Unit\n}")).contains
+  "  let a: Meters = 2\n  Console.print(a)\n  return 0\n}" ++ "\ncontract Console {\n  fn print(value: any): unit\n}")).contains
   "\"arguments\":[{\"kind\":\"local\",\"ref\":\"a\",\"type\":\"Meters\"}]"
 -- Parameters, and a defined operation.
 #guard (irJson (meters ++ "type Point: (x: Meters, y: Meters)\nop Point: + (p, q) = (x = p.x + q.x, y = q.y)")).contains
   "\"of\":{\"kind\":\"param\",\"ref\":\"p\",\"type\":\"Point\"}"
 -- Contracts are declared, with their operations and each one's parameters.
 #guard (irJson ("type M: int\nlet a: M = 1\nfn main(): ExitCode needs { Console } {\n  Console.print(a)\n  return 0\n}" ++
-  "\ncontract Console {\n  fn print(value: any): Unit\n}")).contains
+  "\ncontract Console {\n  fn print(value: any): unit\n}")).contains
   ("\"contracts\":[{\"name\":\"Console\",\"operations\":[{\"name\":\"print\"," ++
-    "\"params\":[{\"name\":\"value\",\"type\":\"any\"}],\"returns\":\"Unit\"}]}]")
+    "\"params\":[{\"name\":\"value\",\"type\":\"any\"}],\"returns\":\"unit\"}]}]")
 
 -- Running the IR records the calls running the source records.
 def program := meters ++ "type Point: (x: Meters, y: Meters)\nop Point: + (p, q) = (x = p.x + q.x, y = p.y + q.y)\n" ++
   "let o: Point = (x = 1, y = 2) + (x = 3, y = 4)\n" ++
   "fn main(): ExitCode needs { Console } {\n  let s: Meters = o.x + o.y\n  Console.print(o)\n  Console.print(s)\n  return 5\n}" ++
-  "\ncontract Console {\n  fn print(value: any): Unit\n}"
+  "\ncontract Console {\n  fn print(value: any): unit\n}"
 #guard ((ir program).bind runIR) == some (["Console.print((x = 4, y = 6))", "Console.print(10)"], (5 : Int))
 #guard (match parse program with | .ok f => runMain f | .error _ => none) ==
   some (["Console.print((x = 4, y = 6))", "Console.print(10)"], (5 : Int))

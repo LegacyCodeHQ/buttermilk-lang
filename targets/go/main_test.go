@@ -10,7 +10,7 @@ import (
 func ptr[T any](v T) *T { return &v }
 
 var console = contract{Name: "Console", Operations: []contractOp{
-	{Name: "print", Params: []param{{"value", "any"}}, Returns: "Unit"}}}
+	{Name: "print", Params: []param{{"value", "any"}}, Returns: "unit"}}}
 
 func num(n int64, typ string) expr { return expr{Number: ptr(n), Type: typ} }
 
@@ -143,8 +143,8 @@ func TestAContractIsAnInterfaceAndItsImplementationIsGiven(t *testing.T) {
 	src := generate(t, program(func(p *Program) {
 		p.Types = append(p.Types, typeDecl{Name: "LogImpl", Stored: ptr("int")})
 		p.Contracts = []contract{{Name: "Log", Operations: []contractOp{
-			{Name: "write", Params: []param{{"size", "Meters"}, {"note", "any"}}, Returns: "Unit"},
-			{Name: "flush", Params: []param{}, Returns: "Unit"}}}}
+			{Name: "write", Params: []param{{"size", "Meters"}, {"note", "any"}}, Returns: "unit"},
+			{Name: "flush", Params: []param{}, Returns: "unit"}}}}
 		p.Values = []valueDecl{{Name: "log", Type: "Meters", Value: num(1, "Meters")}}
 		p.Main.Needs = []string{"Log"}
 		p.Main.Steps = []step{

@@ -680,7 +680,7 @@ def stepsErrors (file : File) (needs : List String) (returnValue : Value) :
         message := s!"`{contract.text}` is not a declared contract"
         position := contract.position
         found := .text contract.text
-        fix := s!"declare it, `contract {contract.text} \{ fn {operation.text}(value: any): Unit }`" }]
+        fix := s!"declare it, `contract {contract.text} \{ fn {operation.text}(value: any): unit }`" }]
       else if !needs.contains contract.text then [{
         id := .M6
         message := s!"`main` uses `{contract.text}` but does not need it"
@@ -698,7 +698,7 @@ def needErrors (file : File) (need : Name) : List Error :=
     message := s!"`{need.text}` is not a declared contract"
     position := need.position
     found := .text need.text
-    fix := s!"declare it, `contract {need.text} \{ fn print(value: any): Unit }`" }]
+    fix := s!"declare it, `contract {need.text} \{ fn print(value: any): unit }`" }]
 
 /-- The errors in `main`, in order: its name (M1), its result (M3), its needs (M4,
 M5), its steps and what it returns, then each need it does not use (M7). -/
@@ -752,12 +752,12 @@ def contractParamErrors (file : File) (p : ParamDecl) : List Error :=
 def contractOpErrors (file : File) (o : ContractOpDecl) : List Error :=
   (lowerNameError? .V1 "an operation name" o.name.text o.name.position).toList ++
     walk (·.name) (contractParamErrors file) .C3 "parameter" [] o.params ++
-    (if o.result.text == "Unit" then [] else [{
+    (if o.result.text == "unit" then [] else [{
       id := .C4
-      message := s!"an operation returns `Unit`, not `{o.result.text}`"
+      message := s!"an operation returns `unit`, not `{o.result.text}`"
       position := o.result.position
       found := .text o.result.text
-      fix := "Unit" }])
+      fix := "unit" }])
 
 /-- A contract's own errors: its name (T3, C1), then its operations, each named once
 (C2). -/
@@ -854,12 +854,33 @@ def declUnused (file : File) (uses : List Use) : Decl → List Error
 def unusedErrors (file : File) : List Error := file.decls.flatMap (declUnused file file.uses)
 -- #endregion unused
 
+/-- An error about a type that should be declared, told as B3 or B4 when the type is
+`any` or `unit`, which belong only to a contract's operations (notebook:
+reference/contracts): T1, T10, V4, M3, O1, C4 and C5 name the type they refuse. -/
+def boundary (e : Error) : Error :=
+  let refusesType := match e.id with
+    | .T1 | .T10 | .V4 | .M3 | .O1 | .C4 | .C5 => true
+    | _ => false
+  match e.found with
+  | .text "any" =>
+    if refusesType then { e with
+      id := .B3
+      message := "`any` is only the type of a contract operation's parameter"
+      fix := "a declared type" } else e
+  | .text "unit" =>
+    if refusesType then { e with
+      id := .B4
+      message := "`unit` is only what a contract operation returns"
+      fix := "a declared type" } else e
+  | _ => e
+
 /-- The errors in a file: declaration by declaration, in the order they are written,
 then each operation a type declares twice (O3), then each loop (O8), then a second
-`main` (M2), then what nothing uses (U1–U9). None means it is accepted. -/
+`main` (M2), then what nothing uses (U1–U9). An error refusing `any` or `unit`
+where a declared type belongs is B3 or B4. None means it is accepted. -/
 def check (file : File) : List Error :=
-  checkDecls file (writable file) [] [] [] file.decls ++ opRepeats [] file.opSyms ++
-    loopErrors file ++ mainRepeats file ++ unusedErrors file
+  (checkDecls file (writable file) [] [] [] file.decls ++ opRepeats [] file.opSyms ++
+    loopErrors file ++ mainRepeats file ++ unusedErrors file).map boundary
 -- #endregion check
 
 -- #region check-correct
@@ -1769,7 +1790,7 @@ theorem contractOpErrors_eq_nil_iff (file : File) (o : ContractOpDecl) :
   simp only [List.append_eq_nil_iff, Option.toList_eq_nil_iff, lowerNameError?_eq_none_iff,
     walk_eq_nil_iff, contractParamErrors_eq_nil_iff, List.not_mem_nil, false_implies,
     implies_true, and_true, and_assoc]
-  by_cases hu : o.result.text = "Unit" <;> simp [hu]
+  by_cases hu : o.result.text = "unit" <;> simp [hu]
 
 /-- The checker finds no error of a contract's own exactly when it is valid. -/
 theorem contractErrors_eq_nil_iff (file : File) (c : ContractDecl) :
@@ -1867,7 +1888,7 @@ theorem unusedErrors_eq_nil_iff (file : File) : unusedErrors file = [] ↔ AllUs
 valid file, and at least one for every file that is not. -/
 theorem check_eq_nil_iff (file : File) : check file = [] ↔ Valid file := by
   unfold check Valid
-  rw [List.append_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff,
+  rw [List.map_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff,
     List.append_eq_nil_iff,
     checkDecls_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, opRepeats_eq_nil_iff,
     opSyms_map,

@@ -64,7 +64,7 @@ const text = [
   "}",
   "",
   "contract Console {",
-  "  fn print(value: any): Unit",
+  "  fn print(value: any): unit",
   "}",
   "",
 ].join("\n");
@@ -139,7 +139,7 @@ test("hover says what a built-in is", async () => {
 
 test("hover on a call's operation shows its line in the contract", async () => {
   const { result } = await lsp.request("textDocument/hover", at(5, 11));
-  assert.equal(result.contents.value, "```buttermilk\nfn print(value: any): Unit\n```");
+  assert.equal(result.contents.value, "```buttermilk\nfn print(value: any): unit\n```");
 });
 
 test("a contract highlights its need, its calls and its declaration", async () => {

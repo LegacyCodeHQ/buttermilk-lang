@@ -64,9 +64,9 @@ inductive NodeKind where
   | field
   /-- A contract, `contract Console { … }`. -/
   | contractDecl
-  /-- A contract's operations, `{ fn print(value: any): Unit }`. -/
+  /-- A contract's operations, `{ fn print(value: any): unit }`. -/
   | contractBody
-  /-- An operation of a contract, `fn print(value: any): Unit`. -/
+  /-- An operation of a contract, `fn print(value: any): unit`. -/
   | opSig
   /-- One parameter of a contract's operation, `value: any`. -/
   | param

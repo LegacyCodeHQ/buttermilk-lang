@@ -21,7 +21,7 @@ def unused (text : String) : List (ErrorId × String) :=
 /-- `main` printing `v`, with `body` before it, and `Console` declared after it. -/
 def printing (body : String) (v : String) : String :=
   s!"fn main(): ExitCode needs \{ Console } \{\n{body}  Console.print({v})\n  return 0\n}" ++
-    "\ncontract Console {\n  fn print(value: any): Unit\n}"
+    "\ncontract Console {\n  fn print(value: any): unit\n}"
 
 -- An empty file uses nothing and declares nothing.
 #guard unused "" == []
@@ -81,10 +81,10 @@ def usePoint := "let p: Point = (x = 1, y = 2) + (x = 3, y = 4)\n" ++ printing "
 
 -- U8: a contract nothing needs; U9: an operation nothing calls. A contract's
 -- parameter types are used by it.
-#guard unused "contract Console {\n  fn print(value: any): Unit\n}" == [(.U8, "Console"), (.U9, "print")]
-#guard unused ("type Meters: int\nlet a: Meters = 1\ncontract Log {\n  fn write(size: Meters): Unit\n" ++
-  "  fn flush(): Unit\n}\nfn main(): ExitCode needs { Log } { Log.write(a) return 0 }") == [(.U9, "flush")]
-#guard unused "type Meters: int\ncontract Log {\n  fn write(size: Meters): Unit\n}" ==
+#guard unused "contract Console {\n  fn print(value: any): unit\n}" == [(.U8, "Console"), (.U9, "print")]
+#guard unused ("type Meters: int\nlet a: Meters = 1\ncontract Log {\n  fn write(size: Meters): unit\n" ++
+  "  fn flush(): unit\n}\nfn main(): ExitCode needs { Log } { Log.write(a) return 0 }") == [(.U9, "flush")]
+#guard unused "type Meters: int\ncontract Log {\n  fn write(size: Meters): unit\n}" ==
   [(.U8, "Log"), (.U9, "write")]
 
 -- A built-in type is never unused.

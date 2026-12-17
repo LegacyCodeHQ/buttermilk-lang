@@ -302,14 +302,14 @@ def paramsAt (op : Name) : Nat → Nat → List ParamDecl → Except Error (List
 /-- An operation of a contract: `fn name(params): Type`, from `fn`. -/
 def contractOpAt (i : Nat) : Except Error (ContractOpDecl × Nat) := do
   let (name, i) ← nameAt ts .P2 "expected the operation's name after `fn`"
-    "fn print(value: any): Unit" (i + 1)
+    "fn print(value: any): unit" (i + 1)
   let i ← expectAt ts .openParen .P17 s!"expected `(` after `{name.text}`"
-    s!"fn {name.text}(value: any): Unit" i
+    s!"fn {name.text}(value: any): unit" i
   let (params, i) ←
     if isAt ts .closeParen i then .ok ([], i + 1) else paramsAt ts name ts.size i []
-  let i ← expectAt ts .colon .P3 "expected `:` after the parameters" s!"fn {name.text}(…): Unit" i
+  let i ← expectAt ts .colon .P3 "expected `:` after the parameters" s!"fn {name.text}(…): unit" i
   let (result, i) ← nameAt ts .P4 "expected what the operation returns after `:`"
-    s!"fn {name.text}(…): Unit" i
+    s!"fn {name.text}(…): unit" i
   .ok ({ name, params, result }, i)
 
 /-- A contract's operations, up to `}`. `fuel` bounds them. -/
@@ -323,7 +323,7 @@ def contractOpsAt (contract : Name) : Nat → Nat → List ContractOpDecl →
       let (op, i) ← contractOpAt ts i
       contractOpsAt contract fuel i (op :: acc)
     | _ => .error (errorAt ts .P23 s!"expected `fn` or `}` in `{contract.text}`"
-        "fn print(value: any): Unit" i)
+        "fn print(value: any): unit" i)
 
 /-- A function's steps, up to `return`, its value and `}`. -/
 def stepsAt : Nat → Nat → List Step → Except Error (List Step × Value × Nat)
@@ -398,9 +398,9 @@ def declAt (i : Nat) : Except Error (Decl × Nat) :=
     .ok (.main { name, result, needs, steps, returnValue }, i)
   | some (.word, "contract") => do
     let (name, i) ← nameAt ts .P2 "expected the contract's name after `contract`"
-      "contract Console { fn print(value: any): Unit }" (i + 1)
+      "contract Console { fn print(value: any): unit }" (i + 1)
     let i ← expectAt ts .openBrace .P23 s!"expected `\{` after `{name.text}`"
-      s!"contract {name.text} \{ fn print(value: any): Unit }" i
+      s!"contract {name.text} \{ fn print(value: any): unit }" i
     let (ops, i) ← contractOpsAt ts name ts.size i []
     .ok (.contract { name, ops }, i)
   | _ => .error (errorAt ts .P1 "expected `type`, `let`, `op`, `fn` or `contract`" "type Celsius: int" i)

@@ -1,6 +1,6 @@
 contract Log {
-  fn write(level: Level, size: any): Unit
-  fn flush(): Unit
+  fn write(level: Level, size: any): unit
+  fn flush(): unit
 }
 
 type Level: info | warn

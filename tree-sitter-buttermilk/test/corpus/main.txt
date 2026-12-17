@@ -148,8 +148,8 @@ A contract and calls with zero, one and two values
 ==================
 
 contract Log {
-  fn flush(): Unit
-  fn write(level: any, line: Line): Unit
+  fn flush(): unit
+  fn write(level: any, line: Line): unit
 }
 fn main(): ExitCode needs { Log } {
   Log.flush()

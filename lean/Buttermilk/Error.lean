@@ -132,7 +132,7 @@ inductive ErrorId where
   | M10
   /-- `main` declares each value once. -/
   | M11
-  /-- A type does not take a built-in name: `ExitCode` or `Unit`. -/
+  /-- A type does not take a built-in name: `ExitCode`. -/
   | M12
   /-- A file name is snake_case: it starts with a lowercase letter, then has only
   lowercase letters, digits and `_`. -/
@@ -155,16 +155,20 @@ inductive ErrorId where
   | U8
   /-- An operation of a contract is called. -/
   | U9
-  /-- A contract's name is not a type's, another contract's, `ExitCode` or `Unit`. -/
+  /-- A contract's name is not a type's, another contract's, or `ExitCode`. -/
   | C1
   /-- A contract names each operation once. -/
   | C2
   /-- An operation names each parameter once. -/
   | C3
-  /-- An operation returns `Unit`. -/
+  /-- An operation returns `unit`. -/
   | C4
   /-- A parameter's type is `any`, or a type the file declares. -/
   | C5
+  /-- `any` is only a contract operation's parameter's type. -/
+  | B3
+  /-- `unit` is only a contract operation's result. -/
+  | B4
   deriving DecidableEq, Repr
 
 /-- How an ID is written, such as `P3`. -/
@@ -244,6 +248,8 @@ def ErrorId.code : ErrorId → String
   | .C3 => "C3"
   | .C4 => "C4"
   | .C5 => "C5"
+  | .B3 => "B3"
+  | .B4 => "B4"
 -- #endregion error-id
 
 -- #region found

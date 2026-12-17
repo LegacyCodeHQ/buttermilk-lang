@@ -39,7 +39,7 @@ def formatsAs (text formatted : String) : Bool :=
 def meters := "type Meters: int\nop Meters: +\nlet a: Meters = 3\n"
 
 /-- `Console`, declared after the rest, so positions above it do not move. -/
-def console := "\ncontract Console {\n  fn print(value: any): Unit\n}\n"
+def console := "\ncontract Console {\n  fn print(value: any): unit\n}\n"
 
 /-- The text, with `Console` declared after it. -/
 def withConsole (text : String) : String := text ++ console
@@ -63,8 +63,8 @@ def withConsole (text : String) : String := text ++ console
   "fn main(): ExitCode needs { Console } { Console.print(p) Console.print(p.y) return 0 }")) ==
   some (["Console.print((x = 1, y = 2))", "Console.print(2)"], 0)
 -- Several values, of declared types or `any`, and none.
-def log := "type Meters: int\nlet a: Meters = 3\ncontract Log {\n  fn write(size: Meters, note: any): Unit\n" ++
-  "  fn flush(): Unit\n}\n"
+def log := "type Meters: int\nlet a: Meters = 3\ncontract Log {\n  fn write(size: Meters, note: any): unit\n" ++
+  "  fn flush(): unit\n}\n"
 #guard runs (log ++ "fn main(): ExitCode needs { Log } { Log.write(a, a) Log.flush() return 0 }") ==
   some (["Log.write(3, 3)", "Log.flush()"], 0)
 
@@ -109,7 +109,7 @@ def log := "type Meters: int\nlet a: Meters = 3\ncontract Log {\n  fn write(size
   "  return 0\n}") == [(.M11, 4, 7, .text "x")]
 -- M12: a type named as a built-in. `Console` is not one.
 #guard errors "type ExitCode: int" == [(.M12, 1, 6, .text "ExitCode")]
-#guard checks "type Console: int\ntype Unit: int" == [.M12]
+#guard checks "type Console: int\ntype Unit: int" == []
 -- What `main` returns is a value of `ExitCode`, an `int`: any `int`, a value of
 -- `ExitCode`, or one of `main`'s own; a value of another type is not.
 #guard checks "fn main(): ExitCode { return 256 }" == []
@@ -122,20 +122,31 @@ def log := "type Meters: int\nlet a: Meters = 3\ncontract Log {\n  fn write(size
 
 -- C1: a contract named as a type, a built-in, or another contract.
 #guard errors "type Meters: int\ncontract Meters { }" == [(.C1, 2, 10, .text "Meters")]
-#guard checks "contract Unit { }\ncontract ExitCode { }" == [.C1, .C1]
+#guard checks "contract Unit { }\ncontract ExitCode { }" == [.C1]
 #guard errors "contract Log { }\ncontract Log { }" == [(.C1, 2, 10, .text "Log")]
 -- T3 and V1: a contract's name is a type's; an operation's and a parameter's are values'.
 #guard checks "contract log { }" == [.T3]
-#guard checks "contract Log {\n  fn Write(Value: any): Unit\n}" == [.V1, .V1]
+#guard checks "contract Log {\n  fn Write(Value: any): unit\n}" == [.V1, .V1]
 -- C2: an operation twice.
-#guard errors "contract Log {\n  fn write(): Unit\n  fn write(): Unit\n}" == [(.C2, 3, 6, .text "write")]
+#guard errors "contract Log {\n  fn write(): unit\n  fn write(): unit\n}" == [(.C2, 3, 6, .text "write")]
 -- C3: a parameter twice.
-#guard errors "contract Log {\n  fn write(a: any, a: any): Unit\n}" == [(.C3, 2, 20, .text "a")]
--- C4: an operation returning other than `Unit`.
+#guard errors "contract Log {\n  fn write(a: any, a: any): unit\n}" == [(.C3, 2, 20, .text "a")]
+-- C4: an operation returning other than `unit`.
 #guard errors "contract Log {\n  fn write(): ExitCode\n}" == [(.C4, 2, 15, .text "ExitCode")]
 -- C5: a parameter's type that is neither `any` nor declared.
-#guard errors "contract Log {\n  fn write(a: Meters): Unit\n}" == [(.C5, 2, 15, .text "Meters")]
-#guard checks "contract Log {\n  fn write(a: ExitCode, b: any): Unit\n}" == []
+#guard errors "contract Log {\n  fn write(a: Meters): unit\n}" == [(.C5, 2, 15, .text "Meters")]
+#guard checks "contract Log {\n  fn write(a: ExitCode, b: any): unit\n}" == []
+
+-- B3 and B4: `any` and `unit` only in a contract's operations.
+#guard checks "type Nothing: unit" == [.B4]
+#guard checks "type Anything: any" == [.B3]
+#guard checks "type Box: (inside: any)" == [.B3]
+#guard checks "let a: unit = 1" == [.B4]
+#guard checks "fn main(): unit { return 0 }" == [.B4]
+#guard checks "contract Log {\n  fn write(a: unit): any\n}" == [.B4, .B3]
+#guard (match parse "type Nothing: unit" with
+  | .ok file => (check file).head?.map (·.fix)
+  | .error _ => none) == some "a declared type"
 
 -- Reading errors.
 #guard errors "fn main: ExitCode { return 0 }" == [(.P17, 1, 8, .text ":")]
@@ -149,11 +160,11 @@ def log := "type Meters: int\nlet a: Meters = 3\ncontract Log {\n  fn write(size
 #guard errors "fn main(): ExitCode { 3 }" == [(.P21, 1, 25, .text "}")]
 #guard errors "let return: Meters = 1" == [(.P11, 1, 5, .text "return")]
 #guard errors "let contract: Meters = 1" == [(.P11, 1, 5, .text "contract")]
-#guard errors "contract Log fn write(): Unit" == [(.P23, 1, 14, .text "fn")]
+#guard errors "contract Log fn write(): unit" == [(.P23, 1, 14, .text "fn")]
 #guard errors "contract Log { let a: Meters = 1 }" == [(.P23, 1, 16, .text "let")]
-#guard errors "contract Log { fn write(a any): Unit }" == [(.P3, 1, 27, .text "any")]
-#guard errors "contract Log { fn write(a: any b: any): Unit }" == [(.P14, 1, 32, .text "b")]
-#guard errors "contract Log { fn write(a: any) Unit }" == [(.P3, 1, 33, .text "Unit")]
+#guard errors "contract Log { fn write(a any): unit }" == [(.P3, 1, 27, .text "any")]
+#guard errors "contract Log { fn write(a: any b: any): unit }" == [(.P14, 1, 32, .text "b")]
+#guard errors "contract Log { fn write(a: any) unit }" == [(.P3, 1, 33, .text "unit")]
 
 -- The layout: one step per line, indented two spaces; `}` on its own line; a
 -- contract's operations likewise.
@@ -162,7 +173,7 @@ def log := "type Meters: int\nlet a: Meters = 3\ncontract Log {\n  fn write(size
   ("type Meters: int\n\nlet a: Meters = 3\n\nfn main(): ExitCode needs { Console } {\n" ++
     "  let b: Meters = a\n  Console.print(b)\n  Console.print(a, b)\n  return 0\n}\n\nlet c: Meters = a\n")
 #guard formatsAs "fn main(): ExitCode {return 0}" "fn main(): ExitCode {\n  return 0\n}\n"
-#guard formatsAs "contract Log{fn write(a:any,b : Meters):Unit fn flush( ):Unit}\ntype Meters: int"
-  "contract Log {\n  fn write(a: any, b: Meters): Unit\n  fn flush(): Unit\n}\n\ntype Meters: int\n"
+#guard formatsAs "contract Log{fn write(a:any,b : Meters):unit fn flush( ):unit}\ntype Meters: int"
+  "contract Log {\n  fn write(a: any, b: Meters): unit\n  fn flush(): unit\n}\n\ntype Meters: int\n"
 
 end ButtermilkTest.Main

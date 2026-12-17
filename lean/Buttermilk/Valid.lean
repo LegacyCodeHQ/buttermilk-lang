@@ -72,7 +72,7 @@ inductive Writable (file : File) : String → Prop where
 
 /-- The names built into the language (notebook: reference/effects), which no type
 may take (M12). -/
-def builtinNames : List String := ["ExitCode", "Unit"]
+def builtinNames : List String := ["ExitCode"]
 
 /-- A type declaration: a valid name (T3) that is not built in (M12), and a valid
 body. -/
@@ -355,10 +355,10 @@ def ValidParam (file : File) (p : ParamDecl) : Prop :=
   ValidLowerName p.name.text ∧ (p.type.text = "any" ∨ (file.typeNamed? p.type.text).isSome)
 
 /-- An operation of a contract: a valid name (V1), valid parameters, each named once
-(C3), returning `Unit` (C4). -/
+(C3), returning `unit` (C4). -/
 def ValidContractOp (file : File) (o : ContractOpDecl) : Prop :=
   ValidLowerName o.name.text ∧ (∀ p ∈ o.params, ValidParam file p) ∧
-    (o.params.map (·.name.text)).Nodup ∧ o.result.text = "Unit"
+    (o.params.map (·.name.text)).Nodup ∧ o.result.text = "unit"
 
 /-- A contract (notebook: reference/contracts): a valid type name (T3), not built in
 nor a type's (C1), with valid operations, each named once (C2). -/

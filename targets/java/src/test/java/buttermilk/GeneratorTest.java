@@ -21,7 +21,7 @@ class GeneratorTest {
   private static final String CONSOLE =
       """
       {"name": "Console", "operations": [
-        {"name": "print", "params": [{"name": "value", "type": "any"}], "returns": "Unit"}]}""";
+        {"name": "print", "params": [{"name": "value", "type": "any"}], "returns": "unit"}]}""";
 
   private static Ir.Program program(String types, String operations, String values, String main)
       throws Exception {
@@ -243,8 +243,8 @@ class GeneratorTest {
                 "",
                 """
                 {"name": "Log", "operations": [
-                  {"name": "write", "params": [{"name": "size", "type": "Meters"}, {"name": "new", "type": "any"}], "returns": "Unit"},
-                  {"name": "flush", "params": [], "returns": "Unit"}]}""",
+                  {"name": "write", "params": [{"name": "size", "type": "Meters"}, {"name": "new", "type": "any"}], "returns": "unit"},
+                  {"name": "flush", "params": [], "returns": "unit"}]}""",
                 """
                 {"name": "a", "type": "Meters", "value": {"type": "Meters", "number": 1}},
                 {"name": "log", "type": "Meters", "value": {"type": "Meters", "number": 2}}""",

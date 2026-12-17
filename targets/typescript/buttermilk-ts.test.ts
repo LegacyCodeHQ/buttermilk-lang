@@ -14,7 +14,7 @@ const ref = (name: string, kind: "value" | "local" | "param" = "value", type = "
 const program = (over: object) => ({
   version: "0.0.0", source: "points.bm", types: [meters], operations: [plus], contracts: [console], values: [], main: null, ...over,
 });
-const console = { name: "Console", operations: [{ name: "print", params: [{ name: "value", type: "any" }], returns: "Unit" }] };
+const console = { name: "Console", operations: [{ name: "print", params: [{ name: "value", type: "any" }], returns: "unit" }] };
 const print = (argument: object) => ({ contract: "Console", operation: "print", at, arguments: [argument] });
 const lines = (text: string) => text.split("\n");
 
@@ -112,8 +112,8 @@ test("a parameter named `_` gets a name of its own, as TypeScript allows each on
 
 test("a contract with several parameters, or none, and its implementation's file", () => {
   const log = { name: "Log", operations: [
-    { name: "write", params: [{ name: "size", type: "Meters" }, { name: "new", type: "any" }], returns: "Unit" },
-    { name: "flush", params: [], returns: "Unit" },
+    { name: "write", params: [{ name: "size", type: "Meters" }, { name: "new", type: "any" }], returns: "unit" },
+    { name: "flush", params: [], returns: "unit" },
   ] };
   const out = lines(typescript(program({
     types: [meters, { name: "LogImpl", builtin: false, at, stored: "int" }],

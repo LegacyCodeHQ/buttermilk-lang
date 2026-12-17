@@ -94,14 +94,14 @@ structure ParamDecl where
   type : Name
   deriving Repr
 
-/-- An operation of a contract, `fn print(value: any): Unit`: no body. -/
+/-- An operation of a contract, `fn print(value: any): unit`: no body. -/
 structure ContractOpDecl where
   name : Name
   params : List ParamDecl
   result : Name
   deriving Repr
 
-/-- A contract, `contract Console { fn print(value: any): Unit }`, as written
+/-- A contract, `contract Console { fn print(value: any): unit }`, as written
 (notebook: reference/contracts). -/
 structure ContractDecl where
   name : Name
