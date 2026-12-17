@@ -15,7 +15,7 @@ inductive Decl where
   | type (decl : TypeDecl)
   | value (decl : ValueDecl)
   | op (decl : OpDecl)
-  | main (decl : MainDecl)
+  | fn (decl : FnDecl)
   | contract (decl : ContractDecl)
   deriving Repr
 
@@ -36,9 +36,17 @@ def File.values (file : File) : List ValueDecl :=
 def File.ops (file : File) : List OpDecl :=
   file.decls.filterMap fun | .op d => some d | _ => none
 
-/-- The file's functions, in order: `main`, the only one so far. -/
-def File.mains (file : File) : List MainDecl :=
-  file.decls.filterMap fun | .main m => some m | _ => none
+/-- The file's functions, entry points included, in order. -/
+def File.fns (file : File) : List FnDecl :=
+  file.decls.filterMap fun | .fn f => some f | _ => none
+
+/-- The file's functions named `main`: at most one in a valid file (M2). -/
+def File.mains (file : File) : List FnDecl :=
+  file.fns.filter (·.name.text == "main")
+
+/-- The first function declared with this name, if any. -/
+def File.fnNamed? (file : File) (name : String) : Option FnDecl :=
+  file.fns.find? (·.name.text == name)
 
 /-- The file's contracts, in order. -/
 def File.contracts (file : File) : List ContractDecl :=
@@ -77,6 +85,12 @@ def Value.mapPositions (f : Position → Position) : Value → Value
   | .path name names => .path ⟨name.text, f name.position⟩ (Value.mapNames f names)
   | .binary sym left right =>
     .binary ⟨sym.op, f sym.position⟩ (Value.mapPositions f left) (Value.mapPositions f right)
+  | .call fn arguments => .call ⟨fn.text, f fn.position⟩ (Value.mapArgs f arguments)
+
+/-- Values with each position replaced. -/
+def Value.mapArgs (f : Position → Position) : List Value → List Value
+  | [] => []
+  | v :: vs => Value.mapPositions f v :: Value.mapArgs f vs
 
 /-- Parts given with each position replaced. -/
 def Value.mapFields (f : Position → Position) : List (Name × Value) → List (Name × Value)
@@ -107,8 +121,10 @@ def Decl.mapPositions (f : Position → Position) : Decl → Decl
             | .defined o left right body =>
               .defined (sym o) (left.mapPosition f) (right.mapPosition f) (body.mapPositions f) }
 
-  | .main m =>
-    .main { name := m.name.mapPosition f, result := m.result.mapPosition f,
+  | .fn m =>
+    .fn { entry := m.entry, name := m.name.mapPosition f,
+            params := m.params.map fun p => { name := p.name.mapPosition f, type := p.type.mapPosition f },
+            result := m.result.mapPosition f,
             needs := m.needs.map (Name.mapPosition f),
             steps := m.steps.map fun
               | .bind n t v => .bind (n.mapPosition f) (t.mapPosition f) (v.mapPositions f)

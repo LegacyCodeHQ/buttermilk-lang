@@ -14,7 +14,7 @@ An entry point is a function called from outside Buttermilk: by the operating
 system, as `main` is, or by a framework, as an HTTP handler is. `entry` marks
 every one, `main` included:
 
-```bm unread
+```bm
 entry fn main(): ExitCode needs { Console } {
   Console.print(height)
   return 0
@@ -32,12 +32,12 @@ entry fn hello(): Response {
 - An entry point may take no parameters, as `main` does: what it works out may
   depend on its contracts. Its parameters come from outside, such as a request
   ([Platform types](./platform-types)).
-- `main` is the entry point that returns an `ExitCode`. It must be `entry`
-  (M14); a file has at most one (M2).
+- `main` is the entry point that returns an `ExitCode`. It must be `entry`, and
+  takes nothing (M14); a file has at most one (M2).
 
 ## Functions
 
-```bm unread
+```bm
 entry fn handle(request: Request): Response {
   return echo(request.body)
 }
@@ -66,7 +66,7 @@ fn echo(body: Body): Response {
 
 ## Calls
 
-```bm unread
+```bm
 let reply: Response = echo(request.body)
 ```
 
@@ -90,14 +90,24 @@ let reply: Response = echo(request.body)
 | F4  | Only an entry point has `needs` |
 | F5  | A call names a declared function |
 | F6  | A call gives one value for each parameter, each fitting its type |
-| F7  | No two functions have the same name |
-| M14 | `main` is an entry point |
+| F7  | No two functions, nor a function and a value, have the same name |
+| M14 | `main` is an entry point that takes nothing |
 | U10 | A function is an entry point, or something calls it |
 | U11 | A function's parameter is read by its body |
 
 M1, "the only function is `main`", is gone. Every rule of `main`'s body now holds
 for any function's: a value used only after it is declared (M10), each declared
 once (M11), each need used (M7). A function calling itself is O8's loop.
+
+## In each target
+
+| Buttermilk | TypeScript | Go | Java |
+| ---------- | ---------- | -- | ---- |
+| `fn echo(body: Body): Response` | `function echo(body: Body): Response` | `func echo(body Body) Response` | `static Response echo(Body body)`, in `Main` |
+| `echo(request.body)` | `echo(request.body)` | `echo(request.body)` | `echo(…)`, or `Main.echo(…)` in an operation |
+
+Each target writes an entry point other than `main` once its platform's side is
+decided ([Platform types](./platform-types)); until then it refuses one.
 
 ## Not decided yet
 

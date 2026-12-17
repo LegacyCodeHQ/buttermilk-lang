@@ -46,6 +46,8 @@ def exprJson : Expr → Json
     Json.mkObj [("call", opJson op),
       ("kind", match kind with | .primitive => "primitive" | .defined => "defined"),
       ("type", type), ("left", exprJson left), ("right", exprJson right)]
+  | .apply fn arguments type =>
+    Json.mkObj [("apply", fn), ("arguments", Json.arr (argsList arguments).toArray), ("type", type)]
 
 /-- Given parts: each part's name and value. -/
 def fieldsJson : List (String × Expr) → Json
@@ -55,6 +57,11 @@ def fieldsJson : List (String × Expr) → Json
 def fieldsList : List (String × Expr) → List Json
   | [] => []
   | (name, e) :: fields => Json.mkObj [("name", name), ("value", exprJson e)] :: fieldsList fields
+
+/-- A call's values, one by one. -/
+def argsList : List Expr → List Json
+  | [] => []
+  | e :: es => exprJson e :: argsList es
 end
 
 /-- A type. -/
@@ -100,6 +107,13 @@ def mainJson (m : Main) : Json :=
   Json.mkObj [("at", atJson m.at_), ("needs", Json.arr (m.needs.map Json.str).toArray),
     ("steps", Json.arr (m.steps.map stepJson).toArray), ("exitCode", exprJson m.exitCode)]
 
+/-- A function, with its parameters, needs, steps and what it returns. -/
+def functionJson (f : Function) : Json :=
+  Json.mkObj [("name", f.name), ("entry", f.entry), ("at", atJson f.at_),
+    ("params", partsJson f.params), ("result", f.result),
+    ("needs", Json.arr (f.needs.map Json.str).toArray),
+    ("steps", Json.arr (f.steps.map stepJson).toArray), ("returnValue", exprJson f.returnValue)]
+
 /-- A program. -/
 def programJson (p : Program) : Json :=
   Json.mkObj [("version", p.version), ("source", p.source),
@@ -107,6 +121,7 @@ def programJson (p : Program) : Json :=
     ("operations", Json.arr (p.operations.map opDeclJson).toArray),
     ("contracts", Json.arr (p.contracts.map contractJson).toArray),
     ("values", Json.arr (p.values.map valueJson).toArray),
+    ("functions", Json.arr (p.functions.map functionJson).toArray),
     ("main", match p.main with | some m => mainJson m | none => Json.null)]
 -- #endregion ir-json
 

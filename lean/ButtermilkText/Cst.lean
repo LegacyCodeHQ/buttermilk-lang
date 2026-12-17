@@ -36,7 +36,7 @@ inductive NodeKind where
   | binary
   /-- A negative number, `-1`: the `-` and the digits. -/
   | negative
-  /-- A function, `fn main(): ExitCode needs { Console } { … }`. -/
+  /-- A function, `entry fn main(): ExitCode needs { Console } { … }`. -/
   | fnDecl
   /-- What a function needs, `needs { Console }`. -/
   | needs
@@ -68,8 +68,10 @@ inductive NodeKind where
   | contractBody
   /-- An operation of a contract, `fn print(value: any): unit`. -/
   | opSig
-  /-- One parameter of a contract's operation, `value: any`. -/
+  /-- One parameter of a function or a contract's operation, `value: any`. -/
   | param
+  /-- A call of a function in a value, `echo(request.body)`. -/
+  | call
   deriving DecidableEq, Repr
 
 /-- A concrete syntax tree: tokens hold the text exactly as written, and nodes group

@@ -32,7 +32,7 @@ contract Console {
 type Meters: int
 let height: Meters = 3
 
-fn main(): ExitCode needs { Console } {
+entry fn main(): ExitCode needs { Console } {
   Console.print(height)
   return 0
 }

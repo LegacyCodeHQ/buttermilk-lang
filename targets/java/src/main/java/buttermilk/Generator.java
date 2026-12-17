@@ -5,6 +5,7 @@ import buttermilk.Ir.Contract;
 import buttermilk.Ir.ContractOp;
 import buttermilk.Ir.Expr;
 import buttermilk.Ir.Field;
+import buttermilk.Ir.Function;
 import buttermilk.Ir.Operation;
 import buttermilk.Ir.Param;
 import buttermilk.Ir.PartType;
@@ -85,7 +86,13 @@ final class Generator {
               + VERSION + "\"");
     }
     if (program.main() == null) {
-      throw new Refused("no `main` to run: add `fn main(): ExitCode { return 0 }`");
+      throw new Refused("no `main` to run: add `entry fn main(): ExitCode { return 0 }`");
+    }
+    for (Function f : program.functions()) {
+      if (f.entry() && !f.name().equals("main")) {
+        throw new Refused(
+            "`" + f.name() + "` is an entry point other than `main`, which buttermilk-java does not write yet");
+      }
     }
     return new Generator(program).write();
   }
@@ -205,6 +212,13 @@ final class Generator {
         return "Main." + name(e.ref());
       }
       return name(e.ref());
+    }
+    if (e.apply() != null) {
+      List<String> args = new ArrayList<>();
+      for (Expr a : e.arguments()) {
+        args.add(expr(a, place));
+      }
+      return (place == Place.OPERATION ? "Main." : "") + name(e.apply()) + "(" + String.join(", ", args) + ")";
     }
     if (e.part() != null) {
       return expr(e.of(), place) + "." + name(e.part()) + "()";
@@ -332,6 +346,23 @@ final class Generator {
         .toString();
   }
 
+  /** A function that is no entry point, as a static method of `Main`. */
+  private String function(Function f) {
+    List<String> params = new ArrayList<>();
+    for (PartType p : f.params()) {
+      params.add(javaType(p.type()) + " " + name(p.name()));
+    }
+    StringBuilder b = new StringBuilder("  static " + javaType(f.result()) + " " + name(f.name()) + "(");
+    b.append(String.join(", ", params)).append(") {\n");
+    for (Step s : f.steps()) {
+      if (s.let() != null) {
+        b.append("    final ").append(javaType(s.type())).append(" ").append(name(s.let()))
+            .append(" = ").append(expr(s.value(), Place.MAIN)).append(";\n");
+      }
+    }
+    return b.append("    return ").append(expr(f.returnValue(), Place.MAIN)).append(";\n  }\n").toString();
+  }
+
   /** A contract as an interface: `any` is `java.lang.Object`. */
   private String contract(Contract c) {
     StringBuilder b = new StringBuilder("interface " + typeName(c.name()) + " {\n");
@@ -364,6 +395,11 @@ final class Generator {
     for (String n : program.main().needs()) {
       needs.add(typeName(n) + " " + needName(n));
       impls.add("new " + implName(n) + "()");
+    }
+    for (Function f : program.functions()) {
+      if (!f.entry()) {
+        b.append(function(f)).append("\n");
+      }
     }
     b.append("  static ExitCode main(").append(String.join(", ", needs)).append(") {\n");
     for (Step s : program.main().steps()) {

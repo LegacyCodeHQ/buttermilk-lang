@@ -171,6 +171,27 @@ func TestTextIsAStringWithGoEscapes(t *testing.T) {
 		"func showText(s string) string {")
 }
 
+func TestAFunctionIsAFuncAndACallCallsIt(t *testing.T) {
+	src := generate(t, program(func(p *Program) {
+		p.Functions = []function{{Name: "twice", Params: []partType{{"length", "Meters"}}, Result: "Meters",
+			Steps:       []step{{Let: ptr("new"), Type: "Meters", Value: &expr{Ref: ptr("length"), Kind: "param", Type: "Meters"}}},
+			ReturnValue: expr{Call: ptr("+"), Kind: "primitive", Type: "Meters", Left: &expr{Ref: ptr("new"), Kind: "local", Type: "Meters"}, Right: &expr{Ref: ptr("length"), Kind: "param", Type: "Meters"}}}}
+		p.Values = []valueDecl{{Name: "a", Type: "Meters", Value: expr{Apply: ptr("twice"), Args: []expr{num(2, "Meters")}, Type: "Meters"}}}
+	}))
+	contains(t, src,
+		"func twice(length Meters) Meters {\n\tvar new_ Meters = length\n\treturn new_.Plus(length)\n}",
+		"var a Meters = twice(2)")
+}
+
+func TestAnEntryPointOtherThanMainIsRefused(t *testing.T) {
+	_, err := Generate(program(func(p *Program) {
+		p.Functions = []function{{Name: "handle", Entry: true, Result: "Meters", ReturnValue: num(1, "Meters")}}
+	}))
+	if err == nil || !strings.Contains(err.Error(), "`handle` is an entry point other than `main`") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestAnIRVersionItDoesNotKnowIsRefused(t *testing.T) {
 	_, err := Generate(program(func(p *Program) { p.Version = "-50" }))
 	if err == nil || !strings.Contains(err.Error(), `IR version "-50" is not one buttermilk-go reads`) {

@@ -62,6 +62,8 @@ inductive ErrorId where
   | P24
   /-- A text literal with no closing `"` on its line. -/
   | P25
+  /-- Expected `,` or `)` after a value in a call. -/
+  | P27
   /-- The representation must be a primitive. -/
   | T1
   /-- A type name starts with an uppercase ASCII letter, then has only ASCII letters
@@ -173,6 +175,26 @@ inductive ErrorId where
   | B3
   /-- `unit` is only a contract operation's result. -/
   | B4
+  /-- A function other than an entry point takes at least one parameter. -/
+  | F1
+  /-- A function names each parameter once. -/
+  | F2
+  /-- A parameter's type and a function's result are declared types. -/
+  | F3
+  /-- Only an entry point has `needs`. -/
+  | F4
+  /-- A call names a declared function that is no entry point. -/
+  | F5
+  /-- A call gives one value for each parameter. -/
+  | F6
+  /-- No two functions, nor a function and a value, have the same name. -/
+  | F7
+  /-- `main` is an entry point. -/
+  | M14
+  /-- A function is an entry point, or something calls it. -/
+  | U10
+  /-- A function's parameter is read by its body. -/
+  | U11
   deriving DecidableEq, Repr
 
 /-- How an ID is written, such as `P3`. -/
@@ -202,6 +224,7 @@ def ErrorId.code : ErrorId → String
   | .P23 => "P23"
   | .P24 => "P24"
   | .P25 => "P25"
+  | .P27 => "P27"
   | .T1 => "T1"
   | .T3 => "T3"
   | .T4 => "T4"
@@ -256,6 +279,16 @@ def ErrorId.code : ErrorId → String
   | .C5 => "C5"
   | .B3 => "B3"
   | .B4 => "B4"
+  | .F1 => "F1"
+  | .F2 => "F2"
+  | .F3 => "F3"
+  | .F4 => "F4"
+  | .F5 => "F5"
+  | .F6 => "F6"
+  | .F7 => "F7"
+  | .M14 => "M14"
+  | .U10 => "U10"
+  | .U11 => "U11"
 -- #endregion error-id
 
 -- #region found

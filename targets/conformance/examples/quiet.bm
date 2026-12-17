@@ -1,5 +1,5 @@
 let code: ExitCode = 7
 
-fn main(): ExitCode {
+entry fn main(): ExitCode {
   return code
 }

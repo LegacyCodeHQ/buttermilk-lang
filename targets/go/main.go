@@ -60,6 +60,8 @@ type expr struct {
 	Left   *expr    `json:"left"`
 	Right  *expr    `json:"right"`
 	Type   string   `json:"type"`
+	Apply  *string  `json:"apply"`
+	Args   []expr   `json:"arguments"`
 }
 
 type operation struct {
@@ -108,6 +110,16 @@ type valueDecl struct {
 	Value expr   `json:"value"`
 }
 
+// function is a function: an entry point, or one with parameters and a body.
+type function struct {
+	Name        string     `json:"name"`
+	Entry       bool       `json:"entry"`
+	Params      []partType `json:"params"`
+	Result      string     `json:"result"`
+	Steps       []step     `json:"steps"`
+	ReturnValue expr       `json:"returnValue"`
+}
+
 // Program is the IR.
 type Program struct {
 	Version    string      `json:"version"`
@@ -116,6 +128,7 @@ type Program struct {
 	Operations []operation `json:"operations"`
 	Contracts  []contract  `json:"contracts"`
 	Values     []valueDecl `json:"values"`
+	Functions  []function  `json:"functions"`
 	Main       *mainDecl   `json:"main"`
 }
 
@@ -215,6 +228,12 @@ func (w writer) expr(e expr) string {
 		return w.fields(w.typ(e.Type), *e.Parts)
 	case e.Ref != nil:
 		return w.goName(*e.Ref)
+	case e.Apply != nil:
+		args := make([]string, len(e.Args))
+		for i, a := range e.Args {
+			args[i] = w.expr(a)
+		}
+		return w.goName(*e.Apply) + "(" + strings.Join(args, ", ") + ")"
 	case e.Part != nil:
 		return w.expr(*e.Of) + "." + fieldName(*e.Part)
 	default:
@@ -259,6 +278,21 @@ func (w writer) param(name string) string {
 		return "_"
 	}
 	return w.goName(name)
+}
+
+// fn is a function that is no entry point: its values, then what it returns.
+func (w writer) fn(f function) string {
+	params := make([]string, len(f.Params))
+	for i, p := range f.Params {
+		params[i] = w.goName(p.Name) + " " + w.typ(p.Type)
+	}
+	lines := []string{"func " + w.goName(f.Name) + "(" + strings.Join(params, ", ") + ") " + w.typ(f.Result) + " {"}
+	for _, s := range f.Steps {
+		if s.Let != nil {
+			lines = append(lines, "\tvar "+w.goName(*s.Let)+" "+w.typ(s.Type)+" = "+w.expr(*s.Value))
+		}
+	}
+	return strings.Join(append(lines, "\treturn "+w.expr(f.ReturnValue), "}"), "\n")
 }
 
 func (w writer) operation(o operation) string {
@@ -332,7 +366,12 @@ func Generate(p Program) (string, error) {
 		return "", fmt.Errorf("IR version %q is not one buttermilk-go reads: it reads %q", p.Version, version)
 	}
 	if p.Main == nil {
-		return "", fmt.Errorf("no `main` to run: add `fn main(): ExitCode { return 0 }`")
+		return "", fmt.Errorf("no `main` to run: add `entry fn main(): ExitCode { return 0 }`")
+	}
+	for _, f := range p.Functions {
+		if f.Entry && f.Name != "main" {
+			return "", fmt.Errorf("`%s` is an entry point other than `main`, which buttermilk-go does not write yet", f.Name)
+		}
 	}
 	w := writer{types: map[string]typeDecl{}, needNames: map[string]bool{}, impls: map[string]bool{}}
 	for _, t := range p.Types {
@@ -352,6 +391,11 @@ func Generate(p Program) (string, error) {
 	}
 	for _, c := range p.Contracts {
 		b.WriteString(w.contract(c) + "\n\n")
+	}
+	for _, f := range p.Functions {
+		if !f.Entry {
+			b.WriteString(w.fn(f) + "\n\n")
+		}
 	}
 	for _, v := range p.Values {
 		b.WriteString("var " + w.goName(v.Name) + " " + w.typ(v.Type) + " = " + w.expr(v.Value) + "\n")

@@ -22,6 +22,7 @@ target is a separate tool that turns the IR into its language.
 | 10 | Two meanings, one theorem: `Runs` for Buttermilk, `RunsIR` for the IR, and lowering keeps one equal to the other |
 | 11 | `buttermilk ir <file>` writes the IR; each target is its own tool in its own language, in `targets/<name>` of this repository |
 | 12 | The IR records its source file's name, without its directory, such as `"source": "points.bm"`, so a target can name what it writes after it, such as Go's package. The same file gives the same IR from any directory |
+| 13 | `functions` holds every function the file declares, with `entry`, its parameters, needs, steps and what it returns; `main` is there too, as well as in `main` |
 
 ## The format
 
@@ -60,6 +61,7 @@ buttermilk ir meters.bm > meters.json
 | `{ "ref", "kind", "type" }` | A name: `kind` is `value`, `local` or `param` |
 | `{ "part", "of", "type" }` | A part of a value |
 | `{ "call", "kind", "type", "left", "right" }` | `+` or `-`: `kind` is `primitive` or `defined` |
+| `{ "apply", "arguments", "type" }` | A call of a function, one value for each parameter |
 
 A step of `main` is `{ "let", "type", "at", "value" }` or
 `{ "contract", "operation", "at", "arguments" }`, one value for each parameter.

@@ -85,7 +85,7 @@ op Meters: +
 
 let a: Meters = 3
 
-fn main(): ExitCode needs { Console } {
+entry fn main(): ExitCode needs { Console } {
   let total: Meters = a + 1
   Console.print(total)
   return 0
@@ -94,7 +94,7 @@ fn main(): ExitCode needs { Console } {
 
 | Part | Is |
 | ---- | -- |
-| `fn` | The keyword that starts a function, as in Blood and Rust |
+| `entry fn` | `entry` marks an entry point; `fn` starts a function, as in Blood and Rust |
 | `main()` | The function's name; it takes nothing |
 | `: ExitCode` | What it returns: `:` means "has type", as everywhere |
 | `needs { Console }` | The contracts it needs, in braces as in Blood; left out when it needs none |
@@ -150,7 +150,7 @@ used, so removing one declaration can leave the next unused, one step at a time:
 type Meters: int
 let a: Meters = 1
 
-fn main(): ExitCode {
+entry fn main(): ExitCode {
   return 0
 }
 ```

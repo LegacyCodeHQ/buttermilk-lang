@@ -20,16 +20,16 @@ def unused (text : String) : List (ErrorId × String) :=
 
 /-- `main` printing `v`, with `body` before it, and `Console` declared after it. -/
 def printing (body : String) (v : String) : String :=
-  s!"fn main(): ExitCode needs \{ Console } \{\n{body}  Console.print({v})\n  return 0\n}" ++
+  s!"entry fn main(): ExitCode needs \{ Console } \{\n{body}  Console.print({v})\n  return 0\n}" ++
     "\ncontract Console {\n  fn print(value: any): unit\n}"
 
 -- An empty file uses nothing and declares nothing.
 #guard unused "" == []
 
 -- U4, then U1 at the next run: `a` is unused, and `Meters` is used by `a`.
-#guard unused "type Meters: int\nlet a: Meters = 1\nfn main(): ExitCode { return 0 }" ==
+#guard unused "type Meters: int\nlet a: Meters = 1\nentry fn main(): ExitCode { return 0 }" ==
   [(.U4, "a")]
-#guard unused "type Meters: int\nfn main(): ExitCode { return 0 }" == [(.U1, "Meters")]
+#guard unused "type Meters: int\nentry fn main(): ExitCode { return 0 }" == [(.U1, "Meters")]
 
 -- A file without `main`: what nothing uses, and only that.
 #guard unused "type Meters: int\nlet a: Meters = 1" == [(.U4, "a")]
@@ -60,10 +60,10 @@ def printing (body : String) (v : String) : String :=
   [(.U5, "-")]
 
 -- U6: a value `main` declares and nothing after it uses.
-#guard unused "type Meters: int\nfn main(): ExitCode {\n  let a: Meters = 1\n  return 0\n}" ==
+#guard unused "type Meters: int\nentry fn main(): ExitCode {\n  let a: Meters = 1\n  return 0\n}" ==
   [(.U6, "a")]
 -- Used by `return`.
-#guard unused "fn main(): ExitCode {\n  let code: ExitCode = 3\n  return code\n}" == []
+#guard unused "entry fn main(): ExitCode {\n  let code: ExitCode = 3\n  return code\n}" == []
 
 -- U7: a parameter the result does not use; `_` is for one it never uses.
 def point := "type Meters: int\nop Meters: +\ntype Point: (x: Meters, y: Meters)\n"
@@ -83,11 +83,11 @@ def usePoint := "let p: Point = (x = 1, y = 2) + (x = 3, y = 4)\n" ++ printing "
 -- parameter types are used by it.
 #guard unused "contract Console {\n  fn print(value: any): unit\n}" == [(.U8, "Console"), (.U9, "print")]
 #guard unused ("type Meters: int\nlet a: Meters = 1\ncontract Log {\n  fn write(size: Meters): unit\n" ++
-  "  fn flush(): unit\n}\nfn main(): ExitCode needs { Log } { Log.write(a) return 0 }") == [(.U9, "flush")]
+  "  fn flush(): unit\n}\nentry fn main(): ExitCode needs { Log } { Log.write(a) return 0 }") == [(.U9, "flush")]
 #guard unused "type Meters: int\ncontract Log {\n  fn write(size: Meters): unit\n}" ==
   [(.U8, "Log"), (.U9, "write")]
 
 -- A built-in type is never unused.
-#guard unused "fn main(): ExitCode { return 0 }" == []
+#guard unused "entry fn main(): ExitCode { return 0 }" == []
 
 end ButtermilkTest.Unused

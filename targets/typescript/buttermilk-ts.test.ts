@@ -12,7 +12,7 @@ const plus = { type: "Meters", op: "+" as const, at, primitive: true as const };
 const num = (n: number) => ({ number: n, type: "Meters" });
 const ref = (name: string, kind: "value" | "local" | "param" = "value", type = "Meters") => ({ ref: name, kind, type });
 const program = (over: object) => ({
-  version: "0.0.0", source: "points.bm", types: [meters], operations: [plus], contracts: [console], values: [], main: null, ...over,
+  version: "0.0.0", source: "points.bm", types: [meters], operations: [plus], contracts: [console], values: [], functions: [], main: null, ...over,
 });
 const console = { name: "Console", operations: [{ name: "print", params: [{ name: "value", type: "any" }], returns: "unit" }] };
 const print = (argument: object) => ({ contract: "Console", operation: "print", at, arguments: [argument] });
@@ -145,6 +145,26 @@ test("text: a branded string, a literal in JSON's escapes, and $show's quotes", 
   assert.ok(out.includes('export type Body = string & { readonly __type: "Body" };'));
   assert.ok(out.includes('const a: Body = "say \\"hi\\"\\n" as Body;'));
   assert.ok(out.some((l) => l.includes('if (typeof v === "string")')));
+});
+
+test("a function is a function, and a call calls it", () => {
+  const out = lines(typescript(program({
+    functions: [{ name: "twice", entry: false, at, params: [{ name: "length", type: "Meters" }], result: "Meters",
+      needs: [], steps: [{ let: "new", type: "Meters", at, value: ref("length", "param") }],
+      returnValue: { call: "+", kind: "primitive", type: "Meters", left: ref("new", "local"), right: ref("length", "param") } }],
+    values: [{ name: "a", type: "Meters", at, value: { apply: "twice", arguments: [num(2)], type: "Meters" } }],
+    main: { at, needs: [], steps: [], exitCode: exitCode(0) },
+  })));
+  assert.ok(out.includes("function twice(length: Meters): Meters {"));
+  assert.ok(out.includes("  const new_: Meters = length;"));
+  assert.ok(out.includes("  return Meters_plus(new_, length);"));
+  assert.ok(out.includes("const a: Meters = twice(2 as Meters);"));
+});
+
+test("an entry point other than main is refused, for now", () => {
+  const main = { at, needs: [], steps: [], exitCode: exitCode(0) };
+  const handle = { name: "handle", entry: true, at, params: [], result: "Meters", needs: [], steps: [], returnValue: num(1) };
+  assert.throws(() => typescript(program({ main, functions: [handle] })), /`handle` is an entry point other than `main`/);
 });
 
 test("an IR version it does not know is refused", () => {

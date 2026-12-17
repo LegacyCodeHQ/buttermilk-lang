@@ -18,7 +18,18 @@ final class Ir {
       List<Operation> operations,
       List<Contract> contracts,
       List<ValueDecl> values,
+      List<Function> functions,
       MainDecl main) {}
+
+  /** A function: an entry point, or one with parameters and a body of values. */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  record Function(
+      String name,
+      boolean entry,
+      List<PartType> params,
+      String result,
+      List<Step> steps,
+      Expr returnValue) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Param(String name, String type) {}
@@ -44,7 +55,7 @@ final class Ir {
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Field(String name, Expr value) {}
 
-  /** A value: exactly one of number, text, tag (with parts), parts, ref, part or call. */
+  /** A value: exactly one of number, text, tag (with parts), parts, ref, part, call or apply. */
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Expr(
       String type,
@@ -58,7 +69,9 @@ final class Ir {
       Expr of,
       String call,
       Expr left,
-      Expr right) {}
+      Expr right,
+      String apply,
+      List<Expr> arguments) {}
 
   /** Primitive, or defined with a left and right parameter and a body. */
   @JsonIgnoreProperties(ignoreUnknown = true)

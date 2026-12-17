@@ -52,6 +52,8 @@ inductive Value where
   | path (name : Name) (parts : List Name)
   /-- A sum or difference, `a + b` or `a - b`. -/
   | binary (op : OpSym) (left right : Value)
+  /-- A call of a function, `echo(request.body)`: one value for each parameter. -/
+  | call (fn : Name) (arguments : List Value)
   deriving Repr
 
 /-- Where a value starts. -/
@@ -62,6 +64,7 @@ def Value.position : Value → Position
   | .tag name _ => name.position
   | .path name _ => name.position
   | .binary _ left _ => left.position
+  | .call fn _ => fn.position
 
 /-- A value declaration, `let name: Type = value`, as written. -/
 structure ValueDecl where
@@ -128,12 +131,17 @@ def Step.contract? : Step → Option String
   | .call contract _ _ => some contract.text
   | .bind .. => none
 
-/-- `fn main(): ExitCode needs { Console } { steps; return value }`, as written
-(notebook: reference/effects). -/
-structure MainDecl where
-  /-- The function's name, `main`. -/
+/-- A function, `fn echo(body: Body): Response { steps; return value }`, or an entry
+point, `entry fn main(): ExitCode needs { Console } { … }`, as written (notebook:
+reference/functions). -/
+structure FnDecl where
+  /-- Whether it is an entry point, called from outside Buttermilk. -/
+  entry : Bool
+  /-- The function's name. -/
   name : Name
-  /-- Its result type, `ExitCode`. -/
+  /-- Its parameters, in order. -/
+  params : List ParamDecl
+  /-- Its result type. -/
   result : Name
   /-- The contracts it needs. -/
   needs : List Name

@@ -13,7 +13,7 @@ let chain: Meters = 1 + 2 + 3 - 4 + 5
 let below: Meters = -40
 let wide: Meters = 2147483647 - 1 + 1
 
-fn main(): ExitCode needs { Console } {
+entry fn main(): ExitCode needs { Console } {
   Console.print(total)
   Console.print(back)
   let more: Meters = chain + a

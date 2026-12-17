@@ -68,6 +68,11 @@ end
 -- #endregion shape
 
 -- #region evaluates
+/-- A function's parameters bound to the values a call gives, in order. -/
+def bindParams : List ParamDecl → List Result → List (String × Result)
+  | p :: ps, r :: rs => (p.name.text, r) :: bindParams ps rs
+  | _, _ => []
+
 mutual
 /-- `Evaluates file env v type r`: the value `v`, written where a `type` is
 expected, with the parameters in `env`, is `r`. A number is its digits. Parts and a
@@ -114,6 +119,12 @@ inductive Evaluates (file : File) : List (String × Result) → Value → String
       Evaluates file env left type a → Evaluates file env right type b →
       Evaluates file [(p.text, a), (q.text, b)] body type result →
       Evaluates file env (.binary op left right) type result
+  | call {env : List (String × Result)} {fn : Name} {arguments : List Value} {type : String}
+      {f : FnDecl} {rs : List Result} {r : Result} :
+      file.fnNamed? fn.text = some f →
+      EvaluatesArgs file env arguments (f.params.map (·.type.text)) rs →
+      EvaluatesBody file (bindParams f.params rs) f.steps f.returnValue f.result.text r →
+      Evaluates file env (.call fn arguments) type r
 
 /-- Given parts, each evaluated at the type of the part in its place. -/
 inductive EvaluatesFields (file : File) :
@@ -125,6 +136,26 @@ inductive EvaluatesFields (file : File) :
       {results : List (String × Result)} :
       Evaluates file env value type r → EvaluatesFields file env fields types results →
       EvaluatesFields file env ((name, value) :: fields) (type :: types) ((name.text, r) :: results)
+
+/-- A call's values, each evaluated at its parameter's type. -/
+inductive EvaluatesArgs (file : File) :
+    List (String × Result) → List Value → List String → List Result → Prop where
+  | nil {env : List (String × Result)} : EvaluatesArgs file env [] [] []
+  | cons {env : List (String × Result)} {value : Value} {values : List Value} {type : String}
+      {types : List String} {r : Result} {rs : List Result} :
+      Evaluates file env value type r → EvaluatesArgs file env values types rs →
+      EvaluatesArgs file env (value :: values) (type :: types) (r :: rs)
+
+/-- A function's body: each value it declares, in order, then what it returns. -/
+inductive EvaluatesBody (file : File) :
+    List (String × Result) → List Step → Value → String → Result → Prop where
+  | ret {env : List (String × Result)} {returnValue : Value} {type : String} {r : Result} :
+      Evaluates file env returnValue type r → EvaluatesBody file env [] returnValue type r
+  | bind {env : List (String × Result)} {name t : Name} {value : Value} {steps : List Step}
+      {returnValue : Value} {type : String} {a r : Result} :
+      Evaluates file env value t.text a →
+      EvaluatesBody file ((name.text, a) :: env) steps returnValue type r →
+      EvaluatesBody file env (.bind name t value :: steps) returnValue type r
 end
 -- #endregion evaluates
 
@@ -160,6 +191,13 @@ def evalValue (file : File) : Nat → List (String × Result) → Value → Stri
         | some (p, q, body) => evalValue file fuel [(p.text, a), (q.text, b)] body type
         | none => none
     | _, _ => none
+  | fuel + 1, env, .call fn arguments, _ =>
+    match file.fnNamed? fn.text with
+    | some f =>
+      match evalArgs file fuel env arguments (f.params.map (·.type.text)) with
+      | some rs => evalBody file fuel (bindParams f.params rs) f.steps f.returnValue f.result.text
+      | none => none
+    | none => none
 termination_by fuel => (fuel, 0, 0)
 
 /-- What given parts are, each at the type of the part in its place. -/
@@ -172,6 +210,29 @@ def evalFields (file : File) (fuel : Nat) (env : List (String × Result)) :
     | _, _ => none
   | _ :: _, [] => none
 termination_by fields => (fuel, 1, fields.length)
+
+/-- What a call's values are, each at its parameter's type. -/
+def evalArgs (file : File) (fuel : Nat) (env : List (String × Result)) :
+    List Value → List String → Option (List Result)
+  | [], [] => some []
+  | [], _ :: _ => none
+  | value :: values, type :: types =>
+    match evalValue file fuel env value type, evalArgs file fuel env values types with
+    | some r, some rs => some (r :: rs)
+    | _, _ => none
+  | _ :: _, [] => none
+termination_by values => (fuel, 1, values.length)
+
+/-- What a function's body gives: its values in order, then what it returns. -/
+def evalBody (file : File) (fuel : Nat) (env : List (String × Result)) :
+    List Step → Value → String → Option Result
+  | [], returnValue, type => evalValue file fuel env returnValue type
+  | .bind name t value :: steps, returnValue, type =>
+    match evalValue file fuel env value t.text with
+    | some a => evalBody file fuel ((name.text, a) :: env) steps returnValue type
+    | none => none
+  | .call .. :: _, _, _ => none
+termination_by steps => (fuel, 2, steps.length)
 end
 
 /-- The steps of depth the evaluator is given. -/
@@ -270,6 +331,16 @@ theorem evalValue_sound (file : File) : ∀ (fuel : Nat) (env : List (String × 
           exact .defined hdef hea heb (evalValue_sound file fuel _ body type r h)
         · cases h
     · cases h
+  | fuel + 1, env, .call fn arguments, type, r, h => by
+    simp only [evalValue] at h
+    split at h
+    · rename_i f hf
+      split at h
+      · rename_i rs hrs
+        exact .call hf (evalArgs_sound file fuel env arguments _ rs hrs)
+          (evalBody_sound file fuel _ f.steps f.returnValue f.result.text r h)
+      · cases h
+    · cases h
 termination_by fuel => (fuel, 0, 0)
 
 /-- What the evaluator gives parts is what they are. -/
@@ -287,6 +358,41 @@ theorem evalFields_sound (file : File) (fuel : Nat) (env : List (String × Resul
     · cases h
   | _ :: _, [], _, h => by simp [evalFields] at h
 termination_by fields => (fuel, 1, fields.length)
+
+/-- What the evaluator gives a call's values is what they are. -/
+theorem evalArgs_sound (file : File) (fuel : Nat) (env : List (String × Result)) :
+    ∀ (values : List Value) (types : List String) (rs : List Result),
+    evalArgs file fuel env values types = some rs → EvaluatesArgs file env values types rs
+  | [], [], rs, h => by simp only [evalArgs, Option.some.injEq] at h; subst h; exact .nil
+  | [], _ :: _, _, h => by simp [evalArgs] at h
+  | value :: values, type :: types, rs, h => by
+    simp only [evalArgs] at h
+    split at h
+    · rename_i r rs' hr hrs
+      simp only [Option.some.injEq] at h; subst h
+      exact .cons (evalValue_sound file fuel env value type r hr)
+        (evalArgs_sound file fuel env values types rs' hrs)
+    · cases h
+  | _ :: _, [], _, h => by simp [evalArgs] at h
+termination_by values => (fuel, 1, values.length)
+
+/-- What the evaluator gives a function's body is what it is. -/
+theorem evalBody_sound (file : File) (fuel : Nat) : ∀ (env : List (String × Result))
+    (steps : List Step) (returnValue : Value) (type : String) (r : Result),
+    evalBody file fuel env steps returnValue type = some r →
+      EvaluatesBody file env steps returnValue type r
+  | env, [], returnValue, type, r, h => by
+    simp only [evalBody] at h
+    exact .ret (evalValue_sound file fuel env returnValue type r h)
+  | env, .bind name t value :: steps, returnValue, type, r, h => by
+    simp only [evalBody] at h
+    split at h
+    · rename_i a ha
+      exact .bind (evalValue_sound file fuel env value t.text a ha)
+        (evalBody_sound file fuel _ steps returnValue type r h)
+    · cases h
+  | env, .call .. :: _, _, _, _, h => by simp [evalBody] at h
+termination_by _ steps => (fuel, 2, steps.length)
 end
 
 -- #region runs
@@ -340,7 +446,7 @@ inductive RunsSteps (file : File) (returnValue : Value) :
         (⟨contract.text, operation.text, rs⟩ :: lines) code
 
 /-- Running `main` makes the calls `lines` and exits with `code`. -/
-def Runs (file : File) (m : MainDecl) (lines : List Call) (code : Int) : Prop :=
+def Runs (file : File) (m : FnDecl) (lines : List Call) (code : Int) : Prop :=
   RunsSteps file m.returnValue [] m.steps lines code
 -- #endregion runs
 
@@ -449,6 +555,12 @@ theorem runSteps_sound (file : File) (returnValue : Value) : ∀ (env : List (St
 -- #endregion run
 
 -- #region evaluates-proof
+/-- Results for a function's parameters, each with its parameter's type's shape. -/
+inductive ShapeArgs (file : File) : List Result → List ParamDecl → Prop where
+  | nil : ShapeArgs file [] []
+  | cons {r : Result} {rs : List Result} {p : ParamDecl} {ps : List ParamDecl} :
+      HasShape file r p.type.text → ShapeArgs file rs ps → ShapeArgs file (r :: rs) (p :: ps)
+
 /-- A node whose value is something with its type's shape: a top-level value, or a
 defined operation, for any arguments of its type's shape. -/
 def NodeOK (file : File) : Node → Prop
@@ -457,6 +569,10 @@ def NodeOK (file : File) : Node → Prop
   | .op type op => ∀ p q body, file.definedOp? type op = some (p, q, body) →
       ∀ a b, HasShape file a type → HasShape file b type →
         ∃ r, Evaluates file [(p.text, a), (q.text, b)] body type r ∧ HasShape file r type
+  | .fn name => ∀ f, file.fnNamed? name = some f → f.entry = false →
+      ∀ rs, ShapeArgs file rs f.params →
+        ∃ r, EvaluatesBody file (bindParams f.params rs) f.steps f.returnValue f.result.text r ∧
+          HasShape file r f.result.text
 
 /-- Parameters' results that match their types: the same names, and each result
 with its parameter's type's shape. -/
@@ -640,6 +756,14 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
     | @tag _ _ _ t cs _ hn hbody _ _ =>
       exact absurd hbody ((declares_form file hv type op.op hd t hn).2.1 cs)
 
+  | .call fn arguments, type, .call (f := f) hf hent hr ha, hdeps => by
+    have htypes : file.paramTypes fn.text = f.params.map (·.type.text) := by
+      simp [File.paramTypes, hf]
+    simp only [Value.deps, htypes, List.mem_cons] at hdeps
+    obtain ⟨rs, hev, hs⟩ := fitsArgs_evaluates file hv env envR he ha (fun d h => hdeps d (Or.inr h))
+    obtain ⟨r, hb, hsr⟩ := hdeps (.fn fn.text) (Or.inl rfl) f hf hent rs hs
+    exact ⟨r, .call hf hev hb, hr ▸ hsr⟩
+
 /-- Given parts that fit their declared parts are something, each with its part's
 type's shape. -/
 theorem fitsParts_evaluates (file : File) (hv : Valid file) (env : List (String × String))
@@ -654,7 +778,67 @@ theorem fitsParts_evaluates (file : File) (hv : Valid file) (env : List (String 
     obtain ⟨rs, hers, hsrs⟩ := fitsParts_evaluates file hv env envR he hrest
       (fun d h => hdeps d (Or.inr h))
     exact ⟨_, .cons her hers, .cons hn hsr hsrs⟩
+
+/-- A call's values that fit its parameters are something, each with its
+parameter's type's shape. -/
+theorem fitsArgs_evaluates (file : File) (hv : Valid file) (env : List (String × String))
+    (envR : List (String × Result)) (he : EnvOK file env envR) :
+    ∀ {values : List Value} {ps : List ParamDecl}, FitsArgs file env values ps →
+      (∀ d ∈ Value.argDeps file (env.map (·.1)) values (ps.map (·.type.text)), NodeOK file d) →
+      ∃ rs, EvaluatesArgs file envR values (ps.map (·.type.text)) rs ∧ ShapeArgs file rs ps
+  | _, _, .nil, _ => ⟨[], .nil, .nil⟩
+  | value :: values, p :: ps, .cons hf hrest, hdeps => by
+    simp only [List.map_cons, Value.argDeps, List.mem_append] at hdeps
+    obtain ⟨r, her, hsr⟩ := fits_evaluates file hv env envR he hf (fun d h => hdeps d (Or.inl h))
+    obtain ⟨rs, hers, hsrs⟩ := fitsArgs_evaluates file hv env envR he hrest
+      (fun d h => hdeps d (Or.inr h))
+    exact ⟨_, .cons her hers, .cons hsr hsrs⟩
 end
+
+/-- Declaring a value with its type's shape keeps the names in scope matching. -/
+theorem envOK_cons (file : File) {env : List (String × String)} {envR : List (String × Result)}
+    (he : EnvOK file env envR) (n type : String) (r : Result) (hs : HasShape file r type) :
+    EnvOK file ((n, type) :: env) ((n, r) :: envR) := by
+  refine ⟨fun m => ?_, fun m ty h => ?_⟩
+  · simp only [List.lookup_cons]
+    split <;> simp [he.1 m]
+  · simp only [List.lookup_cons] at h ⊢
+    split at h
+    · cases h; exact ⟨r, by simp_all, hs⟩
+    · obtain ⟨r', hr', hs'⟩ := he.2 m ty h
+      exact ⟨r', by simp_all, hs'⟩
+
+/-- A function's parameters bound to results with their types' shapes match its
+scope. -/
+theorem envOK_bind (file : File) : ∀ (ps : List ParamDecl) (rs : List Result), ShapeArgs file rs ps →
+    EnvOK file (ps.map fun p => (p.name.text, p.type.text)) (bindParams ps rs)
+  | [], [], _ => ⟨fun _ => by simp [bindParams], fun _ _ h => by simp at h⟩
+  | p :: ps, r :: rs, .cons hs hrest => by
+    simp only [List.map_cons, bindParams]
+    exact envOK_cons file (envOK_bind file ps rs hrest) _ _ r hs
+
+/-- The body of a function that is no entry point, valid and with everything it
+depends on something, gives something of its result's shape. -/
+theorem body_evaluates (file : File) (hv : Valid file) (result : String) (returnValue : Value) :
+    ∀ (steps : List Step) (env : List (String × String)) (envR : List (String × Result)),
+    EnvOK file env envR → ValidSteps file [] result returnValue env steps →
+    (∀ d ∈ stepsDeps file returnValue result (env.map (·.1)) steps, NodeOK file d) →
+    ∃ r, EvaluatesBody file envR steps returnValue result r ∧ HasShape file r result
+  | [], env, envR, he, hs, hdeps => by
+    obtain ⟨r, her, hsr⟩ := fits_evaluates file hv env envR he hs
+      (fun d h => hdeps d (by simpa [stepsDeps] using h))
+    exact ⟨r, .ret her, hsr⟩
+  | .bind name t value :: steps, env, envR, he, hs, hdeps => by
+    obtain ⟨_, _, _, _, hfit, hrest⟩ := hs
+    simp only [stepsDeps, List.mem_append] at hdeps
+    obtain ⟨a, hea, hsa⟩ := fits_evaluates file hv env envR he hfit (fun d h => hdeps d (Or.inl h))
+    obtain ⟨r, hb, hsr⟩ := body_evaluates file hv result returnValue steps _ _
+      (envOK_cons file he name.text t.text a hsa) hrest
+      (fun d h => hdeps d (Or.inr (by simpa using h)))
+    exact ⟨r, .bind hea hb, hsr⟩
+  | .call .. :: _, _, _, _, hs, _ => by
+    obtain ⟨_, hneed, _⟩ := hs
+    simp at hneed
 
 /-- In a valid file, nothing depends on itself: following what any node depends on
 always ends. -/
@@ -708,6 +892,17 @@ theorem valid_nodeOK (file : File) (hv : Valid file) (n : Node) : NodeOK file n 
             (fun d hd => ih d (by unfold DependsOn; rw [hdeps]; simpa using hd))
         · cases hfd
       · cases hfd
+    | fn name =>
+      intro f hf hentry rs hs
+      have hfm : f ∈ file.fns := List.mem_of_find?_eq_some hf
+      obtain ⟨_, _, _, _, _, _, _, _, hF4, _, _, _, hsteps⟩ := hv.2.2.2.2.2.2.2.2.1 f hfm
+      have hneeds : f.needs = [] := hF4 hentry
+      rw [hneeds] at hsteps
+      have hdeps : (Node.fn name).deps file =
+          stepsDeps file f.returnValue f.result.text (f.params.map (·.name.text)) f.steps := by
+        simp [Node.deps, hf, hentry]
+      exact body_evaluates file hv _ _ f.steps _ _ (envOK_bind file f.params rs hs) hsteps
+        (fun d hd => ih d (by unfold DependsOn; rw [hdeps]; simpa [FnDecl.scope, Function.comp_def] using hd))
 
 -- #region valid-evaluates
 /-- Every valid file evaluates: each value is something, with its type's shape. -/
@@ -785,7 +980,7 @@ theorem argsFit_prints (file : File) (hv : Valid file) (env : List (String × St
 /-- Steps that are valid, with `main`'s values so far matching their types, run. -/
 theorem steps_run (file : File) (hv : Valid file) (needs : List String) (returnValue : Value) :
     ∀ (steps : List Step) (env : List (String × String)) (envR : List (String × Result)),
-    EnvOK file env envR → ValidSteps file needs returnValue env steps →
+    EnvOK file env envR → ValidSteps file needs "ExitCode" returnValue env steps →
       ∃ lines code, RunsSteps file returnValue envR steps lines code
   | [], env, envR, he, hs => by
     obtain ⟨r, her, hsr⟩ := fits_evaluates file hv env envR he hs (fun d _ => valid_nodeOK file hv d)
@@ -823,7 +1018,11 @@ theorem steps_run (file : File) (hv : Valid file) (needs : List String) (returnV
 theorem valid_runs (file : File) (hv : Valid file) :
     ∀ m ∈ file.mains, ∃ lines code, Runs file m lines code := by
   intro m hm
-  obtain ⟨_, _, _, _, _, hsteps⟩ := hv.2.2.2.2.2.2.2.2.1 m hm
+  have hfm : m ∈ file.fns := (List.mem_filter.mp hm).1
+  have hname : m.name.text = "main" := by simpa using (List.mem_filter.mp hm).2
+  obtain ⟨_, _, hM14, hM3, _, _, _, _, _, _, _, _, hsteps⟩ := hv.2.2.2.2.2.2.2.2.1 m hfm
+  have hscope : m.scope = [] := by simp [FnDecl.scope, (hM14 hname).2]
+  rw [hscope, hM3 hname] at hsteps
   exact steps_run file hv _ _ m.steps [] [] ⟨fun _ => by simp, fun _ _ h => by simp at h⟩ hsteps
 -- #endregion valid-runs
 -- #endregion evaluates-proof

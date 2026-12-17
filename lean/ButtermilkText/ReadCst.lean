@@ -51,6 +51,12 @@ def valueShape : Value → Shape
   | .tag _ fields => .node .tagValue (.token :: if fields.isEmpty then [] else [fieldsShape fields])
   | .path _ parts => if parts.isEmpty then .token else .node .path (.token :: parts.flatMap fun _ => [.token, .token])
   | .binary _ left right => .node .binary [valueShape left, .token, valueShape right]
+  | .call _ arguments => .node .call ([.token, .token] ++ sepBy (argShapes arguments) ++ [.token])
+
+/-- Each value a call gives. -/
+def argShapes : List Value → List Shape
+  | [] => []
+  | v :: vs => valueShape v :: argShapes vs
 
 /-- `(x = 0, y = 0)`. -/
 def fieldsShape (fields : List (Name × Value)) : Shape :=
@@ -68,11 +74,13 @@ def stepShape : Step → Shape
   | .call _ _ arguments =>
     .node .callStep ([.token, .token, .token, .token] ++ sepBy (arguments.map valueShape) ++ [.token])
 
+/-- Parameters, each `name: Type`, in parentheses. -/
+def paramsShape (params : List ParamDecl) : Shape :=
+  .node .params ([.token] ++ sepBy (params.map fun _ => .node .param [.token, .token, .token]) ++ [.token])
+
 /-- A contract's operation's shape: `fn print(value: any): unit`. -/
 def opSigShape (o : ContractOpDecl) : Shape :=
-  .node .opSig [.token, .token,
-    .node .params ([.token] ++ sepBy (o.params.map fun _ => .node .param [.token, .token, .token]) ++ [.token]),
-    .token, .token]
+  .node .opSig [.token, .token, paramsShape o.params, .token, .token]
 
 /-- A declaration's shape. -/
 def declShape : Decl → Shape
@@ -84,8 +92,9 @@ def declShape : Decl → Shape
       | .short ops => sepBy (ops.map fun _ => .token)
       | .defined _ _ _ body =>
         [.token, .node .params [.token, .token, .token, .token, .token], .token, valueShape body])
-  | .main m =>
-    .node .fnDecl ([.token, .token, .token, .token, .token, .token] ++
+  | .fn m =>
+    .node .fnDecl ((if m.entry then [.token] else []) ++
+      [.token, .token, paramsShape m.params, .token, .token] ++
       (if m.needs.isEmpty then []
        else [.node .needs ([.token, .token] ++ sepBy (m.needs.map fun _ => .token) ++ [.token])]) ++
       [.node .body ([.token] ++ m.steps.map stepShape ++

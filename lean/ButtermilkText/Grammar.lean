@@ -14,7 +14,8 @@ decl   = "type" name ":" body
        | "let" name ":" name "=" value
        | "op" name ":" opSym { "," opSym }                       -- short form
        | "op" name ":" opSym "(" name "," name ")" "=" value     -- defined form
-       | "fn" name "(" ")" ":" name [ needs ] "{" { step } "return" value "}"
+       | [ "entry" ] "fn" name "(" [ param { "," param } ] ")" ":" name [ needs ]
+         "{" { step } "return" value "}"
        | "contract" name "{" { opSig } "}"
 opSig  = "fn" name "(" [ param { "," param } ] ")" ":" name
 param  = name ":" name
@@ -28,6 +29,7 @@ value  = term { opSym term }                   -- read left to right
 term   = [ "-" ] number                        -- a number, negative after "-"
        | text                                  -- text: "hello"
        | name "(" field { "," field } ")"      -- a tag with parts
+       | name "(" [ value { "," value } ] ")"  -- a call: echo(request.body)
        | name { "." name }                     -- a name, a tag, or a part of one
        | "(" field { "," field } ")"
 field  = name "=" value
@@ -54,7 +56,7 @@ abbrev Tok := LexKind × String
 /-- The keywords, which no name may be. -/
 def isKeyword (text : String) : Bool :=
   text == "type" || text == "let" || text == "op" || text == "fn" || text == "needs" ||
-    text == "return" || text == "contract"
+    text == "return" || text == "contract" || text == "entry"
 
 /-- A token's index, recorded as a position until `parseTokens` resolves it. -/
 def indexPos (i : Nat) : Position := ⟨0, i⟩
@@ -84,7 +86,7 @@ def nameAt (id : ErrorId) (message fix : String) (i : Nat) : Except Error (Name 
   | some (.word, text) =>
     if isKeyword text then
       .error (errorAt ts .P11 s!"`{text}` is a keyword, so it cannot be a name"
-        "a name that is not a keyword: `type`, `let`, `op`, `fn`, `needs`, `return` or `contract`" i)
+        "a name that is not a keyword: `type`, `let`, `op`, `fn`, `needs`, `return`, `contract` or `entry`" i)
     else .ok (⟨text, indexPos i⟩, i + 1)
   | _ => .error (errorAt ts id message fix i)
 
@@ -218,8 +220,9 @@ def chainAt (depth : Nat) : Nat → Value → Nat → Except Error (Value × Nat
     | none => .ok (left, i)
 termination_by count _ _ => (4 * depth + 3, count)
 
-/-- One term: a number, text, a tag with parts, a name and the parts it follows, or
-parts. -/
+/-- One term: a number, text, a tag with parts, a call, a name and the parts it
+follows, or parts. A name, `(` and a part's name with `=` is a tag with parts; a
+name and `(` otherwise is a call. -/
 def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
   if isAt ts .openParen i then do
     let (fields, j) ← fieldsAt depth ts.size (i + 1) []
@@ -235,9 +238,14 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
     | some (.word, text) =>
       if isKeyword text then .error (errorAt ts .P6 "expected a value" "25" i)
       else if isNumber text then .ok (.number text (indexPos i), i + 1)
-      else if isAt ts .openParen (i + 1) then do
-        let (fields, j) ← fieldsAt depth ts.size (i + 2) []
-        .ok (.tag ⟨text, indexPos i⟩ fields, j)
+      else if isAt ts .openParen (i + 1) then
+        if isAt ts .word (i + 2) && isAt ts .equals (i + 3) then do
+          let (fields, j) ← fieldsAt depth ts.size (i + 2) []
+          .ok (.tag ⟨text, indexPos i⟩ fields, j)
+        else if isAt ts .closeParen (i + 2) then .ok (.call ⟨text, indexPos i⟩ [], i + 3)
+        else do
+          let (arguments, j) ← callArgsAt depth ts.size (i + 2) []
+          .ok (.call ⟨text, indexPos i⟩ arguments, j)
       else do
         let (parts, j) ← pathAt ts ts.size (i + 1) []
         .ok (.path ⟨text, indexPos i⟩ parts, j)
@@ -261,6 +269,17 @@ def fieldsAt (depth : Nat) : Nat → Nat → List (Name × Value) → Except Err
     else
       let i ← expectAt ts .closeParen .P9 "expected `,` or `)` after a part" ", or )" i
       .ok (((name, value) :: acc).reverse, i)
+termination_by count _ _ => (4 * depth + 1, count)
+
+/-- The rest of a call's values, after `(`: each after `,`, then `)`. -/
+def callArgsAt (depth : Nat) : Nat → Nat → List Value → Except Error (List Value × Nat)
+  | 0, i, _ => .error (errorAt ts .P27 "expected `)`" ")" i)
+  | count + 1, i, acc => do
+    let (value, i) ← valueAt depth i
+    if isAt ts .comma i then callArgsAt depth count (i + 1) (value :: acc)
+    else
+      let i ← expectAt ts .closeParen .P27 "expected `,` or `)` after a value in a call" ", or )" i
+      .ok ((value :: acc).reverse, i)
 termination_by count _ _ => (4 * depth + 1, count)
 end
 
@@ -363,6 +382,26 @@ def stepsAt : Nat → Nat → List Step → Except Error (List Step × Value × 
       let (step, i) ← callStepAt ts i
       stepsAt fuel i (step :: acc)
 
+/-- A function, from `fn`: `fn name(params): Type [needs] { steps return value }`. -/
+def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
+  let (name, i) ← nameAt ts .P2 "expected the function's name after `fn`"
+    "fn main(): ExitCode { return 0 }" (i + 1)
+  let i ← expectAt ts .openParen .P17 s!"expected `(` after `{name.text}`" s!"fn {name.text}()" i
+  let (params, i) ←
+    if isAt ts .closeParen i then .ok ([], i + 1) else paramsAt ts name ts.size i []
+  let i ← expectAt ts .colon .P3 "expected `:` after the parameters" s!"fn {name.text}(): ExitCode" i
+  let (result, i) ← nameAt ts .P4 "expected what the function returns after `:`"
+    s!"fn {name.text}(): ExitCode" i
+  let (needs, i) ← match ts[i]? with
+    | some (.word, "needs") => do
+      let i ← expectAt ts .openBrace .P18 "expected `{` after `needs`" "needs { Console }" (i + 1)
+      needsAt ts ts.size i []
+    | _ => .ok ([], i)
+  let i ← expectAt ts .openBrace .P19 "expected `{` to start the function's body"
+    s!"fn {name.text}(): {result.text} \{ return 0 }" i
+  let (steps, returnValue, i) ← stepsAt ts ts.size i []
+  .ok (.fn { entry, name, params, result, needs, steps, returnValue }, i)
+
 /-- One declaration, at a keyword. -/
 def declAt (i : Nat) : Except Error (Decl × Nat) :=
   match ts[i]? with
@@ -401,23 +440,10 @@ def declAt (i : Nat) : Except Error (Decl × Nat) :=
     else do
       let (rest, i) ← moreOpsAt ts ts.size i []
       .ok (.op { type, form := .short (first :: rest) }, i)
-  | some (.word, "fn") => do
-    let (name, i) ← nameAt ts .P2 "expected the function's name after `fn`"
-      "fn main(): ExitCode { return 0 }" (i + 1)
-    let i ← expectAt ts .openParen .P17 s!"expected `()` after `{name.text}`" s!"fn {name.text}()" i
-    let i ← expectAt ts .closeParen .P17 s!"expected `()` after `{name.text}`" s!"fn {name.text}()" i
-    let i ← expectAt ts .colon .P3 "expected `:` after `()`" s!"fn {name.text}(): ExitCode" i
-    let (result, i) ← nameAt ts .P4 "expected what the function returns after `:`"
-      s!"fn {name.text}(): ExitCode" i
-    let (needs, i) ← match ts[i]? with
-      | some (.word, "needs") => do
-        let i ← expectAt ts .openBrace .P18 "expected `{` after `needs`" "needs { Console }" (i + 1)
-        needsAt ts ts.size i []
-      | _ => .ok ([], i)
-    let i ← expectAt ts .openBrace .P19 "expected `{` to start the function's body"
-      s!"fn {name.text}(): {result.text} \{ return 0 }" i
-    let (steps, returnValue, i) ← stepsAt ts ts.size i []
-    .ok (.main { name, result, needs, steps, returnValue }, i)
+  | some (.word, "fn") => fnAt ts false i
+  | some (.word, "entry") =>
+    if isAt ts .word (i + 1) && ts[i + 1]? == some (.word, "fn") then fnAt ts true (i + 1)
+    else .error (errorAt ts .P2 "expected `fn` after `entry`" "entry fn main(): ExitCode { return 0 }" (i + 1))
   | some (.word, "contract") => do
     let (name, i) ← nameAt ts .P2 "expected the contract's name after `contract`"
       "contract Console { fn print(value: any): unit }" (i + 1)

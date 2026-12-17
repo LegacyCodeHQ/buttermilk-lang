@@ -129,7 +129,8 @@ type; a tag fits a type with choices when it is one of its tags, with that choic
 parts, in order, each fitting its type. A name alone is a tag when the type has a
 choice of that tag; otherwise it is a name in scope, and with the parts it follows,
 it must have the type. A sum or difference fits a type that declares the operation
-when both sides fit it. -/
+when both sides fit it. A call fits a function's result type when it names a
+function that is no entry point (F5), with values that fit its parameters (F6). -/
 inductive Fits (file : File) (env : List (String × String)) : Value → String → Prop where
   | number {text : String} {position : Position} {name : String} {t : TypeDecl}
       {representation : Name} :
@@ -160,6 +161,10 @@ inductive Fits (file : File) (env : List (String × String)) : Value → String 
   | binary {op : OpSym} {left right : Value} {name : String} :
       Declares file name op.op → Fits file env left name → Fits file env right name →
       Fits file env (.binary op left right) name
+  | call {fn : Name} {arguments : List Value} {name : String} {f : FnDecl} :
+      file.fnNamed? fn.text = some f → f.entry = false → f.result.text = name →
+      FitsArgs file env arguments f.params →
+      Fits file env (.call fn arguments) name
 
 /-- The parts given are the parts declared, in order, each fitting its type. -/
 inductive FitsParts (file : File) (env : List (String × String)) :
@@ -169,6 +174,14 @@ inductive FitsParts (file : File) (env : List (String × String)) :
       {parts : List PartDecl} :
       name.text = part.name.text → Fits file env value part.type.text →
       FitsParts file env fields parts → FitsParts file env ((name, value) :: fields) (part :: parts)
+
+/-- A call's values (F6): one for each parameter, in order, each fitting its type. -/
+inductive FitsArgs (file : File) (env : List (String × String)) :
+    List Value → List ParamDecl → Prop where
+  | nil : FitsArgs file env [] []
+  | cons {value : Value} {values : List Value} {param : ParamDecl} {params : List ParamDecl} :
+      Fits file env value param.type.text → FitsArgs file env values params →
+      FitsArgs file env (value :: values) (param :: params)
 end
 
 /-- A value declaration: a valid name (V1), a type that is no primitive (T2) and is
@@ -204,11 +217,17 @@ def Value.heads : Value → List Name
   | .tag _ fields => Value.fieldHeads fields
   | .path head _ => [head]
   | .binary _ left right => Value.heads left ++ Value.heads right
+  | .call _ arguments => Value.argHeads arguments
 
 /-- The names the given parts' values start paths with. -/
 def Value.fieldHeads : List (Name × Value) → List Name
   | [] => []
   | (_, value) :: fields => Value.heads value ++ Value.fieldHeads fields
+
+/-- The names a call's values start paths with. -/
+def Value.argHeads : List Value → List Name
+  | [] => []
+  | value :: values => Value.heads value ++ Value.argHeads values
 end
 
 /-- An `op` line: its type is declared (O1) and allows its form (O2); a defined
@@ -232,6 +251,8 @@ inductive Node where
   | value (name : String)
   /-- The operation a type defines. -/
   | op (type : String) (op : Op)
+  /-- The function of this name. -/
+  | fn (name : String)
   deriving DecidableEq, Repr
 
 /-- The operation a type defines with the defined form: the first such `op` line's
@@ -248,6 +269,12 @@ def File.partTypes (file : File) (type : String) : List String :=
   match file.typeNamed? type with
   | some { body := .parts ps, .. } => ps.map (·.type.text)
   | _ => []
+
+/-- The types of a function's parameters, in order; none for a name no function has. -/
+def File.paramTypes (file : File) (fn : String) : List String :=
+  match file.fnNamed? fn with
+  | some f => f.params.map (·.type.text)
+  | none => []
 
 /-- The types of the parts of a type's choice, in order. -/
 def File.choicePartTypes (file : File) (type tag : String) : List String :=
@@ -269,6 +296,8 @@ def Value.deps (file : File) (params : List String) : Value → String → List 
     else [.value head.text]
   | .binary sym left right, type =>
     .op type sym.op :: (Value.deps file params left type ++ Value.deps file params right type)
+  | .call fn arguments, _ =>
+    .fn fn.text :: Value.argDeps file params arguments (file.paramTypes fn.text)
 
 /-- What given parts depend on, each at the type of the part in its place. -/
 def Value.fieldDeps (file : File) (params : List String) :
@@ -278,10 +307,27 @@ def Value.fieldDeps (file : File) (params : List String) :
     Value.deps file params value type ++ Value.fieldDeps file params fields types
   | (_, value) :: fields, [] =>
     Value.deps file params value "" ++ Value.fieldDeps file params fields []
+
+/-- What a call's values depend on, each at its parameter's type. -/
+def Value.argDeps (file : File) (params : List String) : List Value → List String → List Node
+  | [], _ => []
+  | value :: values, type :: types =>
+    Value.deps file params value type ++ Value.argDeps file params values types
+  | value :: values, [] => Value.deps file params value "" ++ Value.argDeps file params values []
 end
 
-/-- What a node depends on: the value's own, or the defined operation's result's.
-A node that nothing declares depends on nothing. -/
+/-- What a function's steps and its `return` depend on, with `scope` the names in
+scope that are no top-level values: its parameters and the values declared so far. -/
+def stepsDeps (file : File) (returnValue : Value) (result : String) :
+    List String → List Step → List Node
+  | scope, [] => returnValue.deps file scope result
+  | scope, .bind name type value :: steps =>
+    value.deps file scope type.text ++ stepsDeps file returnValue result (name.text :: scope) steps
+  | scope, .call _ _ arguments :: steps =>
+    arguments.flatMap (·.deps file scope "") ++ stepsDeps file returnValue result scope steps
+
+/-- What a node depends on: the value's own, the defined operation's result's, or
+the function's body's. A node that nothing declares depends on nothing. -/
 def Node.deps (file : File) : Node → List Node
   | .value name =>
     match file.values.find? (·.name.text == name) with
@@ -291,14 +337,21 @@ def Node.deps (file : File) : Node → List Node
     match file.definedOp? type wanted with
     | some (left, right, body) => body.deps file [left.text, right.text] type
     | none => []
+  | .fn name =>
+    match file.fnNamed? name with
+    | some f =>
+      if f.entry then [] else stepsDeps file f.returnValue f.result.text (f.params.map (·.name.text)) f.steps
+    | none => []
 
-/-- The nodes a file declares: its values, then its defined operations. -/
+/-- The nodes a file declares: its values, then its defined operations, then its
+functions that are no entry points. -/
 def File.nodes (file : File) : List Node :=
   file.values.map (fun v => .value v.name.text) ++
-    file.ops.filterMap fun d =>
+    file.ops.filterMap (fun d =>
       match d.form with
       | .defined o _ _ _ => some (.op d.type.text o.op)
-      | .short _ => none
+      | .short _ => none) ++
+    file.fns.filterMap fun f => if f.entry then none else some (.fn f.name.text)
 
 /-- `a` is one of what `b` depends on. -/
 def DependsOn (file : File) (a b : Node) : Prop := a ∈ b.deps file
@@ -327,33 +380,48 @@ def CallFits (file : File) (env : List (String × String)) (contract operation :
     | none => False
   | none => True
 
-/-- `main`'s steps, in order, with `needs` its needs and `env` the values it has
-declared so far. A value's name is valid (V1) and not one `main` has already
-declared (M11), though it may hide a top-level value; its type is declared and no
-primitive (T2, V4); and its value fits it, seeing only the values declared before
-it. A call is to a declared contract (M4), which `main` needs (M6), and to one of
-its operations (M8), with values that fit it (M9). After the steps, what `main`
-returns fits `ExitCode`, seeing every value `main` has declared. -/
-def ValidSteps (file : File) (needs : List String) (returnValue : Value) :
+/-- A function's steps, in order, with `needs` its needs, `result` its result type,
+and `env` its parameters and the values it has declared so far. A value's name is
+valid (V1) and not one already in `env` (M11), though it may hide a top-level
+value; its type is declared and no primitive (T2, V4); and its value fits it,
+seeing only what is declared before it. A call is to a declared contract (M4),
+which the function needs (M6), and to one of its operations (M8), with values that
+fit it (M9). After the steps, what the function returns fits its result, seeing
+every value it has declared. -/
+def ValidSteps (file : File) (needs : List String) (result : String) (returnValue : Value) :
     List (String × String) → List Step → Prop
-  | env, [] => Fits file env returnValue "ExitCode"
+  | env, [] => Fits file env returnValue result
   | env, .bind name type value :: steps =>
     ValidLowerName name.text ∧ name.text ∉ env.map (·.1) ∧ ¬ IsPrimitive type.text ∧
       (file.typeNamed? type.text).isSome ∧ Fits file env value type.text ∧
-      ValidSteps file needs returnValue ((name.text, type.text) :: env) steps
+      ValidSteps file needs result returnValue ((name.text, type.text) :: env) steps
   | env, .call contract operation arguments :: steps =>
     (file.contractNamed? contract.text).isSome ∧ contract.text ∈ needs ∧
       CallFits file env contract.text operation.text arguments ∧
-      ValidSteps file needs returnValue env steps
+      ValidSteps file needs result returnValue env steps
 
-/-- `main`: named `main` (M1), returning `ExitCode` (M3), needing only declared
-contracts (M4), each need once (M5) and each used (M7), with valid steps and a
-value of `ExitCode` to return. -/
-def ValidMain (file : File) (m : MainDecl) : Prop :=
-  m.name.text = "main" ∧ m.result.text = "ExitCode" ∧
-    (∀ n ∈ m.needs, (file.contractNamed? n.text).isSome) ∧ (m.needs.map (·.text)).Nodup ∧
-    (∀ n ∈ m.needs, ∃ s ∈ m.steps, s.contract? = some n.text) ∧
-    ValidSteps file (m.needs.map (·.text)) m.returnValue [] m.steps
+/-- A function's parameters, each with its type: what is in scope when its body
+starts. -/
+def FnDecl.scope (f : FnDecl) : List (String × String) :=
+  f.params.map fun p => (p.name.text, p.type.text)
+
+/-- A function (notebook: reference/functions): a valid name (V1), no value's (F7); `main` an entry
+point taking nothing (M14), returning `ExitCode` (M3); one that is no entry point taking at least
+one parameter (F1) and needing nothing (F4); each parameter a valid name (V1) of a
+declared type (F3), each named once (F2); its result a declared type (F3); needing
+only declared contracts (M4), each once (M5) and each used (M7); and valid steps,
+with a value of its result to return. -/
+def ValidFn (file : File) (f : FnDecl) : Prop :=
+  ValidLowerName f.name.text ∧ f.name.text ∉ file.values.map (·.name.text) ∧
+    (f.name.text = "main" → f.entry = true ∧ f.params = []) ∧
+    (f.name.text = "main" → f.result.text = "ExitCode") ∧
+    (f.entry = false → f.params ≠ []) ∧
+    (∀ p ∈ f.params, ValidLowerName p.name.text ∧ (file.typeNamed? p.type.text).isSome) ∧
+    (f.params.map (·.name.text)).Nodup ∧ (file.typeNamed? f.result.text).isSome ∧
+    (f.entry = false → f.needs = []) ∧
+    (∀ n ∈ f.needs, (file.contractNamed? n.text).isSome) ∧ (f.needs.map (·.text)).Nodup ∧
+    (∀ n ∈ f.needs, ∃ s ∈ f.steps, s.contract? = some n.text) ∧
+    ValidSteps file (f.needs.map (·.text)) f.result.text f.returnValue f.scope f.steps
 
 /-- A parameter of a contract's operation: a valid name (V1), of type `any` or a
 declared type (C5). -/
@@ -392,6 +460,8 @@ inductive Use where
   | contract (name : String)
   /-- An operation of a contract, by a call. -/
   | contractOp (contract operation : String)
+  /-- A function, by a call. -/
+  | fn (name : String)
   deriving DecidableEq, Repr
 
 /-- The parts read by following parts from a value of this type: `x` in `p.x`. -/
@@ -438,6 +508,8 @@ def Value.uses (file : File) (scope : List (String × String)) : Value → Strin
       (if (scope.lookup head.text).isSome then .inScope head.text else .value head.text) :: reads
   | .binary sym left right, type =>
     .op type sym.op :: (Value.uses file scope left type ++ Value.uses file scope right type)
+  | .call fn arguments, _ =>
+    .fn fn.text :: Value.argUses file scope arguments (file.paramTypes fn.text)
 
 /-- What given parts use, each at the type of the part in its place. -/
 def Value.fieldUses (file : File) (scope : List (String × String)) :
@@ -447,6 +519,14 @@ def Value.fieldUses (file : File) (scope : List (String × String)) :
     Value.uses file scope value type ++ Value.fieldUses file scope fields types
   | (_, value) :: fields, [] =>
     Value.uses file scope value "" ++ Value.fieldUses file scope fields []
+
+/-- What a call's values use, each at its parameter's type. -/
+def Value.argUses (file : File) (scope : List (String × String)) :
+    List Value → List String → List Use
+  | [], _ => []
+  | value :: values, type :: types =>
+    Value.uses file scope value type ++ Value.argUses file scope values types
+  | value :: values, [] => Value.uses file scope value "" ++ Value.argUses file scope values []
 end
 
 /-- What giving a value to a contract uses: the value, and every part of it, since
@@ -460,17 +540,17 @@ def printUses (file : File) (scope : List (String × String)) (argument : Value)
       | none => []
     | _ => []
 
-/-- What `main`'s steps and its `return` use, with `scope` the values declared so
-far. -/
-def stepUses (file : File) (returnValue : Value) :
+/-- What a function's steps and its `return` use, with `scope` its parameters and
+the values declared so far. -/
+def stepUses (file : File) (result : String) (returnValue : Value) :
     List (String × String) → List Step → List Use
-  | scope, [] => Value.uses file scope returnValue "ExitCode"
+  | scope, [] => Value.uses file scope returnValue result
   | scope, .bind name type value :: steps =>
     .type type.text :: Value.uses file scope value type.text ++
-      stepUses file returnValue ((name.text, type.text) :: scope) steps
+      stepUses file result returnValue ((name.text, type.text) :: scope) steps
   | scope, .call contract operation arguments :: steps =>
     .contractOp contract.text operation.text :: arguments.flatMap (printUses file scope) ++
-      stepUses file returnValue scope steps
+      stepUses file result returnValue scope steps
 
 /-- A type's parts, each with the tag of its choice, if it is in one. -/
 def TypeDecl.partDecls (t : TypeDecl) : List (Option String × PartDecl) :=
@@ -498,9 +578,13 @@ def OpDecl.bodyUses (file : File) (d : OpDecl) : List Use :=
     Value.uses file [(left.text, d.type.text), (right.text, d.type.text)] body d.type.text
   | .short _ => []
 
-/-- The values `main` declares. -/
-def MainDecl.locals (m : MainDecl) : List Name :=
-  m.steps.filterMap fun | .bind name .. => some name | .call .. => none
+/-- The values a function declares. -/
+def FnDecl.locals (f : FnDecl) : List Name :=
+  f.steps.filterMap fun | .bind name .. => some name | .call .. => none
+
+/-- What a function's body uses, with its parameters in scope. -/
+def FnDecl.bodyUses (file : File) (f : FnDecl) : List Use :=
+  stepUses file f.result.text f.returnValue f.scope f.steps
 
 /-- What one declaration uses. A type's parts may be of its own type, which does
 not count as a use of it. -/
@@ -508,9 +592,9 @@ def Decl.uses (file : File) : Decl → List Use
   | .type t => (t.partDecls.map fun (_, p) => Use.type p.type.text).filter (· != .type t.name.text)
   | .value v => .type v.type.text :: Value.uses file [] v.value v.type.text
   | .op d => .type d.type.text :: d.bodyUses file
-  | .main m =>
-    .type m.result.text :: m.needs.map (fun n => Use.contract n.text) ++
-      stepUses file m.returnValue [] m.steps
+  | .fn f =>
+    .type f.result.text :: f.params.map (fun p => Use.type p.type.text) ++
+      f.needs.map (fun n => Use.contract n.text) ++ f.bodyUses file
   | .contract c => c.ops.flatMap fun o => o.params.map fun p => Use.type p.type.text
 
 /-- What the whole file uses. -/
@@ -532,12 +616,14 @@ def DeclUsed (file : File) (uses : List Use) : Decl → Prop
   | .op d =>
     (∀ o ∈ d.symbols, Use.op d.type.text o.op ∈ uses) ∧
       ∀ p ∈ d.params, p.text = "_" ∨ Use.inScope p.text ∈ d.bodyUses file
-  | .main m =>
-    ∀ n ∈ m.locals, Use.inScope n.text ∈ stepUses file m.returnValue [] m.steps
+  | .fn f =>
+    (f.entry = true ∨ Use.fn f.name.text ∈ uses) ∧
+      (∀ p ∈ f.params, Use.inScope p.name.text ∈ f.bodyUses file) ∧
+      ∀ n ∈ f.locals, Use.inScope n.text ∈ f.bodyUses file
   | .contract c =>
     Use.contract c.name.text ∈ uses ∧ ∀ o ∈ c.ops, Use.contractOp c.name.text o.name.text ∈ uses
 
-/-- Every declaration in the file is used (U1–U9). -/
+/-- Every declaration in the file is used (U1–U11). -/
 def AllUsed (file : File) : Prop := ∀ d ∈ file.decls, DeclUsed file file.uses d
 -- #endregion used
 
@@ -560,8 +646,9 @@ def Valid (file : File) : Prop :=
     (∀ d ∈ file.ops, ValidOpDecl file d) ∧
     file.declaredOps.Nodup ∧
     (∀ n ∈ file.nodes, Acc (DependsOn file) n) ∧
-    (∀ m ∈ file.mains, ValidMain file m) ∧
+    (∀ f ∈ file.fns, ValidFn file f) ∧
     file.mains.length ≤ 1 ∧
+    (file.fns.map (·.name.text)).Nodup ∧
     (∀ c ∈ file.contracts, ValidContractDecl file c) ∧
     (file.contracts.map (·.name.text)).Nodup ∧
     AllUsed file

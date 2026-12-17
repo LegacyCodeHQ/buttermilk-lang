@@ -10,7 +10,7 @@ let first: Level = info
 let second: Level = warn
 let size: Meters = 12
 
-fn main(): ExitCode needs { Log } {
+entry fn main(): ExitCode needs { Log } {
   Log.write(first, size)
   Log.write(second, size)
   Log.flush()

@@ -146,6 +146,10 @@ def valueUses (file : File) (scope : Scope) : Value → String → List Occurren
   | .binary sym left right, expected =>
     valueUses file scope left expected ++ opUse file expected sym ++
       valueUses file scope right expected
+  | .call fn arguments, _ =>
+    match file.fnNamed? fn.text with
+    | some f => ⟨fn, some f.name, ""⟩ :: argUses file scope arguments f.params
+    | none => argUses file scope arguments []
 
 /-- The names in parts given against the parts declared, matched by name. -/
 def fieldUses (file : File) (scope : Scope) :
@@ -157,22 +161,28 @@ def fieldUses (file : File) (scope : Scope) :
       ⟨given, some p.name, p.type.text⟩ :: valueUses file scope value p.type.text ++
         fieldUses file scope fields declared
     | none => valueUses file scope value "" ++ fieldUses file scope fields declared
+
+/-- The names in a call's values, each against its parameter. -/
+def argUses (file : File) (scope : Scope) : List Value → List ParamDecl → List Occurrence
+  | [], _ => []
+  | value :: values, p :: ps => valueUses file scope value p.type.text ++ argUses file scope values ps
+  | value :: values, [] => valueUses file scope value "" ++ argUses file scope values []
 end
 
 /-- The names in a part declaration: its own name, and its type. -/
 def partDeclNames (file : File) (p : PartDecl) : List Occurrence :=
   ⟨p.name, some p.name, p.type.text⟩ :: typeUse file p.type
 
-/-- The names in `main`'s steps and its `return`, each step's value in the scope of
-the values declared before it. -/
-def stepNames (file : File) (returnValue : Value) : Scope → List Step → List Occurrence
-  | scope, [] => valueUses file scope returnValue "ExitCode"
+/-- The names in a function's steps and its `return`, each step's value in the
+scope of its parameters and the values declared before it. -/
+def stepNames (file : File) (result : String) (returnValue : Value) : Scope → List Step → List Occurrence
+  | scope, [] => valueUses file scope returnValue result
   | scope, .bind name type value :: steps =>
     ⟨name, some name, type.text⟩ :: typeUse file type ++ valueUses file scope value type.text ++
-      stepNames file returnValue ((name.text, type.text, name) :: scope) steps
+      stepNames file result returnValue ((name.text, type.text, name) :: scope) steps
   | scope, .call contract operation arguments :: steps =>
     contractUse file contract ++ operationUse file contract operation ++
-      arguments.flatMap (valueUses file scope · "") ++ stepNames file returnValue scope steps
+      arguments.flatMap (valueUses file scope · "") ++ stepNames file result returnValue scope steps
 
 /-- The names in one declaration. -/
 def declNames (file : File) : Decl → List Occurrence
@@ -191,9 +201,12 @@ def declNames (file : File) : Decl → List Occurrence
         [⟨left, some left, d.type.text⟩, ⟨right, some right, d.type.text⟩] ++
           valueUses file [(right.text, d.type.text, right), (left.text, d.type.text, left)] body
             d.type.text
-  | .main m =>
-    ⟨m.name, some m.name, ""⟩ :: typeUse file m.result ++ m.needs.flatMap (contractUse file) ++
-      stepNames file m.returnValue [] m.steps
+  | .fn f =>
+    ⟨f.name, some f.name, ""⟩ :: typeUse file f.result ++
+      f.params.flatMap (fun p => ⟨p.name, some p.name, p.type.text⟩ :: typeUse file p.type) ++
+      f.needs.flatMap (contractUse file) ++
+      stepNames file f.result.text f.returnValue
+        (f.params.reverse.map fun p => (p.name.text, p.type.text, p.name)) f.steps
   | .contract c =>
     ⟨c.name, some c.name, ""⟩ :: c.ops.flatMap fun o =>
       ⟨o.name, some o.name, ""⟩ :: (o.params.flatMap fun p =>

@@ -26,7 +26,8 @@ type Expr =
   | { tag: string; parts: Field[]; type: string }
   | { ref: string; kind: "value" | "local" | "param"; type: string }
   | { part: string; of: Expr; type: string }
-  | { call: Op; kind: "primitive" | "defined"; type: string; left: Expr; right: Expr };
+  | { call: Op; kind: "primitive" | "defined"; type: string; left: Expr; right: Expr }
+  | { apply: string; arguments: Expr[]; type: string };
 type TypeDecl =
   | { name: string; builtin: boolean; at: At | null; stored: string }
   | { name: string; builtin: boolean; at: At | null; parts: PartType[] }
@@ -41,6 +42,16 @@ type Contract = {
   name: string;
   operations: { name: string; params: { name: string; type: string }[]; returns: string }[];
 };
+type Fn = {
+  name: string;
+  entry: boolean;
+  at: At;
+  params: PartType[];
+  result: string;
+  needs: string[];
+  steps: Step[];
+  returnValue: Expr;
+};
 type Program = {
   version: string;
   source: string;
@@ -48,6 +59,7 @@ type Program = {
   operations: Operation[];
   contracts: Contract[];
   values: { name: string; type: string; at: At; value: Expr }[];
+  functions: Fn[];
   main: { at: At; needs: string[]; steps: Step[]; exitCode: Expr } | null;
 };
 
@@ -91,6 +103,7 @@ function expr(e: Expr): string {
   if ("parts" in e) return object(e.parts.map((f) => `${f.name}: ${expr(f.value)}`));
   if ("ref" in e) return tsName(e.ref);
   if ("part" in e) return `${expr(e.of)}.${e.part}`;
+  if ("apply" in e) return `${tsName(e.apply)}(${e.arguments.map(expr).join(", ")})`;
   return `${opName(e.type, e.call)}(${expr(e.left)}, ${expr(e.right)})`;
 }
 
@@ -127,6 +140,13 @@ function operation(o: Operation): string {
   return `function ${name}(${left}: ${t}, ${right}: ${t}): ${t} {\n  return ${expr(o.body)};\n}`;
 }
 
+/** A function that is no entry point: its values, then what it returns. */
+function fn(f: Fn): string {
+  const params = f.params.map((p) => `${tsName(p.name)}: ${ty(p.type)}`).join(", ");
+  const steps = f.steps.map((s) => ("let" in s ? `  const ${tsName(s.let)}: ${ty(s.type)} = ${expr(s.value)};` : ""));
+  return `function ${tsName(f.name)}(${params}): ${ty(f.result)} {\n${[...steps, `  return ${expr(f.returnValue)};`].join("\n")}\n}`;
+}
+
 /** `$show`, which writes a value as Buttermilk does: an implementation may use it. */
 const SHOW = [
   "export function $show(v: unknown): string {",
@@ -148,7 +168,11 @@ export function typescript(p: Program): string {
     throw new Error(`IR version ${JSON.stringify(p.version)} is not one buttermilk-ts reads: it reads ${VERSION}`);
   }
   const main = p.main;
-  if (main === null) throw new Error("no `main` to run: add `fn main(): ExitCode { return 0 }`");
+  if (main === null) throw new Error("no `main` to run: add `entry fn main(): ExitCode { return 0 }`");
+  const other = p.functions.find((f) => f.entry && f.name !== "main");
+  if (other !== undefined) {
+    throw new Error(`\`${other.name}\` is an entry point other than \`main\`, which buttermilk-ts does not write yet`);
+  }
   impls = new Set(p.contracts.map((c) => `${c.name}Impl`));
   const steps = main.steps.map((s) =>
     "let" in s
@@ -162,6 +186,7 @@ export function typescript(p: Program): string {
     p.types.map(typeDecl),
     p.contracts.map(contract),
     p.operations.map(operation),
+    p.functions.filter((f) => !f.entry).map(fn),
     p.values.map((v) => `const ${tsName(v.name)}: ${ty(v.type)} = ${expr(v.value)};`),
     [`function $main(${params}): number {\n${[...steps, `  return ${expr(main.exitCode)};`].join("\n")}\n}`],
     [SHOW],

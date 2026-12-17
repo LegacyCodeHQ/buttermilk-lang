@@ -64,7 +64,7 @@ def hidden := "type M: int\nlet p: M = 1\nop M: + (p, q) = p"
 
 -- In `main`: a value declared before, and a value of `main`'s own.
 def steps :=
-  "type M: int\nlet t: M = 1\nfn main(): ExitCode needs { Console } {\n  let a: M = t + 1\n" ++
+  "type M: int\nlet t: M = 1\nentry fn main(): ExitCode needs { Console } {\n  let a: M = t + 1\n" ++
   "  Console.print(a)\n  return 0\n}" ++ "\ncontract Console {\n  fn print(value: any): unit\n}"
 #guard related steps 4 14 == [(2, 5), (4, 14)]
 #guard related steps 5 17 == [(4, 7), (5, 17)]
@@ -72,10 +72,10 @@ def steps :=
 
 -- A primitive and a built-in type: every use of each, with no line declaring it.
 #guard related types 1 14 == [(1, 14)]
-#guard related steps 3 12 == [(3, 12)]
+#guard related steps 3 18 == [(3, 18)]
 -- A contract: its declaration, every need and every call.
-#guard related steps 5 3 == [(3, 29), (5, 3), (8, 10)]
-#guard related steps 3 29 == [(3, 29), (5, 3), (8, 10)]
+#guard related steps 5 3 == [(3, 35), (5, 3), (8, 10)]
+#guard related steps 3 35 == [(3, 35), (5, 3), (8, 10)]
 
 -- A contract's operation: its declaration, and every call to it.
 #guard related steps 5 11 == [(5, 11), (9, 6)]
@@ -105,7 +105,7 @@ def texts := "type B: string\nlet a: B = \"say \\\"hi\\\"\\n\""
 #guard typeAt texts 2 25 == some "B"
 #guard typeAt texts 2 26 == none
 -- A number where any type may be written is not listed.
-#guard typeAt "fn main(): ExitCode needs { Console } {\n  Console.print(1)\n  return 0\n}" 2 17 == none
+#guard typeAt "entry fn main(): ExitCode needs { Console } {\n  Console.print(1)\n  return 0\n}" 2 17 == none
 
 -- Values, parameters, parts and tags: the type they have.
 #guard typeAt steps 4 7 == some "M"
@@ -120,7 +120,7 @@ def texts := "type B: string\nlet a: B = \"say \\\"hi\\\"\\n\""
 
 -- A type, a built-in type and a contract are not values.
 #guard typeAt types 1 6 == some ""
-#guard typeAt steps 3 12 == some ""
-#guard typeAt steps 3 29 == some ""
+#guard typeAt steps 3 18 == some ""
+#guard typeAt steps 3 35 == some ""
 
 end ButtermilkTest.Names

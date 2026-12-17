@@ -34,7 +34,7 @@ class GeneratorTest {
     String json =
         "{\"version\": \"0.0.0\", \"source\": \"points.bm\", \"types\": [" + types
             + "], \"operations\": [" + operations + "], \"contracts\": [" + contracts
-            + "], \"values\": [" + values + "], \"main\": " + main + "}";
+            + "], \"values\": [" + values + "], \"functions\": [], \"main\": " + main + "}";
     return new ObjectMapper().readValue(json, Ir.Program.class);
   }
 
@@ -282,6 +282,32 @@ class GeneratorTest {
   }
 
   @Test
+  void aFunctionIsAStaticMethodOfMain() throws Exception {
+    String json =
+        """
+        {"version": "0.0.0", "source": "f.bm", "contracts": [], "operations": [
+           {"type": "Meters", "op": "+", "primitive": true}],
+         "types": [{"name": "Meters", "builtin": false, "stored": "int"},
+                   {"name": "ExitCode", "builtin": true, "stored": "int"}],
+         "values": [{"name": "a", "type": "Meters",
+                     "value": {"apply": "twice", "arguments": [{"type": "Meters", "number": 2}], "type": "Meters"}}],
+         "functions": [{"name": "twice", "entry": false, "params": [{"name": "length", "type": "Meters"}],
+                        "result": "Meters", "needs": [],
+                        "steps": [{"let": "new", "type": "Meters", "value": {"ref": "length", "kind": "param", "type": "Meters"}}],
+                        "returnValue": {"call": "+", "kind": "primitive", "type": "Meters",
+                          "left": {"ref": "new", "kind": "local", "type": "Meters"},
+                          "right": {"ref": "length", "kind": "param", "type": "Meters"}}},
+                       {"name": "main", "entry": true, "params": [], "result": "ExitCode", "needs": [], "steps": [],
+                        "returnValue": {"type": "ExitCode", "number": 0}}],
+         "main": {"needs": [], "steps": [], "exitCode": {"type": "ExitCode", "number": 0}}}""";
+    String src = all(Generator.generate(new ObjectMapper().readValue(json, Ir.Program.class)));
+    contains(
+        src,
+        "  static Meters twice(Meters length) {\n    final Meters new_ = length;\n    return new_.plus(length);\n  }\n",
+        "  static final Meters a = twice(new Meters(2));\n");
+  }
+
+  @Test
   void eachTypeHasAFileOfItsOwn() throws Exception {
     java.util.Map<String, String> files = Generator.generate(program(METERS, "", CONSOLE, "", RETURN_ZERO));
     assertEquals(
@@ -299,6 +325,6 @@ class GeneratorTest {
     Ir.Program noMain =
         new ObjectMapper().readValue(json.replace("-50", "0.0.0"), Ir.Program.class);
     e = assertThrows(Generator.Refused.class, () -> Generator.generate(noMain));
-    assertEquals("no `main` to run: add `fn main(): ExitCode { return 0 }`", e.getMessage());
+    assertEquals("no `main` to run: add `entry fn main(): ExitCode { return 0 }`", e.getMessage());
   }
 }

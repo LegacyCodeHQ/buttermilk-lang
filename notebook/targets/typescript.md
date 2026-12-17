@@ -31,7 +31,7 @@ contract Console {
 type Meters: int
 op Meters: +
 let a: Meters = 3
-fn main(): ExitCode needs { Console } {
+entry fn main(): ExitCode needs { Console } {
   let b: Meters = a + 4
   Console.print(b)
   return 0

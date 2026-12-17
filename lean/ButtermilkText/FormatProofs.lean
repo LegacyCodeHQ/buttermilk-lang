@@ -33,6 +33,12 @@ theorem Value.mapPositions_comp (g h : Position → Position) :
   | .path _ names => by simp [Value.mapPositions, Value.mapNames_comp g h names]
   | .binary _ left right => by
     simp [Value.mapPositions, Value.mapPositions_comp g h left, Value.mapPositions_comp g h right]
+  | .call _ args => by simp [Value.mapPositions, Value.mapArgs_comp g h args]
+
+theorem Value.mapArgs_comp (g h : Position → Position) :
+    ∀ vs : List Value, Value.mapArgs h (Value.mapArgs g vs) = Value.mapArgs (h ∘ g) vs
+  | [] => by simp [Value.mapArgs]
+  | v :: vs => by simp [Value.mapArgs, Value.mapPositions_comp g h v, Value.mapArgs_comp g h vs]
 
 theorem Value.mapFields_comp (g h : Position → Position) :
     ∀ fs : List (Name × Value), Value.mapFields h (Value.mapFields g fs) = Value.mapFields (h ∘ g) fs

@@ -11,7 +11,8 @@
     "operations",
     "contracts",
     "values",
-    "main"
+    "main",
+    "functions"
   ],
   "additionalProperties": false,
   "properties": {
@@ -46,6 +47,12 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/value"
+      }
+    },
+    "functions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/function"
       }
     },
     "main": {
@@ -473,6 +480,30 @@
               "$ref": "#/$defs/expr"
             }
           }
+        },
+        {
+          "type": "object",
+          "required": [
+            "apply",
+            "arguments",
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "apply": {
+              "description": "The function called.",
+              "$ref": "#/$defs/name"
+            },
+            "arguments": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expr"
+              }
+            },
+            "type": {
+              "$ref": "#/$defs/name"
+            }
+          }
         }
       ]
     },
@@ -559,6 +590,53 @@
         },
         "exitCode": {
           "description": "What main returns: a value of ExitCode.",
+          "$ref": "#/$defs/expr"
+        }
+      }
+    },
+    "function": {
+      "description": "A function: every one the file declares, entry points and `main` included.",
+      "type": "object",
+      "required": [
+        "name",
+        "entry",
+        "at",
+        "params",
+        "result",
+        "needs",
+        "steps",
+        "returnValue"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "entry": {
+          "type": "boolean"
+        },
+        "at": {
+          "$ref": "#/$defs/at"
+        },
+        "params": {
+          "$ref": "#/$defs/partTypes"
+        },
+        "result": {
+          "$ref": "#/$defs/name"
+        },
+        "needs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        },
+        "returnValue": {
           "$ref": "#/$defs/expr"
         }
       }

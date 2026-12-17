@@ -59,6 +59,8 @@ inductive Expr where
   | part (base : Expr) (name : String) (type : String)
   /-- An operation of a type: `left + right`. -/
   | call (type : String) (op : Op) (kind : OpKind) (left right : Expr)
+  /-- A call of a function: one value for each parameter. -/
+  | apply (fn : String) (arguments : List Expr) (type : String)
   deriving Repr
 
 /-- What a type is stored as. -/
@@ -135,6 +137,20 @@ structure Main where
   exitCode : Expr
   deriving Repr
 
+/-- A function, with its parameters and their types; an entry point, with what it
+needs, or not. Its steps, then what it returns, seeing its parameters and the
+values it declares. -/
+structure Function where
+  name : String
+  entry : Bool
+  at_ : At
+  params : List (String × String)
+  result : String
+  needs : List String
+  steps : List Step
+  returnValue : Expr
+  deriving Repr
+
 /-- A program, as the IR gives it. -/
 structure Program where
   version : String := "0.0.0"
@@ -144,6 +160,8 @@ structure Program where
   operations : List OpDecl
   contracts : List Contract
   values : List ValueDecl
+  /-- Every function the file declares, entry points included. -/
+  functions : List Function
   main : Option Main
   deriving Repr
 -- #endregion ir
@@ -198,6 +216,8 @@ def lowerValue (file : File) (kind : RefKind) (names : List (String × String)) 
   | .binary sym left right, type =>
     .call type sym.op (if isStored file type then .primitive else .defined)
       (lowerValue file kind names left type) (lowerValue file kind names right type)
+  | .call fn arguments, type =>
+    .apply fn.text (lowerArgs file kind names arguments (file.paramTypes fn.text)) type
 
 /-- Given parts, each at the type of the part in its place. -/
 def lowerFields (file : File) (kind : RefKind) (names : List (String × String)) :
@@ -207,6 +227,14 @@ def lowerFields (file : File) (kind : RefKind) (names : List (String × String))
     (name.text, lowerValue file kind names value type) :: lowerFields file kind names fields types
   | (name, value) :: fields, [] =>
     (name.text, lowerValue file kind names value "") :: lowerFields file kind names fields []
+
+/-- A call's values, each at its parameter's type. -/
+def lowerArgs (file : File) (kind : RefKind) (names : List (String × String)) :
+    List Value → List String → List Expr
+  | [], _ => []
+  | value :: values, type :: types =>
+    lowerValue file kind names value type :: lowerArgs file kind names values types
+  | value :: values, [] => lowerValue file kind names value "" :: lowerArgs file kind names values []
 end
 
 /-- Visit a node after everything it depends on, adding each node once. `fuel`
@@ -224,7 +252,7 @@ directly or through an operation; then any not reached that way. -/
 def valueNames (file : File) : List String :=
   let visited := (file.values.foldl
     (fun done v => visit file (file.nodes.length + 1) done (.value v.name.text)) []).filterMap
-    fun | .value name => some name | .op .. => none
+    fun | .value name => some name | .op .. => none | .fn _ => none
   visited ++ (file.values.map (·.name.text)).filter (!visited.contains ·)
 
 /-- The file's values in dependency order. -/
@@ -276,16 +304,28 @@ def finalNames : List (String × String) → List Buttermilk.Step → List (Stri
   | names, .bind name type _ :: steps => finalNames ((name.text, type.text) :: names) steps
   | names, .call .. :: steps => finalNames names steps
 
+/-- What a function returns, of this type, after its steps. -/
+def lowerReturn (file : File) (names : List (String × String)) (steps : List Buttermilk.Step)
+    (returnValue : Value) (type : String) : Expr :=
+  lowerValue file .local (finalNames names steps) returnValue type
+
 /-- What `main` returns, after its steps. -/
 def lowerExit (file : File) (names : List (String × String)) (steps : List Buttermilk.Step)
     (returnValue : Value) : Expr :=
-  lowerValue file .local (finalNames names steps) returnValue "ExitCode"
+  lowerReturn file names steps returnValue "ExitCode"
 
 /-- `main` in the IR. -/
-def lowerMain (file : File) (m : MainDecl) : Main :=
+def lowerMain (file : File) (m : FnDecl) : Main :=
   { at_ := atOf m.name.position, needs := m.needs.map (·.text),
     steps := lowerSteps file [] m.steps,
     exitCode := lowerExit file [] m.steps m.returnValue }
+
+/-- A function in the IR: its parameters are what is in scope when its steps start. -/
+def lowerFn (file : File) (f : FnDecl) : Function :=
+  { name := f.name.text, entry := f.entry, at_ := atOf f.name.position, params := f.scope,
+    result := f.result.text, needs := f.needs.map (·.text),
+    steps := lowerSteps file f.scope f.steps,
+    returnValue := lowerReturn file f.scope f.steps f.returnValue f.result.text }
 
 /-- A valid file's IR. -/
 def lower (source : String) (file : File) : Program :=
@@ -295,6 +335,7 @@ def lower (source : String) (file : File) : Program :=
     operations := file.ops.flatMap (lowerOp file),
     contracts := file.contracts.map lowerContract,
     values := (valueOrder file).map (lowerValueDecl file),
+    functions := file.fns.map (lowerFn file),
     main }
 -- #endregion lower
 
@@ -307,6 +348,11 @@ def Program.definedOp? (p : Program) (type : String) (op : Op) : Option (String 
       | .defined left right body => some (left, right, body)
       | .primitive => none
     else none
+
+/-- A function's parameters bound to the values a call gives, in order. -/
+def bindNames : List (String × String) → List Result → List (String × Result)
+  | (name, _) :: ps, r :: rs => (name, r) :: bindNames ps rs
+  | _, _ => []
 
 mutual
 /-- `EvalIR p env e r`: in the program `p`, with the locals or parameters in `env`,
@@ -341,6 +387,11 @@ inductive EvalIR (p : Program) : List (String × Result) → Expr → Result →
       p.definedOp? type op = some (l, r, body) →
       EvalIR p env left a → EvalIR p env right b → EvalIR p [(l, a), (r, b)] body result →
       EvalIR p env (.call type op .defined left right) result
+  | apply {env : List (String × Result)} {fn : String} {arguments : List Expr} {type : String}
+      {g : Function} {rs : List Result} {r : Result} :
+      p.functions.find? (·.name == fn) = some g → EvalArgsIR p env arguments rs →
+      EvalBodyIR p (bindNames g.params rs) g.steps g.returnValue r →
+      EvalIR p env (.apply fn arguments type) r
 
 /-- IR parts, each evaluated. -/
 inductive EvalFieldsIR (p : Program) : List (String × Result) → List (String × Expr) →
@@ -350,6 +401,21 @@ inductive EvalFieldsIR (p : Program) : List (String × Result) → List (String 
       {r : Result} {results : List (String × Result)} :
       EvalIR p env e r → EvalFieldsIR p env fields results →
       EvalFieldsIR p env ((name, e) :: fields) ((name, r) :: results)
+
+/-- A call's IR values, each evaluated. -/
+inductive EvalArgsIR (p : Program) : List (String × Result) → List Expr → List Result → Prop where
+  | nil {env : List (String × Result)} : EvalArgsIR p env [] []
+  | cons {env : List (String × Result)} {e : Expr} {es : List Expr} {r : Result} {rs : List Result} :
+      EvalIR p env e r → EvalArgsIR p env es rs → EvalArgsIR p env (e :: es) (r :: rs)
+
+/-- A function's IR body: each value it declares, then what it returns. -/
+inductive EvalBodyIR (p : Program) : List (String × Result) → List Step → Expr → Result → Prop where
+  | ret {env : List (String × Result)} {returnValue : Expr} {r : Result} :
+      EvalIR p env returnValue r → EvalBodyIR p env [] returnValue r
+  | bind {env : List (String × Result)} {name type : String} {at_ : At} {value : Expr}
+      {steps : List Step} {returnValue : Expr} {a r : Result} :
+      EvalIR p env value a → EvalBodyIR p ((name, a) :: env) steps returnValue r →
+      EvalBodyIR p env (.bind name type at_ value :: steps) returnValue r
 end
 
 /-- IR values given to a call, each in turn. -/
@@ -406,6 +472,13 @@ def evalExpr (p : Program) : Nat → List (String × Result) → Expr → Option
     match evalExpr p fuel env left, evalExpr p fuel env right, p.definedOp? type op with
     | some a, some b, some (l, r, body) => evalExpr p fuel [(l, a), (r, b)] body
     | _, _, _ => none
+  | fuel + 1, env, .apply fn arguments _ =>
+    match p.functions.find? (·.name == fn) with
+    | some g =>
+      match evalArgsIR p fuel env arguments with
+      | some rs => evalBodyIR p fuel (bindNames g.params rs) g.steps g.returnValue
+      | none => none
+    | none => none
 termination_by fuel => (fuel, 0, 0)
 
 /-- What IR parts are. -/
@@ -417,6 +490,27 @@ def evalFieldsIR (p : Program) (fuel : Nat) (env : List (String × Result)) :
     | some r, some rs => some ((name, r) :: rs)
     | _, _ => none
 termination_by fields => (fuel, 1, fields.length)
+
+/-- What a call's IR values are. -/
+def evalArgsIR (p : Program) (fuel : Nat) (env : List (String × Result)) :
+    List Expr → Option (List Result)
+  | [] => some []
+  | e :: es =>
+    match evalExpr p fuel env e, evalArgsIR p fuel env es with
+    | some r, some rs => some (r :: rs)
+    | _, _ => none
+termination_by es => (fuel, 1, es.length)
+
+/-- What a function's IR body gives. -/
+def evalBodyIR (p : Program) (fuel : Nat) (env : List (String × Result)) :
+    List Step → Expr → Option Result
+  | [], returnValue => evalExpr p fuel env returnValue
+  | .bind name _ _ value :: steps, returnValue =>
+    match evalExpr p fuel env value with
+    | some a => evalBodyIR p fuel ((name, a) :: env) steps returnValue
+    | none => none
+  | .call .. :: _, _ => none
+termination_by steps => (fuel, 2, steps.length)
 end
 
 /-- IR values given to a call, worked out. -/
@@ -493,6 +587,16 @@ theorem evalExpr_sound (p : Program) : ∀ (fuel : Nat) (env : List (String × R
       exact .defined hd (evalExpr_sound p fuel env left a ha) (evalExpr_sound p fuel env right b hb)
         (evalExpr_sound p fuel _ body r h)
     · cases h
+  | fuel + 1, env, .apply fn arguments _, r, h => by
+    simp only [evalExpr] at h
+    split at h
+    · rename_i g hg
+      split at h
+      · rename_i rs hrs
+        exact .apply hg (evalArgsIR_sound p fuel env arguments rs hrs)
+          (evalBodyIR_sound p fuel _ g.steps g.returnValue r h)
+      · cases h
+    · cases h
 termination_by fuel => (fuel, 0, 0)
 
 /-- What `evalFieldsIR` gives is what the IR parts are. -/
@@ -508,6 +612,35 @@ theorem evalFieldsIR_sound (p : Program) (fuel : Nat) (env : List (String × Res
       exact .cons (evalExpr_sound p fuel env e r hr) (evalFieldsIR_sound p fuel env fields rs' hrs)
     · cases h
 termination_by fields => (fuel, 1, fields.length)
+
+/-- What `evalArgsIR` gives is what a call's IR values are. -/
+theorem evalArgsIR_sound (p : Program) (fuel : Nat) (env : List (String × Result)) :
+    ∀ (es : List Expr) (rs : List Result), evalArgsIR p fuel env es = some rs → EvalArgsIR p env es rs
+  | [], rs, h => by simp only [evalArgsIR, Option.some.injEq] at h; subst h; exact .nil
+  | e :: es, rs, h => by
+    simp only [evalArgsIR] at h
+    split at h
+    · rename_i r rs' hr hrs
+      simp only [Option.some.injEq] at h; subst h
+      exact .cons (evalExpr_sound p fuel env e r hr) (evalArgsIR_sound p fuel env es rs' hrs)
+    · cases h
+termination_by es => (fuel, 1, es.length)
+
+/-- What `evalBodyIR` gives is what a function's IR body gives. -/
+theorem evalBodyIR_sound (p : Program) (fuel : Nat) : ∀ (env : List (String × Result))
+    (steps : List Step) (returnValue : Expr) (r : Result),
+    evalBodyIR p fuel env steps returnValue = some r → EvalBodyIR p env steps returnValue r
+  | env, [], returnValue, r, h => by
+    simp only [evalBodyIR] at h
+    exact .ret (evalExpr_sound p fuel env returnValue r h)
+  | env, .bind name _ _ value :: steps, returnValue, r, h => by
+    simp only [evalBodyIR] at h
+    split at h
+    · rename_i a ha
+      exact .bind (evalExpr_sound p fuel env value a ha) (evalBodyIR_sound p fuel _ steps returnValue r h)
+    · cases h
+  | env, .call .. :: _, _, _, h => by simp [evalBodyIR] at h
+termination_by _ steps => (fuel, 2, steps.length)
 end
 
 /-- What `evalAllIR` gives is what the IR values are. -/
@@ -604,7 +737,7 @@ theorem valueOrder_complete (file : File) (hnd : (file.values.map (·.name.text)
   simp only [valueOrder, List.mem_filterMap]
   refine ⟨v.name.text, ?_, ?_⟩
   · simp only [valueNames, List.mem_append, List.mem_filter]
-    by_cases h : (List.filterMap (fun | Node.value name => some name | Node.op .. => none)
+    by_cases h : (List.filterMap (fun | Node.value name => some name | Node.op .. => none | Node.fn _ => none)
         (file.values.foldl (fun done v => visit file (file.nodes.length + 1) done (.value v.name.text))
           [])).contains v.name.text = true
     · exact Or.inl (List.contains_iff_mem.mp h)
@@ -704,6 +837,40 @@ theorem lowerParts_eval (file : File) (p : Program) (env : List (String × Resul
     | text => simp [Result.project] at hp
     | tag => simp [Result.project] at hp
 
+/-- A call's values give one result for each parameter's type. -/
+theorem evaluatesArgs_length {file : File} :
+    ∀ {env : List (String × Result)} {values : List Value} {types : List String}
+      {rs : List Result}, EvaluatesArgs file env values types rs → rs.length = types.length
+  | _, _, _, _, .nil => rfl
+  | _, _, _, _, .cons _ h => by simp [evaluatesArgs_length h]
+
+/-- Binding a function's scope is binding its parameters. -/
+theorem bindNames_scope : ∀ (ps : List ParamDecl) (rs : List Result),
+    bindNames (ps.map fun p => (p.name.text, p.type.text)) rs = bindParams ps rs
+  | [], _ => by simp [bindNames, bindParams]
+  | _ :: _, [] => by simp [bindNames, bindParams]
+  | p :: ps, r :: rs => by simp [bindNames, bindParams, bindNames_scope ps rs]
+
+/-- A function's scope and its parameters bound to as many results have the same
+names. -/
+theorem scopeOK_bind : ∀ (ps : List ParamDecl) (rs : List Result), ps.length = rs.length →
+    ScopeOK (ps.map fun p => (p.name.text, p.type.text)) (bindParams ps rs)
+  | [], [], _ => fun n => by simp [bindParams]
+  | p :: ps, r :: rs, h => by
+    intro n
+    simp only [List.map_cons, bindParams, List.lookup_cons]
+    split <;> simp_all [scopeOK_bind ps rs (by simpa using h) n]
+  | [], _ :: _, h => by simp at h
+  | _ :: _, [], h => by simp at h
+
+/-- A name declared keeps the names in scope matching. -/
+theorem scopeOK_cons {names : List (String × String)} {env : List (String × Result)}
+    (hs : ScopeOK names env) (n type : String) (r : Result) :
+    ScopeOK ((n, type) :: names) ((n, r) :: env) := by
+  intro m
+  simp only [List.lookup_cons]
+  split <;> simp [hs m]
+
 mutual
 /-- Lowering keeps what a value is. -/
 theorem evaluates_lower (file : File) (hv : Valid file) :
@@ -765,6 +932,24 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
     refine evaluates_lower file hv hbody .param _ (by simp) (fun n => ?_)
     simp only [List.lookup_cons, List.lookup_nil]
     split <;> (try split) <;> rfl
+  | _, .call fn arguments, type, r, .call (f := f) (rs := rs) hf hargs hbody, kind, names, hk, hs => by
+    have htypes : file.paramTypes fn.text = f.params.map (·.type.text) := by
+      simp [File.paramTypes, hf]
+    simp only [lowerValue, htypes]
+    have hfind : (lower source file).functions.find? (·.name == fn.text) = some (lowerFn file f) := by
+      simp only [lower, List.find?_map]
+      have hc : ((fun g : Function => g.name == fn.text) ∘ lowerFn file) =
+          (fun g : FnDecl => g.name.text == fn.text) := by
+        funext g; simp [lowerFn]
+      rw [hc]
+      unfold File.fnNamed? at hf
+      rw [hf]
+      rfl
+    refine .apply hfind (evaluatesArgs_lower file hv hargs kind names hk hs) ?_
+    have hlen := evaluatesArgs_length hargs
+    simp only [lowerFn, FnDecl.scope]
+    rw [bindNames_scope]
+    exact evaluatesBody_lower file hv hbody _ (scopeOK_bind f.params rs (by simpa using hlen.symm))
 
 /-- Lowering keeps what given parts are. -/
 theorem evaluatesFields_lower (file : File) (hv : Valid file) :
@@ -778,6 +963,39 @@ theorem evaluatesFields_lower (file : File) (hv : Valid file) :
     simp only [lowerFields]
     exact .cons (evaluates_lower file hv he kind names hk hs)
       (evaluatesFields_lower file hv hrest kind names hk hs)
+
+/-- Lowering keeps what a call's values are. -/
+theorem evaluatesArgs_lower (file : File) (hv : Valid file) :
+    ∀ {env : List (String × Result)} {values : List Value} {types : List String}
+      {rs : List Result},
+    EvaluatesArgs file env values types rs → ∀ (kind : RefKind) (names : List (String × String)),
+    kind ≠ .value → ScopeOK names env →
+      EvalArgsIR (lower source file) env (lowerArgs file kind names values types) rs
+  | _, _, _, _, .nil, _, _, _, _ => by simp only [lowerArgs]; exact .nil
+  | _, _, _, _, .cons he hrest, kind, names, hk, hs => by
+    simp only [lowerArgs]
+    exact .cons (evaluates_lower file hv he kind names hk hs)
+      (evaluatesArgs_lower file hv hrest kind names hk hs)
+
+/-- Lowering keeps what a function's body gives. -/
+theorem evaluatesBody_lower (file : File) (hv : Valid file) :
+    ∀ {env : List (String × Result)} {steps : List Buttermilk.Step} {returnValue : Value}
+      {type : String} {r : Result},
+    EvaluatesBody file env steps returnValue type r → ∀ (names : List (String × String)),
+    ScopeOK names env →
+      EvalBodyIR (lower source file) env (lowerSteps file names steps)
+        (lowerReturn file names steps returnValue type) r
+  | _, _, _, _, _, .ret he, names, hs => by
+    simp only [lowerSteps, lowerReturn, finalNames]
+    exact .ret (evaluates_lower file hv he .local names (by simp) hs)
+  | _, .bind n t v :: rest, rv, ty, _, .bind (a := a) he hrest, names, hs => by
+    simp only [lowerSteps]
+    have hret : lowerReturn file names (.bind n t v :: rest) rv ty =
+        lowerReturn file ((n.text, t.text) :: names) rest rv ty := by
+      simp [lowerReturn, finalNames]
+    rw [hret]
+    exact .bind (evaluates_lower file hv he .local names (by simp) hs)
+      (evaluatesBody_lower file hv hrest _ (scopeOK_cons hs n.text t.text a))
 end
 
 /-- Lowering keeps what a value given to a call is. -/
@@ -855,6 +1073,11 @@ theorem evalIR_det {p : Program} :
     rw [hd] at hd'; cases hd'
     have h1 := evalIR_det ha ha'; have h2 := evalIR_det hb hb'
     cases h1; cases h2; exact evalIR_det hbody hbody'
+  | _, _, _, _, .apply hf ha hb, .apply hf' ha' hb' => by
+    rw [hf] at hf'; cases hf'
+    have := evalArgsIR_det ha ha'; subst this
+    exact evalBodyIR_det hb hb'
+termination_by structural _ _ _ _ h _ => h
 
 /-- IR parts are one thing each. -/
 theorem evalFieldsIR_det {p : Program} :
@@ -862,6 +1085,24 @@ theorem evalFieldsIR_det {p : Program} :
     EvalFieldsIR p env fields rs → EvalFieldsIR p env fields rs' → rs = rs'
   | _, _, _, _, .nil, .nil => rfl
   | _, _, _, _, .cons h hs, .cons h' hs' => by rw [evalIR_det h h', evalFieldsIR_det hs hs']
+termination_by structural _ _ _ _ h _ => h
+
+/-- A call's IR values are one thing each. -/
+theorem evalArgsIR_det {p : Program} :
+    ∀ {env : List (String × Result)} {es : List Expr} {rs rs' : List Result},
+    EvalArgsIR p env es rs → EvalArgsIR p env es rs' → rs = rs'
+  | _, _, _, _, .nil, .nil => rfl
+  | _, _, _, _, .cons h hs, .cons h' hs' => by rw [evalIR_det h h', evalArgsIR_det hs hs']
+termination_by structural _ _ _ _ h _ => h
+
+/-- A function's IR body gives one thing. -/
+theorem evalBodyIR_det {p : Program} :
+    ∀ {env : List (String × Result)} {steps : List Step} {rv : Expr} {r r' : Result},
+    EvalBodyIR p env steps rv r → EvalBodyIR p env steps rv r' → r = r'
+  | _, _, _, _, _, .ret h, .ret h' => evalIR_det h h'
+  | _, _, _, _, _, .bind h hs, .bind h' hs' => by
+    have := evalIR_det h h'; subst this; exact evalBodyIR_det hs hs'
+termination_by structural _ _ _ _ _ h _ => h
 end
 
 /-- IR values given to a call are one thing each. -/
@@ -888,7 +1129,7 @@ theorem runsStepsIR_det {p : Program} {exit : Expr} :
 -- #region lower-preserves
 /-- Lowering keeps the meaning: a valid file's `main` and its IR's `main` make the
 same calls and exit with the same code. -/
-theorem lower_preserves (source : String) (file : File) (hv : Valid file) (m : MainDecl) (hm : m ∈ file.mains)
+theorem lower_preserves (source : String) (file : File) (hv : Valid file) (m : FnDecl) (hm : m ∈ file.mains)
     (lines : List Call) (code : Int) :
     Runs file m lines code ↔ RunsIR (lower source file) lines code := by
   have hone : file.mains = [m] := by

@@ -10,7 +10,7 @@ let hello: Body = "hello"
 let quoted: Body = "say \"hi\"\tand \\ go\n"
 let note: Note = (title = "café ☕", text = hello)
 
-fn main(): ExitCode needs { Console } {
+entry fn main(): ExitCode needs { Console } {
   Console.print(hello)
   Console.print(quoted)
   Console.print(note)

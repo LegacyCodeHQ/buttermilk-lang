@@ -15,7 +15,7 @@ let d: Shape = dot
 let l: Light = on
 let k: Light = off
 
-fn main(): ExitCode needs { Console } {
+entry fn main(): ExitCode needs { Console } {
   Console.print(s)
   Console.print(q)
   Console.print(d)

@@ -11,7 +11,7 @@ namespace ButtermilkTest.Command
 open Buttermilk ButtermilkText
 
 -- A valid file: nothing printed, exit 0.
-#guard checkCommand "points.bm" ("type Celsius: int\nfn main(): ExitCode needs { Console } {\n" ++
+#guard checkCommand "points.bm" ("type Celsius: int\nentry fn main(): ExitCode needs { Console } {\n" ++
     "  let t: Celsius = 1\n  Console.print(t)\n  return 0\n}" ++ "\ncontract Console {\n  fn print(value: any): unit\n}") ==
   { stdout := "", stderr := "", exit := 0 }
 

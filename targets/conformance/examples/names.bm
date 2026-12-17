@@ -14,7 +14,7 @@ let console: Map = new + one
 let class: Box = (new = new, class = console)
 let delete: Box = class + class
 
-fn main(): ExitCode needs { Console } {
+entry fn main(): ExitCode needs { Console } {
   Console.print(console)
   Console.print(delete)
   let process: Box = delete + class

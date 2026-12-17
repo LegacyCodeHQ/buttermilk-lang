@@ -1,0 +1,34 @@
+contract Console {
+  fn print(value: any): unit
+}
+
+type Meters: int
+op Meters: +, -
+
+type Body: string
+
+type Note: (title: Body, size: Meters)
+
+let base: Meters = 10
+
+fn twice(length: Meters): Meters {
+  return length + length
+}
+
+fn grow(length: Meters, by: Meters): Meters {
+  let doubled: Meters = twice(length)
+  return doubled + by - base
+}
+
+fn note(title: Body, size: Meters): Note {
+  return (title = title, size = grow(size, 1))
+}
+
+let first: Note = note("first", 4)
+
+entry fn main(): ExitCode needs { Console } {
+  let second: Note = note("second", twice(3) + 1)
+  Console.print(first)
+  Console.print(second)
+  return 2
+}

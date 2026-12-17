@@ -58,7 +58,7 @@ const text = [
   "type Point: (x: Meters, y: Meters)",
   "let total: Meters = 3",
   "let é: Point = (x = total, y = total)",
-  "fn main(): ExitCode needs { Console } {",
+  "entry fn main(): ExitCode needs { Console } {",
   "  Console.print(total)",
   "  return 0",
   "}",
@@ -133,7 +133,7 @@ test("hover shows the type a number has where it is written", async () => {
 });
 
 test("hover says what a built-in is", async () => {
-  const { result } = await lsp.request("textDocument/hover", at(4, 13));
+  const { result } = await lsp.request("textDocument/hover", at(4, 19));
   assert.match(result.contents.value, /^`ExitCode`: built in/);
 });
 
@@ -144,7 +144,7 @@ test("hover on a call's operation shows its line in the contract", async () => {
 
 test("a contract highlights its need, its calls and its declaration", async () => {
   const highlight = await lsp.request("textDocument/documentHighlight", at(5, 3));
-  assert.deepEqual(highlight.result.map((h) => where(h.range)), [[4, 28, 35], [5, 2, 9], [9, 9, 16]]);
+  assert.deepEqual(highlight.result.map((h) => where(h.range)), [[4, 34, 41], [5, 2, 9], [9, 9, 16]]);
   const definition = await lsp.request("textDocument/definition", at(5, 3));
   assert.deepEqual(where(definition.result.range), [9, 9, 16]);
 });
@@ -152,7 +152,7 @@ test("a contract highlights its need, its calls and its declaration", async () =
 test("a built-in has no line to go to and is not renamed", async () => {
   const primitive = await lsp.request("textDocument/definition", at(0, 14));
   assert.equal(primitive.result, null);
-  const rename = await lsp.request("textDocument/rename", { ...at(4, 13), newName: "Code" });
+  const rename = await lsp.request("textDocument/rename", { ...at(4, 19), newName: "Code" });
   assert.equal(rename.result, null);
 });
 
