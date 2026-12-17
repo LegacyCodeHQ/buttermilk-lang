@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agentFiles, implFile, typescript } from "./buttermilk-ts.ts";
+import { agentFiles, implFile, testRunner, typescript } from "./buttermilk-ts.ts";
 
 const at = { line: 1, column: 1 };
 const meters = { name: "Meters", builtin: false, at, stored: "int" };
@@ -36,8 +36,8 @@ test("a whole program: its type, operation, values and main", () => {
     "export type Meters = number & { readonly __type: \"Meters\" };\n\n"));
   assert.ok(!out.includes("import "));
   assert.ok(out.includes("export interface Console {\n  print(value: unknown): void;\n}"));
-  assert.ok(out.includes("function Meters_plus(a: Meters, b: Meters): Meters { return (a + b) as Meters; }"));
-  assert.ok(out.includes("const a: Meters = 3 as Meters;\nconst b: Meters = Meters_plus(a, 4 as Meters);"));
+  assert.ok(out.includes("export function Meters_plus(a: Meters, b: Meters): Meters { return (a + b) as Meters; }"));
+  assert.ok(out.includes("export const a: Meters = 3 as Meters;\nexport const b: Meters = Meters_plus(a, 4 as Meters);"));
   assert.ok(out.includes("export function main(Console: Console): ExitCode {\n  Console.print(b);\n  return 2 as ExitCode;\n}"));
   assert.ok(out.includes("export function $show(v: unknown): string {"));
 });
@@ -67,27 +67,27 @@ test("parts, choices and a defined operation", () => {
   assert.ok(out.includes("export type Light ="));
   assert.ok(out.includes('  | { readonly $tag: "on" }'));
   assert.ok(out.includes('  | { readonly $tag: "off" };'));
-  assert.ok(out.includes("function Point_plus(p: Point, q: Point): Point {"));
+  assert.ok(out.includes("export function Point_plus(p: Point, q: Point): Point {"));
   assert.ok(out.includes("  return { x: Meters_plus(p.x, q.x), y: q.y };"));
-  assert.ok(out.includes('const l: Light = { $tag: "on" };'));
+  assert.ok(out.includes('export const l: Light = { $tag: "on" };'));
 });
 
-test("a reserved word gets `_`, but not as a part's name or a value named main", () => {
+test("a reserved word gets `_`, but not as a part's name or a value's name", () => {
   const box = { name: "Box", builtin: false, at, parts: [{ name: "new", type: "Meters" }] };
   const out = lines(typescript(program({
     types: [meters, box],
     values: [
       { name: "new", type: "Meters", at, value: num(1) },
-      { name: "main", type: "Box", at, value: { parts: [{ name: "new", value: ref("new") }], type: "Box" } },
+      { name: "box", type: "Box", at, value: { parts: [{ name: "new", value: ref("new") }], type: "Box" } },
     ],
     main: { at, needs: ["Console"], exitCode: exitCode(0), steps: [
-      { let: "class", type: "Meters", at, value: { part: "new", of: ref("main", "value", "Box"), type: "Meters" } },
+      { let: "class", type: "Meters", at, value: { part: "new", of: ref("box", "value", "Box"), type: "Meters" } },
       print(ref("class", "local")),
     ] },
   })));
-  assert.ok(out.includes("const new_: Meters = 1 as Meters;"));
-  assert.ok(out.includes("const main: Box = { new: new_ };"));
-  assert.ok(out.includes("  const class_: Meters = main.new;"));
+  assert.ok(out.includes("export const new_: Meters = 1 as Meters;"));
+  assert.ok(out.includes("export const box: Box = { new: new_ };"));
+  assert.ok(out.includes("  const class_: Meters = box.new;"));
   assert.ok(out.includes("  Console.print(class_);"));
 });
 
@@ -100,7 +100,7 @@ test("a negative number, and an exit code from one of main's values", () => {
     ] },
   })));
   assert.ok(out.includes("export type ExitCode = number & { readonly __type: \"ExitCode\" };"));
-  assert.ok(out.includes("const a: Meters = -5 as Meters;"));
+  assert.ok(out.includes("export const a: Meters = -5 as Meters;"));
   assert.ok(out.includes("  const code: ExitCode = 3 as ExitCode;"));
   assert.ok(out.includes("  return code;"));
 });
@@ -112,7 +112,7 @@ test("a parameter named `_` gets a name of its own, as TypeScript allows each on
     operations: [{ type: "Point", op: "+", at, left: "_", right: "_", body: { parts: [{ name: "x", value: num(1) }], type: "Point" } }],
     main: { at, needs: [], steps: [], exitCode: exitCode(0) },
   }));
-  assert.ok(out.includes("function Point_plus(_left: Point, _right: Point): Point {"));
+  assert.ok(out.includes("export function Point_plus(_left: Point, _right: Point): Point {"));
 });
 
 test("a contract with several parameters, or none, and its implementation's file", () => {
@@ -147,7 +147,7 @@ test("text: a branded string, a literal in JSON's escapes, and $show's quotes", 
     main: { at, needs: [], steps: [], exitCode: exitCode(0) },
   })));
   assert.ok(out.includes('export type Body = string & { readonly __type: "Body" };'));
-  assert.ok(out.includes('const a: Body = "say \\"hi\\"\\n" as Body;'));
+  assert.ok(out.includes('export const a: Body = "say \\"hi\\"\\n" as Body;'));
   assert.ok(out.some((l) => l.includes('if (typeof v === "string")')));
 });
 
@@ -159,10 +159,29 @@ test("a function is a function, and a call calls it", () => {
     values: [{ name: "a", type: "Meters", at, value: { apply: "twice", arguments: [num(2)], type: "Meters" } }],
     main: { at, needs: [], steps: [], exitCode: exitCode(0) },
   })));
-  assert.ok(out.includes("function twice(length: Meters): Meters {"));
+  assert.ok(out.includes("export function twice(length: Meters): Meters {"));
   assert.ok(out.includes("  const new_: Meters = length;"));
   assert.ok(out.includes("  return Meters_plus(new_, length);"));
-  assert.ok(out.includes("const a: Meters = twice(2 as Meters);"));
+  assert.ok(out.includes("export const a: Meters = twice(2 as Meters);"));
+});
+
+test("tests/run.ts records main's calls, then each test's call, its contracts' calls and what it returns", () => {
+  const request = { name: "Request", builtin: false, at, parts: [{ name: "size", type: "Meters" }], platform: "in" };
+  const handle = { name: "handle", entry: true, at, params: [{ name: "request", type: "Request" }],
+    result: "Meters", needs: ["Console"], steps: [print(ref("request", "param"))],
+    returnValue: { part: "size", of: ref("request", "param", "Request"), type: "Meters" } };
+  const p = { ...program({ types: [meters, request], functions: [handle],
+    main: { at, needs: ["Console"], steps: [print(num(1))], exitCode: exitCode(0) } }),
+    tests: [{ name: "small", at, steps: [{ let: "r", type: "Request", at, value: { parts: [{ name: "size", value: num(2) }], type: "Request" } }],
+      call: { apply: "handle", arguments: [ref("r", "local", "Request")], type: "Meters" } }] };
+  const out = testRunner(p);
+  assert.ok(/^import { .*handle.*\$show, type Meters.* } from "..\/generated\/buttermilk.ts";$/m.test(out));
+  assert.ok(out.includes("class $ConsoleRecorder implements Console {\n  print(value: unknown): void {\n" +
+    "    console.log(`${$indent}Console.print(${$show(value)})`);"));
+  assert.ok(out.includes("const $code = main(new $ConsoleRecorder());"));
+  assert.ok(out.includes('  console.log("test small");\n  const r: Request = { size: 2 as Meters };\n  const $a0: Request = r;'));
+  assert.ok(out.includes("  const $r = handle(new $ConsoleRecorder(), $a0);"));
+  assert.ok(out.endsWith("process.exitCode = $code;\n"));
 });
 
 test("agent/ gets main filled in, a placeholder for each contract and each other entry point", () => {

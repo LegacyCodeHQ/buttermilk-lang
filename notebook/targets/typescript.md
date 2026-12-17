@@ -15,8 +15,8 @@ node out/agent/main.ts
 
 `buttermilk ir` checks the file first: with errors, it prints them and exits 1.
 `buttermilk-ts` refuses an IR version it does not know, and a program without
-`main`; otherwise it writes `out/generated/buttermilk.ts`, rewritten on every run,
-and `out/agent/`, a file only where none is
+`main`; otherwise it writes `out/generated/buttermilk.ts` and `out/tests/run.ts`,
+rewritten on every run, and `out/agent/`, a file only where none is
 ([Generated and agent code](./#generated-and-agent-code)). Recent Node runs a
 `.ts` file directly.
 
@@ -79,7 +79,9 @@ placeholder for each conversion between a platform type and the platform's own,
 `toRequest` and `fromResponse`, for the agent to write and to call `handle` from
 its platform.
 
-Types are exported, so the agent's code can name them. `generated/` also exports
+Types, values, operations and functions are exported, so the agent's code and
+`tests/run.ts` can name them. `tests/run.ts` holds a recorder for each contract,
+`$ConsoleRecorder`, and runs `main`, then each test ([Tests](../reference/tests)). `generated/` also exports
 `$show`, written from the IR's types, which writes a value as Buttermilk does:
 `(x = 3, y = 7)`. Node's own printing gives `{ x: 3, y: 7 }`. `$` cannot appear in
 a Buttermilk name, so `$show` clashes with nothing. A type or contract named like
@@ -180,10 +182,10 @@ TypeScript is not proved: it is tested by running it. `make typescript`, part of
 `targets/conformance/examples`:
 
 1. `buttermilk ir`, then `buttermilk-ts`.
-2. `tsc --strict` accepts `generated/` and `agent/`, with the check's own
-   implementations, in `targets/typescript/check/`, in place of the placeholders:
-   they record each call, `Console.print(3)`.
+2. `tsc --strict` accepts `generated/` with `tests/`, and `generated/` with
+   `agent/`'s placeholders.
    Each example is a project of ES modules (`"type": "module"`), as Node runs it.
-3. Run with Node, with `exit N` added at the end, it is exactly what
-   `buttermilk-reference` records, the Lean evaluator running the IR's `main`.
+3. `tests/run.ts`, run with Node, with `exit N` added at the end, is exactly what
+   `buttermilk-reference` records, the Lean evaluator running the IR's `main`, then
+   each test.
    That runner is for tests only: users run a program through its target.

@@ -1,11 +1,11 @@
 // The TypeScript target (notebook: targets/typescript): for every example,
-// buttermilk-ts writes generated/ and agent/, and:
+// buttermilk-ts writes generated/, tests/ and agent/, and:
 //
-// 1. `tsc --strict` accepts them, with the check's own implementation of each
-//    contract the example declares, check/<contract>-impl.ts, in place of agent's
-//    placeholder: it records each call, Console.print(3);
-// 2. run with Node, with `exit N` added at the end, it is exactly what
-//    `buttermilk-reference` records, the Lean evaluator running `main`.
+// 1. `tsc --strict` accepts generated/ with tests/, and generated/ with agent/'s
+//    placeholders;
+// 2. tests/run.ts, run with Node, with `exit N` added at the end, is exactly what
+//    `buttermilk-reference` records: `main`'s calls to contracts, Console.print(3),
+//    then each test's record.
 //
 // The Lean evaluator is the language, so a difference is the transpiler's to fix.
 //
@@ -13,11 +13,10 @@
 
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { implFile } from "./buttermilk-ts.ts";
 
 const run = promisify(execFile);
 const here = new URL(".", import.meta.url).pathname;
@@ -59,20 +58,20 @@ try {
     const ir = (await run(buttermilk, ["ir", path])).stdout;
     writeFileSync(join(out, `${name}.json`), ir);
     await run(process.execPath, [join(here, "buttermilk-ts.ts"), join(out, `${name}.json`), dir]);
-    for (const c of JSON.parse(ir).contracts) {
-      copyFileSync(join(here, "check", implFile(c.name)), join(dir, "agent", implFile(c.name)));
-    }
-    const files = ["generated", "agent"].flatMap((folder) =>
+    const files = (folders) => folders.flatMap((folder) =>
       readdirSync(join(dir, folder)).map((f) => join(dir, folder, f)));
-    programs.push({ example, path, program: join(dir, "agent", "main.ts"), files });
+    programs.push({ example, path, program: join(dir, "tests", "run.ts"),
+      builds: [files(["generated", "tests"]), files(["generated", "agent"])] });
   }
 
   // Every program, with its implementations, type-checks with the strictest settings,
   // as Node runs it: imports end in .ts, and types are imported as types.
   try {
-    for (const { files } of programs) {
-      await run(tsc, ["--noEmit", "--strict", "--target", "es2022", "--module", "nodenext",
-        "--allowImportingTsExtensions", "--verbatimModuleSyntax", ...files]);
+    for (const { builds } of programs) {
+      for (const files of builds) {
+        await run(tsc, ["--noEmit", "--strict", "--target", "es2022", "--module", "nodenext",
+          "--allowImportingTsExtensions", "--verbatimModuleSyntax", ...files]);
+      }
     }
     await run(tsc, ["--noEmit", "--strict", "--target", "esnext", "--module", "nodenext",
       "--types", "node", "--allowImportingTsExtensions", join(here, "buttermilk-ts.ts")]);
