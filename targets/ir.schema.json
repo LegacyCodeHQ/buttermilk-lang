@@ -130,7 +130,10 @@
         },
         "stored": {
           "description": "The primitive it is stored as.",
-          "type": "string"
+          "enum": [
+            "int",
+            "string"
+          ]
         },
         "parts": {
           "$ref": "#/$defs/partTypes"
@@ -337,6 +340,23 @@
               "type": "integer",
               "minimum": -2147483648,
               "maximum": 2147483647
+            },
+            "type": {
+              "$ref": "#/$defs/name"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "text",
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "description": "What the text holds, its escapes read.",
+              "type": "string"
             },
             "type": {
               "$ref": "#/$defs/name"

@@ -17,6 +17,8 @@ namespace Buttermilk
 inductive Result where
   /-- A number. -/
   | number (n : Int)
+  /-- Text. -/
+  | text (s : String)
   /-- Named parts, in order. -/
   | parts (fields : List (String × Result))
   /-- A tag and its parts, in order. -/
@@ -42,6 +44,9 @@ inductive HasShape (file : File) : Result → String → Prop where
   | number {n : Int} {name : String} {t : TypeDecl} {representation : Name} :
       file.typeNamed? name = some t → t.body = .stored representation →
       HasShape file (.number n) name
+  | text {s : String} {name : String} {t : TypeDecl} {representation : Name} :
+      file.typeNamed? name = some t → t.body = .stored representation →
+      representation.text = "string" → HasShape file (.text s) name
   | parts {fields : List (String × Result)} {name : String} {t : TypeDecl}
       {ps : List PartDecl} :
       file.typeNamed? name = some t → t.body = .parts ps → ShapeParts file fields ps →
@@ -73,6 +78,8 @@ with parts, it is the result of the type's defined operation. -/
 inductive Evaluates (file : File) : List (String × Result) → Value → String → Result → Prop where
   | number {env : List (String × Result)} {text : String} {position : Position} {type : String} :
       Evaluates file env (.number text position) type (.number text.toInt!)
+  | text {env : List (String × Result)} {s : String} {position : Position} {type : String} :
+      Evaluates file env (.text s position) type (.text s)
   | parts {env : List (String × Result)} {fields : List (Name × Value)} {position : Position}
       {type : String} {results : List (String × Result)} :
       EvaluatesFields file env fields (file.partTypes type) results →
@@ -127,6 +134,7 @@ mutual
 def evalValue (file : File) : Nat → List (String × Result) → Value → String → Option Result
   | 0, _, _, _ => none
   | _ + 1, _, .number text _, _ => some (.number text.toInt!)
+  | _ + 1, _, .text s _, _ => some (.text s)
   | fuel + 1, env, .parts fields _, type =>
     (evalFields file fuel env fields (file.partTypes type)).map .parts
   | fuel + 1, env, .tag tg fields, type =>
@@ -173,10 +181,17 @@ def evalFuel : Nat := 10000
 def evaluate (file : File) : List (String × Option Result) :=
   file.values.map fun v => (v.name.text, evalValue file evalFuel [] v.value v.type.text)
 
+/-- Text as a literal writes it: a quote, a backslash, a line break and a tab escaped. -/
+def escapeText (s : String) : String :=
+  String.join (s.toList.map fun c =>
+    if c = '"' then "\\\"" else if c = '\\' then "\\\\" else if c = '\n' then "\\n"
+    else if c = '\t' then "\\t" else c.toString)
+
 mutual
 /-- A result written as a Buttermilk value: `3`, `(x = 3, y = 7)`, `circle(radius = 5)`. -/
 def Result.show : Result → String
   | .number n => toString n
+  | .text s => "\"" ++ escapeText s ++ "\""
   | .parts fields => "(" ++ Result.showFields fields ++ ")"
   | .tag name [] => name
   | .tag name fields => name ++ "(" ++ Result.showFields fields ++ ")"
@@ -205,6 +220,8 @@ theorem evalValue_sound (file : File) : ∀ (fuel : Nat) (env : List (String × 
   | 0, _, _, _, _, h => by simp [evalValue] at h
   | _ + 1, _, .number _ _, _, r, h => by
     simp only [evalValue, Option.some.injEq] at h; subst h; exact .number
+  | _ + 1, _, .text _ _, _, r, h => by
+    simp only [evalValue, Option.some.injEq] at h; subst h; exact .text
   | fuel + 1, env, .parts fields _, type, r, h => by
     simp only [evalValue, Option.map_eq_some_iff] at h
     obtain ⟨rs, hrs, rfl⟩ := h
@@ -482,6 +499,7 @@ theorem project_shape (file : File) : ∀ (parts : List Name) (r : Result) (type
           rw [hp] at hf
           cases hs with
           | number ht' hb => rw [ht] at ht'; cases ht'; cases hb
+          | text ht' hb _ => rw [ht] at ht'; cases ht'; cases hb
           | tag ht' hb _ _ => rw [ht] at ht'; cases ht'; cases hb
           | @parts fields _ _ ps' ht' hb hsp =>
             rw [ht] at ht'; cases ht'; cases hb
@@ -517,12 +535,12 @@ has parts; and it has no choices. -/
 theorem declares_form (file : File) (hv : Valid file) (type : String) (op : Op)
     (hd : Declares file type op) (t : TypeDecl) (ht : file.typeNamed? type = some t) :
     (∀ ps, t.body = .parts ps → ∃ x, file.definedOp? type op = some x) ∧
-      ∀ cs, t.body ≠ .choices cs := by
+      (∀ cs, t.body ≠ .choices cs) ∧ ∀ r, t.body = .stored r → r.text = "int" := by
   obtain ⟨d, hdm, hdt, hop⟩ := hd
   obtain ⟨t', ht', hform, _⟩ := hv.2.2.2.2.2.1 d hdm
   rw [hdt, ht] at ht'
   cases ht'
-  refine ⟨fun ps hb => ?_, fun cs hcs => ?_⟩
+  refine ⟨fun ps hb => ?_, fun cs hcs => ?_, fun r hr => ?_⟩
   · rw [hb] at hform
     cases hf : d.form with
     | short _ => rw [hf] at hform; cases hform
@@ -538,6 +556,10 @@ theorem declares_form (file : File) (hv : Valid file) (type : String) (op : Op)
         simp [hf, hdt, ho] at this
   · rw [hcs] at hform
     cases hf : d.form <;> rw [hf] at hform <;> exact hform
+  · rw [hr] at hform
+    cases hf : d.form <;> rw [hf] at hform
+    · exact hform
+    · exact hform.elim
 
 mutual
 /-- A value that fits its type, with parameters' results that match their types and
@@ -548,6 +570,7 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
       (∀ d ∈ v.deps file (env.map (·.1)) type, NodeOK file d) →
       ∃ r, Evaluates file envR v type r ∧ HasShape file r type
   | _, _, .number hn hb _ _ _ _, _ => ⟨_, .number, .number hn hb⟩
+  | _, _, .text hn hb hs, _ => ⟨_, .text, .text hn hb hs⟩
   | .parts fields _, type, .parts (t := t) (parts := ps) hn hb hfp, hdeps => by
     have htypes : file.partTypes type = ps.map (·.type.text) := by
       obtain ⟨tn, tb⟩ := t; simp only at hb; subst hb; simp [File.partTypes, hn]
@@ -600,15 +623,22 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
       cases hsb with
       | number hn' _ =>
         exact ⟨_, .primitive hn hbody hea heb, .number hn hbody⟩
+      | text hn' hb' hs' =>
+        rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
+        have := (declares_form file hv type op.op hd t hn).2.2 rep hbody
+        rw [this] at hs'; exact absurd hs' (by decide)
       | parts hn' hb' _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
       | tag hn' hb' _ _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
+    | @text _ _ t rep hn hbody hs =>
+      have := (declares_form file hv type op.op hd t hn).2.2 rep hbody
+      rw [this] at hs; exact absurd hs (by decide)
     | @parts fields _ t ps hn hbody _ =>
       obtain ⟨⟨p, q, body⟩, hdef⟩ := (declares_form file hv type op.op hd t hn).1 ps hbody
       obtain ⟨r, her, hsr⟩ := hdeps (.op type op.op) (Or.inl rfl) p q body hdef _ _
         (.parts hn hbody (by assumption)) hsb
       exact ⟨r, .defined hdef hea heb her, hsr⟩
     | @tag _ _ _ t cs _ hn hbody _ _ =>
-      exact absurd hbody ((declares_form file hv type op.op hd t hn).2 cs)
+      exact absurd hbody ((declares_form file hv type op.op hd t hn).2.1 cs)
 
 /-- Given parts that fit their declared parts are something, each with its part's
 type's shape. -/
@@ -709,6 +739,7 @@ theorem exitCode_number (file : File) (hv : Valid file) (r : Result)
     (h : HasShape file r "ExitCode") : ∃ code, r = .number code := by
   cases h with
   | number => exact ⟨_, rfl⟩
+  | text ht hb hs => rw [exitCode_stored file hv] at ht; cases ht; cases hb; exact absurd hs (by decide)
   | parts ht hb _ => rw [exitCode_stored file hv] at ht; cases ht; cases hb
   | tag ht hb _ _ => rw [exitCode_stored file hv] at ht; cases ht; cases hb
 

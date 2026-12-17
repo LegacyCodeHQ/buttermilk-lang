@@ -54,6 +54,7 @@ buttermilk ir meters.bm > meters.json
 | A value | Is |
 | ------- | -- |
 | `{ "number", "type" }` | A number of that type |
+| `{ "text", "type" }` | Text of that type, its escapes read |
 | `{ "parts", "type" }` | Named parts, each `{ "name", "value" }` |
 | `{ "tag", "parts", "type" }` | A tag of a type with choices, with its parts |
 | `{ "ref", "kind", "type" }` | A name: `kind` is `value`, `local` or `param` |

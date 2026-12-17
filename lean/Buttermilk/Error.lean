@@ -58,6 +58,10 @@ inductive ErrorId where
   | P22
   /-- Expected `{`, `fn` or `}` in a contract. -/
   | P23
+  /-- A `\\` that starts no escape in a text literal. -/
+  | P24
+  /-- A text literal with no closing `"` on its line. -/
+  | P25
   /-- The representation must be a primitive. -/
   | T1
   /-- A type name starts with an uppercase ASCII letter, then has only ASCII letters
@@ -196,6 +200,8 @@ def ErrorId.code : ErrorId → String
   | .P21 => "P21"
   | .P22 => "P22"
   | .P23 => "P23"
+  | .P24 => "P24"
+  | .P25 => "P25"
   | .T1 => "T1"
   | .T3 => "T3"
   | .T4 => "T4"

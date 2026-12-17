@@ -6,7 +6,7 @@
 Kotlin and TypeScript. Like `int`, it is a primitive, used only through a
 declared type (T2):
 
-```bm unread
+```bm
 type Body: string
 let greeting: Body = "hello"
 ```
@@ -36,6 +36,16 @@ Nothing yet: it is written, and passed around, in values, parts, arguments and
 results. There is no joining, length or comparison; `op Body: +` is refused (O2).
 Turning other values into text is not part of the language: every type would need
 a way to become text, written or given for free.
+
+## In each target
+
+| Buttermilk | TypeScript | Go | Java |
+| ---------- | ---------- | -- | ---- |
+| `type Body: string` | `string & { readonly __type: "Body" }` | `type Body string` | `record Body(String value)` |
+| `"say \"hi\""` | `"say \"hi\"" as Body` | `"say \"hi\""` | `new Body("say \"hi\"")` |
+
+Each target writes a literal in its own escapes. `show` writes text as the
+reference does, in quotes with the four escapes: `Console.print("say \"hi\"")`.
 
 ## Not decided yet
 

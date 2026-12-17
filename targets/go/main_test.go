@@ -159,6 +159,18 @@ func TestAContractIsAnInterfaceAndItsImplementationIsGiven(t *testing.T) {
 		"func main() { os.Exit(int(main_(LogImpl{}))) }")
 }
 
+func TestTextIsAStringWithGoEscapes(t *testing.T) {
+	src := generate(t, program(func(p *Program) {
+		p.Types = append(p.Types, typeDecl{Name: "Body", Stored: ptr("string")})
+		p.Values = []valueDecl{{Name: "a", Type: "Body", Value: expr{Text: ptr("say \"hi\"\n"), Type: "Body"}}}
+	}))
+	contains(t, src,
+		"type Body string",
+		`var a Body = "say \"hi\"\n"`,
+		"return showText(string(v))",
+		"func showText(s string) string {")
+}
+
 func TestAnIRVersionItDoesNotKnowIsRefused(t *testing.T) {
 	_, err := Generate(program(func(p *Program) { p.Version = "-50" }))
 	if err == nil || !strings.Contains(err.Error(), `IR version "-50" is not one buttermilk-go reads`) {

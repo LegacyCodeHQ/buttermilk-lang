@@ -135,6 +135,18 @@ test("a contract with several parameters, or none, and its implementation's file
   assert.equal(implFile("FileStore"), "file-store-impl.ts");
 });
 
+test("text: a branded string, a literal in JSON's escapes, and $show's quotes", () => {
+  const body = { name: "Body", builtin: false, at, stored: "string" };
+  const out = lines(typescript(program({
+    types: [body],
+    values: [{ name: "a", type: "Body", at, value: { text: "say \"hi\"\n", type: "Body" } }],
+    main: { at, needs: [], steps: [], exitCode: exitCode(0) },
+  })));
+  assert.ok(out.includes('export type Body = string & { readonly __type: "Body" };'));
+  assert.ok(out.includes('const a: Body = "say \\"hi\\"\\n" as Body;'));
+  assert.ok(out.some((l) => l.includes('if (typeof v === "string")')));
+});
+
 test("an IR version it does not know is refused", () => {
   assert.throws(() => typescript(program({ version: "1" })), /IR version "1" is not one buttermilk-ts reads/);
 });

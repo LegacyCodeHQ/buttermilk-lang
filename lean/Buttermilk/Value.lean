@@ -41,6 +41,8 @@ structure OpSym where
 inductive Value where
   /-- A number: `25`. -/
   | number (text : String) (position : Position)
+  /-- Text, `"hello"`: what it holds, its escapes read, and where its quote is. -/
+  | text (text : String) (position : Position)
   /-- Named parts, `(x = 0, y = 0)`, and where `(` is. -/
   | parts (parts : List (Name × Value)) (position : Position)
   /-- A tag, alone, `on`, or with its parts, `circle(radius = 5)`. -/
@@ -55,6 +57,7 @@ inductive Value where
 /-- Where a value starts. -/
 def Value.position : Value → Position
   | .number _ position => position
+  | .text _ position => position
   | .parts _ position => position
   | .tag name _ => name.position
   | .path name _ => name.position

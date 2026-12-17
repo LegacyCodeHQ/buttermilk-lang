@@ -70,7 +70,8 @@ def Value.mapNames (f : Position → Position) : List Name → List Name
 mutual
 /-- A value with each position replaced. -/
 def Value.mapPositions (f : Position → Position) : Value → Value
-  | .number text position => .number text (f position)
+  | .number digits position => .number digits (f position)
+  | .text s position => .text s (f position)
   | .parts fields position => .parts (Value.mapFields f fields) (f position)
   | .tag name fields => .tag ⟨name.text, f name.position⟩ (Value.mapFields f fields)
   | .path name names => .path ⟨name.text, f name.position⟩ (Value.mapNames f names)

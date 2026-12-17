@@ -265,6 +265,23 @@ class GeneratorTest {
   }
 
   @Test
+  void textIsARecordOfAStringWithJavaEscapes() throws Exception {
+    String src =
+        all(Generator.generate(
+            program(
+                METERS + ", {\"name\": \"Body\", \"builtin\": false, \"stored\": \"string\"}",
+                "",
+                "{\"name\": \"a\", \"type\": \"Body\", \"value\": {\"type\": \"Body\", \"text\": \"say \\\"hi\\\"\\n\"}}",
+                RETURN_ZERO)));
+    contains(
+        src,
+        "record Body(java.lang.String value) {}",
+        "static final Body a = new Body(\"say \\\"hi\\\"\\n\");",
+        "      case Body v -> showText(v.value());\n",
+        "  static java.lang.String showText(java.lang.String s) {\n");
+  }
+
+  @Test
   void eachTypeHasAFileOfItsOwn() throws Exception {
     java.util.Map<String, String> files = Generator.generate(program(METERS, "", CONSOLE, "", RETURN_ZERO));
     assertEquals(

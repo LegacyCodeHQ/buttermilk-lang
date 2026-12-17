@@ -21,6 +21,7 @@ type PartType = { name: string; type: string };
 type Field = { name: string; value: Expr };
 type Expr =
   | { number: number; type: string }
+  | { text: string; type: string }
   | { parts: Field[]; type: string }
   | { tag: string; parts: Field[]; type: string }
   | { ref: string; kind: "value" | "local" | "param"; type: string }
@@ -85,6 +86,7 @@ const object = (members: string[]): string => (members.length === 0 ? "{}" : `{ 
 /** A value as a TypeScript expression. */
 function expr(e: Expr): string {
   if ("number" in e) return `${e.number} as ${ty(e.type)}`;
+  if ("text" in e) return `${JSON.stringify(e.text)} as ${ty(e.type)}`;
   if ("tag" in e) return object([`$tag: "${e.tag}"`, ...e.parts.map((f) => `${f.name}: ${expr(f.value)}`)]);
   if ("parts" in e) return object(e.parts.map((f) => `${f.name}: ${expr(f.value)}`));
   if ("ref" in e) return tsName(e.ref);
@@ -98,7 +100,10 @@ const members = (parts: PartType[]): string[] => parts.map((p) => `readonly ${p.
 /** A type declaration, exported so an implementation can name it. */
 function typeDecl(t: TypeDecl): string {
   const name = ty(t.name);
-  if ("stored" in t) return `export type ${name} = number & { readonly __type: "${t.name}" };`;
+  if ("stored" in t) {
+    const base = t.stored === "string" ? "string" : "number";
+    return `export type ${name} = ${base} & { readonly __type: "${t.name}" };`;
+  }
   if ("parts" in t) return t.parts.length === 0 ? `export type ${name} = {};` : `export type ${name} = { ${members(t.parts).join("; ")} };`;
   const choices = t.choices.map((c) => `  | { ${[`readonly $tag: "${c.tag}"`, ...members(c.parts)].join("; ")} }`);
   return `export type ${name} =\n${choices.join("\n")};`;
@@ -126,6 +131,7 @@ function operation(o: Operation): string {
 const SHOW = [
   "export function $show(v: unknown): string {",
   '  if (typeof v === "number") return String(v);',
+  String.raw`  if (typeof v === "string") return '"' + v.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("\n", "\\n").replaceAll("\t", "\\t") + '"';`,
   "  const o = v as { readonly [k: string]: unknown };",
   '  const parts = Object.keys(o).filter((k) => k !== "$tag").map((k) => `${k} = ${$show(o[k])}`);',
   '  if ("$tag" in o) return parts.length === 0 ? String(o.$tag) : `${String(o.$tag)}(${parts.join(", ")})`;',

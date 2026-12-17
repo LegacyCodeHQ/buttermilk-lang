@@ -47,6 +47,8 @@ inductive OpKind where
 inductive Expr where
   /-- A number of this type. -/
   | number (n : Int) (type : String)
+  /-- Text of this type. -/
+  | text (s : String) (type : String)
   /-- Named parts of a type with parts. -/
   | parts (type : String) (fields : List (String × Expr))
   /-- A tag of a type with choices, and its parts. -/
@@ -186,6 +188,7 @@ in scope, which are of this `kind`. -/
 def lowerValue (file : File) (kind : RefKind) (names : List (String × String)) :
     Value → String → Expr
   | .number text _, type => .number text.toInt! type
+  | .text s _, type => .text s type
   | .parts fields _, type => .parts type (lowerFields file kind names fields (file.partTypes type))
   | .tag tg fields, type =>
     .tag type tg.text (lowerFields file kind names fields (file.choicePartTypes type tg.text))
@@ -311,6 +314,8 @@ the IR value `e` is `r`. -/
 inductive EvalIR (p : Program) : List (String × Result) → Expr → Result → Prop where
   | number {env : List (String × Result)} {n : Int} {type : String} :
       EvalIR p env (.number n type) (.number n)
+  | text {env : List (String × Result)} {s : String} {type : String} :
+      EvalIR p env (.text s type) (.text s)
   | parts {env : List (String × Result)} {type : String} {fields : List (String × Expr)}
       {results : List (String × Result)} :
       EvalFieldsIR p env fields results → EvalIR p env (.parts type fields) (.parts results)
@@ -379,6 +384,7 @@ mutual
 def evalExpr (p : Program) : Nat → List (String × Result) → Expr → Option Result
   | 0, _, _ => none
   | _ + 1, _, .number n _ => some (.number n)
+  | _ + 1, _, .text s _ => some (.text s)
   | fuel + 1, env, .parts _ fields => (evalFieldsIR p fuel env fields).map .parts
   | fuel + 1, env, .tag _ tg fields => (evalFieldsIR p fuel env fields).map (.tag tg)
   | _ + 1, env, .ref .local name _ => env.lookup name
@@ -451,6 +457,8 @@ theorem evalExpr_sound (p : Program) : ∀ (fuel : Nat) (env : List (String × R
   | 0, _, _, _, h => by simp [evalExpr] at h
   | _ + 1, _, .number .., r, h => by
     simp only [evalExpr, Option.some.injEq] at h; subst h; exact .number
+  | _ + 1, _, .text .., r, h => by
+    simp only [evalExpr, Option.some.injEq] at h; subst h; exact .text
   | fuel + 1, env, .parts _ fields, r, h => by
     simp only [evalExpr, Option.map_eq_some_iff] at h
     obtain ⟨rs, hrs, rfl⟩ := h
@@ -693,6 +701,7 @@ theorem lowerParts_eval (file : File) (p : Program) (env : List (String × Resul
         exact lowerParts_eval file p env parts _ _ f r (.part he hf) hp
       · cases hp
     | number => simp [Result.project] at hp
+    | text => simp [Result.project] at hp
     | tag => simp [Result.project] at hp
 
 mutual
@@ -702,6 +711,7 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
     Evaluates file env v type r → ∀ (kind : RefKind) (names : List (String × String)),
     kind ≠ .value → ScopeOK names env → EvalIR (lower source file) env (lowerValue file kind names v type) r
   | _, _, _, _, .number, kind, names, _, _ => by simp only [lowerValue]; exact .number
+  | _, _, _, _, .text, kind, names, _, _ => by simp only [lowerValue]; exact .text
   | _, _, _, _, .parts hf, kind, names, hk, hs => by
     simp only [lowerValue]; exact .parts (evaluatesFields_lower file hv hf kind names hk hs)
   | _, _, _, _, .tag hf, kind, names, hk, hs => by
@@ -828,6 +838,7 @@ theorem evalIR_det {p : Program} :
     ∀ {env : List (String × Result)} {e : Expr} {r r' : Result},
     EvalIR p env e r → EvalIR p env e r' → r = r'
   | _, _, _, _, .number, .number => rfl
+  | _, _, _, _, .text, .text => rfl
   | _, _, _, _, .parts h, .parts h' => by rw [evalFieldsIR_det h h']
   | _, _, _, _, .tag h, .tag h' => by rw [evalFieldsIR_det h h']
   | _, _, _, _, .scoped _ h, .scoped _ h' => by rw [h] at h'; cases h'; rfl

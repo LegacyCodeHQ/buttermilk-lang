@@ -265,10 +265,25 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
       fix := s!"a value a `{name}` can hold: an int, from -2147483648 to 2147483647" }]
     match file.typeNamed? name with
     | some { body := .stored representation, .. } =>
-      if isPrimitive representation.text && isNumeral text && decide (intMin ≤ text.toInt!) &&
+      if representation.text == "int" && isNumeral text && decide (intMin ≤ text.toInt!) &&
           decide (text.toInt! ≤ intMax) then []
       else doesNotFit
     | _ => doesNotFit
+  | .text _ position, name =>
+    match file.typeNamed? name with
+    | some { body := .stored representation, .. } =>
+      if representation.text == "string" then [] else [{
+        id := .V5
+        message := s!"text is not a `{name}`: it is stored as `{representation.text}`"
+        position
+        found := .text "\""
+        fix := s!"a value a `{name}` can hold" }]
+    | _ => [{
+        id := .V5
+        message := s!"text is not a `{name}`"
+        position
+        found := .text "\""
+        fix := s!"a value a `{name}` can hold" }]
   | .parts fields position, name =>
     match file.typeNamed? name with
     | some { body := .parts parts, .. } => fieldsErrors file env fields parts position
@@ -418,7 +433,13 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
       fix := s!"declare it, `type {d.type.text}: int`, or use a declared type" }]
   | some t =>
     match t.body, d.form with
-    | .stored _, .short _ => []
+    | .stored r, .short ops =>
+      if r.text == "int" then [] else [{
+        id := .O2
+        message := s!"`{d.type.text}` is stored as `{r.text}`, which has no operations"
+        position := (ops.head?.map (·.position)).getD d.type.position
+        found := .text ((ops.head?.map (·.op.symbol)).getD d.type.text)
+        fix := s!"remove the `op` line, or store `{d.type.text}` as `int`" }]
     | .parts _, .defined _ left right body =>
       paramErrors left ++ paramErrors right ++
         (if left.text == right.text && left.text != "_" then [{
@@ -598,7 +619,7 @@ def argErrors (file : File) (env : List (String × String)) (type : String) : Va
       id := .M9
       message := "a call takes names, or parts of them"
       position := v.position
-      found := .text (match v with | .number text _ => text | _ => "(")
+      found := .text (match v with | .number digits _ => digits | .text .. => "\"" | _ => "(")
       fix := "name the value first, `let name: Type = …`, then pass `name`" }]
 
 /-- The errors in a call's values (M9): one for each parameter, each fitting it. -/
@@ -982,7 +1003,7 @@ theorem isNumeral_iff (text : String) : isNumeral text = true ↔ IsNumeral text
       simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, hd,
         List.cons.injEq, hc, false_and, exists_false, or_false]
 
-/-- `isPrimitive` is the specification's primitive: `int`, the only one so far. -/
+/-- `isPrimitive` is the specification's primitive: `int` or `string`. -/
 theorem isPrimitive_iff (word : String) : isPrimitive word = true ↔ IsPrimitive word := by
   unfold isPrimitive IsPrimitive Primitive.ofName?
   split <;> simp_all
@@ -1226,7 +1247,7 @@ theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀
           · rename_i hc
             simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
             obtain ⟨⟨⟨hp, hnum⟩, hlo⟩, hhi⟩ := hc
-            exact .number hn rfl ((isPrimitive_iff _).mp hp) ((isNumeral_iff _).mp hnum) hlo hhi
+            exact .number hn rfl (by simpa using hp) ((isNumeral_iff _).mp hnum) hlo hhi
           · simp at h
         · intro hf
           cases hf with
@@ -1234,7 +1255,35 @@ theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀
             rw [hn] at hn'; cases hn'; cases hb
             rw [ite_eq_left]
             simp only [Bool.and_eq_true, decide_eq_true_eq]
-            exact ⟨⟨⟨(isPrimitive_iff _).mpr hp, (isNumeral_iff _).mpr hnum⟩, hlo⟩, hhi⟩
+            exact ⟨⟨⟨by simpa using hp, (isNumeral_iff _).mpr hnum⟩, hlo⟩, hhi⟩
+      | parts ps =>
+        simp only [reduceCtorEq, false_iff]
+        intro hf; cases hf; simp_all
+      | choices cs =>
+        simp only [reduceCtorEq, false_iff]
+        intro hf; cases hf; simp_all
+  | .text _ position, name => by
+    unfold fitErrors
+    cases hn : file.typeNamed? name with
+    | none =>
+      simp only [reduceCtorEq, false_iff]
+      intro hf; cases hf; simp_all
+    | some t =>
+      obtain ⟨tn, body⟩ := t
+      cases body with
+      | stored r =>
+        simp only
+        constructor
+        · intro h
+          split at h
+          · rename_i hc
+            exact .text hn rfl (by simpa using hc)
+          · simp at h
+        · intro hf
+          cases hf with
+          | text hn' hb hs =>
+            rw [hn] at hn'; cases hn'; cases hb
+            simp [hs]
       | parts ps =>
         simp only [reduceCtorEq, false_iff]
         intro hf; cases hf; simp_all
@@ -1661,6 +1710,7 @@ theorem argErrors_eq_nil_iff (file : File) (env : List (String × String)) (type
         simp only [hf]
         simp [this, hf]
   | number => simp [argErrors, ArgFits]
+  | text => simp [argErrors, ArgFits]
   | parts => simp [argErrors, ArgFits]
   | tag => simp [argErrors, ArgFits]
   | binary => simp [argErrors, ArgFits]

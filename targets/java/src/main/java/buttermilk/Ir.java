@@ -44,11 +44,12 @@ final class Ir {
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Field(String name, Expr value) {}
 
-  /** A value: exactly one of number, tag (with parts), parts, ref, part or call. */
+  /** A value: exactly one of number, text, tag (with parts), parts, ref, part or call. */
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Expr(
       String type,
       Long number,
+      String text,
       String tag,
       List<Field> parts,
       String ref,

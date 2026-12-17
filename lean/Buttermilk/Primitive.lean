@@ -1,9 +1,8 @@
 /-!
 # Primitives
 
-The primitives a type can be stored as. The specification starts with `int` alone,
-as Java's `int`; each other primitive is added after it (notebook:
-primitives/integers).
+The primitives a type can be stored as: `int`, as Java's `int` (notebook:
+primitives/integers), and `string`, text (notebook: primitives/strings).
 -/
 
 namespace Buttermilk
@@ -13,6 +12,8 @@ namespace Buttermilk
 inductive Primitive where
   /-- A signed 32-bit integer, `-2147483648` to `2147483647`, as Java's `int`. -/
   | int
+  /-- Text: an immutable sequence of Unicode characters. -/
+  | string
   deriving DecidableEq, Repr
 -- #endregion primitive
 
@@ -20,10 +21,12 @@ inductive Primitive where
 /-- How a primitive is written. -/
 def Primitive.name : Primitive → String
   | .int => "int"
+  | .string => "string"
 
 /-- The primitive a word names, if it names one. -/
 def Primitive.ofName? : String → Option Primitive
   | "int" => some .int
+  | "string" => some .string
   | _ => none
 -- #endregion primitive-name
 

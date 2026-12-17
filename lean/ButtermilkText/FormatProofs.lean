@@ -27,6 +27,7 @@ mutual
 theorem Value.mapPositions_comp (g h : Position → Position) :
     ∀ v : Value, (v.mapPositions g).mapPositions h = v.mapPositions (h ∘ g)
   | .number _ _ => by simp [Value.mapPositions]
+  | .text _ _ => by simp [Value.mapPositions]
   | .parts fields _ => by simp [Value.mapPositions, Value.mapFields_comp g h fields]
   | .tag _ fields => by simp [Value.mapPositions, Value.mapFields_comp g h fields]
   | .path _ names => by simp [Value.mapPositions, Value.mapNames_comp g h names]
@@ -136,14 +137,37 @@ theorem tokens_buildCst (file : File) (ls : List Lexeme) : (buildCst file ls).to
 
 /-! ## Runs -/
 
+/-- A quote that a quote closes starts a text run. -/
+theorem runs_text (cs body rest : List Char) (h : closeText cs = some (body, rest)) :
+    runs ('"' :: cs) = (.text, '"' :: body ++ ['"']) :: runs rest := by
+  rw [runs]
+  simp only [↓reduceIte]
+  split <;> simp_all
+
+/-- A quote that no quote closes is a run on its own. -/
+theorem runs_quote (cs : List Char) (h : closeText cs = none) :
+    runs ('"' :: cs) = (.quote, ['"']) :: runs cs := by
+  rw [runs]
+  simp only [↓reduceIte]
+  split <;> simp_all
+
+/-- A quote is of the quote kind. -/
+theorem LexKind.of_quote : LexKind.of '"' = .quote := by decide
+
 /-- The runs hold every character, in order. -/
 theorem runs_flatten (cs : List Char) : ((runs cs).map (·.2)).flatten = cs := by
   induction cs using runs.induct with
   | case1 => simp [runs]
-  | case2 c cs h ih => rw [runs]; simp [h, ih]
-  | case3 c cs h same ih =>
+  | case2 cs body rest h ih =>
+    rw [runs_text cs body rest h]
+    simp [ih, (closeText_some _ _ _ h).2]
+  | case3 cs h ih =>
+    rw [runs_quote cs h]
+    simp [ih]
+  | case4 c cs hq h ih => rw [runs]; simp [hq, h, ih]
+  | case5 c cs hq h same ih =>
     rw [runs]
-    simp only [h, Bool.false_eq_true, ↓reduceIte, List.map_cons, List.flatten_cons]
+    simp only [hq, h, ↓reduceDIte, Bool.false_eq_true, ↓reduceIte, List.map_cons, List.flatten_cons]
     simp only [same] at ih
     rw [ih, List.cons_append, List.takeWhile_append_dropWhile]
 
@@ -173,39 +197,56 @@ theorem mem_takeWhile {p : Char → Bool} : ∀ {l : List Char} {x : Char},
       · exact mem_takeWhile h
     · simp [ha] at h
 
-/-- A run the lexer would make: non-empty, each character of its kind, and a single
-character when its kind is punctuation. -/
+/-- A run the lexer would make, other than a quote no quote closes: a text literal,
+or else non-empty, each character of its kind, and a single character when its
+kind is punctuation. -/
 def RunGood (r : LexKind × List Char) : Prop :=
-  r.2 ≠ [] ∧ (∀ d ∈ r.2, LexKind.of d = r.1) ∧ (r.1.single = true → r.2.length = 1)
+  (r.1 = .text ∧ ∃ body, TextBody body ∧ r.2 = '"' :: body ++ ['"']) ∨
+    (r.1 ≠ .quote ∧ r.2 ≠ [] ∧ (∀ d ∈ r.2, LexKind.of d = r.1) ∧ (r.1.single = true → r.2.length = 1))
 
-/-- Every run the lexer makes is good. -/
-theorem runs_good_runs (cs : List Char) : ∀ r ∈ runs cs, RunGood r := by
+/-- Every run the lexer makes, but a quote no quote closes, is good. -/
+theorem runs_good_runs (cs : List Char) : ∀ r ∈ runs cs, r.1 ≠ .quote → RunGood r := by
   induction cs using runs.induct with
   | case1 => simp [runs]
-  | case2 c cs h ih =>
-    rw [runs]; simp only [h, ↓reduceIte]
-    intro r hr
+  | case2 cs body rest h ih =>
+    rw [runs_text cs body rest h]
+    intro x hx hq
+    simp only [List.mem_cons] at hx
+    rcases hx with rfl | hx
+    · exact .inl ⟨rfl, body, (closeText_some _ _ _ h).1, by simp⟩
+    · exact ih x hx hq
+  | case3 cs h ih =>
+    rw [runs_quote cs h]
+    intro x hx hq
+    simp only [List.mem_cons] at hx
+    rcases hx with rfl | hx
+    · exact absurd rfl hq
+    · exact ih x hx hq
+  | case4 c cs hq h ih =>
+    rw [runs]; simp only [hq, h, ↓reduceDIte, ↓reduceIte]
+    intro r hr hrq
     simp only [List.mem_cons] at hr
     rcases hr with rfl | hr
-    · exact ⟨by simp, by simp, by simp⟩
-    · exact ih r hr
-  | case3 c cs h same ih =>
-    rw [runs]; simp only [h, Bool.false_eq_true, ↓reduceIte]
-    intro r hr
+    · exact .inr ⟨hrq, by simp, by simp, by simp⟩
+    · exact ih r hr hrq
+  | case5 c cs hq h same ih =>
+    rw [runs]; simp only [hq, h, ↓reduceDIte, Bool.false_eq_true, ↓reduceIte]
+    intro r hr hrq
     simp only [List.mem_cons] at hr
     rcases hr with rfl | hr
-    · refine ⟨by simp, fun d hd => ?_, fun hs => absurd hs h⟩
+    · refine .inr ⟨hrq, by simp, fun d hd => ?_, fun hs => absurd hs h⟩
       simp only [List.mem_cons] at hd
       rcases hd with rfl | hd
       · rfl
       · simpa using mem_takeWhile hd
-    · exact ih r hr
+    · exact ih r hr hrq
 
 /-- A significant token the lexer would make: not whitespace, and a good run. -/
 def TokGood (t : Tok) : Prop := t.1 ≠ .whitespace ∧ RunGood (t.1, t.2.toList)
 
 theorem place_runs_good (here : Position) (rs : List (LexKind × List Char))
-    (h : ∀ r ∈ rs, RunGood r) : ∀ l ∈ (place here rs).1, RunGood (l.kind, l.text.toList) := by
+    (h : ∀ r ∈ rs, r.1 ≠ .quote → RunGood r) :
+    ∀ l ∈ (place here rs).1, l.kind ≠ .quote → RunGood (l.kind, l.text.toList) := by
   induction rs generalizing here with
   | nil => simp [place]
   | cons r rs ih =>
@@ -216,13 +257,16 @@ theorem place_runs_good (here : Position) (rs : List (LexKind × List Char))
     · simpa [String.toList_ofList] using h (k, cs) (by simp)
     · exact ih _ (fun r hr => h r (by simp [hr])) l hl
 
-/-- The significant tokens of lexed text are good. -/
-theorem lex_toks_good (text : String) :
+/-- The significant tokens of lexed text, when none is a quote that no quote closes,
+are good. -/
+theorem lex_toks_good (text : String)
+    (hq : ∀ t ∈ (significant (lex text).1).map (fun l => (l.kind, l.text)), t.1 ≠ .quote) :
     ∀ t ∈ (significant (lex text).1).map (fun l => (l.kind, l.text)), TokGood t := by
   intro t ht
+  have hnq := hq t ht
   simp only [List.mem_map, significant, List.mem_filter] at ht
   obtain ⟨l, ⟨hl, hk⟩, rfl⟩ := ht
-  exact ⟨by simpa using hk, place_runs_good _ _ (runs_good_runs _) l hl⟩
+  exact ⟨by simpa using hk, place_runs_good _ _ (runs_good_runs _) l hl hnq⟩
 
 /-! ## The layout lexes back into its tokens -/
 
@@ -279,7 +323,7 @@ def Good : List (LexKind × List Char) → Prop
 /-- A run of one kind that is not punctuation, followed by text that does not start
 with that kind, is read as that run. -/
 theorem runs_run (k : LexKind) (hk : k.single = false) (c : Char) (cs rest : List Char)
-    (hc : LexKind.of c = k) (hcs : ∀ d ∈ cs, LexKind.of d = k)
+    (hq : c ≠ '"') (hc : LexKind.of c = k) (hcs : ∀ d ∈ cs, LexKind.of d = k)
     (hrest : ∀ d ∈ rest.head?, LexKind.of d ≠ k) :
     runs (c :: cs ++ rest) = (k, c :: cs) :: runs rest := by
   have htake : (cs ++ rest).takeWhile (fun d => LexKind.of d == LexKind.of c) = cs := by
@@ -297,38 +341,62 @@ theorem runs_run (k : LexKind) (hk : k.single = false) (c : Char) (cs rest : Lis
       | cons d ds => simp_all
     | cons d ds ih => simp_all
   subst hc
-  rw [List.cons_append, runs]
+  rw [List.cons_append, runs, ite_eq_right_of_eq_false _ _ (eq_false hq)]
   simp only [hk, Bool.false_eq_true, ↓reduceIte, htake, hdrop]
 
-/-- A punctuation mark is a run on its own. -/
-theorem runs_single (c : Char) (h : (LexKind.of c).single = true) (rest : List Char) :
+/-- A punctuation mark other than a quote is a run on its own. -/
+theorem runs_single (c : Char) (hq : c ≠ '"') (h : (LexKind.of c).single = true) (rest : List Char) :
     runs (c :: rest) = (LexKind.of c, [c]) :: runs rest := by
-  rw [runs]; simp [h]
+  rw [runs, ite_eq_right_of_eq_false _ _ (eq_false hq)]; simp [h]
+
+/-- A good run is not empty. -/
+theorem RunGood.ne_nil {r : LexKind × List Char} (h : RunGood r) : r.2 ≠ [] := by
+  rcases h with ⟨_, _, _, hcs⟩ | h
+  · simp [hcs]
+  · exact h.2.1
+
+/-- The first character of a good run is a quote, for text, or else of its kind. -/
+theorem RunGood.head {r : LexKind × List Char} (h : RunGood r) {c : Char} {cs : List Char}
+    (hr : r.2 = c :: cs) : c = '"' ∨ LexKind.of c = r.1 := by
+  rcases h with ⟨_, _, _, hcs⟩ | h
+  · rw [hcs] at hr
+    simp only [List.cons_append, List.cons.injEq] at hr
+    exact .inl hr.1.symm
+  · exact .inr (h.2.2.1 c (by simp [hr]))
 
 /-- Good runs are read back as themselves. -/
 theorem runs_good : ∀ rs, Good rs → runs (rs.map (·.2)).flatten = rs
   | [], _ => by simp [runs]
-  | (k, cs) :: rest, ⟨⟨hne, hall, hsingle⟩, hnext, hgood⟩ => by
-    obtain ⟨c, cs', rfl⟩ := List.exists_cons_of_ne_nil hne
-    have hc : LexKind.of c = k := hall c (by simp)
-    cases hk : k.single
+  | (k, cs) :: rest, ⟨hr, hnext, hgood⟩ => by
+    rcases hr with ⟨rfl, body, hbody, rfl⟩ | ⟨hkq, hne, hall, hsingle⟩
     · simp only [List.map_cons, List.flatten_cons]
-      rw [runs_run k hk c cs' _ hc (fun d hd => hall d (by simp [hd]))]
-      · rw [runs_good rest hgood]
-      · intro d hd
-        match rest, hgood, hnext with
-        | [], _, _ => simp at hd
-        | (k2, cs2) :: rest2, ⟨⟨hne2, hall2, _⟩, _, _⟩, hn =>
-          obtain ⟨c2, cs2', rfl⟩ := List.exists_cons_of_ne_nil hne2
-          simp at hd
-          subst hd
-          rw [hall2 _ (by simp)]
-          exact hn hk (k2, c2 :: cs2') (by simp)
-    · have hlen := hsingle hk
-      have : cs' = [] := by simpa using hlen
-      subst this
-      simp only [List.map_cons, List.flatten_cons, List.cons_append, List.nil_append]
-      rw [runs_single c (by rw [hc]; exact hk), hc, runs_good rest hgood]
+      have : '"' :: body ++ ['"'] ++ (rest.map (·.2)).flatten =
+          '"' :: (body ++ '"' :: (rest.map (·.2)).flatten) := by simp
+      rw [this, runs_text _ body _ (closeText_body hbody _), runs_good rest hgood]
+    · obtain ⟨c, cs', rfl⟩ := List.exists_cons_of_ne_nil hne
+      have hc : LexKind.of c = k := hall c (by simp)
+      have hcq : c ≠ '"' := by rintro rfl; exact hkq (by rw [← hc, LexKind.of_quote])
+      cases hk : k.single
+      · simp only [List.map_cons, List.flatten_cons]
+        rw [runs_run k hk c cs' _ hcq hc (fun d hd => hall d (by simp [hd]))]
+        · rw [runs_good rest hgood]
+        · intro d hd
+          match rest, hgood, hnext with
+          | [], _, _ => simp at hd
+          | (k2, cs2) :: rest2, ⟨hr2, _, _⟩, hn =>
+            obtain ⟨c2, cs2', rfl⟩ := List.exists_cons_of_ne_nil hr2.ne_nil
+            simp only [List.map_cons, List.flatten_cons, List.cons_append, List.head?_cons,
+              Option.mem_def, Option.some.injEq] at hd
+            subst hd
+            rcases hr2.head (c := c2) (cs := cs2') rfl with hq | h2
+            · rw [hq, LexKind.of_quote]
+              intro hqk; rw [← hqk] at hk; simp [LexKind.single] at hk
+            · rw [h2]; exact hn hk (k2, c2 :: cs2') (by simp)
+      · have hlen := hsingle hk
+        have : cs' = [] := by simpa using hlen
+        subst this
+        simp only [List.map_cons, List.flatten_cons, List.cons_append, List.nil_append]
+        rw [runs_single c hcq (by rw [hc]; exact hk), hc, runs_good rest hgood]
 
 /-- With the previous token a word and the gap empty, the next token is no word. -/
 theorem gap_empty_kind (c : FmtCtx) (prev next : Tok) (f : Option Tok) (hp : prev.1 = .word)
@@ -344,7 +412,7 @@ theorem gap_empty_kind (c : FmtCtx) (prev next : Tok) (f : Option Tok) (hp : pre
 theorem good_afterRuns : ∀ (c : FmtCtx) (prev : Tok) (ts : List Tok), TokGood prev →
     (∀ t ∈ ts, TokGood t) → Good (tokRun prev :: afterRuns c prev ts)
   | _, prev, [], hp, _ => by
-    refine ⟨hp.2, ?_, ⟨by simp, by simp [LexKind.of], by simp [LexKind.single]⟩, by simp, trivial⟩
+    refine ⟨hp.2, ?_, .inr ⟨by simp, by simp, by simp; decide, by simp [LexKind.single]⟩, by simp, trivial⟩
     intro _ n hn
     simp [afterRuns] at hn; subst hn
     exact fun h => hp.1 (by simpa [tokRun] using h.symm)
@@ -373,7 +441,7 @@ theorem good_afterRuns : ∀ (c : FmtCtx) (prev : Tok) (ts : List Tok), TokGood 
         · rw [h]; decide
         · rw [h]; decide
         · rw [h]; decide
-      refine ⟨hp.2, ?_, ⟨by simpa using hg, hws, by simp [LexKind.single]⟩, ?_, ih⟩
+      refine ⟨hp.2, ?_, .inr ⟨by simp, by simpa using hg, hws, by simp [LexKind.single]⟩, ?_, ih⟩
       · intro _ r hr; simp at hr; subst hr; exact fun h => hp.1 h.symm
       · intro _ r hr; simp [tokRun] at hr; subst hr; exact hn.1
 
@@ -483,9 +551,10 @@ theorem read_of_toks (text : String) (g : File) (h : parseToks (toks (lex text).
 /-- The formatted text has the same significant tokens as the text. -/
 theorem toks_format (text : String) (c : Cst) (h : readCst text = .ok c) :
     toks (lex c.layout).1 = toks (lex text).1 := by
-  obtain ⟨⟨file, rfl⟩, _⟩ := readCst_ok_inv text c h
+  obtain ⟨⟨file, rfl⟩, g, hg⟩ := readCst_ok_inv text c h
   rw [layout_buildCst]
-  exact lex_printToks _ (lex_toks_good text)
+  exact lex_printToks _ (lex_toks_good text fun t ht =>
+    parseToks_no_quote _ g hg t (by simpa [toks] using ht))
 
 -- #region meaning-kept
 /-- Meaning kept: formatted text reads, and means what the original meant, apart

@@ -78,7 +78,8 @@ def gap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : String :=
   else if next.1 == .closeBrace then
     if c.needs then " " else "\n"
   else if c.body && next.1 == .word &&
-      ((prev.1 == .word && !isKeyword prev.2) || prev.1 == .closeParen || prev.1 == .openBrace) then
+      ((prev.1 == .word && !isKeyword prev.2) || prev.1 == .text || prev.1 == .closeParen ||
+        prev.1 == .openBrace) then
     "\n  "
   else if next.1 == .colon || next.1 == .comma || next.1 == .closeParen then ""
   else if prev.1 == .openParen || prev.1 == .dot || next.1 == .dot then ""

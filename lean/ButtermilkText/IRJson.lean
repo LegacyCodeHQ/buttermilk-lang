@@ -37,6 +37,7 @@ mutual
 /-- An IR value. -/
 def exprJson : Expr → Json
   | .number n type => Json.mkObj [("number", n), ("type", type)]
+  | .text s type => Json.mkObj [("text", s), ("type", type)]
   | .parts type fields => Json.mkObj [("parts", fieldsJson fields), ("type", type)]
   | .tag type tag fields => Json.mkObj [("tag", tag), ("parts", fieldsJson fields), ("type", type)]
   | .ref kind name type => Json.mkObj [("ref", name), ("kind", refKindJson kind), ("type", type)]

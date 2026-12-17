@@ -129,6 +129,29 @@ final class Generator {
   }
 
   /** A type as Java writes it where a value of it is stored: `int`, or the type's name. */
+  /** Text as a Java string literal. */
+  static String javaString(String text) {
+    StringBuilder b = new StringBuilder("\"");
+    for (int i = 0; i < text.length(); i++) {
+      char c = text.charAt(i);
+      switch (c) {
+        case '"' -> b.append("\\\"");
+        case '\\' -> b.append("\\\\");
+        case '\n' -> b.append("\\n");
+        case '\t' -> b.append("\\t");
+        case '\r' -> b.append("\\r");
+        default -> {
+          if (c < 0x20) {
+            b.append(String.format("\\u%04x", (int) c));
+          } else {
+            b.append(c);
+          }
+        }
+      }
+    }
+    return b.append('"').toString();
+  }
+
   private String javaType(String typ) {
     return typ.equals("int") ? "int" : typeName(typ);
   }
@@ -164,6 +187,9 @@ final class Generator {
   private String expr(Expr e, Place place) {
     if (e.number() != null) {
       return e.type().equals("int") ? e.number().toString() : "new " + typeName(e.type()) + "(" + e.number() + ")";
+    }
+    if (e.text() != null) {
+      return "new " + typeName(e.type()) + "(" + javaString(e.text()) + ")";
     }
     if (e.tag() != null) {
       Choice c = choice(e.type(), e.tag());
@@ -250,12 +276,14 @@ final class Generator {
       }
       return b.append("}\n").toString();
     }
-    String header = "record " + n + "(" + (t.stored() != null ? javaType(t.stored()) + " value" : components(t.parts())) + ")";
+    String stored = t.stored() == null ? null
+        : t.stored().equals("string") ? "java.lang.String" : javaType(t.stored());
+    String header = "record " + n + "(" + (stored != null ? stored + " value" : components(t.parts())) + ")";
     String ops = operations(t, "  ", false);
     return ops.isEmpty() ? header + " {}\n" : header + " {\n" + ops + "}\n";
   }
 
-  // ---- Test mode ----
+  // ---- Show ----
 
   /** A Java expression giving `circle(radius = …)` for v, a value of a record with these parts. */
   private String shown(String prefix, List<PartType> parts) {
@@ -281,7 +309,9 @@ final class Generator {
         .append("      case java.lang.Integer v -> java.lang.String.valueOf(v);\n");
     for (TypeDecl t : program.types()) {
       String n = typeName(t.name());
-      if (t.stored() != null) {
+      if (t.stored() != null && t.stored().equals("string")) {
+        b.append("      case ").append(n).append(" v -> showText(v.value());\n");
+      } else if (t.stored() != null) {
         b.append("      case ").append(n).append(" v -> show(v.value());\n");
       } else if (t.choices() != null) {
         for (Choice c : t.choices()) {
@@ -293,7 +323,12 @@ final class Generator {
       }
     }
     return b.append("      default -> throw new java.lang.IllegalArgumentException(\"no way to show \" + value);\n")
-        .append("    };\n  }\n}\n")
+        .append("    };\n  }\n\n")
+        .append("  /** Text as a literal writes it: a quote, a backslash, a line break and a tab escaped. */\n")
+        .append("  static java.lang.String showText(java.lang.String s) {\n")
+        .append("    return \"\\\"\" + s.replace(\"\\\\\", \"\\\\\\\\\").replace(\"\\\"\", \"\\\\\\\"\")\n")
+        .append("        .replace(\"\\n\", \"\\\\n\").replace(\"\\t\", \"\\\\t\") + \"\\\"\";\n")
+        .append("  }\n}\n")
         .toString();
   }
 

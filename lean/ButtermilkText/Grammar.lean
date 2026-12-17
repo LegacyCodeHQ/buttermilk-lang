@@ -26,6 +26,7 @@ part   = name ":" name
 opSym  = "+" | "-"
 value  = term { opSym term }                   -- read left to right
 term   = [ "-" ] number                        -- a number, negative after "-"
+       | text                                  -- text: "hello"
        | name "(" field { "," field } ")"      -- a tag with parts
        | name { "." name }                     -- a name, a tag, or a part of one
        | "(" field { "," field } ")"
@@ -149,6 +150,21 @@ def bodyAt (i : Nat) : Except Error (TypeBody × Nat) :=
 def isNumber (text : String) : Bool :=
   !text.isEmpty && text.toList.all (fun c => '0' ≤ c && c ≤ '9')
 
+/-- What a text literal's body holds, its escapes read: `\"`, `\\`, `\n` and `\t`.
+None when a `\` starts no escape (P24). -/
+def unescape : List Char → Option (List Char)
+  | [] => some []
+  | '\\' :: '"' :: rest => (unescape rest).map ('"' :: ·)
+  | '\\' :: '\\' :: rest => (unescape rest).map ('\\' :: ·)
+  | '\\' :: 'n' :: rest => (unescape rest).map ('\n' :: ·)
+  | '\\' :: 't' :: rest => (unescape rest).map ('\t' :: ·)
+  | '\\' :: _ => none
+  | c :: rest => (unescape rest).map (c :: ·)
+
+/-- What a text literal holds, from its token, quotes and all. -/
+def textOf? (token : String) : Option String :=
+  (unescape ((token.toList.drop 1).dropLast)).map String.ofList
+
 /-- An operation, `+` or `-`, at this index. -/
 def opSymAt (i : Nat) : Except Error (OpSym × Nat) :=
   match ts[i]? with
@@ -202,7 +218,8 @@ def chainAt (depth : Nat) : Nat → Value → Nat → Except Error (Value × Nat
     | none => .ok (left, i)
 termination_by count _ _ => (4 * depth + 3, count)
 
-/-- One term: a number, a tag with parts, a name and the parts it follows, or parts. -/
+/-- One term: a number, text, a tag with parts, a name and the parts it follows, or
+parts. -/
 def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
   if isAt ts .openParen i then do
     let (fields, j) ← fieldsAt depth ts.size (i + 1) []
@@ -224,6 +241,11 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
       else do
         let (parts, j) ← pathAt ts ts.size (i + 1) []
         .ok (.path ⟨text, indexPos i⟩ parts, j)
+    | some (.text, token) =>
+      match textOf? token with
+      | some s => .ok (.text s (indexPos i), i + 1)
+      | none => .error (errorAt ts .P24 "a `\\` that starts no escape in text"
+          "an escape: `\\\"`, `\\\\`, `\\n` or `\\t`" i)
     | _ => .error (errorAt ts .P6 "expected a value" "25" i)
 termination_by (4 * depth + 2, 0)
 
@@ -416,9 +438,23 @@ def declsAt : Nat → Nat → List Decl → Except Error (List Decl)
 end
 
 
-/-- Read significant tokens into a file, positions given as token indices. -/
+/-- Read significant tokens into a file, positions given as token indices. A quote
+that no quote closes on its line is refused first (P25), as the lexer found it. -/
 def parseToks (ts : Array Tok) : Except Error File :=
-  (declsAt ts ts.size 0 []).map fun decls => { decls }
+  match ts.toList.findIdx? (·.1 == .quote) with
+  | some i => .error (errorAt ts .P25 "a text literal with no closing `\"` on its line" "\"hello\"" i)
+  | none => (declsAt ts ts.size 0 []).map fun decls => { decls }
+
+/-- Tokens the grammar reads hold no quote that no quote closes. -/
+theorem parseToks_no_quote (ts : Array Tok) (g : File) (h : parseToks ts = .ok g) :
+    ∀ t ∈ ts.toList, t.1 ≠ .quote := by
+  unfold parseToks at h
+  split at h
+  · cases h
+  · rename_i hn
+    intro t ht hq
+    have := List.findIdx?_eq_none_iff.mp hn t ht
+    simp [hq] at this
 
 /-- The significant lexemes: no whitespace. -/
 def significant (lexemes : List Lexeme) : List Lexeme :=

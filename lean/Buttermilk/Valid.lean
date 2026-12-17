@@ -33,8 +33,8 @@ def ValidLowerName (name : String) : Prop :=
   ∃ first rest, name.toList = first :: rest ∧
     IsAsciiLower first ∧ ∀ c ∈ rest, IsAsciiLetterOrDigit c
 
-/-- A word that names a primitive: `int`, the only primitive so far. -/
-def IsPrimitive (word : String) : Prop := word = "int"
+/-- A word that names a primitive: `int` or `string`. -/
+def IsPrimitive (word : String) : Prop := word = "int" ∨ word = "string"
 
 /-- One part of a type: a valid name (T6), and a type that is no primitive (T2) and
 is declared in the file (T10). -/
@@ -134,9 +134,13 @@ inductive Fits (file : File) (env : List (String × String)) : Value → String 
   | number {text : String} {position : Position} {name : String} {t : TypeDecl}
       {representation : Name} :
       file.typeNamed? name = some t → t.body = .stored representation →
-      IsPrimitive representation.text → IsNumeral text → intMin ≤ text.toInt! →
+      representation.text = "int" → IsNumeral text → intMin ≤ text.toInt! →
       text.toInt! ≤ intMax →
       Fits file env (.number text position) name
+  | text {text : String} {position : Position} {name : String} {t : TypeDecl}
+      {representation : Name} :
+      file.typeNamed? name = some t → t.body = .stored representation →
+      representation.text = "string" → Fits file env (.text text position) name
   | parts {fields : List (Name × Value)} {position : Position} {name : String} {t : TypeDecl}
       {parts : List PartDecl} :
       file.typeNamed? name = some t → t.body = .parts parts → FitsParts file env fields parts →
@@ -173,11 +177,11 @@ def ValidValueDecl (file : File) (v : ValueDecl) : Prop :=
   ValidLowerName v.name.text ∧ ¬ IsPrimitive v.type.text ∧
     (file.typeNamed? v.type.text).isSome ∧ Fits file [] v.value v.type.text
 
-/-- What an `op` line's type allows (O2): the short form on a type stored as a
-primitive, the defined form on a type with parts, and no form on a type with
-choices. -/
+/-- What an `op` line's type allows (O2): the short form on a type stored as `int`,
+the defined form on a type with parts, and no form on a type stored as `string` or
+with choices. -/
 def FormFits : TypeBody → OpForm → Prop
-  | .stored _, .short _ => True
+  | .stored r, .short _ => r.text = "int"
   | .parts _, .defined .. => True
   | _, _ => False
 
@@ -195,6 +199,7 @@ mutual
 /-- Every name a value starts a path with, `a` in `a.x + 1`, as written. -/
 def Value.heads : Value → List Name
   | .number .. => []
+  | .text .. => []
   | .parts fields _ => Value.fieldHeads fields
   | .tag _ fields => Value.fieldHeads fields
   | .path head _ => [head]
@@ -255,6 +260,7 @@ mutual
 scope: each top-level value it names, and each operation it uses. -/
 def Value.deps (file : File) (params : List String) : Value → String → List Node
   | .number .., _ => []
+  | .text .., _ => []
   | .parts fields _, type => Value.fieldDeps file params fields (file.partTypes type)
   | .tag tg fields, type => Value.fieldDeps file params fields (file.choicePartTypes type tg.text)
   | .path head names, type =>
@@ -419,6 +425,7 @@ with its type: as `Fits` reads it, a name alone is a tag when the type has a
 choice of that tag, and otherwise a name in scope or a top-level value. -/
 def Value.uses (file : File) (scope : List (String × String)) : Value → String → List Use
   | .number .., _ => []
+  | .text .., _ => []
   | .parts fields _, type => Value.fieldUses file scope fields (file.partTypes type)
   | .tag tg fields, type =>
     .choice type tg.text :: Value.fieldUses file scope fields (file.choicePartTypes type tg.text)

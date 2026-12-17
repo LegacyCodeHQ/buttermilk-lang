@@ -18,6 +18,7 @@ that turns the IR into its language.
 | Buttermilk          | TypeScript       | Go                      | Java                         | Rust (later)       |
 | ------------------- | ---------------- | ----------------------- | ---------------------------- | ------------------ |
 | `type Meters: int`   | branded type     | `type Meters int32`     | `record Meters(int value)`   | `struct Meters(i32)` |
+| `type Body: string`  | branded type     | `type Body string`      | `record Body(String value)`  | `struct Body(String)` |
 | parts               | object type      | `struct`                | `record`                     | `struct`           |
 | choices             | tagged union     | interface + structs     | `sealed interface` + records | `enum`             |
 | `contract Console`  | an interface     | an interface            | an interface                 | a trait            |
