@@ -18,14 +18,14 @@ final class Ir {
       List<Operation> operations,
       List<Contract> contracts,
       List<ValueDecl> values,
-      List<Function> functions,
-      MainDecl main) {}
+      List<Function> functions) {}
 
   /** A function: an entry point, or one with parameters and a body of values. */
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Function(
       String name,
       boolean entry,
+      At at,
       List<PartType> params,
       String result,
       List<String> needs,
@@ -97,6 +97,7 @@ final class Ir {
       String operation,
       List<Expr> arguments) {}
 
+  /** Where a declaration is, in the `.bm` file. */
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record MainDecl(List<String> needs, List<Step> steps, Expr exitCode) {}
+  record At(int line, int column) {}
 }

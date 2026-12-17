@@ -22,10 +22,11 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Writes the Java program for an IR (notebook: targets/java): one file for each type, as
- * Java has it: Main.java, Meters.java, Console.java, Show.java. Each contract is an
- * interface; an agent writes its implementation, `ConsoleImpl`, in a file of its own,
- * which the generator never touches (notebook: reference/contracts).
+ * Writes the Java program for an IR (notebook: targets/java), into two folders
+ * (notebook: targets, Generated and agent code): generated/, one file for each type, as
+ * Java has it, Program.java, Meters.java, Console.java, Show.java; and agent/, a
+ * placeholder for each contract's implementation, `ConsoleImpl`, and each entry point's
+ * wiring, `Main`, `Handle`, which the agent then owns.
  */
 final class Generator {
   /** The IR version this target reads. */
@@ -61,13 +62,21 @@ final class Generator {
   private final Set<String> typeNames = new HashSet<>();
   /** Names the program takes for a value: each contract's parameter of `main`. */
   private final Set<String> reserved = new HashSet<>(RESERVED);
-  /** Type names the program writes itself: `Main`, `Show`, and each implementation. */
-  private final Set<String> reservedTypes = new HashSet<>(Set.of("Main", "Show"));
+  /**
+   * Type names the program writes itself: `Program`, `Show`, each implementation, and
+   * each entry point's class in agent/, `Main`, `Handle`.
+   */
+  private final Set<String> reservedTypes = new HashSet<>(Set.of("Program", "Show"));
 
   private Generator(Program program) {
     this.program = program;
     for (Contract c : program.contracts()) {
       reservedTypes.add(c.name() + "Impl");
+    }
+    for (Function f : program.functions()) {
+      if (f.entry()) {
+        reservedTypes.add(className(f.name()));
+      }
     }
     for (Contract c : program.contracts()) {
       reserved.add(needName(c.name()));
@@ -85,37 +94,34 @@ final class Generator {
           "IR version \"" + program.version() + "\" is not one buttermilk-java reads: it reads \""
               + VERSION + "\"");
     }
-    if (program.main() == null && program.functions() != null) {
-      for (Function f : program.functions()) {
-        if (f.name().equals("main") && f.entry()) {
-          program =
-              new Program(
-                  program.version(),
-                  program.source(),
-                  program.types(),
-                  program.operations(),
-                  program.contracts(),
-                  program.values(),
-                  program.functions(),
-                  new Ir.MainDecl(f.needs(), f.steps(), f.returnValue()));
-        }
-      }
-    }
-    if (program.main() == null) {
+    if (mainOf(program) == null) {
       throw new Refused("no `main` to run: add `entry fn main(): ExitCode { return 0 }`");
     }
-    for (TypeDecl t : program.types()) {
-      if (t.platform() != null) {
-        throw new Refused("`" + t.name() + "` is a platform type, which buttermilk-java does not write yet");
-      }
+    return new Generator(program).write();
+  }
+
+  /** The entry point `main`, if there is one. */
+  private static Function mainOf(Program program) {
+    if (program.functions() == null) {
+      return null;
     }
     for (Function f : program.functions()) {
-      if (f.entry() && !f.name().equals("main")) {
-        throw new Refused(
-            "`" + f.name() + "` is an entry point other than `main`, which buttermilk-java does not write yet");
+      if (f.entry() && f.name().equals("main")) {
+        return f;
       }
     }
-    return new Generator(program).write();
+    return null;
+  }
+
+  /** An entry point's class in agent/: `main` is `Main`, `handle` is `Handle`. */
+  private static String className(String function) {
+    return Character.toUpperCase(function.charAt(0)) + function.substring(1);
+  }
+
+  /** agent/: each file's name, then its first text, a placeholder where the agent writes. */
+  static Map<String, String> agentFiles(Program program) throws Refused {
+    generate(program);
+    return new Generator(program).writeAgent();
   }
 
   /** A value's, parameter's or part's name: `_` after a reserved one, until it is free. */
@@ -194,7 +200,7 @@ final class Generator {
 
   // ---- Values ----
 
-  /** Where a value is written: inside Main, or inside a record's operation. */
+  /** Where a value is written: inside Program, or inside a record's operation. */
   private enum Place {
     MAIN,
     OPERATION
@@ -230,7 +236,7 @@ final class Generator {
     }
     if (e.ref() != null) {
       if (e.kind().equals("value") && place == Place.OPERATION) {
-        return "Main." + name(e.ref());
+        return "Program." + name(e.ref());
       }
       return name(e.ref());
     }
@@ -239,7 +245,7 @@ final class Generator {
       for (Expr a : e.arguments()) {
         args.add(expr(a, place));
       }
-      return (place == Place.OPERATION ? "Main." : "") + name(e.apply()) + "(" + String.join(", ", args) + ")";
+      return (place == Place.OPERATION ? "Program." : "") + name(e.apply()) + "(" + String.join(", ", args) + ")";
     }
     if (e.part() != null) {
       return expr(e.of(), place) + "." + name(e.part()) + "()";
@@ -367,7 +373,7 @@ final class Generator {
         .toString();
   }
 
-  /** A function that is no entry point, as a static method of `Main`. */
+  /** A function that is no entry point, as a static method of `Program`. */
   private String function(Function f) {
     List<String> params = new ArrayList<>();
     for (PartType p : f.params()) {
@@ -399,31 +405,21 @@ final class Generator {
 
   // ---- The program ----
 
-  private Map<String, String> write() {
-    String header = "// Generated by buttermilk-java from " + program.source() + ".\n\n";
-    Map<String, String> files = new LinkedHashMap<>();
-    StringBuilder b = new StringBuilder(header);
-    b.append("final class Main {\n");
-    for (ValueDecl v : program.values()) {
-      b.append("  static final ").append(javaType(v.type())).append(" ").append(name(v.name()))
-          .append(" = ").append(expr(v.value(), Place.MAIN)).append(";\n");
+  /** An entry point, as a static method of `Program`: its contracts, then its parameters. */
+  private String entry(Function f) {
+    List<String> params = new ArrayList<>();
+    for (String n : f.needs()) {
+      params.add(typeName(n) + " " + needName(n));
     }
-    if (!program.values().isEmpty()) {
-      b.append("\n");
+    for (PartType p : f.params()) {
+      params.add(javaType(p.type()) + " " + name(p.name()));
     }
-    List<String> needs = new ArrayList<>();
-    List<String> impls = new ArrayList<>();
-    for (String n : program.main().needs()) {
-      needs.add(typeName(n) + " " + needName(n));
-      impls.add("new " + implName(n) + "()");
-    }
-    for (Function f : program.functions()) {
-      if (!f.entry()) {
-        b.append(function(f)).append("\n");
-      }
-    }
-    b.append("  static ExitCode main(").append(String.join(", ", needs)).append(") {\n");
-    for (Step s : program.main().steps()) {
+    // `main` keeps its name: values named `main` get `_`, and Java tells this `main`
+    // from the one that starts a program by its parameters.
+    String method = f.name().equals("main") ? "main" : name(f.name());
+    StringBuilder b = new StringBuilder("  static " + javaType(f.result()) + " " + method + "(");
+    b.append(String.join(", ", params)).append(") {\n");
+    for (Step s : f.steps()) {
       if (s.let() != null) {
         b.append("    final ").append(javaType(s.type())).append(" ").append(name(s.let()))
             .append(" = ").append(expr(s.value(), Place.MAIN)).append(";\n");
@@ -436,11 +432,28 @@ final class Generator {
             .append("(").append(String.join(", ", args)).append(");\n");
       }
     }
-    b.append("    return ").append(expr(program.main().exitCode(), Place.MAIN)).append(";\n  }\n\n");
-    b.append("  public static void main(java.lang.String[] args) {\n")
-        .append("    java.lang.System.exit(main(").append(String.join(", ", impls)).append(").value());\n")
-        .append("  }\n}\n");
-    files.put("Main.java", b.toString());
+    return b.append("    return ").append(expr(f.returnValue(), Place.MAIN)).append(";\n  }\n").toString();
+  }
+
+  private Map<String, String> write() {
+    String header =
+        "// Generated by buttermilk-java from " + program.source() + ". Rewritten on every run: do not edit.\n\n";
+    Map<String, String> files = new LinkedHashMap<>();
+    StringBuilder b = new StringBuilder(header);
+    b.append("final class Program {\n  private Program() {}\n\n");
+    for (ValueDecl v : program.values()) {
+      b.append("  static final ").append(javaType(v.type())).append(" ").append(name(v.name()))
+          .append(" = ").append(expr(v.value(), Place.MAIN)).append(";\n");
+    }
+    if (!program.values().isEmpty()) {
+      b.append("\n");
+    }
+    List<String> methods = new ArrayList<>();
+    for (Function f : program.functions()) {
+      methods.add(f.entry() ? entry(f) : function(f));
+    }
+    b.append(String.join("\n", methods)).append("}\n");
+    files.put("Program.java", b.toString());
     for (TypeDecl t : program.types()) {
       files.put(typeName(t.name()) + ".java", header + typeDecl(t));
     }
@@ -448,6 +461,73 @@ final class Generator {
       files.put(typeName(c.name()) + ".java", header + contract(c));
     }
     files.put("Show.java", header + show());
+    return files;
+  }
+
+  /** The header of a file in agent/: who wrote it, who owns it now, and what to write. */
+  private String owned(String what) {
+    return "// Written by buttermilk-java from " + program.source() + ", once: yours from now on.\n// "
+        + what + "\n";
+  }
+
+  private String platform(String type) {
+    TypeDecl t = types.get(type);
+    return t == null || t.platform() == null ? "" : t.platform();
+  }
+
+  private Map<String, String> writeAgent() {
+    Map<String, String> files = new LinkedHashMap<>();
+    Function main = mainOf(program);
+    List<String> impls = new ArrayList<>();
+    for (String n : main.needs()) {
+      impls.add("new " + implName(n) + "()");
+    }
+    files.put("Main.java", owned("It starts the program: `main` gets each contract's implementation, and its exit code.")
+        + "final class Main {\n  private Main() {}\n\n"
+        + "  public static void main(java.lang.String[] args) {\n"
+        + "    java.lang.System.exit(Program.main(" + String.join(", ", impls) + ").value());\n"
+        + "  }\n}\n");
+    for (Contract c : program.contracts()) {
+      List<String> ops = new ArrayList<>();
+      for (ContractOp o : c.operations()) {
+        List<String> ps = new ArrayList<>();
+        for (Param p : o.params()) {
+          ps.add((p.type().equals("any") ? "java.lang.Object" : javaType(p.type())) + " " + name(p.name()));
+        }
+        ops.add("  @Override\n  public void " + name(o.name()) + "(" + String.join(", ", ps) + ") {\n"
+            + "    throw new java.lang.UnsupportedOperationException(\"" + c.name() + "." + o.name()
+            + " is not written yet\");\n  }\n");
+      }
+      files.put(implName(c.name()) + ".java",
+          owned("Implement the contract `" + c.name() + "`: Buttermilk calls it, and you decide what it does.")
+              + "final class " + implName(c.name()) + " implements " + typeName(c.name()) + " {\n"
+              + String.join("\n", ops) + "}\n");
+    }
+    for (Function f : program.functions()) {
+      if (!f.entry() || f.name().equals("main")) {
+        continue;
+      }
+      List<String> conversions = new ArrayList<>();
+      for (PartType p : f.params()) {
+        String d = platform(p.type());
+        if (d.equals("in") || d.equals("in out")) {
+          conversions.add("  static " + javaType(p.type()) + " to" + p.type() + "(java.lang.Object incoming) {\n"
+              + "    throw new java.lang.UnsupportedOperationException(\"to" + p.type() + " is not written yet\");\n  }\n");
+        }
+      }
+      String d = platform(f.result());
+      if (d.equals("out") || d.equals("in out")) {
+        conversions.add("  static java.lang.Object from" + f.result() + "(" + javaType(f.result()) + " "
+            + name(needName(f.result())) + ") {\n"
+            + "    throw new java.lang.UnsupportedOperationException(\"from" + f.result() + " is not written yet\");\n  }\n");
+      }
+      String cls = className(f.name());
+      files.put(cls + ".java",
+          owned("Call Program." + name(f.name()) + " (" + program.source() + ", line " + f.at().line()
+              + ") from your platform: turn what comes in into its parameters, and what it returns into what goes out.")
+              + "final class " + cls + " {\n  private " + cls + "() {}\n"
+              + (conversions.isEmpty() ? "" : "\n" + String.join("\n", conversions)) + "}\n");
+    }
     return files;
   }
 }

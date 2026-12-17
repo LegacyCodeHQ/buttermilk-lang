@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # The Java target (notebook: targets/java): for every example in
-# targets/conformance/examples, buttermilk-java writes Main.java and a file for each
-# type, and:
+# targets/conformance/examples, buttermilk-java writes generated/ and agent/, and:
 #
-# 1. `javac -Xlint:all -Werror` compiles it with the check's own implementation of
-#    each contract the example declares, check/<Contract>Impl.java, which records
-#    each call: Console.print(3);
+# 1. `javac -Xlint:all -Werror` compiles them, with the check's own implementation
+#    of each contract the example declares, check/<Contract>Impl.java, in place of
+#    agent's placeholder: it records each call, Console.print(3);
 # 2. run, with `exit N` added at the end, it is exactly what buttermilk-reference
 #    records.
 #
@@ -47,13 +46,13 @@ failed=0
 for path in "$examples"/*.bm; do
   name=$(basename "$path" .bm)
   dir="$out/$name"
-  mkdir -p "$dir/src" "$dir/classes"
-  "$buttermilk" ir "$path" > "$dir/ir.json"
-  "$tool" "$dir/ir.json" "$dir/src"
-  for contract in $(node -e 'for (const c of JSON.parse(require("fs").readFileSync(0, "utf8")).contracts) console.log(c.name)' < "$dir/ir.json"); do
-    cp "$here/check/${contract}Impl.java" "$dir/src/"
+  mkdir -p "$dir/classes"
+  "$buttermilk" ir "$path" > "$out/$name.json"
+  "$tool" "$out/$name.json" "$dir"
+  for contract in $(node -e 'for (const c of JSON.parse(require("fs").readFileSync(0, "utf8")).contracts) console.log(c.name)' < "$out/$name.json"); do
+    cp "$here/check/${contract}Impl.java" "$dir/agent/"
   done
-  "$javac" -Xlint:all -Werror -d "$dir/classes" "$dir/src"/*.java
+  "$javac" -Xlint:all -Werror -d "$dir/classes" "$dir/generated"/*.java "$dir/agent"/*.java
 
   "$reference" "$path" > "$dir/expected.txt" || true
   code=0; "$java" -cp "$dir/classes" Main > "$dir/actual.txt" || code=$?
