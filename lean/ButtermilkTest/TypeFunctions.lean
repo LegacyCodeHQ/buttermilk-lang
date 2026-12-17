@@ -92,4 +92,10 @@ def paying (use : String) := money ++ s!"entry fn pay(): Money \{\n  return {use
 #guard formatsAs "fn(money:Money)doubled():Money{return money . doubled ( )}"
   "fn (money: Money) doubled(): Money {\n  return money.doubled()\n}\n"
 
+-- In an editor, a type's function is its own name, `doubled`, where it is declared
+-- and where it is called.
+#guard (match parseProgram (paying "price.doubled().withTip(50)") with
+  | .ok file => (file.relatedNames ⟨14, 17⟩).map fun n => (n.position.line, n.position.column, n.text)
+  | .error _ => []) == [(6, 19, "doubled"), (14, 16, "doubled")]
+
 end ButtermilkTest.TypeFunctions

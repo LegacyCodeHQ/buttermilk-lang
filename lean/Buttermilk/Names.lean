@@ -121,6 +121,9 @@ def textWritten (text : String) : String :=
     | c => c.toString
   "\"" ++ String.join (text.toList.map escape) ++ "\""
 
+/-- A function's name as written: `doubled`, for the type's function `Money.doubled`. -/
+def FnDecl.written (f : FnDecl) : Name := ⟨f.short, f.name.position⟩
+
 mutual
 /-- The names in a value that must have the type `expected`, `""` when any type
 may be written there. -/
@@ -155,7 +158,7 @@ def valueUses (file : File) (scope : Scope) : Value → String → List Occurren
   | .method target fn arguments receiver, _ =>
     match file.fnNamed? (methodKey receiver fn.text) with
     | some f =>
-      valueUses file scope target "" ++ ⟨fn, some f.name, ""⟩ :: argUses file scope arguments (f.params.drop 1)
+      valueUses file scope target "" ++ ⟨fn, some f.written, ""⟩ :: argUses file scope arguments (f.params.drop 1)
     | none => valueUses file scope target "" ++ argUses file scope arguments []
 
 /-- The names in a list's items, each against the item type. -/
@@ -248,7 +251,7 @@ def declNames (file : File) : Decl → List Occurrence
           valueUses file [(right.text, d.type.text, right), (left.text, d.type.text, left)] body
             d.type.text
   | .fn f =>
-    ⟨f.name, some f.name, ""⟩ :: typeUse file f.result ++
+    ⟨f.written, some f.written, ""⟩ :: typeUse file f.result ++
       f.params.flatMap (fun p => ⟨p.name, some p.name, p.type.text⟩ :: typeUse file p.type) ++
       f.needs.flatMap (contractUse file) ++
       stepNames file f.result.text f.returnValue
