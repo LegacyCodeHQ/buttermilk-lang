@@ -40,6 +40,8 @@ const constructs = [
   (r) => ["type", name(r), ":", name(r)],
   // body = "(" part { "," part } ")";  part = name ":" name
   (r) => ["type", name(r), ":", ...parts(r)],
+  // decl = "platform" ( "in" | "out" | "in" "out" ) "type" name ":" body
+  (r) => ["platform", ...r.pick([["in"], ["out"], ["in", "out"], ["out", "in"], []]), "type", name(r), ":", ...parts(r)],
   // body = choice { "|" choice };  choice = name [ "(" part { "," part } ")" ]
   (r) => ["type", name(r), ":", ...sep(r, "|", () => [name(r), ...(r.int(2) ? parts(r) : [])])],
   // decl = "let" name ":" name "=" value
@@ -119,7 +121,7 @@ function sep(r, mark, one) {
 }
 
 // Every word and mark the constructs write, and some they never do, for mutations.
-const tokens = ["type", "let", "op", "fn", "needs", "return", "contract", "entry", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", '"', '"a"', '"\\"', '"\\\\"'];
+const tokens = ["type", "let", "op", "fn", "needs", "return", "contract", "entry", "platform", "in", "out", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", '"', '"a"', '"\\"', '"\\\\"'];
 
 // What goes between tokens. An empty one joins two words into one.
 const gaps = [" ", " ", " ", "\n", "\t", "\r\n", "  ", ""];

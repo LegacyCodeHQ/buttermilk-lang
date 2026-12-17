@@ -1,11 +1,13 @@
 ; What each piece of a Buttermilk file is, for coloring. The names follow
 ; tree-sitter's common capture names, so editors color them without setup.
 
-["type" "let" "op" "fn" "needs" "return" "contract" "entry"] @keyword
+["type" "let" "op" "fn" "needs" "return" "contract" "entry" "platform" "in" "out"] @keyword
 
 ; Types: the one declared, what it is stored as, a part's type, a value's type.
 (type_decl name: (name) @type.definition)
+(platform_decl name: (name) @type.definition)
 (type_decl body: (name) @type)
+(platform_decl body: (name) @type)
 (part type: (name) @type)
 (value_decl type: (name) @type)
 (op_decl type: (name) @type)

@@ -425,6 +425,10 @@
           "named": true
         },
         {
+          "type": "platform_decl",
+          "named": true
+        },
+        {
           "type": "type_decl",
           "named": true
         },
@@ -855,6 +859,54 @@
     }
   },
   {
+    "type": "platform_decl",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "choices",
+            "named": true
+          },
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "parts",
+            "named": true
+          }
+        ]
+      },
+      "direction": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "in",
+            "named": false
+          },
+          {
+            "type": "out",
+            "named": false
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "return_step",
     "named": true,
     "fields": {
@@ -1075,6 +1127,10 @@
     "named": false
   },
   {
+    "type": "in",
+    "named": false
+  },
+  {
     "type": "let",
     "named": false
   },
@@ -1096,6 +1152,14 @@
   },
   {
     "type": "op",
+    "named": false
+  },
+  {
+    "type": "out",
+    "named": false
+  },
+  {
+    "type": "platform",
     "named": false
   },
   {

@@ -22,17 +22,29 @@ export default grammar({
 
   // No name may be a keyword, wherever it is.
   reserved: {
-    global: () => ["type", "let", "op", "fn", "needs", "return", "contract", "entry"],
+    global: () => ["type", "let", "op", "fn", "needs", "return", "contract", "entry", "platform", "in", "out"],
   },
 
   rules: {
     // file = { decl }
     file: ($) => repeat($._decl),
 
-    _decl: ($) => choice($.type_decl, $.value_decl, $.op_decl, $.fn_decl, $.contract_decl),
+    _decl: ($) =>
+      choice($.type_decl, $.platform_decl, $.value_decl, $.op_decl, $.fn_decl, $.contract_decl),
 
     // decl = "type" name ":" body
     type_decl: ($) => seq("type", field("name", $.name), ":", field("body", $._body)),
+
+    // decl = "platform" ( "in" | "out" | "in" "out" ) "type" name ":" body
+    platform_decl: ($) =>
+      seq(
+        "platform",
+        field("direction", choice("in", "out", seq("in", "out"))),
+        "type",
+        field("name", $.name),
+        ":",
+        field("body", $._body),
+      ),
 
     // body = name                       -- a primitive
     //      | "(" part { "," part } ")"   -- parts
