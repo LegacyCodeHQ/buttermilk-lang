@@ -43,7 +43,7 @@ entry fn main(): ExitCode needs { Console } {
 | `contract Console` | The keyword `contract`, then the contract's name, capitalised as a type's (T3) |
 | `fn print(value: any): unit` | An operation: written like `fn main`, without a body |
 | `value: any` | A parameter: `any`, or a type the file declares |
-| `: unit` | What it returns: `unit` only, for now |
+| `: unit` | What it returns: `unit`, or a type the file declares |
 
 `any` and `unit` are primitives, as `int` and `string` are, and belong to the
 boundary: `any` only as a contract operation's parameter (B3), `unit` only as its
@@ -61,7 +61,7 @@ order, and each value fits its parameter's type: `Log.write(level, line)`.
 | C1 | A contract's name is not a type's, another contract's, or `ExitCode` |
 | C2 | A contract names each operation once |
 | C3 | An operation names each parameter once |
-| C4 | An operation returns `unit` |
+| C4 | An operation returns `unit` or a type the file declares |
 | C5 | A parameter's type is `any`, or a type the file declares |
 
 | B3 | `any` is only a contract operation's parameter's type |
@@ -69,6 +69,51 @@ order, and each value fits its parameter's type: `Log.write(level, line)`.
 
 A contract nothing needs is unused (U8), and so is an operation nothing calls
 (U9): [Unused](./effects#unused).
+
+## Operations that return a value
+
+```bm unread
+platform Users {
+  fn find(id: UserId): User
+}
+
+entry fn handle(request: Request): Response needs { Users } {
+  let user: User = Users.find(request.id)
+  return (status = 200, body = user.name)
+}
+```
+
+- **What it returns:** `unit`, or a declared type. Not `any`, which says nothing of
+  what comes back, nor a primitive, which no value has.
+- **Where its call goes:** only as the whole value of a `let`, on its own line, and
+  only in an entry point that needs the platform. A call is never nested in
+  another value: each side effect has a line of its own, in the order the lines
+  are, and every other value stays free of them.
+
+### In tests
+
+The check records calls in place of doing them, so a test gives the answer to each
+call that returns a value ([Tests](./tests)):
+
+```bm unread
+test known {
+  let ada: User = (id = 7, name = "Ada")
+  Users.find(7) returns ada
+  handle((id = 7))
+}
+```
+
+- An answer is a line of the test, before its call to the entry point, among its
+  `let`s; it may use them. Its values fit the operation's parameters, and what it
+  returns fits the operation's result.
+- Only an operation that returns a value takes an answer: `Console.print` records
+  its call and needs none.
+- A call's answer is found by its values: the same call gets the same answer. A
+  call has one answer in a test.
+- The checker runs each test, every value in it being known before it runs: a call
+  with no answer is an error (X4), and so is an answer no call uses (U12). When
+  Buttermilk has values not known in advance, this becomes an error of the run.
+- The record shows the call, not its answer: `Users.find(7)`.
 
 ## Running and checking
 
@@ -98,8 +143,6 @@ and comparing ([Targets](../targets/)).
 
 ## Not decided yet
 
-- An operation returning a declared type: a call would be a value,
-  `let t: Time = Clock.now()`, and checks would need the answers each call gives.
 - Whether `any` stays. Kept for now. The problem it leaves: a contract that takes
   `any` says less than it should. The agent implementing it must handle every type,
   the checker cannot tell whether a call makes sense, and the contract no longer
