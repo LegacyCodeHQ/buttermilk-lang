@@ -104,4 +104,15 @@ def sale (clause : String) (arg : String := "5") (body : String := "return remov
 #guard ids (sale "requires n > 0" "0") == ["K4"]
 #guard ids (sale "requires n > 0" "5" "return removeOne(n - 1)") == ["K4"]
 
+-- Returning the call preserves the callee's guarantee.
+#guard ids (sale "requires n > 0 ensures result >= 0") == []
+#guard ids (sale "requires n > 0 ensures result > 0") == ["K5"]
+#guard ids (sale "requires n >= 0 ensures result >= 0") == ["K4", "K5"]
+#guard ids (removal both "stock - 2" ++ "fn sell(n: Stock): Stock requires n > 0 ensures result >= 0 { return removeOne(n) } entry fn run(): Stock { return sell(5) }") == ["K5", "K5"]
+
+#guard ids (removal both ++
+  "fn sell(n: Stock): Stock requires n > 0 ensures result >= 0 { return removeOne(n) } " ++
+  "fn ship(n: Stock): Stock requires n > 0 ensures result >= 0 { return sell(n) } " ++
+  "entry fn run(): Stock { return ship(5) }") == []
+
 end ButtermilkTest.Verification

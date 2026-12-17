@@ -10,6 +10,7 @@ fn removeOne(stock: Stock): Stock
 
 fn sell(stock: Stock): Stock
   requires stock > 0
+  ensures result >= 0
 {
   return removeOne(stock)
 }

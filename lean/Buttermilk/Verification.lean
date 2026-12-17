@@ -8,7 +8,7 @@ namespace Buttermilk
 /-- Verify each declaration once. The same gate protects the checker, language
 server, reference runner and every target. -/
 def verify (file : File) : List Error :=
-  Verification.preErrors file ++ file.fns.flatMap (Verification.postErrors file)
+  Verification.preErrors file ++ file.fns.flatMap (Verification.composedPostErrors file)
 
 namespace Verification
 
@@ -42,7 +42,11 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
     exact .number (by assumption) rfl
   obtain ⟨r, hr, _⟩ := valid_nodeOK file valid (.fn name) f found clauses.1 _ hshape
   have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ok).2 f mem
-  exact ⟨⟨r, hr⟩, fun _ he => postcondition_sound checked hp hc hx he⟩
+  refine ⟨⟨r, hr⟩, fun _ he => ?_⟩
+  simp only [composedPostErrors, hp, hc] at checked
+  split at checked
+  · exact forwards_sound _ hp (by assumption) hx he
+  · exact postcondition_sound checked hp hc hx he
 
 end Verification
 end Buttermilk

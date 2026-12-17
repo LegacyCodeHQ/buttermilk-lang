@@ -83,10 +83,18 @@ clause. Both are in
 [Verification.lean](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Verification.lean).
 The conformance example tests the generated programs against the reference.
 
+### Returning a call
+
+When a function body consists of returning an ordinary call, the callee's proven
+`ensures` can establish the caller's guarantee (K5). The argument must
+meet the callee's requirement (K4), and the callee's lower bound must
+imply the caller's. For example, `sell` can guarantee `result >= 0` by
+returning `removeOne(stock)` unchanged.
+
 ### Deferred
 
 Revisit whether the two clauses should stay independently optional.
-Using a callee’s postcondition, arithmetic at call sites, multiple parameters or clauses,
+Using a callee’s postcondition in larger expressions, arithmetic at call sites, multiple parameters or clauses,
 logical operators, other comparisons and platform contracts are outside V1.
 
 ## Earlier proposal
