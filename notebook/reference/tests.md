@@ -5,7 +5,7 @@
 ## The problem
 
 The check runs every example in each target and compares what it does with the
-reference. `main` takes nothing, so it runs as it is. An entry point that takes a
+reference. An entry point that takes a
 value, `handle(request: Request)`, needs one given to it: without that, it is only
 compiled, and a target could return the wrong `Response` with no check noticing.
 
@@ -29,7 +29,8 @@ test hello {
   functions' names. Two tests do not share a name; a test may share one with a
   function or value, since nothing refers to a test: `test handle` is fine.
 - **Its body:** any number of `let`s, each used, then exactly one call to an entry
-  point other than `main`, which ends it. A test returns nothing.
+  point, which ends it; `main` included, given its arguments, `main(["Ada"])`. A
+  test returns nothing.
 - **What only a test can do:** call an entry point, and make an `in` platform
   value, such as a `Request`. A program does neither: the platform does both, and
   a test stands in for it. Every other rule holds.
@@ -56,10 +57,9 @@ every run, next to `generated/` and `agent/`, and owns as it owns `generated/`:
 
 - **Recorders:** an implementation of each contract that records each call,
   `Console.print("hi")`, in place of doing it.
-- **A runner:** it runs `main` with the recorders, then each test, building the
-  test's values as Buttermilk's own types, calling the entry point, and recording
-  what it returns; then exits with `main`'s exit code. It prints what the
-  reference prints.
+- **A runner:** it runs each test, building the test's values as Buttermilk's own
+  types, calling the entry point, and recording what it returns. It prints what
+  the reference prints. `main` is run only by its tests (being built).
 
 A test checks the generated code from boundary to boundary: its whole path runs,
 and both edges are replaced, the platform by the test's values and each contract
@@ -73,7 +73,6 @@ in it: a test against a real server is the agent's own.
 | X1 | Two tests share a name | `hello` is already a test | rename one |
 | X2 | A test calls no entry point | a test must call an entry point | end the test with a call, such as `handle(…)` |
 | X2 | A test calls two | a test can have only one call to an entry point | move this call into a test of its own |
-| X3 | A test calls `main` | a test cannot call `main`, which runs on its own | call another entry point |
 | X4 | A call has no answer in the test | `Users.find(8)` has no answer in `known` | add `Users.find(8) returns …` to the test |
 | X5 | An answer to an operation that returns nothing | `Console.print` returns nothing, so it takes no answer | remove this answer |
 | X6 | A second answer to one call | `Users.find(7)` already has an answer in `known` | remove this answer |
@@ -94,4 +93,3 @@ the check reads it.
 
 ## Not decided yet
 
-- `main` in tests: for now it runs as it does today, and a test cannot call it.

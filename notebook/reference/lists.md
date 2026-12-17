@@ -64,8 +64,38 @@ file and imports, they are built in, known to the checker as if every file
 declared them. With imports, they move into a library file of ordinary
 declarations.
 
+- **Shown as written**, by the reference and by each target's own `show`, never a
+  language's printing: `Console.print(["Ada", "Bo"])`, `Console.print([])`.
+- **In the targets**, a list type is its language's list, unchangeable where it can
+  be; `+` is Buttermilk's to check, not the targets':
+
+  | | `type Names: list<Name>` | `["Ada", "Bo"]` |
+  | --- | --- | --- |
+  | TypeScript | `readonly Name[]`, branded | `["Ada" as Name, "Bo" as Name] as Names` |
+  | Go | `type Names []Name` | `Names{"Ada", "Bo"}` |
+  | Java | `record Names(java.util.List<Name> value)` | `new Names(java.util.List.of(…))` |
+
+## `main`'s arguments
+
+`main` always takes its arguments: a list of a type the program declares, stored as
+`string`. The list may be empty.
+
+```bm unread
+type Argument: string
+type Arguments: list<Argument>
+
+entry fn main(arguments: Arguments): ExitCode {
+  return 0
+}
+```
+
+An entry point's parameter the program ignores is `_`, `main(_: Arguments)`: the
+platform passes it either way. A function that is no entry point takes no `_`:
+Buttermilk calls it, so an unused parameter is removed instead (U11).
+
+`main` is run by its tests, as every entry point is, and only by them; a test gives
+it arguments, and answers: `main(["Ada"])` ([Tests](./tests)).
+
 ## Not decided yet
 
-- How a list is shown, and what targets write it as.
 - Going over every item, which needs functions as values or a loop.
-- `main`'s arguments, which come after lists.

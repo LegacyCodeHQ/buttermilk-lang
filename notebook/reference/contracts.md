@@ -120,8 +120,8 @@ test known {
   Buttermilk has values not known in advance, this becomes an error of the run.
 - The record shows the call, not its answer: `Users.find(7)`.
 
-`main` asks for no value (M15): nothing answers its calls, since only a test gives
-answers. That comes back with how `main` is tested.
+`main` asks for no value (M15) while it runs on its own, with no test to answer its
+calls. Once tests run `main` ([Lists](./lists#main-s-arguments)), M15 goes.
 
 ## Running and checking
 
