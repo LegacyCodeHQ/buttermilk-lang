@@ -14,7 +14,7 @@ open Buttermilk ButtermilkText
 
 /-- The hints in a text: line, column and label. Nothing when it cannot be read. -/
 def hints (text : String) : List (Nat × Nat × String) :=
-  match parse text with
+  match parseProgram text with
   | .ok file => file.inlayHints.map fun h => (h.position.line, h.position.column, h.label)
   | .error _ => []
 
@@ -42,6 +42,10 @@ def platforms := "type Id: int\ntype Count: int\n\nplatform Users {\n  fn count(
 -- item type in each item.
 def tests := "type Argument: string\n\nplatform Process {\n  in type Arguments: list<Argument>\n  out type ExitCode: int\n}\n\nentry fn main(arguments: Arguments): ExitCode {\n  return 0\n}\n\ntest build {\n  main([\"build\"])\n}"
 #guard hints tests == [(9, 11, ": ExitCode"), (13, 8, "arguments:"), (13, 16, ": Argument")]
+
+-- A type's function names its parameters after the one it is called on.
+def methods := "type Money: int\nop Money: +\n\nfn (money: Money) withTip(tip: Money): Money {\n  return money + tip\n}\n\nlet price: Money = 5\nlet total: Money = price.withTip(2)"
+#guard hints methods == [(9, 34, "tip:")]
 
 -- A file that cannot be read has none.
 #guard hints "let" == []

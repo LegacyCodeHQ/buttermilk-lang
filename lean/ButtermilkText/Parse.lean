@@ -1,4 +1,5 @@
 import ButtermilkText.ToAst
+import Buttermilk.Resolve
 
 /-!
 # Reading a file
@@ -18,5 +19,11 @@ open Buttermilk
 def parse (text : String) : Except Error File :=
   (readCst text).map Cst.toAst
 -- #endregion parse
+
+/-- Read a program's text, as `parse` does, with each call of a type's function given
+the type of the value it is called on (`File.resolve`): what the checker, the
+evaluator and the IR read. `parse` alone is what the formatter keeps. -/
+def parseProgram (text : String) : Except Error File :=
+  (parse text).map File.resolve
 
 end ButtermilkText

@@ -20,6 +20,10 @@ export default grammar({
   // Keywords are words, so a word that only starts with one, such as `typed`, is a name.
   word: ($) => $.name,
 
+  // Where a `let` step's value starts, a word may be a call's target, a path's head
+  // or a platform's name until `.name` and what follows it tell.
+  conflicts: ($) => [[$._lead_method_call, $._word], [$.ask_step, $._word]],
+
   // No name may be a keyword, wherever it is.
   reserved: {
     global: () => ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns"],
@@ -96,6 +100,7 @@ export default grammar({
       seq(
         optional(field("entry", "entry")),
         "fn",
+        optional(field("receiver", $.receiver)),
         field("name", $.name),
         field("params", alias($._sig_params, $.params)),
         ":",
@@ -115,7 +120,7 @@ export default grammar({
     //   -- what an operation answers in the test: Users.find(7) returns (id = 7)
     answer_step: ($) =>
       seq(
-        field("platform", $.name),
+        field("platform", alias($._upper_name, $.name)),
         ".",
         field("operation", $.name),
         "(",
@@ -126,7 +131,7 @@ export default grammar({
       ),
 
     run_step: ($) =>
-      seq(field("function", $.name), "(", optional(commaSep1(field("argument", $._value))), ")"),
+      seq(field("function", $._word), "(", optional(commaSep1(field("argument", $._value))), ")"),
 
     // opSig = "fn" name "(" [ param { "," param } ] ")" ":" name
     op_sig: ($) =>
@@ -137,6 +142,9 @@ export default grammar({
         ":",
         field("result", $.name),
       ),
+
+    // receiver = "(" param ")"   -- the value a type's function is called on
+    receiver: ($) => seq("(", $.param, ")"),
 
     _sig_params: ($) => seq("(", optional(commaSep1($.param)), ")"),
 
@@ -152,8 +160,10 @@ export default grammar({
     //      | name "." name "(" [ value { "," value } ] ")"   -- a call: Console.print(a)
     _step: ($) => choice($.let_step, $.ask_step, $.call_step),
 
+    // A step's or test line's `let` whose value starts `Upper.word(` asks a platform
+    // (ask_step); any other value, `price.doubled()` included, is its value.
     let_step: ($) =>
-      seq("let", field("name", $.name), ":", field("type", $.name), "=", field("value", $._value)),
+      seq("let", field("name", $.name), ":", field("type", $.name), "=", field("value", $._lead_value)),
 
     // step = "let" name ":" name "=" name "." name "(" [ value { "," value } ] ")"
     //   -- an operation that returns a value: let user: User = Users.find(id)
@@ -164,7 +174,7 @@ export default grammar({
         ":",
         field("type", $.name),
         "=",
-        field("platform", $.name),
+        field("platform", alias($._upper_name, $.name)),
         ".",
         field("operation", $.name),
         "(",
@@ -174,7 +184,7 @@ export default grammar({
 
     call_step: ($) =>
       seq(
-        field("platform", $.name),
+        field("platform", $._word),
         ".",
         field("operation", $.name),
         "(",
@@ -205,15 +215,60 @@ export default grammar({
     //      | text                                  -- text: "hello"
     //      | name "(" [ value { "," value } ] ")"  -- a call: echo(request.body)
     //      | "[" [ value { "," value } ] "]"     -- a list: ["Ada", "Bo"]
+    //      | term "." name "(" [ value { "," value } ] ")"  -- a type's function: price.doubled()
     _term: ($) =>
-      choice($.number, $.text, $.negative, $.tag_value, $.call, $.name, $.path, $.fields, $.list_value),
+      choice(
+        $.number, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.list_value,
+        $.method_call,
+      ),
+
+    // A call of a type's function, on a name, a path or a call, chained.
+    method_call: ($) =>
+      seq(
+        field("target", choice($._word, alias($._path_prefix, $.path), $.call, $.method_call)),
+        ".",
+        field("name", $.name),
+        "(",
+        optional(commaSep1(field("argument", $._value))),
+        ")",
+      ),
+
+    // The same values where a `let` step's value starts: there `Upper.word(` is a
+    // platform's operation, so no call of a type's function is on a bare capitalized name.
+    _lead_value: ($) => choice(alias($._lead_binary, $.binary), $._lead_term),
+
+    _lead_binary: ($) =>
+      prec.left(seq(field("left", $._lead_value), field("operator", $._op_sym), field("right", $._term))),
+
+    _lead_term: ($) =>
+      choice(
+        $.number, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.list_value,
+        alias($._lead_method_call, $.method_call),
+      ),
+
+    _lead_method_call: ($) =>
+      seq(
+        field("target", choice($.name, alias($._path_prefix, $.path), $.call, alias($._lead_method_call, $.method_call))),
+        ".",
+        field("name", $.name),
+        "(",
+        optional(commaSep1(field("argument", $._value))),
+        ")",
+      ),
+
+    // A word: a name, or one that starts with a capital, where Lean asks which.
+    _word: ($) => choice($.name, alias($._upper_name, $.name)),
+
+    // A word that starts with an ASCII capital. Only where a capital matters, the
+    // start of a `let` step's value and of a test line, is it told from a name.
+    _upper_name: () => token(prec(1, /[A-Z][^ \t\r\n:,()|=+\-.{}"<>\[\]]*/)),
 
     list_value: ($) => seq("[", optional(commaSep1(field("item", $._value))), "]"),
 
     // A call is told from a tag with parts as Lean tells them: after `name(`, a
     // word then `=` is a part; anything else is a value.
     call: ($) =>
-      seq(field("function", $.name), "(", optional(commaSep1(field("argument", $._value))), ")"),
+      seq(field("function", $._word), "(", optional(commaSep1(field("argument", $._value))), ")"),
 
     // A negative number: `-` where a term starts, then a number. After a term, `-`
     // is subtraction, so `a - -3` is `a` minus negative 3.
@@ -229,14 +284,19 @@ export default grammar({
     // reports it as missing instead of passing over it.
     never: () => token(/[^\s\S]/),
 
-    tag_value: ($) => seq(field("tag", $.name), field("fields", $.fields)),
+    tag_value: ($) => seq(field("tag", $._word), field("fields", $.fields)),
 
-    path: ($) => seq($.name, repeat1(seq(".", field("part", $.name)))),
+    // A path stops before `.name(`, a call of a type's function: read left to right,
+    // so that after each part the parser can still take that call.
+    path: ($) => $._path_prefix,
+
+    _path_prefix: ($) =>
+      choice(seq($._word, ".", field("part", $.name)), seq($._path_prefix, ".", field("part", $.name))),
 
     fields: ($) => seq("(", commaSep1($.field), ")"),
 
     // field = name "=" value
-    field: ($) => seq(field("name", $.name), "=", field("value", $._value)),
+    field: ($) => seq(field("name", $._word), "=", field("value", $._value)),
 
     // A word of ASCII digits and nothing else; a longer word, such as `12a`, is a name.
     number: () => /[0-9]+/,

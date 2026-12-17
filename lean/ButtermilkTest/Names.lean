@@ -15,7 +15,7 @@ open Buttermilk ButtermilkText
 /-- The places, as line and column, that refer to what the name at this line and
 column refers to. Nothing when the text cannot be read. -/
 def related (text : String) (line column : Nat) : List (Nat × Nat) :=
-  match parse text with
+  match parseProgram text with
   | .ok file => (file.related ⟨line, column⟩).map fun p => (p.line, p.column)
   | .error _ => []
 
@@ -93,7 +93,7 @@ def steps :=
 /-- The type of the value at a line and column, `""` when what is there is not a
 value, and nothing off a name or number. -/
 def typeAt (text : String) (line column : Nat) : Option String :=
-  match parse text with
+  match parseProgram text with
   | .ok file => (file.occurrenceAt? ⟨line, column⟩).map (·.type)
   | .error _ => none
 
@@ -127,7 +127,7 @@ def texts := "type B: string\nlet a: B = \"say \\\"hi\\\"\\n\""
 
 /-- Where the declaration of the type of what is at a line and column is. -/
 def typeDeclAt (text : String) (line column : Nat) : Option (Nat × Nat) :=
-  match parse text with
+  match parseProgram text with
   | .ok file => (file.typeDeclarationAt? ⟨line, column⟩).map fun n => (n.position.line, n.position.column)
   | .error _ => none
 

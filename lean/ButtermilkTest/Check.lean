@@ -16,21 +16,21 @@ open Buttermilk ButtermilkText
 
 /-- The text reads, and the checker accepts it. -/
 def accepted (text : String) : Bool :=
-  match parse text with
+  match parseProgram text with
   | .ok file => (ruleErrors file).isEmpty
   | .error _ => false
 
 /-- The text reads, and the checker gives exactly these errors: each an ID, a
 line and column, and what was found. -/
 def refusedWith (text : String) (errors : List (ErrorId × Nat × Nat × Found)) : Bool :=
-  match parse text with
+  match parseProgram text with
   | .ok file =>
     (ruleErrors file).map (fun e => (e.id, e.position.line, e.position.column, e.found)) == errors
   | .error _ => false
 
 /-- The text reads, and the checker's errors print as this text. -/
 def printsAs (text : String) (printed : String) : Bool :=
-  match parse text with
+  match parseProgram text with
   | .ok file => "\n\n".intercalate ((ruleErrors file).map Error.render) == printed
   | .error _ => false
 

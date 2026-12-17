@@ -70,6 +70,11 @@ inductive NodeKind where
   | param
   /-- A call of a function in a value, `echo(request.body)`. -/
   | call
+  /-- A call of a type's function on a value, `price.withTip(50)`. -/
+  | methodCall
+  /-- The value a type's function belongs to, `(money: Money)` in
+  `fn (money: Money) doubled()`. -/
+  | receiver
   /-- A platform, `platform Console { fn print(value: any): unit }`. -/
   | platformDecl
   /-- A platform's type, `in type Request: (body: Body)`. -/

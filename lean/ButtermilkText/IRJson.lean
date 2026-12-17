@@ -123,7 +123,8 @@ def functionJson (f : Function) : Json :=
   Json.mkObj [("name", f.name), ("entry", f.entry), ("at", atJson f.at_),
     ("params", partsJson f.params), ("result", f.result),
     ("needs", Json.arr (f.needs.map Json.str).toArray),
-    ("steps", Json.arr (f.steps.map stepJson).toArray), ("returnValue", exprJson f.returnValue)]
+    ("steps", Json.arr (f.steps.map stepJson).toArray), ("returnValue", exprJson f.returnValue),
+    ("method", f.method)]
 
 /-- A test: its values, then its call to an entry point. -/
 def testJson (t : Test) : Json :=

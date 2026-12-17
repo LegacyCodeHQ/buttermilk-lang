@@ -15,7 +15,7 @@ open Buttermilk ButtermilkText
 
 /-- Every error's ID and where, unused ones included; or the reading error. -/
 def all (text : String) : List (ErrorId × Nat × Nat) :=
-  match parse (withProcess text) with
+  match parseProgram (withProcess text) with
   | .ok file => (check file).map fun e => (e.id, e.position.line, e.position.column)
   | .error e => [(e.id, e.position.line, e.position.column)]
 
@@ -68,7 +68,7 @@ def echo := "type Status: int\ntype Body: string\n\n" ++
 
 -- The reference runs each test: its call, each call to a contract, what it returns.
 def recorded (text : String) : List (String × Option (List String)) :=
-  match parse (withProcess text) with
+  match parseProgram (withProcess text) with
   | .ok file => IR.runTestsIR (IR.lower "echo.bm" file)
   | .error _ => []
 

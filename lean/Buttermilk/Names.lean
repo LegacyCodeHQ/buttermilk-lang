@@ -152,6 +152,11 @@ def valueUses (file : File) (scope : Scope) : Value → String → List Occurren
     | some f => ⟨fn, some f.name, ""⟩ :: argUses file scope arguments f.params
     | none => argUses file scope arguments []
   | .list items _, expected => itemUses file scope items ((file.listItem? expected).getD "")
+  | .method target fn arguments receiver, _ =>
+    match file.fnNamed? (methodKey receiver fn.text) with
+    | some f =>
+      valueUses file scope target "" ++ ⟨fn, some f.name, ""⟩ :: argUses file scope arguments (f.params.drop 1)
+    | none => valueUses file scope target "" ++ argUses file scope arguments []
 
 /-- The names in a list's items, each against the item type. -/
 def itemUses (file : File) (scope : Scope) : List Value → String → List Occurrence

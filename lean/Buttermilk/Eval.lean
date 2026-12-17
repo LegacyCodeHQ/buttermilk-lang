@@ -213,6 +213,13 @@ inductive Evaluates (file : File) : List (String × Result) → Value → String
       EvaluatesArgs file env arguments (f.params.map (·.type.text)) rs →
       EvaluatesBody file (bindParams f.params rs) f.steps f.returnValue f.result.text r →
       Evaluates file env (.call fn arguments) type r
+  | method {env : List (String × Result)} {target : Value} {fn : Name} {arguments : List Value}
+      {receiver type : String} {f : FnDecl} {a : Result} {rs : List Result} {r : Result} :
+      file.fnNamed? (methodKey receiver fn.text) = some f → f.params ≠ [] →
+      Evaluates file env target receiver a →
+      EvaluatesArgs file env arguments ((f.params.drop 1).map (·.type.text)) rs →
+      EvaluatesBody file (bindParams f.params (a :: rs)) f.steps f.returnValue f.result.text r →
+      Evaluates file env (.method target fn arguments receiver) type r
 
 /-- Given parts, each evaluated at the type of the part in its place. -/
 inductive EvaluatesFields (file : File) :
@@ -296,6 +303,15 @@ def evalValue (file : File) : Nat → List (String × Result) → Value → Stri
       match evalArgs file fuel env arguments (f.params.map (·.type.text)) with
       | some rs => evalBody file fuel (bindParams f.params rs) f.steps f.returnValue f.result.text
       | none => none
+    | none => none
+  | fuel + 1, env, .method target fn arguments receiver, _ =>
+    match file.fnNamed? (methodKey receiver fn.text) with
+    | some f =>
+      if f.params.isEmpty then none else
+      match evalValue file fuel env target receiver,
+          evalArgs file fuel env arguments ((f.params.drop 1).map (·.type.text)) with
+      | some a, some rs => evalBody file fuel (bindParams f.params (a :: rs)) f.steps f.returnValue f.result.text
+      | _, _ => none
     | none => none
 termination_by fuel => (fuel, 0, 0)
 
@@ -459,6 +475,20 @@ theorem evalValue_sound (file : File) : ∀ (fuel : Nat) (env : List (String × 
       split at h
       · rename_i rs hrs
         exact .call hf (evalArgs_sound file fuel env arguments _ rs hrs)
+          (evalBody_sound file fuel _ f.steps f.returnValue f.result.text r h)
+      · cases h
+    · cases h
+  | fuel + 1, env, .method target fn arguments receiver, type, r, h => by
+    simp only [evalValue] at h
+    split at h
+    · rename_i f hf
+      split at h
+      · cases h
+      rename_i hne
+      split at h
+      · rename_i a rs ha hrs
+        exact .method hf (by simpa using hne) (evalValue_sound file fuel env target receiver a ha)
+          (evalArgs_sound file fuel env arguments _ rs hrs)
           (evalBody_sound file fuel _ f.steps f.returnValue f.result.text r h)
       · cases h
     · cases h
@@ -1071,6 +1101,18 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
     obtain ⟨rs, hev, hs⟩ := fitsArgs_evaluates file hv env envR he ha (fun d h => hdeps d (Or.inr h))
     obtain ⟨r, hb, hsr⟩ := hdeps (.fn fn.text) (Or.inl rfl) f hf hent rs hs
     exact ⟨r, .call hf hev hb, hr ▸ hsr⟩
+  | .method target fn arguments receiver, type,
+      .method (f := f) (recv := recv) (params := params) _ hf _ hent hr hp hrt hft hargs, hdeps => by
+    have htypes : file.paramTypes (methodKey receiver fn.text) = recv.type.text :: params.map (·.type.text) := by
+      simp [File.paramTypes, hf, hp]
+    simp only [Value.deps, htypes, List.drop_succ_cons, List.drop_zero, List.mem_cons,
+      List.mem_append] at hdeps
+    obtain ⟨a, hea, hsa⟩ := fits_evaluates file hv env envR he hft (fun d h => hdeps d (Or.inr (Or.inl h)))
+    obtain ⟨rs, hev, hs⟩ := fitsArgs_evaluates file hv env envR he hargs (fun d h => hdeps d (Or.inr (Or.inr h)))
+    have hsh : ShapeArgs file (a :: rs) f.params := by
+      rw [hp]; exact .cons (by rw [hrt]; exact hsa) hs
+    obtain ⟨r, hb, hsr⟩ := hdeps (.fn (methodKey receiver fn.text)) (Or.inl rfl) f hf hent (a :: rs) hsh
+    exact ⟨r, .method hf (by simp [hp]) hea (by rw [hp]; exact hev) hb, hr ▸ hsr⟩
   | .list items _, type, .list (t := t) (item := item) hn hb hne hfi _, hdeps => by
     have hitem : file.listItem? type = some item.text := by
       obtain ⟨tn, tb⟩ := t; simp only at hb; subst hb; simp [File.listItem?, hn]

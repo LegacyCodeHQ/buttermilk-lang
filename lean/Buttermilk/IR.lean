@@ -148,6 +148,8 @@ inductive TestStep where
 needs, or not. Its steps, then what it returns, seeing its parameters and the
 values it declares. -/
 structure Function where
+  /-- Its name; a type's function's is `Money.doubled`, and it is called as any
+  function is, with the value it is called on first. -/
   name : String
   entry : Bool
   at_ : At
@@ -156,6 +158,9 @@ structure Function where
   needs : List String
   steps : List Step
   returnValue : Expr
+  /-- Whether it is a type's function: its first parameter is the value it belongs
+  to, which targets write as a method. -/
+  method : Bool := false
   deriving Repr
 
 /-- A test (notebook: reference/tests): its values, then the call to an entry point
@@ -248,6 +253,10 @@ def lowerValue (file : File) (kind : String → RefKind) (names : List (String �
     .apply fn.text (lowerArgs file kind names arguments (file.paramTypes fn.text)) type
   | .list items _, type =>
     .list type (lowerArgs file kind names items (items.map fun _ => (file.listItem? type).getD ""))
+  | .method target fn arguments receiver, type =>
+    .apply (methodKey receiver fn.text)
+      (lowerValue file kind names target receiver ::
+        lowerArgs file kind names arguments ((file.paramTypes (methodKey receiver fn.text)).drop 1)) type
 
 /-- Given parts, each at the type of the part in its place. -/
 def lowerFields (file : File) (kind : String → RefKind) (names : List (String × String)) :
@@ -351,7 +360,7 @@ def lowerReturn (file : File) (kind : String → RefKind) (names : List (String 
 /-- A function in the IR: its parameters are what is in scope when its steps start. -/
 def lowerFn (file : File) (f : FnDecl) : Function :=
   { name := f.name.text, entry := f.entry, at_ := atOf f.name.position, params := f.scope,
-    result := f.result.text, needs := f.needs.map (·.text),
+    result := f.result.text, needs := f.needs.map (·.text), method := f.method,
     steps := lowerSteps file (fnKind (f.params.map (·.name.text))) f.scope f.steps,
     returnValue :=
       lowerReturn file (fnKind (f.params.map (·.name.text))) f.scope f.steps f.returnValue f.result.text }
@@ -1176,6 +1185,32 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
     rw [bindNames_scope]
     exact evaluatesBody_lower file hv hbody _ _ (fun n => by unfold fnKind; split <;> simp)
       (scopeOK_bind f.params rs (by simpa using hlen.symm))
+
+  | _, .method target fn arguments receiver, type, r,
+      .method (f := f) (a := a) (rs := rs) hf hne ht hargs hbody, kind, names, hk, hs => by
+    have htypes : file.paramTypes (methodKey receiver fn.text) = f.params.map (·.type.text) := by
+      simp [File.paramTypes, hf]
+    simp only [lowerValue, htypes]
+    have hfind : (lower source file).functions.find? (·.name == methodKey receiver fn.text) =
+        some (lowerFn file f) := by
+      simp only [lower, List.find?_map]
+      have hc : ((fun g : Function => g.name == methodKey receiver fn.text) ∘ lowerFn file) =
+          (fun g : FnDecl => g.name.text == methodKey receiver fn.text) := by
+        funext g; simp [lowerFn]
+      rw [hc]
+      unfold File.fnNamed? at hf
+      rw [hf]
+      rfl
+    have hargs' := evaluatesArgs_lower file hv hargs kind names hk hs
+    rw [List.map_drop] at hargs'
+    refine .apply hfind (.cons (evaluates_lower file hv ht kind names hk hs) hargs') ?_
+    have hlen := evaluatesArgs_length hargs
+    simp only [List.length_map, List.length_drop] at hlen
+    have hpos : 0 < f.params.length := List.length_pos_iff.mpr hne
+    simp only [lowerFn, FnDecl.scope]
+    rw [bindNames_scope]
+    exact evaluatesBody_lower file hv hbody _ _ (fun n => by unfold fnKind; split <;> simp)
+      (scopeOK_bind f.params (a :: rs) (by simp; omega))
 
 /-- Lowering keeps what given parts are. -/
 theorem evaluatesFields_lower (file : File) (hv : Valid file) :

@@ -112,7 +112,7 @@ Each target writes every entry point, `main` included, and a placeholder in
 
 ## A type's functions
 
-**Status:** Decided, being built
+**Status:** Decided
 
 A domain type can have functions of its own, declared Go style, with the value
 they belong to named before the function's name:
@@ -160,6 +160,26 @@ let total: Money = price.doubled().withTip(50)
   domain types, after the agent's conversions.
 - **Used, as any function is (U10),** and not recursive for now: recursion comes
   with `count` ([Imports and the standard library](./imports)).
+
+| Buttermilk | TypeScript | Go | Java |
+| ---------- | ---------- | -- | ---- |
+| `fn (money: Money) doubled(): Money` | `function doubledMoney(money: Money): Money` | `func (money Money) Doubled() Money` | `Money doubled()`, in `record Money`, with `final Money money = this;` |
+| `price.doubled().withTip(50)` | `withTipMoney(doubledMoney(price), 50)` | `Price.Doubled().WithTip(50)` | `price.doubled().withTip(new Cents(50))` |
+
+TypeScript's types are plain data here, so a type's function is a function of its
+own, named after its type, as an operation is: `doubledMoney`. Go and Java write
+it as a method of the type; one named like a method the type already has, `plus`,
+or Java's `value`, gets `_` after it. In the IR it is a function named
+`Money.doubled`, with `"method": true`, and a call gives the value it is called on
+first.
+
+| ID | Rule |
+| -- | ---- |
+| F8 | A type's function belongs to the program's own type, not a platform's or a built-in |
+| F9 | A type's function is not an entry point |
+| F10 | A type's function does not share a name with one of its type's parts |
+| F11 | A call with a dot names a function of the value's type |
+| F12 | A type's function is called on a value whose type is known: a name, a part of one, or a call |
 
 ## Not decided yet
 

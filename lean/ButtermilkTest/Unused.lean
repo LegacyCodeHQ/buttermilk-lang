@@ -15,7 +15,7 @@ open Buttermilk ButtermilkText
 
 /-- Each error's ID and the name it is at. -/
 def unused (text : String) : List (ErrorId × String) :=
-  match parse (withProcess text) with
+  match parseProgram (withProcess text) with
   | .ok file => (check file).map fun e => (e.id, match e.found with | .text t => t | _ => "")
   | .error _ => [(.P1, "not read")]
 
@@ -27,7 +27,7 @@ def printing (body : String) (v : String) : String :=
 -- An empty file declares nothing, and has no entry point (U13).
 #guard unused "" == [(.U13, "")]
 -- U13 points just after the file's last word, on its last line that holds one.
-#guard (match parse "type Meters: int\nlet a: Meters = 1\n\n" with
+#guard (match parseProgram "type Meters: int\nlet a: Meters = 1\n\n" with
   | .ok file => (check file).getLast?.map fun e => (e.id, e.position.line, e.position.column)
   | .error _ => none) == some (.U13, 2, 18)
 
@@ -76,7 +76,7 @@ def usePoint := "let p: Point = (x = 1, y = 2) + (x = 3, y = 4)\n" ++ printing "
 #guard unused (point ++ "op Point: + (p, q) = p\n" ++ usePoint) == [(.U5, "+"), (.U7, "q")]
 #guard unused (point ++ "op Point: + (p, _) = (x = p.x + p.x, y = p.y)\n" ++ usePoint) == []
 #guard unused (point ++ "op Point: + (_, _) = (x = 1, y = 2)\n" ++ usePoint) == [(.U5, "+")]
-#guard (match parse (point ++ "op Point: + (p, q) = p\n" ++ usePoint) with
+#guard (match parseProgram (point ++ "op Point: + (p, q) = p\n" ++ usePoint) with
   | .ok file => ((check file).find? (·.id == .U7)).map (·.fix)
   | .error _ => none) == some "rename it to `_`"
 

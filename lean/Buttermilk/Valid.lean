@@ -135,6 +135,16 @@ def choiceOf? (file : File) (type tag : String) : Option ChoiceDecl :=
 def Declares (file : File) (type : String) (op : Op) : Prop :=
   ∃ d ∈ file.ops, d.type.text = type ∧ op ∈ d.symbols.map (·.op)
 
+/-- The type of a value a type's function is called on, `price` in
+`price.doubled()`: a name in scope or a top-level value and the parts it follows,
+a call, or another type's function's call. A literal has none: its type is the
+one its place expects. -/
+def Value.typeOf? (file : File) (env : List (String × String)) : Value → Option String
+  | .path head names => (nameType file env head.text).bind (followParts file · names)
+  | .call fn _ => (file.fnNamed? fn.text).map (·.result.text)
+  | .method _ fn _ receiver => (file.fnNamed? (methodKey receiver fn.text)).map (·.result.text)
+  | _ => none
+
 mutual
 /-- V3, V5, O4, O6, O7 and O9: the value fits the type of this name, with `env` the
 parameters in scope. A number fits a type stored as `int` when it is in its range;
@@ -188,6 +198,13 @@ inductive Fits (file : File) (test : Bool) (env : List (String × String)) : Val
       (nonEmpty = true → items ≠ []) → FitsItems file test env items item.text →
       (test = false → file.platformDir? name ≠ some .in) →
       Fits file test env (.list items position) name
+  | method {target : Value} {fn : Name} {arguments : List Value} {receiver name : String} {f : FnDecl}
+      {recv : ParamDecl} {params : List ParamDecl} :
+      Value.typeOf? file env target = some receiver →
+      file.fnNamed? (methodKey receiver fn.text) = some f → f.method = true → f.entry = false →
+      f.result.text = name → f.params = recv :: params → recv.type.text = receiver →
+      Fits file test env target receiver → FitsArgs file test env arguments params →
+      Fits file test env (.method target fn arguments receiver) name
 
 /-- A list's items, each fitting the item type. -/
 inductive FitsItems (file : File) (test : Bool) (env : List (String × String)) : List Value → String → Prop where
@@ -249,6 +266,7 @@ def Value.heads : Value → List Name
   | .binary _ left right => Value.heads left ++ Value.heads right
   | .call _ arguments => Value.argHeads arguments
   | .list items _ => Value.argHeads items
+  | .method target _ arguments _ => Value.heads target ++ Value.argHeads arguments
 
 /-- The names the given parts' values start paths with. -/
 def Value.fieldHeads : List (Name × Value) → List Name
@@ -333,6 +351,9 @@ def Value.deps (file : File) (params : List String) : Value → String → List 
     .fn fn.text :: Value.argDeps file params arguments (file.paramTypes fn.text)
   | .list items _, type =>
     Value.argDeps file params items (items.map fun _ => (file.listItem? type).getD "")
+  | .method target fn arguments receiver, _ =>
+    .fn (methodKey receiver fn.text) :: (Value.deps file params target receiver ++
+      Value.argDeps file params arguments ((file.paramTypes (methodKey receiver fn.text)).drop 1))
 
 /-- What given parts depend on, each at the type of the part in its place. -/
 def Value.fieldDeps (file : File) (params : List String) :
@@ -500,6 +521,39 @@ starts. -/
 def FnDecl.scope (f : FnDecl) : List (String × String) :=
   f.params.map fun p => (p.name.text, p.type.text)
 
+/-- A type's function's own name, `doubled` in `Money.doubled`: its name after its
+first parameter's type and `.`. A plain function's is its name. -/
+def FnDecl.short (f : FnDecl) : String :=
+  if f.method then
+    match f.params with
+    | recv :: _ => (f.name.text.drop (recv.type.text.length + 1)).toString
+    | [] => f.name.text
+  else f.name.text
+
+/-- What a value of a type is followed by with a dot, as a part: its parts, and the
+list operations granted it, `count` and `first`. -/
+def File.memberNames (file : File) (type : String) : List String :=
+  (match file.typeNamed? type with
+    | some { body := .parts ps, .. } => ps.map (·.name.text)
+    | _ => []) ++
+  (file.declaredOps.filter (·.1 == type)).filterMap fun (_, op) =>
+    if op.onList then some op.symbol else none
+
+/-- A type's function (notebook: reference/functions#a-type-s-functions): its first
+parameter is the value it belongs to, and it is named after that value's type,
+`Money.doubled`; its own name is a value's (V1); the type is the program's own, no
+platform's and no built-in (F8); it is no entry point (F9); and no part of the type
+has its name (F10). -/
+def ValidMethod (file : File) (f : FnDecl) : Prop :=
+  ∃ recv rest, f.params = recv :: rest ∧ methodKey recv.type.text f.short = f.name.text ∧
+    ValidLowerName f.short ∧ file.platformDir? recv.type.text = none ∧
+    recv.type.text ∉ builtinNames ∧ f.entry = false ∧ f.short ∉ file.memberNames recv.type.text
+
+/-- A function's name: a value's (V1), or, for a type's function, as `ValidMethod`
+says. -/
+def FnNameOK (file : File) (f : FnDecl) : Prop :=
+  (f.method = true → ValidMethod file f) ∧ (f.method = false → ValidLowerName f.name.text)
+
 /-- A function (notebook: reference/functions): a valid name (V1), no value's (F7); `main` an entry
 point taking nothing (M14), returning `ExitCode` (M3); one that is no entry point taking at least
 one parameter (F1) and needing nothing (F4); each parameter a valid name (V1) of a
@@ -507,7 +561,7 @@ declared type (F3), each named once (F2); its result a declared type (F3); needi
 only declared contracts (M4), each once (M5) and each used (M7); and valid steps,
 with a value of its result to return. -/
 def ValidFn (file : File) (f : FnDecl) : Prop :=
-  ValidLowerName f.name.text ∧ f.name.text ∉ file.values.map (·.name.text) ∧
+  FnNameOK file f ∧ f.name.text ∉ file.values.map (·.name.text) ∧
     (f.name.text = "main" → f.entry = true ∧ f.params.length ≤ 1) ∧
     (f.name.text = "main" → ExitCodeType file f.result.text) ∧
     (f.entry = false → f.params ≠ []) ∧
@@ -635,6 +689,9 @@ def Value.uses (file : File) (scope : List (String × String)) : Value → Strin
     .fn fn.text :: Value.argUses file scope arguments (file.paramTypes fn.text)
   | .list items _, type =>
     Value.argUses file scope items (items.map fun _ => (file.listItem? type).getD "")
+  | .method target fn arguments receiver, _ =>
+    .fn (methodKey receiver fn.text) :: (Value.uses file scope target receiver ++
+      Value.argUses file scope arguments ((file.paramTypes (methodKey receiver fn.text)).drop 1))
 
 /-- What given parts use, each at the type of the part in its place. -/
 def Value.fieldUses (file : File) (scope : List (String × String)) :

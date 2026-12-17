@@ -444,6 +444,39 @@ def fitErrors (file : File) (test : Bool) (env : List (String × String)) : Valu
         fix := s!"a call that returns `{name}`, or another value of that type" }]
       else callArgsErrors file test env fn arguments f.params
 
+  | .method target fn arguments receiver, name =>
+    let unknown : List Error := [{
+      id := .F12
+      message := s!"`{fn.text}` is called on a value whose type is not known"
+      position := target.position
+      found := .text fn.text
+      fix := "call it on a name, a part of one, or a call: `price.doubled()`" }]
+    let noSuch : List Error := [{
+      id := .F11
+      message := s!"`{receiver}` has no function `{fn.text}`"
+      position := fn.position
+      found := .text fn.text
+      fix := s!"declare it, `fn (value: {receiver}) {fn.text}(…): {name} \{ … }`, or call one `{receiver}` has" }]
+    match Value.typeOf? file env target with
+    | none => unknown
+    | some t =>
+      if t != receiver then unknown
+      else match file.fnNamed? (methodKey receiver fn.text) with
+        | none => noSuch
+        | some f =>
+          if !f.method || f.entry then noSuch
+          else if f.result.text != name then [{
+            id := .O9
+            message := s!"`{fn.text}` returns `{f.result.text}`, but `{name}` is expected here"
+            position := fn.position
+            found := .text fn.text
+            fix := s!"a call that returns `{name}`, or another value of that type" }]
+          else match f.params with
+            | [] => noSuch
+            | recv :: params =>
+              if recv.type.text != receiver then noSuch
+              else fitErrors file test env target receiver ++ callArgsErrors file test env fn arguments params
+
   | .list items position, name =>
     madeInErrors file test name position "[" ++
     match file.typeNamed? name with
@@ -1015,11 +1048,51 @@ theorem exitCodeType_iff (file : File) (name : String) :
     obtain ⟨tn, body⟩ := t
     cases body <;> simp
 
+/-- The errors in a function's name: a value's (V1); for a type's function, also its
+type the program's own (F8), no entry point (F9), and no part's name (F10). -/
+def fnNameErrors (file : File) (f : FnDecl) : List Error :=
+  if f.method then
+    match f.params with
+    | [] => [{
+        id := .F8
+        message := s!"`{f.name.text}` names no value it belongs to"
+        position := f.name.position
+        found := .text f.name.text
+        fix := "fn (money: Money) doubled(): Money { … }" }]
+    | recv :: _ =>
+      let t := recv.type.text
+      (if methodKey t f.short == f.name.text then [] else [{
+        id := .F8
+        message := s!"`{f.name.text}` is not named after `{t}`"
+        position := f.name.position
+        found := .text f.name.text
+        fix := s!"fn ({recv.name.text}: {t}) {f.short}(…)" }]) ++
+      (lowerNameError? .V1 "a function name" f.short f.name.position).toList ++
+      (if file.platformDir? t == none && !builtinNames.contains t then [] else [{
+        id := .F8
+        message := s!"`{t}` is not the program's own type, so it has no functions of its own"
+        position := recv.type.position
+        found := .text t
+        fix := "turn it into a type of your own first, or write a plain function" }]) ++
+      (if f.entry then [{
+        id := .F9
+        message := s!"`{f.short}` belongs to `{t}`, so it is not an entry point"
+        position := f.name.position
+        found := .text f.short
+        fix := "remove `entry`, and call it from an entry point" }] else []) ++
+      (if (file.memberNames t).contains f.short then [{
+        id := .F10
+        message := s!"`{t}` already has a part `{f.short}`"
+        position := f.name.position
+        found := .text f.short
+        fix := "a different name" }] else [])
+  else (lowerNameError? .V1 "a function name" f.name.text f.name.position).toList
+
 /-- The errors in a function, in order: its name (V1, F7), `main`'s kind and result
 (M14, M3), its parameters (F1, V1, F3, F2), its result (F3), its needs (F4, M4, M5),
 its steps and what it returns, then each need it does not use (M7). -/
 def fnErrors (file : File) (f : FnDecl) : List Error :=
-  (lowerNameError? .V1 "a function name" f.name.text f.name.position).toList ++
+  fnNameErrors file f ++
   (if (file.values.map (·.name.text)).contains f.name.text then [{
     id := .F7
     message := s!"`{f.name.text}` is already a value's name"
@@ -2007,6 +2080,67 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
           cases h with
           | call hf' _ hr' _ => rw [hf] at hf'; cases hf'; exact hr hr'
 
+  | .method target fn arguments receiver, name => by
+    unfold fitErrors
+    cases ht : Value.typeOf? file env target with
+    | none =>
+      simp only [reduceCtorEq, false_iff]
+      intro h; cases h with
+      | method ht' _ _ _ _ _ _ _ _ => rw [ht] at ht'; cases ht'
+    | some t =>
+      simp only
+      by_cases htr : t = receiver
+      · subst htr
+        simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+        cases hf : file.fnNamed? (methodKey t fn.text) with
+        | none =>
+          simp only [reduceCtorEq, false_iff]
+          intro h; cases h with
+          | method _ hf' _ _ _ _ _ _ _ => rw [hf] at hf'; cases hf'
+        | some f =>
+          simp only
+          by_cases hm : (!f.method || f.entry) = true
+          · simp only [hm, ↓reduceIte, reduceCtorEq, false_iff]
+            intro h; cases h with
+            | method _ hf' hm' he' _ _ _ _ _ =>
+              rw [hf] at hf'; cases hf'; rw [hm', he'] at hm; simp at hm
+          · simp only [hm, Bool.false_eq_true, ↓reduceIte]
+            have hm1 : f.method = true := by
+              cases h1 : f.method <;> cases h2 : f.entry <;> simp_all
+            have he1 : f.entry = false := by
+              cases h1 : f.method <;> cases h2 : f.entry <;> simp_all
+            by_cases hr : f.result.text = name
+            · simp only [hr, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+              cases hp : f.params with
+              | nil =>
+                simp only [reduceCtorEq, false_iff]
+                intro h; cases h with
+                | method _ hf' _ _ _ hps _ _ _ => rw [hf] at hf'; cases hf'; rw [hp] at hps; cases hps
+              | cons recv params =>
+                simp only
+                by_cases hrt : recv.type.text = t
+                · simp only [hrt, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
+                    List.append_eq_nil_iff, fitErrors_eq_nil_iff file test env target t,
+                    callArgsErrors_eq_nil_iff file test env fn arguments params]
+                  constructor
+                  · rintro ⟨h1, h2⟩; exact .method ht hf hm1 he1 hr hp hrt h1 h2
+                  · intro h; cases h with
+                    | method _ hf' _ _ _ hps _ h1 h2 =>
+                      rw [hf] at hf'; cases hf'; rw [hp] at hps; cases hps; exact ⟨h1, h2⟩
+                · have hb : (recv.type.text != t) = true := by simpa using hrt
+                  simp only [hb, ↓reduceIte, reduceCtorEq, false_iff]
+                  intro h; cases h with
+                  | method _ hf' _ _ _ hps hrt' _ _ =>
+                    rw [hf] at hf'; cases hf'; rw [hp] at hps; cases hps; exact hrt hrt'
+            · have hb : (f.result.text != name) = true := by simpa using hr
+              simp only [hb, ↓reduceIte, reduceCtorEq, false_iff]
+              intro h; cases h with
+              | method _ hf' _ _ hr' _ _ _ _ => rw [hf] at hf'; cases hf'; exact hr hr'
+      · have hb : (t != receiver) = true := by simpa using htr
+        simp only [hb, ↓reduceIte, reduceCtorEq, false_iff]
+        intro h; cases h with
+        | method ht' _ _ _ _ _ _ _ _ => rw [ht] at ht'; cases ht'; exact htr rfl
+
   | .list items position, name => by
     unfold fitErrors
     rw [List.append_eq_nil_iff, madeInErrors_eq_nil_iff]
@@ -2412,6 +2546,7 @@ theorem argErrors_eq_nil_iff (file : File) (env : List (String × String)) (type
   | tag => simp [argErrors, ArgFits]
   | binary => simp [argErrors, ArgFits]
   | list => simp [argErrors, ArgFits]
+  | method => simp [argErrors, ArgFits]
 
 /-- The checker finds no error in a call's values exactly when they fit. -/
 theorem argsErrors_eq_nil_iff (file : File) (env : List (String × String)) (contract operation : Name)
@@ -2599,9 +2734,22 @@ theorem fnParamErrors_eq_nil_iff (file : File) (p : ParamDecl) :
     simp [hd, hs]
 
 /-- The checker finds no error in a function exactly when it is valid. -/
+theorem fnNameErrors_eq_nil_iff (file : File) (f : FnDecl) :
+    fnNameErrors file f = [] ↔ FnNameOK file f := by
+  unfold fnNameErrors FnNameOK ValidMethod
+  cases hm : f.method
+  · simp [lowerNameError?_eq_none_iff]
+  · cases hp : f.params with
+    | nil => simp
+    | cons recv rest =>
+      simp only [ite_true, List.append_eq_nil_iff, Option.toList_eq_nil_iff,
+        lowerNameError?_eq_none_iff, ite_single_nil, ite_nil_single]
+      simp [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem, lowerNameError?_eq_none_iff, and_assoc]
+
 theorem fnErrors_eq_nil_iff (file : File) (f : FnDecl) : fnErrors file f = [] ↔ ValidFn file f := by
   unfold fnErrors ValidFn
   simp only [List.append_eq_nil_iff, Option.toList_eq_nil_iff, lowerNameError?_eq_none_iff,
+    fnNameErrors_eq_nil_iff,
     walk_eq_nil_iff, fnParamErrors_eq_nil_iff, needErrors_eq_nil_iff, stepsErrors_eq_nil_iff,
     List.map_eq_nil_iff, List.filter_eq_nil_iff, List.not_mem_nil, false_implies, implies_true,
     and_true, id, ite_single_nil, ite_nil_single, isDeclared_iff]

@@ -67,6 +67,11 @@ inductive Value where
   | call (fn : Name) (arguments : List Value)
   /-- A list, `["Ada", "Bo"]` or `[]`, and where `[` is. -/
   | list (items : List Value) (position : Position)
+  /-- A call of a type's function on a value, `price.doubled()` or
+  `price.withTip(50)`: the value it is called on, the function's name, its values,
+  and the value's type, which the reader leaves empty and `File.resolve` fills
+  (notebook: reference/functions#a-type-s-functions). -/
+  | method (target : Value) (fn : Name) (arguments : List Value) (receiver : String)
   deriving Repr
 
 /-- Where a value starts. -/
@@ -79,6 +84,7 @@ def Value.position : Value → Position
   | .binary _ left _ => left.position
   | .call fn _ => fn.position
   | .list _ position => position
+  | .method target _ _ _ => target.position
 
 /-- A value declaration, `let name: Type = value`, as written. -/
 structure ValueDecl where
@@ -160,7 +166,8 @@ reference/functions). -/
 structure FnDecl where
   /-- Whether it is an entry point, called from outside Buttermilk. -/
   entry : Bool
-  /-- The function's name. -/
+  /-- The function's name. A type's function, `fn (money: Money) doubled()`, is
+  named with its type, `Money.doubled`, at where `doubled` is. -/
   name : Name
   /-- Its parameters, in order. -/
   params : List ParamDecl
@@ -172,6 +179,9 @@ structure FnDecl where
   steps : List Step
   /-- What it returns. -/
   returnValue : Value
+  /-- Whether it is a type's function, its first parameter the value it is called
+  on, written before its name: `fn (money: Money) doubled()`. -/
+  method : Bool := false
   deriving Repr
 
 /-- A line of a test (notebook: reference/tests): a value of its own, or its call to

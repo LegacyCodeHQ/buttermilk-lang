@@ -15,7 +15,7 @@ open Buttermilk ButtermilkText
 
 /-- Every error's ID and where; or the reading error. -/
 def all (text : String) : List (ErrorId × Nat × Nat) :=
-  match parse (withProcess text) with
+  match parseProgram (withProcess text) with
   | .ok file => (checkAll file).map fun e => (e.id, e.position.line, e.position.column)
   | .error e => [(e.id, e.position.line, e.position.column)]
 

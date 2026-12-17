@@ -59,6 +59,8 @@ type Fn = {
   needs: string[];
   steps: Step[];
   returnValue: Expr;
+  /** A type's function, named `Money.doubled`, its first parameter the value it is called on. */
+  method?: boolean;
 };
 type Program = {
   version: string;
@@ -87,7 +89,14 @@ const RESERVED = new Set([
 let taken = new Set<string>();
 
 /** A name in TypeScript: `_` after a reserved word, or one the program takes. Buttermilk names have no `_`. */
-const tsName = (name: string): string => (RESERVED.has(name) || taken.has(name) ? `${name}_` : name);
+/** A type's function, `Money.doubled`, as a function of its own, `doubledMoney`:
+ * TypeScript's types here are plain data, so it takes the value first. */
+const methodName = (name: string): string => {
+  const dot = name.indexOf(".");
+  return `${name.slice(dot + 1)}${ty(name.slice(0, dot))}`;
+};
+const tsName = (name: string): string =>
+  name.includes(".") ? methodName(name) : RESERVED.has(name) || taken.has(name) ? `${name}_` : name;
 
 /** Names of the implementations the program imports, `ConsoleImpl`, which no type takes. */
 let impls = new Set<string>();
@@ -115,7 +124,8 @@ let lists = new Map<string, string>();
 function takeNames(p: Program): void {
   lists = new Map(p.types.flatMap((t) => ("list" in t ? [[t.name, t.list] as [string, string]] : [])));
   impls = new Set(p.contracts.map((c) => `${c.name}Impl`));
-  taken = new Set(["show", ...p.operations.map((o) => opName(o.type, o.op))]);
+  taken = new Set(["show", ...p.operations.map((o) => opName(o.type, o.op)),
+    ...p.functions.filter((f) => f.method).map((f) => methodName(f.name))]);
 }
 
 /** An object of members: `{ a, b }`, or `{}` with none. */

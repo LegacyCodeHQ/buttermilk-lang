@@ -69,7 +69,7 @@ Inlay hints show what the text leaves out, without changing it:
 
 | Where                                     | Hint                                      |
 | ----------------------------------------- | ----------------------------------------- |
-| A value given to a call, `echo(x)`, `Console.print(names)`, `main(["build"])` | The parameter's name before it: `value: names` |
+| A value given to a call, `echo(x)`, `Console.print(names)`, `main(["build"])`, `price.withTip(50)` | The parameter's name before it: `value: names`, `tip: 50` |
 | A number or text in a list, `["Ada", "Bo"]` | Its type after it: `"Ada": Name`        |
 | A number or text that `return` gives, `return 0` | Its type after it: `0: ExitCode`  |
 | A number or text after `returns` in a test, `Users.count() returns 1` | Its type after it: `1: Count` |

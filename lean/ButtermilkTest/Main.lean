@@ -26,7 +26,7 @@ def withProcess (text : String) : String :=
 /-- The checker's errors, each an ID, a line and column, and what was found; or the
 reading error. -/
 def errors (text : String) : List (ErrorId × Nat × Nat × Found) :=
-  match parse (withProcess text) with
+  match parseProgram (withProcess text) with
   | .ok file => (ruleErrors file).map fun e => (e.id, e.position.line, e.position.column, e.found)
   | .error e => [(e.id, e.position.line, e.position.column, e.found)]
 
@@ -35,7 +35,7 @@ def checks (text : String) : List ErrorId := (errors text).map (·.1)
 
 /-- What running a valid file's tests records. -/
 def records (text : String) : Option (List String) :=
-  match parse (withProcess text) with
+  match parseProgram (withProcess text) with
   | .ok file =>
     if (checkAll file).isEmpty then
       some ((IR.runTestsIR (IR.lower "" file)).flatMap fun (_, r) => r.getD ["does not run"])
@@ -180,7 +180,7 @@ def arguments := "type Argument: string\nplatform Process {\n  in type Arguments
 #guard checks "let a: unit = 1" == [.B4]
 #guard checks "entry fn main(): unit { return 0 }" == [.B4, .B4, .V5]
 #guard checks "platform Log {\n  fn write(a: unit): any\n}" == [.B4, .B3]
-#guard (match parse "type Nothing: unit" with
+#guard (match parseProgram "type Nothing: unit" with
   | .ok file => (check file).head?.map (·.fix)
   | .error _ => none) == some "a declared type"
 

@@ -196,11 +196,15 @@ def moreOpsAt : Nat → Nat → List OpSym → Except Error (List OpSym × Nat)
       moreOpsAt fuel i (op :: acc)
     else .ok (acc.reverse, i)
 
-/-- The parts a name follows, each after `.`. -/
+/-- Whether a call of a type's function starts here: `.doubled(`. -/
+def methodAt (i : Nat) : Bool :=
+  isAt ts .dot i && isAt ts .word (i + 1) && isAt ts .openParen (i + 2)
+
+/-- The parts a name follows, each after `.`, up to a call of a type's function. -/
 def pathAt : Nat → Nat → List Name → Except Error (List Name × Nat)
   | 0, i, acc => .ok (acc.reverse, i)
   | fuel + 1, i, acc =>
-    if isAt ts .dot i then do
+    if isAt ts .dot i && !methodAt ts i then do
       let (part, i) ← nameAt ts .P16 "expected a part's name after `.`" "p.x" (i + 1)
       pathAt fuel i (part :: acc)
     else .ok (acc.reverse, i)
@@ -220,7 +224,7 @@ def valueAt : Nat → Nat → Except Error (Value × Nat)
   | depth + 1, i => do
     let (left, j) ← termAt depth i
     chainAt depth ts.size left j
-termination_by depth _ => (4 * depth, 0)
+termination_by depth _ => (5 * depth, 0)
 
 /-- After a value so far, each further `+ term` or `- term`. -/
 def chainAt (depth : Nat) : Nat → Value → Nat → Except Error (Value × Nat)
@@ -231,7 +235,7 @@ def chainAt (depth : Nat) : Nat → Value → Nat → Except Error (Value × Nat
       let (right, j) ← termAt depth (i + 1)
       chainAt depth count (.binary ⟨op, indexPos i⟩ left right) j
     | none => .ok (left, i)
-termination_by count _ _ => (4 * depth + 3, count)
+termination_by count _ _ => (5 * depth + 4, count)
 
 /-- One term: a number, text, a tag with parts, a call, a name and the parts it
 follows, or parts. A name, `(` and a part's name with `=` is a tag with parts; a
@@ -260,20 +264,40 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
         if isAt ts .word (i + 2) && isAt ts .equals (i + 3) then do
           let (fields, j) ← fieldsAt depth ts.size (i + 2) []
           .ok (.tag ⟨text, indexPos i⟩ fields, j)
-        else if isAt ts .closeParen (i + 2) then .ok (.call ⟨text, indexPos i⟩ [], i + 3)
+        else if isAt ts .closeParen (i + 2) then methodsAt depth ts.size (.call ⟨text, indexPos i⟩ []) (i + 3)
         else do
           let (arguments, j) ← callArgsAt depth ts.size (i + 2) []
-          .ok (.call ⟨text, indexPos i⟩ arguments, j)
+          methodsAt depth ts.size (.call ⟨text, indexPos i⟩ arguments) j
       else do
         let (parts, j) ← pathAt ts ts.size (i + 1) []
-        .ok (.path ⟨text, indexPos i⟩ parts, j)
+        methodsAt depth ts.size (.path ⟨text, indexPos i⟩ parts) j
     | some (.text, token) =>
       match textOf? token with
       | some s => .ok (.text s (indexPos i), i + 1)
       | none => .error (errorAt ts .P24 "a `\\` that starts no escape in text"
           "an escape: `\\\"`, `\\\\`, `\\n` or `\\t`" i)
     | _ => .error (errorAt ts .P6 "expected a value" "25" i)
-termination_by (4 * depth + 2, 0)
+termination_by (5 * depth + 3, 0)
+
+/-- After a value a type's function can be called on, each call of one:
+`.doubled()`, `.withTip(50)`. -/
+def methodsAt (depth : Nat) : Nat → Value → Nat → Except Error (Value × Nat)
+  | 0, target, i => .ok (target, i)
+  | count + 1, target, i =>
+    if methodAt ts i then
+      match ts[i + 1]? with
+      | some (_, name) => do
+        let fn : Name := ⟨name, indexPos (i + 1)⟩
+        if isKeyword name then
+          .error (errorAt ts .P11 s!"`{name}` is a keyword, so it cannot be a name" "doubled" (i + 1))
+        else if isAt ts .closeParen (i + 3) then
+          methodsAt depth count (.method target fn [] "") (i + 4)
+        else do
+          let (arguments, j) ← callArgsAt depth ts.size (i + 3) []
+          methodsAt depth count (.method target fn arguments "") j
+      | none => .ok (target, i)
+    else .ok (target, i)
+termination_by count _ _ => (5 * depth + 2, count)
 
 /-- The rest of `"(" field { "," field } ")"`, after `(`. -/
 def fieldsAt (depth : Nat) : Nat → Nat → List (Name × Value) → Except Error (List (Name × Value) × Nat)
@@ -287,7 +311,7 @@ def fieldsAt (depth : Nat) : Nat → Nat → List (Name × Value) → Except Err
     else
       let i ← expectAt ts .closeParen .P9 "expected `,` or `)` after a part" ", or )" i
       .ok (((name, value) :: acc).reverse, i)
-termination_by count _ _ => (4 * depth + 1, count)
+termination_by count _ _ => (5 * depth + 1, count)
 
 /-- The rest of a list, after `[`: each item after `,`, then `]`. -/
 def itemsAt (depth : Nat) : Nat → Nat → List Value → Except Error (List Value × Nat)
@@ -298,7 +322,7 @@ def itemsAt (depth : Nat) : Nat → Nat → List Value → Except Error (List Va
     else
       let i ← expectAt ts .closeBracket .P29 "expected `,` or `]` after an item" ", or ]" i
       .ok ((value :: acc).reverse, i)
-termination_by count _ _ => (4 * depth + 1, count)
+termination_by count _ _ => (5 * depth + 1, count)
 
 /-- The rest of a call's values, after `(`: each after `,`, then `)`. -/
 def callArgsAt (depth : Nat) : Nat → Nat → List Value → Except Error (List Value × Nat)
@@ -309,7 +333,7 @@ def callArgsAt (depth : Nat) : Nat → Nat → List Value → Except Error (List
     else
       let i ← expectAt ts .closeParen .P27 "expected `,` or `)` after a value in a call" ", or )" i
       .ok ((value :: acc).reverse, i)
-termination_by count _ _ => (4 * depth + 1, count)
+termination_by count _ _ => (5 * depth + 1, count)
 end
 
 /-- More needs, each after `,`, then `}`. -/
@@ -334,7 +358,10 @@ def argsAt (fix : String) : Nat → Nat → List Value → Except Error (List Va
 
 /-- Whether a call to an operation starts here: `Contract.operation(`. -/
 def callAt (i : Nat) : Bool :=
-  isAt ts .word i && isAt ts .dot (i + 1) && isAt ts .word (i + 2) && isAt ts .openParen (i + 3)
+  isAt ts .word i && isAt ts .dot (i + 1) && isAt ts .word (i + 2) && isAt ts .openParen (i + 3) &&
+    match ts[i]? with
+    | some (_, name) => name.front.isUpper || isKeyword name
+    | none => false
 
 /-- A call to an operation, from its contract's name: `Contract.operation(values)`. -/
 def opCallAt (i : Nat) : Except Error (Name × Name × List Value × Nat) := do
@@ -493,8 +520,20 @@ def platformItemsAt (platform : Name) : Nat → Nat → List PlatformItem →
 
 /-- A function, from `fn`: `fn name(params): Type [needs] { steps return value }`. -/
 def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
-  let (name, i) ← nameAt ts .P2 "expected the function's name after `fn`"
+  let (receiver, i) ← if isAt ts .openParen (i + 1) then do
+      let (value, j) ← nameAt ts .P2 "expected the name of the value the function belongs to"
+        "fn (money: Money) doubled(): Money { … }" (i + 2)
+      let j ← expectAt ts .colon .P3 s!"expected `:` after `{value.text}`" s!"({value.text}: Money)" j
+      let (type, j) ← nameAt ts .P4 "expected the type the function belongs to"
+        s!"({value.text}: Money)" j
+      let j ← expectAt ts .closeParen .P17 s!"expected `)` after `{type.text}`" s!"({value.text}: {type.text})" j
+      .ok (some ({ name := value, type } : ParamDecl), j - 1)
+    else .ok (none, i)
+  let (short, i) ← nameAt ts .P2 "expected the function's name after `fn`"
     "fn main(): ExitCode { return 0 }" (i + 1)
+  let name : Name := match receiver with
+    | some recv => ⟨methodKey recv.type.text short.text, short.position⟩
+    | none => short
   let i ← expectAt ts .openParen .P17 s!"expected `(` after `{name.text}`" s!"fn {name.text}()" i
   let (params, i) ←
     if isAt ts .closeParen i then .ok ([], i + 1) else paramsAt ts name ts.size i []
@@ -509,7 +548,10 @@ def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
   let i ← expectAt ts .openBrace .P19 "expected `{` to start the function's body"
     s!"fn {name.text}(): {result.text} \{ return 0 }" i
   let (steps, returnValue, i) ← stepsAt ts ts.size i []
-  .ok (.fn { entry, name, params, result, needs, steps, returnValue }, i)
+  match receiver with
+  | some recv =>
+    .ok (.fn { entry, name, params := recv :: params, result, needs, steps, returnValue, method := true }, i)
+  | none => .ok (.fn { entry, name, params, result, needs, steps, returnValue }, i)
 
 /-- One declaration, at a keyword. -/
 def declAt (i : Nat) : Except Error (Decl × Nat) :=

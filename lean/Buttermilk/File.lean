@@ -106,6 +106,9 @@ def File.otherFns (file : File) : List FnDecl :=
 def File.mains (file : File) : List FnDecl :=
   file.fns.filter (·.name.text == "main")
 
+/-- A type's function's name, as the file names it: `Money.doubled`. -/
+def methodKey (type fn : String) : String := type ++ "." ++ fn
+
 /-- The first function declared with this name, if any. -/
 def File.fnNamed? (file : File) (name : String) : Option FnDecl :=
   file.fns.find? (·.name.text == name)
@@ -153,6 +156,8 @@ def Value.mapPositions (f : Position → Position) : Value → Value
     .binary ⟨sym.op, f sym.position⟩ (Value.mapPositions f left) (Value.mapPositions f right)
   | .call fn arguments => .call ⟨fn.text, f fn.position⟩ (Value.mapArgs f arguments)
   | .list items position => .list (Value.mapArgs f items) (f position)
+  | .method target fn arguments receiver =>
+    .method (Value.mapPositions f target) ⟨fn.text, f fn.position⟩ (Value.mapArgs f arguments) receiver
 
 /-- Values with each position replaced. -/
 def Value.mapArgs (f : Position → Position) : List Value → List Value
@@ -214,7 +219,7 @@ def Decl.mapPositions (f : Position → Position) : Decl → Decl
               | .ask n t s o args =>
                 .ask (n.mapPosition f) (t.mapPosition f) (s.mapPosition f) (o.mapPosition f)
                   (args.map (Value.mapPositions f)),
-            returnValue := m.returnValue.mapPositions f }
+            returnValue := m.returnValue.mapPositions f, method := m.method }
   | .test t =>
     .test { name := t.name.mapPosition f,
             lines := t.lines.map fun

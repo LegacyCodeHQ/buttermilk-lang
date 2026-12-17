@@ -15,7 +15,7 @@ open Buttermilk ButtermilkText
 
 /-- What a file's values are, printed one per line, when it reads and checks. -/
 def evaluates (text : String) : String :=
-  match parse text with
+  match parseProgram text with
   | .ok file => if (ruleErrors file).isEmpty then evaluateText file else "not valid"
   | .error _ => "not read"
 

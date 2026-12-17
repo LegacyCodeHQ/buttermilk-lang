@@ -651,7 +651,8 @@
         "result",
         "needs",
         "steps",
-        "returnValue"
+        "returnValue",
+        "method"
       ],
       "additionalProperties": false,
       "properties": {
@@ -684,6 +685,10 @@
         },
         "returnValue": {
           "$ref": "#/$defs/expr"
+        },
+        "method": {
+          "description": "Whether it is a type's function: its name is `Money.doubled`, its first parameter the value it is called on, which a target writes as a method; a call of it gives that value first.",
+          "type": "boolean"
         }
       }
     },

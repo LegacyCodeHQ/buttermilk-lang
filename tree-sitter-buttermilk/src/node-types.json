@@ -24,6 +24,10 @@
             "named": true
           },
           {
+            "type": "method_call",
+            "named": true
+          },
+          {
             "type": "name",
             "named": true
           },
@@ -90,6 +94,10 @@
             "named": true
           },
           {
+            "type": "method_call",
+            "named": true
+          },
+          {
             "type": "name",
             "named": true
           },
@@ -139,6 +147,10 @@
           },
           {
             "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "method_call",
             "named": true
           },
           {
@@ -234,6 +246,10 @@
             "named": true
           },
           {
+            "type": "method_call",
+            "named": true
+          },
+          {
             "type": "name",
             "named": true
           },
@@ -287,6 +303,10 @@
           },
           {
             "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "method_call",
             "named": true
           },
           {
@@ -377,6 +397,10 @@
             "named": true
           },
           {
+            "type": "method_call",
+            "named": true
+          },
+          {
             "type": "name",
             "named": true
           },
@@ -436,6 +460,10 @@
           },
           {
             "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "method_call",
             "named": true
           },
           {
@@ -559,6 +587,10 @@
           },
           {
             "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "method_call",
             "named": true
           },
           {
@@ -694,6 +726,16 @@
           }
         ]
       },
+      "receiver": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "receiver",
+            "named": true
+          }
+        ]
+      },
       "result": {
         "multiple": false,
         "required": true,
@@ -748,6 +790,10 @@
           },
           {
             "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "method_call",
             "named": true
           },
           {
@@ -829,6 +875,10 @@
             "named": true
           },
           {
+            "type": "method_call",
+            "named": true
+          },
+          {
             "type": "name",
             "named": true
           },
@@ -850,6 +900,94 @@
           },
           {
             "type": "text",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "method_call",
+    "named": true,
+    "fields": {
+      "argument": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "binary",
+            "named": true
+          },
+          {
+            "type": "call",
+            "named": true
+          },
+          {
+            "type": "fields",
+            "named": true
+          },
+          {
+            "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "method_call",
+            "named": true
+          },
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "path",
+            "named": true
+          },
+          {
+            "type": "tag_value",
+            "named": true
+          },
+          {
+            "type": "text",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      },
+      "target": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "call",
+            "named": true
+          },
+          {
+            "type": "method_call",
+            "named": true
+          },
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "path",
             "named": true
           }
         ]
@@ -916,6 +1054,10 @@
           },
           {
             "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "method_call",
             "named": true
           },
           {
@@ -1251,6 +1393,21 @@
     }
   },
   {
+    "type": "receiver",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "param",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "return_step",
     "named": true,
     "fields": {
@@ -1272,6 +1429,10 @@
           },
           {
             "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "method_call",
             "named": true
           },
           {
@@ -1324,6 +1485,10 @@
           },
           {
             "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "method_call",
             "named": true
           },
           {
@@ -1511,6 +1676,10 @@
           },
           {
             "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "method_call",
             "named": true
           },
           {

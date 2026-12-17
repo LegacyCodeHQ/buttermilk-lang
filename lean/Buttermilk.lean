@@ -4,6 +4,7 @@ import Buttermilk.File
 import Buttermilk.Position
 import Buttermilk.Error
 import Buttermilk.Valid
+import Buttermilk.Resolve
 import Buttermilk.Check
 import Buttermilk.Eval
 import Buttermilk.IR

@@ -20,7 +20,7 @@ def main (args : List String) : IO UInt32 := do
   match args with
   | [path] =>
     let text ← IO.FS.readFile path
-    match parse text with
+    match parseProgram text with
     | .error e => IO.eprintln e.render; pure 2
     | .ok file =>
       if !(checkAll file).isEmpty then

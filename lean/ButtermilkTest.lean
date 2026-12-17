@@ -22,6 +22,7 @@ import ButtermilkTest.Platform
 import ButtermilkTest.Tests
 import ButtermilkTest.Answers
 import ButtermilkTest.Lists
+import ButtermilkTest.TypeFunctions
 import ButtermilkTest.Axioms
 
 /-!

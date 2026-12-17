@@ -54,7 +54,8 @@ const constructs = [
   //        "{" { step } "return" value "}"
   // needs = "needs" "{" name { "," name } "}"
   (r) => [
-    ...(r.int(2) ? ["entry"] : []), "fn", name(r), ...sigParams(r), ":", name(r),
+    ...(r.int(2) ? ["entry"] : []), "fn", ...(r.int(3) ? [] : ["(", name(r), ":", name(r), ")"]),
+    name(r), ...sigParams(r), ":", name(r),
     ...(r.int(2) ? ["needs", "{", ...sep(r, ",", () => [name(r)]), "}"] : []),
     "{", ...Array.from({ length: r.int(4) }, () => step(r)).flat(), "return", ...value(r, 2), "}",
   ],
@@ -122,14 +123,24 @@ function term(r, depth) {
     if (!r.int(4)) return [r.pick(['"hi"', '""', '"a \\"b\\" \\\\ \\n\\t"', '"café ☕"', '"\\q"', '"open'])];
     return r.int(3) ? [r.pick(["0", "25", "256", "007"])] : ["-", r.pick(["0", "5", "256"])];
   }
-  if (kind === 1) return r.int(5) ? [name(r)] : ["[", ...(r.int(3) ? sep(r, ",", () => value(r, depth - 1)) : []), "]"];
-  if (kind === 2) return [name(r), ...Array.from({ length: 1 + r.int(2) }, () => [".", name(r)]).flat()];
+  if (kind === 1) return r.int(5) ? methods(r, depth, [name(r)]) : ["[", ...(r.int(3) ? sep(r, ",", () => value(r, depth - 1)) : []), "]"];
+  if (kind === 2) return methods(r, depth, [name(r), ...Array.from({ length: 1 + r.int(2) }, () => [".", name(r)]).flat()]);
   if (kind === 3) return [name(r), ...fields()];
   if (kind === 4 && r.int(2)) {
     const args = r.int(4) ? sep(r, ",", () => value(r, depth - 1)) : [];
-    return [name(r), "(", ...args, ")"];
+    return methods(r, depth, [name(r), "(", ...args, ")"]);
   }
   return fields();
+}
+
+// After a name, a path or a call, sometimes calls of a type's functions:
+// term "." name "(" [ value { "," value } ] ")"
+function methods(r, depth, target) {
+  const calls = r.int(3) ? 0 : 1 + r.int(2);
+  return [
+    ...target,
+    ...Array.from({ length: calls }, () => [".", name(r), "(", ...(r.int(3) && depth > 0 ? sep(r, ",", () => value(r, depth - 1)) : []), ")"]).flat(),
+  ];
 }
 
 // "(" part { "," part } ")";  part = name ":" name

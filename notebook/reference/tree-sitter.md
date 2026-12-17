@@ -72,13 +72,17 @@ common names, so editors color it without setup: `type`, `let`, `op`, `fn`,
 keywords; a type's name, what it is stored
 as, a part's type, the type an operation is on, what a function returns, a
 platform's name, a platform type's name, the platforms a function needs and the platform before an operation's call are types; a function's name,
-where declared and where called, and the entry point a test calls, is a function, and a platform's operation, where declared and where called, is a
+where declared and where called, and the entry point a test calls, is a function; a type's function, where called on a value (`price.doubled()`), is a method; a receiver, `(money: Money)`, is a parameter; and a platform's operation, where declared and where called, is a
 method; a choice and the tag that picks it are constructors; a part's name is a
 property; a value's name is a variable; an operation's parameters and a platform
 operation's parameters are parameters; `list` in `list<Name>` is a built-in type and its item a type; `first` and `count` on an `op` line are methods; `+` and `-` are operators; a number is a number; text is a string, and an escape in it (`\n`) is an escape. A
 name alone in a value, such as `on`, may be a tag or a value, and the grammar
 cannot tell which, so it is left uncolored. `make check` runs the queries on a sample,
 so a node they name that the grammar no longer has fails it.
+
+`Upper.word(` at the start of a `let` step's value, or of a test's line, is a
+platform's operation, as Lean reads it; anywhere else it is a type's function called
+on a value. The grammar tells a capitalized word from a name only there.
 
 `queries/outline.scm` gives an editor's outline: each declaration, listed by its
 name with the keyword before it (`type Point`, `entry fn main`, `test hello`), and inside a type

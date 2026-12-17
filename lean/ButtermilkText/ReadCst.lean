@@ -55,6 +55,8 @@ def valueShape : Value → Shape
   | .binary _ left right => .node .binary [valueShape left, .token, valueShape right]
   | .call _ arguments => .node .call ([.token, .token] ++ sepBy (argShapes arguments) ++ [.token])
   | .list items _ => .node .listValue ([.token] ++ sepBy (argShapes items) ++ [.token])
+  | .method target _ arguments _ =>
+    .node .methodCall ([valueShape target, .token, .token, .token] ++ sepBy (argShapes arguments) ++ [.token])
 
 /-- Each value a call gives. -/
 def argShapes : List Value → List Shape
@@ -119,7 +121,11 @@ def declShape : Decl → Shape
         [.token, .node .params [.token, .token, .token, .token, .token], .token, valueShape body])
   | .fn m =>
     .node .fnDecl ((if m.entry then [.token] else []) ++
-      [.token, .token, paramsShape m.params, .token, .token] ++
+      (match m.method, m.params with
+        | true, _ :: params =>
+          [.token, .node .receiver [.token, .node .param [.token, .token, .token], .token], .token,
+            paramsShape params, .token, .token]
+        | _, _ => [.token, .token, paramsShape m.params, .token, .token]) ++
       (if m.needs.isEmpty then []
        else [.node .needs ([.token, .token] ++ sepBy (m.needs.map fun _ => .token) ++ [.token])]) ++
       [.node .body ([.token] ++ m.steps.map stepShape ++

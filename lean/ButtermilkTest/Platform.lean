@@ -15,13 +15,13 @@ open Buttermilk ButtermilkText
 
 /-- The checker's errors, each an ID, a line and column; or the reading error. -/
 def errors (text : String) : List (ErrorId × Nat × Nat) :=
-  match parse (withProcess text) with
+  match parseProgram (withProcess text) with
   | .ok file => (ruleErrors file).map fun e => (e.id, e.position.line, e.position.column)
   | .error e => [(e.id, e.position.line, e.position.column)]
 
 /-- Every error's ID, unused ones included. -/
 def all (text : String) : List ErrorId :=
-  match parse (withProcess text) with
+  match parseProgram (withProcess text) with
   | .ok file => (check file).map (·.id)
   | .error e => [e.id]
 
@@ -60,11 +60,11 @@ def http := "platform Http {\n  in type Request: (body: Body)\n  out type Respon
 
 -- B2 and the IR follow the type a name finds, the first declared with it: a plain
 -- type of the platform type's name is no platform type.
-#guard (match parse (base ++ "type Request: (body: Body)\nplatform Http {\n  in type Request: (body: Body)\n}") with
+#guard (match parseProgram (base ++ "type Request: (body: Body)\nplatform Http {\n  in type Request: (body: Body)\n}") with
   | .ok file => (IR.lower "e.bm" file).types.map (·.platform) == [none, none, none, none, none]
   | .error _ => false)
 
-#guard (match parse (base ++ http ++ "let r: Request = (body = \"x\")") with
+#guard (match parseProgram (base ++ http ++ "let r: Request = (body = \"x\")") with
   | .ok file => ((check file).find? (·.id == .B2)).map (fun e => (e.message, e.fix))
   | .error _ => none) ==
   some ("`Request` comes from the framework, so Buttermilk can't make one",
@@ -92,7 +92,7 @@ def http := "platform Http {\n  in type Request: (body: Body)\n  out type Respon
   (base ++ "\nplatform Http {\n  in out type Session: (user: Body)\n  fn ping(): unit\n}\n")
 
 -- The IR says which types are the platform's, and which way they go.
-#guard (match parse (base ++ http ++ echo) with
+#guard (match parseProgram (base ++ http ++ echo) with
   | .ok file => (IR.lower "e.bm" file).types.map (·.platform) == [none, none, some "in", some "out", none]
   | .error _ => false)
 

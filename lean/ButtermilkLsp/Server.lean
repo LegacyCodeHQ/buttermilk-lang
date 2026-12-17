@@ -67,7 +67,7 @@ def errorLength : Error → Nat
 
 /-- The errors in the text: its reading error, or every rule error. -/
 def errors (text : String) : List Error :=
-  match parse text with
+  match parseProgram text with
   | .error e => [e]
   | .ok file => checkAll file
 
@@ -96,13 +96,13 @@ def diagnostics (uri text : String) : Json :=
 
 /-- The names related to the one at a protocol position, if the text reads. -/
 def related (text : String) (line character : Nat) : List Buttermilk.Name :=
-  match parse text with
+  match parseProgram text with
   | .ok file => file.relatedNames (position text line character)
   | .error _ => []
 
 /-- What is at a protocol position, if the text reads and something is there. -/
 def occurrenceAt? (text : String) (line character : Nat) : Option Occurrence :=
-  match parse text with
+  match parseProgram text with
   | .ok file => file.occurrenceAt? (position text line character)
   | .error _ => none
 
@@ -266,7 +266,7 @@ def answer (docs : Documents) (method : String) (params : Json) : IO Json := do
       | some decl => location decl
       | none => Json.null
   | "textDocument/typeDefinition" =>
-    return match parse text with
+    return match parseProgram text with
       | .ok file =>
         match file.typeDeclarationAt? (position text line character) with
         | some decl => location decl
@@ -295,7 +295,7 @@ def answer (docs : Documents) (method : String) (params : Json) : IO Json := do
       | some o => hover text o
       | none => Json.null
   | "textDocument/inlayHint" =>
-    return match parse text with
+    return match parseProgram text with
       | .ok file => Json.arr (file.inlayHints.map (inlayHint text)).toArray
       | .error _ => Json.arr #[]
   | _ => throw (IO.userError s!"unknown method {method}")

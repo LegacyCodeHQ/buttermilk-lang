@@ -1,0 +1,30 @@
+platform Console {
+  fn print(value: any): unit
+}
+
+type Cents: int
+op Cents: +
+
+type Currency: string
+type Money: (amount: Cents, currency: Currency)
+op Money: + (a, b) = (amount = a.amount + b.amount, currency = a.currency)
+
+fn (money: Money) doubled(): Money {
+  return money + money
+}
+
+fn (money: Money) withTip(tip: Cents): Money {
+  return (amount = money.amount + tip, currency = money.currency)
+}
+
+let price: Money = (amount = 500, currency = "EUR")
+
+entry fn pay(): Money needs { Console } {
+  let total: Money = price.doubled().withTip(50)
+  Console.print(total)
+  return total
+}
+
+test pays {
+  pay()
+}

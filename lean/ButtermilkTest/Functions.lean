@@ -16,20 +16,20 @@ open Buttermilk ButtermilkText
 
 /-- The checker's errors, each an ID, a line and column; or the reading error. -/
 def errors (text : String) : List (ErrorId × Nat × Nat) :=
-  match parse (withProcess text) with
+  match parseProgram (withProcess text) with
   | .ok file => (ruleErrors file).map fun e => (e.id, e.position.line, e.position.column)
   | .error e => [(e.id, e.position.line, e.position.column)]
 
 /-- Every error's ID, unused ones included. -/
 def all (text : String) : List ErrorId :=
-  match parse (withProcess text) with
+  match parseProgram (withProcess text) with
   | .ok file => (check file).map (·.id)
   | .error e => [e.id]
 
 /-- What running `main` in a test records, for a valid file: the calls it makes,
 and what it returns. -/
 def runs (text : String) : Option (List String × String) :=
-  match parse (withProcess (text ++ "\ntest runs {\n  main()\n}\n")) with
+  match parseProgram (withProcess (text ++ "\ntest runs {\n  main()\n}\n")) with
   | .ok file =>
     if (checkAll file).isEmpty then
       match IR.runTestsIR (IR.lower "" file) with
@@ -93,7 +93,7 @@ def console := "platform Console {\n  fn print(value: any): unit\n}\n"
 #guard all (meters ++ twice) == [.U10, .U13]
 #guard all (meters ++ "fn f(a: Meters, b: Meters): Meters { return a + a }\n" ++
   "entry fn main(): ExitCode {\n  let x: Meters = f(1, 2)\n  return 0\n}") == [.U11, .U6]
-#guard (match parse (meters ++ "fn f(a: Meters, b: Meters): Meters { return a + a }") with
+#guard (match parseProgram (meters ++ "fn f(a: Meters, b: Meters): Meters { return a + a }") with
   | .ok file => ((check file).find? (·.id == .U11)).map (·.fix)
   | .error _ => none) == some "remove it"
 -- An entry point is used because it is one.
@@ -110,7 +110,7 @@ def console := "platform Console {\n  fn print(value: any): unit\n}\n"
     "entry fn main(): ExitCode {\n  let a: Meters = twice(1)\n  return 0\n}\n")
 
 -- The IR has every function, and a call is `apply`.
-#guard (match parse (meters ++ twice ++ "entry fn main(): ExitCode {\n  let a: Meters = twice(1)\n  return 0\n}") with
+#guard (match parseProgram (meters ++ twice ++ "entry fn main(): ExitCode {\n  let a: Meters = twice(1)\n  return 0\n}") with
   | .ok file => (IR.lower "f.bm" file).functions.map (·.name) == ["twice", "main"] &&
       ((ButtermilkText.programJson (IR.lower "f.bm" file)).compress.splitOn "\"apply\":\"twice\"").length > 1
   | .error _ => false)

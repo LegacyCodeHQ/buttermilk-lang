@@ -450,3 +450,126 @@ test hello {
         function: (name)
         argument: (list_value
           item: (text))))))
+
+================================================================================
+A type's functions: declared on a receiver, and called on a value
+================================================================================
+
+fn (money: Money) doubled(): Money {
+  return money + money
+}
+
+fn (money: Money) withTip(tip: Money): Money {
+  let total: Money = money.doubled().withTip(tip)
+  let n: Money = order.price.doubled() + f(x).g()
+  let user: User = Users.find(money)
+  Console.print(money.doubled())
+  return total
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (fn_decl
+    receiver: (receiver
+      (param
+        name: (name)
+        type: (name)))
+    name: (name)
+    params: (params)
+    result: (name)
+    body: (body
+      (return_step
+        value: (binary
+          left: (name)
+          right: (name)))))
+  (fn_decl
+    receiver: (receiver
+      (param
+        name: (name)
+        type: (name)))
+    name: (name)
+    params: (params
+      (param
+        name: (name)
+        type: (name)))
+    result: (name)
+    body: (body
+      (let_step
+        name: (name)
+        type: (name)
+        value: (method_call
+          target: (method_call
+            target: (name)
+            name: (name))
+          name: (name)
+          argument: (name)))
+      (let_step
+        name: (name)
+        type: (name)
+        value: (binary
+          left: (method_call
+            target: (path
+              (name)
+              part: (name))
+            name: (name))
+          right: (method_call
+            target: (call
+              function: (name)
+              argument: (name))
+            name: (name))))
+      (ask_step
+        name: (name)
+        type: (name)
+        platform: (name)
+        operation: (name)
+        argument: (name))
+      (call_step
+        platform: (name)
+        operation: (name)
+        argument: (method_call
+          target: (name)
+          name: (name)))
+      (return_step
+        value: (name)))))
+
+================================================================================
+A let's value that starts Upper.word( asks a platform, so nothing follows it
+:error
+================================================================================
+
+fn f(): A {
+  let user: User = Users.find(a).name()
+  return user
+}
+
+--------------------------------------------------------------------------------
+
+================================================================================
+Inside a value, a call of a type's function is on any name
+================================================================================
+
+let a: Money = f(Prices.base())
+
+--------------------------------------------------------------------------------
+
+(file
+  (value_decl
+    name: (name)
+    type: (name)
+    value: (call
+      function: (name)
+      argument: (method_call
+        target: (name)
+        name: (name)))))
+
+================================================================================
+A test's answer starts with a capital
+:error
+================================================================================
+
+test t {
+  users.find(7) returns 1
+}
+
+--------------------------------------------------------------------------------

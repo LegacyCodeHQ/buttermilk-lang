@@ -15,7 +15,7 @@ open Buttermilk ButtermilkText
 
 /-- The checker's errors, each an ID, a line and column; or the reading error. -/
 def errors (text : String) : List (ErrorId × Nat × Nat) :=
-  match parse text with
+  match parseProgram text with
   | .ok file => (ruleErrors file).map fun e => (e.id, e.position.line, e.position.column)
   | .error e => [(e.id, e.position.line, e.position.column)]
 
@@ -27,7 +27,7 @@ def formatsAs (text formatted : String) : Bool :=
 
 /-- What a value is, written as the reference writes it. -/
 def shows (text : String) : Option String :=
-  match parse text with
+  match parseProgram text with
   | .ok file => (file.values.head?.bind fun v => evalValue file evalFuel [] v.value v.type.text).map
       Result.show
   | .error _ => none

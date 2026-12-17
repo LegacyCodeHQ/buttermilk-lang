@@ -41,7 +41,7 @@ def fileNameOutcome? (name : String) : Option Outcome :=
 -- #region commands
 /-- `buttermilk ast`: the AST, or the reading error that stops it. -/
 def astCommand (text : String) : Outcome :=
-  match parse text with
+  match parseProgram text with
   | .ok file => { stdout := toString (repr file), stderr := "", exit := 0 }
   | .error e => { stdout := "", stderr := e.render, exit := 1 }
 
@@ -50,7 +50,7 @@ def astCommand (text : String) : Outcome :=
 gives them. `name` is the file's name, such as `points.bm`. -/
 def checkCommand (name text : String) : Outcome :=
   if let some outcome := fileNameOutcome? name then outcome else
-  match parse text with
+  match parseProgram text with
   | .error e => { stdout := "", stderr := e.render, exit := 1 }
   | .ok file =>
     match checkAll file with
@@ -60,7 +60,7 @@ def checkCommand (name text : String) : Outcome :=
 `buttermilk check` prints. -/
 def irCommand (name text : String) : Outcome :=
   if let some outcome := fileNameOutcome? name then outcome else
-  match parse text with
+  match parseProgram text with
   | .error e => { stdout := "", stderr := e.render, exit := 1 }
   | .ok file =>
     match checkAll file with

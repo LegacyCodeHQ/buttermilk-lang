@@ -203,6 +203,16 @@ inductive ErrorId where
   | F6
   /-- No two functions, nor a function and a value, have the same name. -/
   | F7
+  /-- A type's function belongs to a type the program declares, not a platform's. -/
+  | F8
+  /-- A type's function is not an entry point. -/
+  | F9
+  /-- No type's function shares a name with one of its type's parts. -/
+  | F10
+  /-- A call with a dot names a function of the value's type. -/
+  | F11
+  /-- A type's function is called on a value whose type is known. -/
+  | F12
   /-- `main` is an entry point. -/
   | M14
   /-- `main` asks no platform for a value. -/
@@ -335,6 +345,11 @@ def ErrorId.code : ErrorId → String
   | .F5 => "F5"
   | .F6 => "F6"
   | .F7 => "F7"
+  | .F8 => "F8"
+  | .F9 => "F9"
+  | .F10 => "F10"
+  | .F11 => "F11"
+  | .F12 => "F12"
   | .M14 => "M14"
   | .M15 => "M15"
   | .M16 => "M16"

@@ -35,7 +35,8 @@ final class Ir {
       String result,
       List<String> needs,
       List<Step> steps,
-      Expr returnValue) {}
+      Expr returnValue,
+      boolean method) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Param(String name, String type) {}

@@ -126,6 +126,17 @@ type function struct {
 	Needs       []string   `json:"needs"`
 	Steps       []step     `json:"steps"`
 	ReturnValue expr       `json:"returnValue"`
+	Method      bool       `json:"method"`
+}
+
+// methodName is a type's function, `Money.doubled`, as a Go method of its type:
+// `Doubled`. One named like an operation's method, `Plus` or `Minus`, gets `_`.
+func methodName(name string) string {
+	m := exported(name[strings.Index(name, ".")+1:])
+	if m == "Plus" || m == "Minus" {
+		return m + "_"
+	}
+	return m
 }
 
 // test is a test: its values, then its call to an entry point.
@@ -269,6 +280,9 @@ func (w writer) expr(e expr) string {
 		for i, a := range e.Args {
 			args[i] = w.expr(a)
 		}
+		if strings.Contains(*e.Apply, ".") {
+			return args[0] + "." + methodName(*e.Apply) + "(" + strings.Join(args[1:], ", ") + ")"
+		}
 		return w.pkg + w.exportName(*e.Apply) + "(" + strings.Join(args, ", ") + ")"
 	case e.Part != nil:
 		if t, ok := w.types[e.Of.Type]; ok && t.List != nil {
@@ -336,7 +350,11 @@ func (w writer) fn(f function) string {
 	for i, p := range f.Params {
 		params[i] = w.goName(p.Name) + " " + w.typ(p.Type)
 	}
-	lines := []string{"func " + w.exportName(f.Name) + "(" + strings.Join(params, ", ") + ") " + w.typ(f.Result) + " {"}
+	head := "func " + w.exportName(f.Name) + "(" + strings.Join(params, ", ") + ") "
+	if f.Method {
+		head = "func (" + params[0] + ") " + methodName(f.Name) + "(" + strings.Join(params[1:], ", ") + ") "
+	}
+	lines := []string{head + w.typ(f.Result) + " {"}
 	for _, s := range f.Steps {
 		if s.Let != nil {
 			lines = append(lines, "\tvar "+w.goName(*s.Let)+" "+w.typ(s.Type)+" = "+w.expr(*s.Value))

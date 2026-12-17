@@ -238,6 +238,9 @@ final class Generator {
       for (Expr a : e.arguments()) {
         args.add(expr(a, place));
       }
+      if (e.apply().contains(".")) {
+        return args.get(0) + "." + methodName(e.apply()) + "(" + String.join(", ", args.subList(1, args.size())) + ")";
+      }
       return (place == Place.OPERATION ? pkg + "Program." : "") + name(e.apply()) + "(" + String.join(", ", args) + ")";
     }
     if (e.part() != null) {
@@ -299,8 +302,45 @@ final class Generator {
         + indent + "}\n";
   }
 
+  /**
+   * A type's function, `Money.doubled`, as a method of its record: `doubled`. One named
+   * like a record's own method, `value`, `plus` or `minus`, gets `_` after it.
+   */
+  private String methodName(String key) {
+    String m = key.substring(key.indexOf('.') + 1);
+    return m.equals("value") || m.equals("plus") || m.equals("minus") ? m + "_" : name(m);
+  }
+
+  /** A type's function as a method of its type, its first parameter `this`. */
+  private String typeMethod(Function f, String indent) {
+    PartType self = f.params().get(0);
+    List<String> params = new ArrayList<>();
+    for (PartType p : f.params().subList(1, f.params().size())) {
+      params.add(javaType(p.type()) + " " + name(p.name()));
+    }
+    StringBuilder b = new StringBuilder(indent + javaType(f.result()) + " " + methodName(f.name()) + "(")
+        .append(String.join(", ", params)).append(") {\n")
+        .append(indent).append("  final ").append(javaType(self.type())).append(" ").append(name(self.name()))
+        .append(" = this;\n");
+    for (Step s : f.steps()) {
+      if (s.let() != null) {
+        b.append(indent).append("  final ").append(javaType(s.type())).append(" ").append(name(s.let()))
+            .append(" = ").append(expr(s.value(), Place.OPERATION)).append(";\n");
+      }
+    }
+    return b.append(indent).append("  return ").append(expr(f.returnValue(), Place.OPERATION)).append(";\n")
+        .append(indent).append("}\n").toString();
+  }
+
   private String operations(TypeDecl t, String indent, boolean inInterface) {
     StringBuilder b = new StringBuilder();
+    for (Function f : program.functions()) {
+      if (f.method() && f.name().startsWith(t.name() + ".")) {
+        b.append(inInterface
+            ? typeMethod(f, indent).replaceFirst("^" + indent, indent + "default ")
+            : typeMethod(f, indent).replaceFirst("^" + indent, indent + "public "));
+      }
+    }
     for (Operation o : program.operations()) {
       if (o.type().equals(t.name()) && (o.op().equals("+") || o.op().equals("-"))) {
         b.append(inInterface
@@ -326,7 +366,9 @@ final class Generator {
       return b.append("}\n").toString();
     }
     if (t.list() != null) {
-      return "public record " + n + "(java.util.List<" + javaType(t.list()) + "> value) {}\n";
+      String ops = operations(t, "  ", false);
+      String header = "public record " + n + "(java.util.List<" + javaType(t.list()) + "> value)";
+      return ops.isEmpty() ? header + " {}\n" : header + " {\n" + ops + "}\n";
     }
     String stored = t.stored() == null ? null
         : t.stored().equals("string") ? "java.lang.String" : javaType(t.stored());
@@ -471,7 +513,9 @@ final class Generator {
     }
     List<String> methods = new ArrayList<>();
     for (Function f : program.functions()) {
-      methods.add(f.entry() ? entry(f) : function(f));
+      if (!f.method()) {
+        methods.add(f.entry() ? entry(f) : function(f));
+      }
     }
     b.append(String.join("\n", methods)).append("}\n");
     files.put("Program.java", b.toString());

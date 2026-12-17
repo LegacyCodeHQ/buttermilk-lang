@@ -28,6 +28,7 @@
 ; Functions, the platforms they need, and the operations they call.
 (fn_decl name: (name) @function)
 (call function: (name) @function)
+(method_call name: (name) @function.method)
 (run_step function: (name) @function)
 (needs (name) @type)
 (call_step platform: (name) @type)

@@ -15,19 +15,19 @@ open Buttermilk ButtermilkText
 
 /-- The IDs of the checker's errors, or the reading error's. -/
 def checks (text : String) : List ErrorId :=
-  match parse text with
+  match parseProgram text with
   | .ok file => (ruleErrors file).map (·.id)
   | .error e => [e.id]
 
 /-- The checker's errors, each an ID, a line and column, and what was found. -/
 def errors (text : String) : List (ErrorId × Nat × Nat × Found) :=
-  match parse text with
+  match parseProgram text with
   | .ok file => (ruleErrors file).map fun e => (e.id, e.position.line, e.position.column, e.found)
   | .error e => [(e.id, e.position.line, e.position.column, e.found)]
 
 /-- The checker's first error, printed. -/
 def firstError (text : String) : String :=
-  match parse text with
+  match parseProgram text with
   | .ok file => ((ruleErrors file).head?.map Error.render).getD ""
   | .error e => e.render
 

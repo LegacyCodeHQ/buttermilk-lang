@@ -15,7 +15,7 @@ open Buttermilk Buttermilk.IR ButtermilkText
 
 /-- The IR of text that reads and checks. -/
 def ir (text : String) : Option Program :=
-  match parse (withProcess text) with
+  match parseProgram (withProcess text) with
   | .ok file => if (ruleErrors file).isEmpty then some (lower "points.bm" file) else none
   | .error _ => none
 

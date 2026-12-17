@@ -8,8 +8,8 @@ import Buttermilk.Names
 What a value written bare leaves out, for an editor to show beside it (notebook:
 reference/editors):
 
-- before a value given to a call, the parameter's name, unless the value is written
-  as exactly that name;
+- before a value given to a call, a type's function's included, the parameter's
+  name, unless the value is written as exactly that name;
 - after a number or text in a list, that `return` gives, or after `returns` in a
   test, its type.
 
@@ -63,6 +63,10 @@ def valueHints (file : File) : Value → String → List Hint
   | .binary _ left right, expected => valueHints file left expected ++ valueHints file right expected
   | .call fn arguments, _ => argHints file arguments ((file.fnNamed? fn.text).map (·.params) |>.getD [])
   | .list items _, expected => itemHints file items ((file.listItem? expected).getD "")
+  | .method target fn arguments receiver, _ =>
+    valueHints file target "" ++
+      argHints file arguments
+        (((file.fnNamed? (methodKey receiver fn.text)).map (·.params.drop 1)).getD [])
   | _, _ => []
 
 /-- The hints in a list's items: each number or text's type, and those inside. -/

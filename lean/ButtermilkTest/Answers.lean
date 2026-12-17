@@ -15,7 +15,7 @@ open Buttermilk ButtermilkText
 
 /-- Every error's ID and where, those running tests finds included. -/
 def all (text : String) : List (ErrorId × Nat × Nat) :=
-  match parse (withProcess text) with
+  match parseProgram (withProcess text) with
   | .ok file => (checkAll file).map fun e => (e.id, e.position.line, e.position.column)
   | .error e => [(e.id, e.position.line, e.position.column)]
 
@@ -84,7 +84,7 @@ def answered := "test known {\n  let ada: User = (name = \"Ada\")\n  Users.find(
   "test known {\n  Users.find(7) returns (name = \"Ada\")\n  handle((id = 7))\n}\n"
 
 -- The record shows the call, not its answer.
-#guard (match parse (users ++ answered) with
+#guard (match parseProgram (users ++ answered) with
   | .ok file => IR.runTestsIR (IR.lower "users.bm" file)
   | .error _ => []) ==
   [("known", some ["test known", "  handle((id = 7))", "  Users.find(7)",
