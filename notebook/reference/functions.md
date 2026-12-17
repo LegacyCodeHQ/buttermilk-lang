@@ -143,6 +143,11 @@ let total: Money = price.doubled().withTip(50)
   by the value's type instead, `count(names)` for one type and `count(bag)` for
   another, was refused: with type parameters, which function is meant gets hard to
   tell, and so do the errors.
+- **Told from a platform's call by its first letter:** `Users.find(7)`, a capital,
+  asks a platform; `price.doubled()`, lowercase, calls a value's function. The
+  naming rules already make platforms capitalised (T3) and values not (V1), as
+  Haskell tells constructors from variables, so the reader, and an editor reading
+  without knowing what is declared, can tell them apart.
 - **Declared in the type's own file only,** as in Go: everything a type can do is
   in one place. Importing the type brings its functions, as it brings `+`
   ([Imports](./imports)).
