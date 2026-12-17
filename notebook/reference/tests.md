@@ -51,9 +51,20 @@ test hello
   returns (status = 200, body = "hi")
 ```
 
-Each target runs the same test, with the check's own wiring in place of
-`agent/handle`, and its recorders in place of each contract's implementation; it
-must record exactly the same lines.
+Each target runs the same tests from `tests/`, a third folder the target writes on
+every run, next to `generated/` and `agent/`, and owns as it owns `generated/`:
+
+- **Recorders:** an implementation of each contract that records each call,
+  `Console.print("hi")`, in place of doing it.
+- **A runner:** it runs `main` with the recorders, then each test, building the
+  test's values as Buttermilk's own types, calling the entry point, and recording
+  what it returns; then exits with `main`'s exit code. It prints what the
+  reference prints.
+
+A test checks the generated code from boundary to boundary: its whole path runs,
+and both edges are replaced, the platform by the test's values and each contract
+by a recorder. The agent's conversions, its framework and real services are not
+in it: a test against a real server is the agent's own.
 
 ## Errors
 

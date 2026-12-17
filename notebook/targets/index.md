@@ -46,6 +46,7 @@ A target writes a program into two folders, each owned by one writer:
 | Folder | Holds | Written by |
 | ------ | ----- | ---------- |
 | `generated/` | Everything written in Buttermilk: types, values, functions, entry points, contracts as interfaces, `show` | The target, rewritten on every run; never edited |
+| `tests/` | A recorder for each contract, and a runner for `main` and each test | The target, rewritten on every run; never edited |
 | `agent/` | Each contract's implementation, each platform type's conversion, and each entry point's wiring to its platform | A placeholder from the target, once; then the agent's |
 
 - **`generated/` stands alone.** It compiles without `agent/`, and never imports
@@ -77,10 +78,11 @@ A target writes a program into two folders, each owned by one writer:
 Java's generated class for values and functions is `Program`, since `Main` starts
 the program in `agent/`.
 
-`make check` compiles `generated/` with the check's own files in place of
-`agent/`: implementations that record each call, and a `main` that passes them
-in. It runs `main` and compares with the reference. An entry point other than
-`main` runs once for each of its tests ([Tests](../reference/tests)).
+A target also writes `tests/` on every run: a recorder for each contract, and a
+runner that runs `main`, then each test, printing what the reference prints
+([Tests](../reference/tests)). `make check` compiles `generated/` with `tests/`,
+runs the runner and compares its output with the reference's; it compiles
+`agent/` too, to prove its placeholders compile.
 
 The architecture, current and desired, is drawn in Strata (project Buttermilk,
 group Transpiler toolchain).
