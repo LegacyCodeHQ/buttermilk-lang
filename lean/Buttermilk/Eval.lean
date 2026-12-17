@@ -1134,7 +1134,7 @@ theorem steps_run (file : File) (hv : Valid file) (needs : List String) (returnV
       steps_run file hv needs returnValue steps _ _ he' hrest (fun s hs => hna s (by simp [hs]))
     exact ⟨lines, code, .bind her hl⟩
   | .call contract operation arguments :: steps, env, envR, he, hs, hna => by
-    obtain ⟨hc, _, hcall, hrest⟩ := hs
+    obtain ⟨hc, _, hcall, _, hrest⟩ := hs
     obtain ⟨lines, code, hl⟩ :=
       steps_run file hv needs returnValue steps env envR he hrest (fun s hs => hna s (by simp [hs]))
     obtain ⟨c, hcn⟩ := Option.isSome_iff_exists.mp hc

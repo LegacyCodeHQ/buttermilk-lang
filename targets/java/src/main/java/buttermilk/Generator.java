@@ -436,7 +436,7 @@ final class Generator {
           args.add(expr(a, Place.MAIN));
         }
         String call = needName(s.contract()) + "." + name(s.operation()) + "(" + String.join(", ", args) + ")";
-        if (s.let() != null) {
+        if (s.let() != null && !s.let().equals("_")) {
           b.append("    final ").append(javaType(s.type())).append(" ").append(name(s.let()))
               .append(" = ").append(call).append(";\n");
         } else {

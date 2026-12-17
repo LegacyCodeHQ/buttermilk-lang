@@ -203,6 +203,8 @@ inductive ErrorId where
   | M14
   /-- `main` asks no platform for a value. -/
   | M15
+  /-- A call's answer is taken, or dropped with `let _`. -/
+  | M16
   /-- A function is an entry point, or something calls it. -/
   | U10
   /-- A function's parameter is read by its body. -/
@@ -319,6 +321,7 @@ def ErrorId.code : ErrorId → String
   | .F7 => "F7"
   | .M14 => "M14"
   | .M15 => "M15"
+  | .M16 => "M16"
   | .X1 => "X1"
   | .X2 => "X2"
   | .X3 => "X3"

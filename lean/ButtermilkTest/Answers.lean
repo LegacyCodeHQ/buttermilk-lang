@@ -37,6 +37,12 @@ def answered := "test known {\n  let ada: User = (name = \"Ada\")\n  Users.find(
 -- An operation returns a declared type; a `let` takes its answer; a test gives it.
 #guard all (users ++ answered) == []
 
+-- M16: an answer is taken, or dropped with `let _`; `_` is no value nothing uses.
+#guard all (users.replace "  let user: User = Users.find(request.id)\n"
+  "  Users.find(request.id)\n  let user: User = Users.find(request.id)\n" ++ answered) == [(.M16, 16, 3)]
+#guard all (users.replace "  let user: User = Users.find(request.id)\n"
+  "  let _: User = Users.find(request.id)\n  let user: User = Users.find(request.id)\n" ++ answered) == []
+
 -- C4: an operation returns `unit` or a declared type.
 #guard all "platform Clock {\n  fn now(): Millis\n}" |>.any (·.1 == .C4)
 -- O9: what a call answers is a value of the `let`'s type.

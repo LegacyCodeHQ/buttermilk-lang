@@ -63,6 +63,7 @@ order, and each value fits its parameter's type: `Log.write(level, line)`.
 | C3 | An operation names each parameter once |
 | C4 | An operation returns `unit` or a type the file declares |
 | M15 | `main` asks no operation for a value |
+| M16 | A call's answer is taken with `let`, or dropped with `let _` |
 | C5 | A parameter's type is `any`, or a type the file declares |
 
 | B3 | `any` is only a contract operation's parameter's type |
@@ -86,6 +87,9 @@ entry fn handle(request: Request): Response needs { Users } {
 
 - **What it returns:** `unit`, or a declared type. Not `any`, which says nothing of
   what comes back, nor a primitive, which no value has.
+- **Dropping its answer** is written on purpose, `let _: User = Users.find(id)`:
+  the call is made and recorded, and its answer goes. A call left on its own line,
+  `Users.find(id)`, is M16.
 - **Where its call goes:** only as the whole value of a `let`, on its own line, and
   only in an entry point that needs the platform. A call is never nested in
   another value: each side effect has a line of its own, in the order the lines

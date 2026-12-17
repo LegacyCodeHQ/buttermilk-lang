@@ -188,7 +188,7 @@ function entry(f: Fn): string {
   const steps = f.steps.map((s) =>
     "value" in s
       ? `  const ${tsName(s.let)}: ${ty(s.type)} = ${expr(s.value)};`
-      : "let" in s
+      : "let" in s && s.let !== "_"
         ? `  const ${tsName(s.let)}: ${ty(s.type)} = ${ty(s.contract)}.${s.operation}(${s.arguments.map(expr).join(", ")});`
         : `  ${ty(s.contract)}.${s.operation}(${s.arguments.map(expr).join(", ")});`,
   );

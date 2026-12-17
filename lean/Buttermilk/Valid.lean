@@ -393,6 +393,25 @@ def AskFits (file : File) (contract operation type : String) : Prop :=
     | none => True
   | none => True
 
+/-- A call's answer is named for a value of the function's own, or `_`, which drops
+it (V1, M11). -/
+def AskName (env : List (String × String)) (name : String) : Prop :=
+  name = "_" ∨ (ValidLowerName name ∧ name ∉ env.map (·.1))
+
+/-- The values in scope after a call's answer: `_` adds none. -/
+def askScope (env : List (String × String)) (name type : String) : List (String × String) :=
+  if name = "_" then env else (name, type) :: env
+
+/-- A call whose answer nothing takes is to an operation that returns nothing (M16):
+an answer is taken with `let`, or dropped with `let _`. -/
+def DropsNothing (file : File) (contract operation : String) : Prop :=
+  match file.contractNamed? contract with
+  | some c =>
+    match c.opNamed? operation with
+    | some o => o.result.text = "unit"
+    | none => True
+  | none => True
+
 /-- A value given in a test's answer fits its parameter: as a call's value for an
 `any` parameter (M9), and as any value of its type otherwise. -/
 def AnswerArgFits (file : File) (env : List (String × String)) (type : String) (v : Value) : Prop :=
@@ -426,14 +445,15 @@ def ValidSteps (file : File) (needs : List String) (result : String) (returnValu
   | env, .call contract operation arguments :: steps =>
     (file.contractNamed? contract.text).isSome ∧ contract.text ∈ needs ∧
       CallFits file env contract.text operation.text arguments ∧
+      DropsNothing file contract.text operation.text ∧
       ValidSteps file needs result returnValue env steps
   | env, .ask name type contract operation arguments :: steps =>
-    ValidLowerName name.text ∧ name.text ∉ env.map (·.1) ∧ ¬ IsPrimitive type.text ∧
+    AskName env name.text ∧ ¬ IsPrimitive type.text ∧
       (file.typeNamed? type.text).isSome ∧
       (file.contractNamed? contract.text).isSome ∧ contract.text ∈ needs ∧
       CallFits file env contract.text operation.text arguments ∧
       AskFits file contract.text operation.text type.text ∧
-      ValidSteps file needs result returnValue ((name.text, type.text) :: env) steps
+      ValidSteps file needs result returnValue (askScope env name.text type.text) steps
 
 /-- A function's parameters, each with its type: what is in scope when its body
 starts. -/
@@ -642,7 +662,10 @@ def OpDecl.bodyUses (file : File) (d : OpDecl) : List Use :=
 
 /-- The values a function declares. -/
 def FnDecl.locals (f : FnDecl) : List Name :=
-  f.steps.filterMap fun | .bind name .. => some name | .ask name .. => some name | .call .. => none
+  f.steps.filterMap fun
+    | .bind name .. => some name
+    | .ask name .. => if name.text == "_" then none else some name
+    | .call .. => none
 
 /-- What a function's body uses, with its parameters in scope. -/
 def FnDecl.bodyUses (file : File) (f : FnDecl) : List Use :=

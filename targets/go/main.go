@@ -486,7 +486,7 @@ func (w writer) entry(f function) string {
 				args[i] = w.expr(a)
 			}
 			call := needName(s.Contract) + "." + exported(s.Operation) + "(" + strings.Join(args, ", ") + ")"
-			if s.Let != nil {
+			if s.Let != nil && *s.Let != "_" {
 				lines = append(lines, "\tvar "+w.goName(*s.Let)+" "+w.typ(s.Type)+" = "+call)
 			} else {
 				lines = append(lines, "\t"+call)
