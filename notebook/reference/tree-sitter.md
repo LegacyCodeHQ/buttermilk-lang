@@ -74,7 +74,7 @@ contract's name and the contracts a function needs are types; a function's name
 is a function, and a contract's operation, where declared and where called, is a
 method; a choice and the tag that picks it are constructors; a part's name is a
 property; a value's name is a variable; an operation's parameters and a contract
-operation's parameters are parameters; `+` and `-` are operators; and a number is a number. A
+operation's parameters are parameters; `+` and `-` are operators; a number is a number; and text is a string. A
 name alone in a value, such as `on`, may be a tag or a value, and the grammar
 cannot tell which, so it is left uncolored. `make check` runs the queries on a sample,
 so a node they name that the grammar no longer has fails it.

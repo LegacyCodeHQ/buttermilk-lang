@@ -48,6 +48,7 @@ applies:
 | Under the cursor                         | Shows                                     |
 | ---------------------------------------- | ----------------------------------------- |
 | A number, `0` in `return 0`              | Its type, the one expected there: `0: ExitCode` |
+| Text, `"hi"` in `let a: Body = "hi"`     | Its type, the one expected there: `"hi": Body` |
 | A value, a parameter or a part           | Its type, `total: Meters`, and the line that declares it |
 | A tag, `dot`                             | The type it is a choice of, `dot: Shape`, and the line that declares it |
 | A type or contract the file declares     | The line that declares it                 |
@@ -55,7 +56,7 @@ applies:
 | An operation, `+`                        | The `op` line that declares it            |
 | A primitive, a built-in type             | What the language says it is: `ExitCode` is built in, stored as `int`, what `main` returns |
 
-A number where no type is expected, such as `Console.print(1)`, shows nothing.
+A number or text where no type is expected, such as `Console.print(1)`, shows nothing.
 
 A file that cannot be read has no names until it can; its reading error is shown.
 
