@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # The Go target (notebook: targets/go): for every example in
-# targets/conformance/examples, buttermilk-go writes buttermilk.go, and:
+# targets/conformance/examples, buttermilk-go writes generated/ and agent/, and:
 #
-# 1. `go vet` accepts it with the check's own implementation of each contract the
-#    example declares, testdata/<contract>_impl.go, which records each call:
-#    Console.print(3);
+# 1. `go vet` accepts them, with the check's own implementation of each contract
+#    the example declares, testdata/<contract>_impl.go, in place of agent's
+#    placeholder: it records each call, Console.print(3);
 # 2. run, with `exit N` added at the end, it is exactly what buttermilk-reference
 #    records.
 #
@@ -32,12 +32,14 @@ for path in "$examples"/*.bm; do
   name=$(basename "$path" .bm)
   dir="$out/$name"
   mkdir -p "$dir"
-  "$buttermilk" ir "$path" > "$dir/ir.json"
-  "$out/buttermilk-go" "$dir/ir.json" > "$dir/buttermilk.go"
-  for contract in $(node -e 'for (const c of JSON.parse(require("fs").readFileSync(0, "utf8")).contracts) console.log(c.name)' < "$dir/ir.json"); do
-    cp "$here/testdata/$(implFile "$contract")" "$dir/"
+  "$buttermilk" ir "$path" > "$out/$name.json"
+  # The check's module, which its implementations import generated/ from.
+  printf 'module check\n\ngo 1.22\n' > "$dir/go.mod"
+  "$out/buttermilk-go" "$out/$name.json" "$dir"
+  for contract in $(node -e 'for (const c of JSON.parse(require("fs").readFileSync(0, "utf8")).contracts) console.log(c.name)' < "$out/$name.json"); do
+    cp "$here/testdata/$(implFile "$contract")" "$dir/agent/"
   done
-  (cd "$dir" && go vet ./*.go && go build -o program ./*.go)
+  (cd "$dir" && go vet ./... && go build -o program ./agent)
 
   "$reference" "$path" > "$dir/expected.txt" || true
   code=0; "$dir/program" > "$dir/actual.txt" || code=$?

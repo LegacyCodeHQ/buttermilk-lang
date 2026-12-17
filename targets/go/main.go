@@ -1,21 +1,23 @@
 // buttermilk-go: the Go target (notebook: targets/go).
 //
-// Reads the IR `buttermilk ir` writes (targets/ir.schema.json) and writes
-// buttermilk.go, a Go program that runs `main`, gives it each contract's
-// implementation, ConsoleImpl, and exits with its exit code. An agent writes each
-// implementation in a file of its own, which the generator never touches (notebook:
-// reference/contracts). Each Buttermilk type keeps its name, every operation is a
-// method, and values come in the IR's order, each after what it uses.
+// Reads the IR `buttermilk ir` writes (targets/ir.schema.json) and writes a
+// program into two folders (notebook: targets, Generated and agent code):
+// generated/buttermilk.go, package generated, everything written in Buttermilk,
+// rewritten on every run; and agent/, package main, a placeholder for each
+// contract's implementation and each entry point's wiring, written only when
+// missing. Each Buttermilk type keeps its name, every operation is a method, and
+// values come in the IR's order, each after what it uses.
 //
-// Usage: go run ./targets/go <file.json>     (or the IR on standard input)
+// Usage: go run ./targets/go <file.json> <directory>
 package main
 
 import (
 	"encoding/json"
 	"fmt"
 	"go/format"
-	"io"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -99,12 +101,6 @@ type contract struct {
 	Operations []contractOp `json:"operations"`
 }
 
-type mainDecl struct {
-	Needs    []string `json:"needs"`
-	Steps    []step   `json:"steps"`
-	ExitCode expr     `json:"exitCode"`
-}
-
 type valueDecl struct {
 	Name  string `json:"name"`
 	Type  string `json:"type"`
@@ -113,8 +109,11 @@ type valueDecl struct {
 
 // function is a function: an entry point, or one with parameters and a body.
 type function struct {
-	Name        string     `json:"name"`
-	Entry       bool       `json:"entry"`
+	Name  string `json:"name"`
+	Entry bool   `json:"entry"`
+	At    struct {
+		Line int `json:"line"`
+	} `json:"at"`
 	Params      []partType `json:"params"`
 	Result      string     `json:"result"`
 	Needs       []string   `json:"needs"`
@@ -131,8 +130,6 @@ type Program struct {
 	Contracts  []contract  `json:"contracts"`
 	Values     []valueDecl `json:"values"`
 	Functions  []function  `json:"functions"`
-	// Main is the function `main`, from Functions when it is not given.
-	Main *mainDecl `json:"-"`
 }
 
 // Names Go does not take for a value, and names the program needs itself.
@@ -144,13 +141,13 @@ func init() {
 		any append bool byte cap clear close complex complex64 complex128 copy delete error false
 		float32 float64 imag int int8 int16 int32 int64 iota len make max min new nil panic print
 		println real recover rune string true uint uint8 uint16 uint32 uint64 uintptr comparable
-		main main_ init fmt os show`) {
+		main init fmt strings show`) {
 		reserved[w] = true
 	}
 }
 
 // goName is a value's or parameter's name in Go: `_` after a reserved one, or one
-// of main_'s parameters, until it is free. Buttermilk names have no `_`, so this
+// of an entry point's contracts, until it is free. Buttermilk names have no `_`, so this
 // clashes with nothing.
 func (w writer) goName(name string) string {
 	for reserved[name] || w.needNames[name] {
@@ -168,7 +165,7 @@ func (w writer) typ(name string) string {
 	return name
 }
 
-// needName is main_'s parameter for a contract: Console is console.
+// needName is an entry point's parameter for a contract: Console is console.
 func needName(contract string) string {
 	return strings.ToLower(contract[:1]) + contract[1:]
 }
@@ -368,25 +365,8 @@ func Generate(p Program) (string, error) {
 	if p.Version != version {
 		return "", fmt.Errorf("IR version %q is not one buttermilk-go reads: it reads %q", p.Version, version)
 	}
-	if p.Main == nil {
-		for _, f := range p.Functions {
-			if f.Name == "main" && f.Entry {
-				p.Main = &mainDecl{Needs: f.Needs, Steps: f.Steps, ExitCode: f.ReturnValue}
-			}
-		}
-	}
-	if p.Main == nil {
+	if mainOf(p) == nil {
 		return "", fmt.Errorf("no `main` to run: add `entry fn main(): ExitCode { return 0 }`")
-	}
-	for _, t := range p.Types {
-		if t.Platform != nil {
-			return "", fmt.Errorf("`%s` is a platform type, which buttermilk-go does not write yet", t.Name)
-		}
-	}
-	for _, f := range p.Functions {
-		if f.Entry && f.Name != "main" {
-			return "", fmt.Errorf("`%s` is an entry point other than `main`, which buttermilk-go does not write yet", f.Name)
-		}
 	}
 	w := writer{types: map[string]typeDecl{}, needNames: map[string]bool{}, impls: map[string]bool{}}
 	for _, t := range p.Types {
@@ -396,8 +376,15 @@ func Generate(p Program) (string, error) {
 		w.needNames[needName(c.Name)] = true
 		w.impls[c.Name+"Impl"] = true
 	}
+	// An entry point, Main, and Show are exported: a type named like one gets `_`.
+	w.impls["Show"] = true
+	for _, f := range p.Functions {
+		if f.Entry {
+			w.impls[exported(f.Name)] = true
+		}
+	}
 	var b strings.Builder
-	b.WriteString("// Generated by buttermilk-go from " + p.Source + ".\n\npackage main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"strings\"\n)\n\n")
+	b.WriteString("// Generated by buttermilk-go from " + p.Source + ". Rewritten on every run: do not edit.\n\npackage generated\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\n")
 	for _, t := range p.Types {
 		b.WriteString(w.typeDecl(t) + "\n\n")
 	}
@@ -415,32 +402,150 @@ func Generate(p Program) (string, error) {
 	for _, v := range p.Values {
 		b.WriteString("var " + w.goName(v.Name) + " " + w.typ(v.Type) + " = " + w.expr(v.Value) + "\n")
 	}
-	needs := make([]string, len(p.Main.Needs))
-	impls := make([]string, len(p.Main.Needs))
-	for i, n := range p.Main.Needs {
-		needs[i] = needName(n) + " " + w.typ(n)
-		impls[i] = w.typ(n) + "Impl{}"
-	}
-	b.WriteString("\nfunc main_(" + strings.Join(needs, ", ") + ") ExitCode {\n")
-	for _, s := range p.Main.Steps {
-		if s.Let != nil {
-			b.WriteString("\tvar " + w.goName(*s.Let) + " " + w.typ(s.Type) + " = " + w.expr(*s.Value) + "\n")
-		} else {
-			args := make([]string, len(s.Arguments))
-			for i, a := range s.Arguments {
-				args[i] = w.expr(a)
-			}
-			b.WriteString("\t" + needName(s.Contract) + "." + exported(s.Operation) + "(" + strings.Join(args, ", ") + ")\n")
+	for _, f := range p.Functions {
+		if f.Entry {
+			b.WriteString("\n" + w.entry(f) + "\n")
 		}
 	}
-	b.WriteString("\treturn " + w.expr(p.Main.ExitCode) + "\n}\n\n")
-	b.WriteString("func main() { os.Exit(int(main_(" + strings.Join(impls, ", ") + "))) }\n\n")
-	b.WriteString(w.show(p.Types) + "\n")
+	b.WriteString("\n")
+	b.WriteString(w.show(p.Types) + "\n\n")
+	b.WriteString("// Show writes a value as Buttermilk does: (x = 3, y = 7).\nfunc Show(value any) string { return show(value) }\n")
 	src, err := format.Source([]byte(b.String()))
 	if err != nil {
 		return "", fmt.Errorf("the Go written does not parse, a bug in buttermilk-go: %v\n%s", err, b.String())
 	}
 	return string(src), nil
+}
+
+// mainOf is the entry point `main`, if there is one.
+func mainOf(p Program) *function {
+	for i, f := range p.Functions {
+		if f.Entry && f.Name == "main" {
+			return &p.Functions[i]
+		}
+	}
+	return nil
+}
+
+// entry is an entry point, exported: Main, Handle. It takes its contracts, then
+// its parameters.
+func (w writer) entry(f function) string {
+	var params []string
+	for _, n := range f.Needs {
+		params = append(params, needName(n)+" "+w.typ(n))
+	}
+	for _, p := range f.Params {
+		params = append(params, w.goName(p.Name)+" "+w.typ(p.Type))
+	}
+	lines := []string{"func " + exported(f.Name) + "(" + strings.Join(params, ", ") + ") " + w.typ(f.Result) + " {"}
+	for _, s := range f.Steps {
+		if s.Let != nil {
+			lines = append(lines, "\tvar "+w.goName(*s.Let)+" "+w.typ(s.Type)+" = "+w.expr(*s.Value))
+		} else {
+			args := make([]string, len(s.Arguments))
+			for i, a := range s.Arguments {
+				args[i] = w.expr(a)
+			}
+			lines = append(lines, "\t"+needName(s.Contract)+"."+exported(s.Operation)+"("+strings.Join(args, ", ")+")")
+		}
+	}
+	return strings.Join(append(lines, "\treturn "+w.expr(f.ReturnValue), "}"), "\n")
+}
+
+// File is a file the generator writes into agent/: its name and first text.
+type File struct {
+	Name string
+	Text string
+}
+
+// owned is the header of a file in agent/: who wrote it, who owns it, what to write.
+func owned(p Program, what string) string {
+	return "// Written by buttermilk-go from " + p.Source + ", once: yours from now on.\n// " + what + "\n"
+}
+
+// implFile is a contract's implementation file: Console is console_impl.go.
+func implFile(contract string) string {
+	return strings.ToLower(regexp.MustCompile(`([a-z0-9])([A-Z])`).ReplaceAllString(contract, "${1}_${2}")) + "_impl.go"
+}
+
+// AgentFiles is agent/, package main, each file a placeholder where the agent
+// writes; module is the Go module that holds generated/.
+func AgentFiles(p Program, module string) []File {
+	w := writer{types: map[string]typeDecl{}, needNames: map[string]bool{}, impls: map[string]bool{}}
+	for _, c := range p.Contracts {
+		w.impls[c.Name+"Impl"] = true
+	}
+	w.impls["Show"] = true
+	for _, f := range p.Functions {
+		if f.Entry {
+			w.impls[exported(f.Name)] = true
+		}
+	}
+	gen := func(name string) string { return "generated." + w.typ(name) }
+	imports := "import \"" + module + "/generated\"\n"
+	var files []File
+	if m := mainOf(p); m != nil {
+		impls := make([]string, len(m.Needs))
+		for i, n := range m.Needs {
+			impls[i] = w.typ(n) + "Impl{}"
+		}
+		files = append(files, File{"main.go", owned(p, "It starts the program: `main` gets each contract's implementation, and its exit code.") +
+			"package main\n\nimport (\n\t\"os\"\n\n\t\"" + module + "/generated\"\n)\n\n" +
+			"func main() { os.Exit(int(generated.Main(" + strings.Join(impls, ", ") + "))) }\n"})
+	}
+	for _, c := range p.Contracts {
+		usesGenerated := false
+		var ops []string
+		for _, o := range c.Operations {
+			params := make([]string, len(o.Params))
+			for i, q := range o.Params {
+				t := "any"
+				if q.Type != "any" {
+					t = gen(q.Type)
+					usesGenerated = true
+				}
+				params[i] = w.goName(q.Name) + " " + t
+			}
+			ops = append(ops, "func ("+w.typ(c.Name)+"Impl) "+exported(o.Name)+"("+strings.Join(params, ", ")+") {\n"+
+				"\tpanic(\""+c.Name+"."+o.Name+" is not written yet\")\n}")
+		}
+		text := owned(p, "Implement the contract `"+c.Name+"`, generated."+w.typ(c.Name)+": Buttermilk calls it, and you decide what it does.") +
+			"package main\n\n"
+		if usesGenerated {
+			text += imports + "\n"
+		}
+		text += "type " + w.typ(c.Name) + "Impl struct{}\n\n" + strings.Join(ops, "\n\n") + "\n"
+		files = append(files, File{implFile(c.Name), text})
+	}
+	platform := func(name string) string {
+		for _, t := range p.Types {
+			if t.Name == name && t.Platform != nil {
+				return *t.Platform
+			}
+		}
+		return ""
+	}
+	for _, f := range p.Functions {
+		if !f.Entry || f.Name == "main" {
+			continue
+		}
+		var conversions []string
+		for _, q := range f.Params {
+			if d := platform(q.Type); d == "in" || d == "in out" {
+				conversions = append(conversions, "func to"+q.Type+"(incoming any) "+gen(q.Type)+" {\n\tpanic(\"to"+q.Type+" is not written yet\")\n}")
+			}
+		}
+		if d := platform(f.Result); d == "out" || d == "in out" {
+			conversions = append(conversions, "func from"+f.Result+"("+needName(f.Result)+" "+gen(f.Result)+") any {\n\tpanic(\"from"+f.Result+" is not written yet\")\n}")
+		}
+		text := owned(p, fmt.Sprintf("Call generated.%s (%s, line %d) from your platform: turn what comes in into its parameters, "+
+			"and what it returns into what goes out.", exported(f.Name), p.Source, f.At.Line)) + "package main\n"
+		if len(conversions) > 0 {
+			text += "\n" + imports + "\n" + strings.Join(conversions, "\n\n") + "\n"
+		}
+		files = append(files, File{f.Name + ".go", text})
+	}
+	return files
 }
 
 func main() {
@@ -450,17 +555,11 @@ func main() {
 	}
 }
 
-func run(paths []string) error {
-	var data []byte
-	var err error
-	switch len(paths) {
-	case 0:
-		data, err = io.ReadAll(os.Stdin)
-	case 1:
-		data, err = os.ReadFile(paths[0])
-	default:
-		return fmt.Errorf("usage: buttermilk-go <file.json>")
+func run(args []string) error {
+	if len(args) != 2 {
+		return fmt.Errorf("usage: buttermilk-go <file.json> <directory>")
 	}
+	data, err := os.ReadFile(args[0])
 	if err != nil {
 		return err
 	}
@@ -472,6 +571,42 @@ func run(paths []string) error {
 	if err != nil {
 		return err
 	}
-	_, err = os.Stdout.WriteString(src)
-	return err
+	dir := args[1]
+	if err := os.RemoveAll(filepath.Join(dir, "generated")); err != nil {
+		return err
+	}
+	for _, d := range []string{"generated", "agent"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "generated", "buttermilk.go"), []byte(src), 0o644); err != nil {
+		return err
+	}
+	// go.mod is the agent's too: written once, named after the program; its module
+	// is the one agent/ imports generated/ from.
+	mod := filepath.Join(dir, "go.mod")
+	if _, err := os.Stat(mod); os.IsNotExist(err) {
+		name := strings.TrimSuffix(filepath.Base(p.Source), filepath.Ext(p.Source))
+		if err := os.WriteFile(mod, []byte("module "+name+"\n\ngo 1.22\n"), 0o644); err != nil {
+			return err
+		}
+	}
+	text, err := os.ReadFile(mod)
+	if err != nil {
+		return err
+	}
+	m := regexp.MustCompile(`(?m)^module\s+(\S+)`).FindSubmatch(text)
+	if m == nil {
+		return fmt.Errorf("%s names no module", mod)
+	}
+	for _, f := range AgentFiles(p, string(m[1])) {
+		path := filepath.Join(dir, "agent", f.Name)
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			if err := os.WriteFile(path, []byte(f.Text), 0o644); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

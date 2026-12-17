@@ -7,15 +7,17 @@ a tool of its own, written in Go with only the standard library, in `targets/go`
 
 ```
 buttermilk ir points.bm > points.json
-go run ./targets/go points.json > buttermilk.go
-go run buttermilk.go console_impl.go
+go run ./targets/go points.json out
+cd out && go run ./agent
 ```
 
 It refuses an IR version other than `"0.0.0"`, and an IR without `main`, which the
 checker never gives: a file without `main` uses nothing it declares
-([Unused](../reference/effects#unused)). It writes one file, `buttermilk.go`; an
-agent writes each contract's implementation in its own file
-([Contracts](../reference/contracts)).
+([Unused](../reference/effects#unused)). It writes `generated/buttermilk.go`,
+package `generated`, on every run, and `agent/`, package `main`, a file only where
+none is ([Generated and agent code](./#generated-and-agent-code)). `agent/` imports
+`generated/` from the module `go.mod` names; with no `go.mod`, it writes one, once,
+named after the program: `module points`.
 
 ## What it becomes
 
@@ -63,14 +65,14 @@ var s Shape = Shape_Circle{Radius: 5}
 | 4 | Every operation is a method, `Plus` or `Minus`; a defined one takes the left parameter as its receiver |
 | 5 | A top-level value is a package-level `var`, in the IR's order. Go has no `const` for a struct; values do not change because nothing assigns them again, and the checker accepts nothing that would |
 | 6 | Each `var` states its type, so a number is written bare, `3`, and Go gives it the type its place needs. Before a method it is converted: `Meters(3).Plus(a)`, since a bare number has no methods |
-| 7 | `main` is `func main_(console Console) ExitCode`, taking each contract it needs, named in lower case. A contract is an interface, `type Console interface{ Print(value any) }`, its operations exported, and `unit` is no result |
-| 8 | Go's `main` runs it with each contract's implementation, named `ConsoleImpl`, and exits with its code: `os.Exit(int(main_(ConsoleImpl{})))`. A type or contract named like an implementation gets `_` after it |
-| 9 | A value or parameter whose name Go takes, or the program does (`main`, `main_`, a contract's parameter such as `console`, `fmt`, `os`, `show`, …), gets `_` after it until it is free: `new_`, `console_`, `main__`. Buttermilk names have no `_`, so this clashes with nothing |
+| 7 | An entry point is exported, `main` as `func Main(console Console) ExitCode`, taking each contract it needs, named in lower case, then its parameters. A contract is an interface, `type Console interface{ Print(value any) }`, its operations exported, and `unit` is no result |
+| 8 | `agent/main.go` runs it with each contract's implementation, named `ConsoleImpl`, and exits with its code: `os.Exit(int(generated.Main(ConsoleImpl{})))`. Each implementation starts as a placeholder that panics: `Console.print is not written yet`. A type named like an implementation, an entry point (`Main`) or `Show` gets `_` after it |
+| 9 | A value or parameter whose name Go takes, or the program does (`main`, a contract's parameter such as `console`, `fmt`, `strings`, `show`, …), gets `_` after it until it is free: `new_`, `console_`, `main_`. Buttermilk names have no `_`, so this clashes with nothing |
 | 10 | A parameter named `_` stays `_`, which Go allows twice |
 
 ## Show
 
-`buttermilk.go` also has `show`, written from the IR's types, which writes a value
+`generated/` also has `show`, exported as `Show`, written from the IR's types, which writes a value
 as Buttermilk does: `show(p)` is `(x = 0, y = 0)`. An implementation may use it.
 Go's own printing gives `{0 0}`.
 
@@ -81,8 +83,9 @@ running it: `make go`, part of `make check`, for every example in
 `targets/conformance/examples`:
 
 1. `buttermilk ir`, then `buttermilk-go`.
-2. `go vet` accepts `buttermilk.go` with the check's own implementations, in
-   `targets/go/testdata/`, which record each call: `Console.print(3)`.
+2. `go vet` accepts `generated/` and `agent/`, with the check's own
+   implementations, in `targets/go/testdata/`, in place of the placeholders: they
+   record each call, `Console.print(3)`.
 3. Run, with `exit N` added at the end, it is exactly what `buttermilk-reference`
    records.
 
