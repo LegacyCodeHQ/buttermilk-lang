@@ -104,6 +104,13 @@ test("definition goes to the declaration, through a part's name too", async () =
   assert.deepEqual(where(part.result.range), [1, 13, 14]);
 });
 
+test("type definition goes to the type of the value", async () => {
+  const value = await lsp.request("textDocument/typeDefinition", at(5, 18));
+  assert.deepEqual(where(value.result.range), [0, 5, 11]);
+  const builtin = await lsp.request("textDocument/typeDefinition", at(6, 9));
+  assert.equal(builtin.result, null);
+});
+
 test("references leave out the declaration when asked to", async () => {
   const { result } = await lsp.request("textDocument/references", {
     ...at(0, 6),

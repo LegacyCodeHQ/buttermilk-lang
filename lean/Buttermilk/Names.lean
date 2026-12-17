@@ -251,4 +251,14 @@ def File.relatedNames (file : File) (at_ : Position) : List Name :=
 def File.related (file : File) (at_ : Position) : List Position :=
   (file.relatedNames at_).map (·.position)
 
+/-- The declaration of the type of what is at a position, when the file declares
+that type: for a value, a number or text, its type's; nothing for a type itself, or
+a built-in type. -/
+def File.typeDeclarationAt? (file : File) (at_ : Position) : Option Name :=
+  match file.occurrenceAt? at_ with
+  | some o =>
+    if o.type.isEmpty then none
+    else (file.types.find? (·.name.text == o.type)).map (·.name)
+  | none => none
+
 end Buttermilk

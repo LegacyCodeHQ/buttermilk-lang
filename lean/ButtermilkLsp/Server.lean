@@ -162,6 +162,7 @@ def capabilities : Json :=
       ("documentFormattingProvider", toJson true),
       ("documentHighlightProvider", toJson true),
       ("definitionProvider", toJson true),
+      ("typeDefinitionProvider", toJson true),
       ("referencesProvider", toJson true),
       ("renameProvider", toJson true),
       ("hoverProvider", toJson true)]),
@@ -229,6 +230,13 @@ def answer (docs : Documents) (method : String) (params : Json) : IO Json := do
     return match declarationAt? text line character with
       | some decl => location decl
       | none => Json.null
+  | "textDocument/typeDefinition" =>
+    return match parse text with
+      | .ok file =>
+        match file.typeDeclarationAt? (position text line character) with
+        | some decl => location decl
+        | none => Json.null
+      | .error _ => Json.null
   | "textDocument/references" =>
     let withDecl := ((params.getObjValD "context").getObjValAs? Bool "includeDeclaration").toOption.getD true
     let decl := declarationAt? text line character

@@ -123,4 +123,19 @@ def texts := "type B: string\nlet a: B = \"say \\\"hi\\\"\\n\""
 #guard typeAt steps 3 18 == some ""
 #guard typeAt steps 3 35 == some ""
 
+/-- Where the declaration of the type of what is at a line and column is. -/
+def typeDeclAt (text : String) (line column : Nat) : Option (Nat × Nat) :=
+  match parse text with
+  | .ok file => (file.typeDeclarationAt? ⟨line, column⟩).map fun n => (n.position.line, n.position.column)
+  | .error _ => none
+
+-- A value's, a part's, a number's: the type it has.
+#guard typeDeclAt steps 4 14 == some (1, 6)
+#guard typeDeclAt types 3 17 == some (1, 6)
+#guard typeDeclAt types 3 5 == some (2, 6)
+#guard typeDeclAt tags 2 16 == some (1, 6)
+-- A type, and a value of a built-in type: nothing.
+#guard typeDeclAt types 1 6 == none
+#guard typeDeclAt steps 6 10 == none
+
 end ButtermilkTest.Names
