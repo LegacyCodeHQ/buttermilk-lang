@@ -50,6 +50,21 @@ def run (command : String → Outcome) (path : String) : IO UInt32 := do
     unless outcome.stderr.isEmpty do IO.eprintln outcome.stderr
     pure outcome.exit
 
+/-- Read the file and the files it imports, run the command on them, and print
+what it says. -/
+def runProgram (command : String → String → List (String × String) → Outcome) (path : String) :
+    IO UInt32 := do
+  match ← (IO.FS.readFile path).toBaseIO with
+  | .error e =>
+    IO.eprintln s!"error: cannot read `{path}`: {cannotRead e}"
+    pure 1
+  | .ok text =>
+    let sources ← loadSources ((System.FilePath.mk path).parent.getD ".") text
+    let outcome := command (fileNameOf path) text sources
+    unless outcome.stdout.isEmpty do IO.println outcome.stdout
+    unless outcome.stderr.isEmpty do IO.eprintln outcome.stderr
+    pure outcome.exit
+
 /-- Format the file in place. It is written only when its layout changes; a file that
 cannot be read is left as it is, and its reading error printed. -/
 def fmt (path : String) : IO UInt32 := do
@@ -77,8 +92,8 @@ def fmt (path : String) : IO UInt32 := do
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["ast", path] => run astCommand path
-  | ["check", path] => run (checkCommand (fileNameOf path)) path
-  | ["ir", path] => run (irCommand (fileNameOf path)) path
+  | ["check", path] => runProgram (fun n t s => checkCommand n t s) path
+  | ["ir", path] => runProgram (fun n t s => irCommand n t s) path
   | ["fmt", path] => fmt path
   | ["lsp"] => ButtermilkLsp.serve
   | _ =>

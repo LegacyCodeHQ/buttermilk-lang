@@ -10,7 +10,7 @@ const { Parser, Language, Query } = require("../dist/web-tree-sitter.cjs");
 const legend = {
   tokenTypes: [
     "keyword", "type", "enumMember", "property", "variable", "parameter", "number", "operator",
-    "function", "method",
+    "function", "method", "namespace",
   ],
   tokenModifiers: ["declaration"],
 };
@@ -27,6 +27,7 @@ const kinds = {
   operator: ["operator"],
   function: ["function", "declaration"],
   "function.method": ["method"],
+  module: ["namespace"],
 };
 
 /** Load the grammar and its queries from `dist`. */

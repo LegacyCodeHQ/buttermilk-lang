@@ -72,6 +72,8 @@ inductive NodeKind where
   | call
   /-- A call of a type's function on a value, `price.withTip(50)`. -/
   | methodCall
+  /-- An import, `import std.lists { Count }`. -/
+  | importDecl
   /-- The value a type's function belongs to, `(money: Money)` in
   `fn (money: Money) doubled()`. -/
   | receiver

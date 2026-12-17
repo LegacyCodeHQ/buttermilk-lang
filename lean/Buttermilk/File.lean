@@ -56,8 +56,21 @@ def Decl.typeDecls : Decl → List TypeDecl
   | .platform p => p.types.map (·.2)
   | _ => []
 
+/-- An import, `import shapes { Circle, area }`: the file it names, by its name
+and the names before it, `std.lists`, and the names it takes from it (notebook:
+reference/imports). -/
+structure Import where
+  path : List Name
+  names : List Name
+  deriving Repr
+
+/-- The file an import names, as written: `std.lists`. -/
+def Import.module (i : Import) : String := ".".intercalate (i.path.map (·.text))
+
 /-- A Buttermilk file: its declarations, in order. -/
 structure File where
+  /-- Its imports, before its declarations. -/
+  imports : List Import := []
   decls : List Decl
   /-- Where the file ends, after its last character: where an error about the
   whole file, such as having no entry point (U13), points. -/
@@ -231,7 +244,9 @@ def Decl.mapPositions (f : Position → Position) : Decl → Decl
 
 /-- A file with each position replaced. -/
 def File.mapPositions (f : Position → Position) (file : File) : File :=
-  { decls := file.decls.map (Decl.mapPositions f), endsAt := f file.endsAt }
+  { imports := file.imports.map fun i =>
+      { path := i.path.map (Name.mapPosition f), names := i.names.map (Name.mapPosition f) },
+    decls := file.decls.map (Decl.mapPositions f), endsAt := f file.endsAt }
 
 /-- What a file means, apart from positions: every position set to the same place.
 Formatting moves text, so it changes positions and must change nothing else. -/

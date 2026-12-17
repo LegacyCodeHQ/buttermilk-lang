@@ -41,7 +41,7 @@ outside a body. -/
 def FmtCtx.starts (c : FmtCtx) (t : Tok) : Bool :=
   !c.body && t.1 == .word &&
     (t.2 == "type" || t.2 == "let" || t.2 == "op" || t.2 == "fn" || t.2 == "entry" ||
-      t.2 == "platform" || t.2 == "test")
+      t.2 == "platform" || t.2 == "test" || t.2 == "import")
 
 /-- Whether a keyword leads the keywords after it on the same line: `entry fn`,
 `in out type`. -/
@@ -57,7 +57,8 @@ def signAfter (prev : Tok) : Bool :=
 /-- Where the layout is after `next`, apart from a sign. -/
 def FmtCtx.place (c : FmtCtx) (prev next : Tok) : FmtCtx :=
   if next.1 == .openBrace then
-    if prev.1 == .word && prev.2 == "needs" then { c with needs := true } else { c with body := true }
+    if (prev.1 == .word && prev.2 == "needs") || c.decl == "import" then { c with needs := true }
+    else { c with body := true }
   else if next.1 == .closeBrace then
     if c.needs then { c with needs := false } else { c with body := false }
   else if c.starts next && !leadsKeyword prev then { c with decl := next.2, name := "" }

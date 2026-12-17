@@ -20,13 +20,14 @@ def main (args : List String) : IO UInt32 := do
   match args with
   | [path] =>
     let text ← IO.FS.readFile path
-    match parseProgram text with
-    | .error e => IO.eprintln e.render; pure 2
-    | .ok file =>
-      if !(checkAll file).isEmpty then
-        IO.eprintln (renderAll (checkAll file)); pure 2
+    let sources ← loadSources ((System.FilePath.mk path).parent.getD ".") text
+    match readProgram text sources with
+    | .error errors => IO.eprintln (renderAll errors); pure 2
+    | .ok p =>
+      if !p.errors.isEmpty then
+        IO.eprintln (renderAll p.errors); pure 2
       else
-        let program := IR.lower ((System.FilePath.mk path).fileName.getD path) file
+        let program := IR.lower ((System.FilePath.mk path).fileName.getD path) p.forIR
         let mut ok := true
         for (name, record) in IR.runTestsIR program do
           match record with

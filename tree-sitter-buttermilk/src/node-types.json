@@ -650,6 +650,10 @@
           "named": true
         },
         {
+          "type": "import_decl",
+          "named": true
+        },
+        {
           "type": "op_decl",
           "named": true
         },
@@ -738,6 +742,32 @@
       },
       "result": {
         "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "import_decl",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      },
+      "path": {
+        "multiple": true,
         "required": true,
         "types": [
           {
@@ -1780,6 +1810,10 @@
   },
   {
     "type": "fn",
+    "named": false
+  },
+  {
+    "type": "import",
     "named": false
   },
   {

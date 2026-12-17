@@ -26,12 +26,24 @@ export default grammar({
 
   // No name may be a keyword, wherever it is.
   reserved: {
-    global: () => ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns"],
+    global: () => ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "import"],
   },
 
   rules: {
-    // file = { decl }
-    file: ($) => repeat($._decl),
+    // file = { import } { decl }   -- imports come before every declaration
+    file: ($) => seq(repeat($.import_decl), repeat($._decl)),
+
+    // import = "import" name { "." name } "{" name { "," name } "}"
+    //   -- import shapes { Circle, area }, import std.lists { Count }
+    import_decl: ($) =>
+      seq(
+        "import",
+        field("path", $.name),
+        repeat(seq(".", field("path", $.name))),
+        "{",
+        commaSep1(field("name", $._word)),
+        "}",
+      ),
 
     _decl: ($) =>
       choice($.type_decl, $.platform_decl, $.value_decl, $.op_decl, $.fn_decl, $.test_decl),

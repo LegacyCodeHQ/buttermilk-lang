@@ -1,0 +1,20 @@
+type Meters: int
+op Meters: +
+
+type Square: (side: Meters)
+
+fn (square: Square) perimeter(): Meters {
+  return square.side + square.side + square.side + square.side
+}
+
+fn twice(length: Meters): Meters {
+  return length + length
+}
+
+entry fn measure(square: Square): Meters {
+  return twice(square.perimeter())
+}
+
+test measures {
+  measure((side = 1))
+}

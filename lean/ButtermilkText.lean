@@ -9,6 +9,8 @@ import ButtermilkText.FormatSpec
 import ButtermilkText.FormatProofs
 import ButtermilkText.IRJson
 import ButtermilkText.Command
+import ButtermilkText.Program
+import ButtermilkText.Load
 
 /-!
 # Buttermilk text

@@ -1,0 +1,17 @@
+import geometry { Square, Meters, twice }
+
+platform Console {
+  fn print(value: any): unit
+}
+
+let box: Square = (side = 3)
+
+entry fn pay(): Meters needs { Console } {
+  let around: Meters = twice(box.perimeter())
+  Console.print(around)
+  return around
+}
+
+test runs {
+  pay()
+}

@@ -3,6 +3,7 @@ import Buttermilk.TestRun
 import Buttermilk.FileName
 import ButtermilkText.Parse
 import ButtermilkText.IRJson
+import ButtermilkText.Program
 
 /-!
 # What the commands say
@@ -48,23 +49,24 @@ def astCommand (text : String) : Outcome :=
 /-- `buttermilk check`: nothing when the file is valid; otherwise its name's error
 (N1), or the reading error that stops it, or every rule error, in the order `check`
 gives them. `name` is the file's name, such as `points.bm`. -/
-def checkCommand (name text : String) : Outcome :=
+def checkCommand (name text : String) (sources : List (String × String) := []) : Outcome :=
   if let some outcome := fileNameOutcome? name then outcome else
-  match parseProgram text with
-  | .error e => { stdout := "", stderr := e.render, exit := 1 }
-  | .ok file =>
-    match checkAll file with
+  match readProgram text sources with
+  | .error errors => { stdout := "", stderr := renderAll errors, exit := 1 }
+  | .ok program =>
+    match program.errors with
     | [] => { stdout := "", stderr := "", exit := 0 }
     | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
 /-- `buttermilk ir`: the file's IR as JSON, when it is valid; otherwise what
 `buttermilk check` prints. -/
-def irCommand (name text : String) : Outcome :=
+def irCommand (name text : String) (sources : List (String × String) := []) : Outcome :=
   if let some outcome := fileNameOutcome? name then outcome else
-  match parseProgram text with
-  | .error e => { stdout := "", stderr := e.render, exit := 1 }
-  | .ok file =>
-    match checkAll file with
-    | [] => { stdout := (programJson (IR.lower name file)).pretty, stderr := "", exit := 0 }
+  match readProgram text sources with
+  | .error errors => { stdout := "", stderr := renderAll errors, exit := 1 }
+  | .ok program =>
+    match program.errors with
+    | [] =>
+      { stdout := (programJson (IR.lower name program.forIR)).pretty, stderr := "", exit := 0 }
     | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
 -- #endregion commands
 

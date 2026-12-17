@@ -92,10 +92,13 @@ theorem File.erase_mapPositions (file : File) (g : Position → Position) :
     (file.mapPositions g).erase = file.erase := by
   simp only [File.erase, File.mapPositions, List.map_map]
   congr 1
-  apply List.map_congr_left
-  intro d _
-  simp only [Function.comp_apply, Decl.mapPositions_comp]
-  rfl
+  · apply List.map_congr_left
+    intro d _
+    simp [Name.mapPosition, Function.comp_def]
+  · apply List.map_congr_left
+    intro d _
+    simp only [Function.comp_apply, Decl.mapPositions_comp]
+    rfl
 
 /-! ## The CST holds the lexemes -/
 

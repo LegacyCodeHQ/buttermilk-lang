@@ -90,3 +90,11 @@ test("a list type: list and its item are types", () => {
     "+ operator",
   ]);
 });
+
+test("an import: its path and the names it brings", () => {
+  assert.deepEqual(shown("import std.lists { Count }"), [
+    "import keyword",
+    "std namespace",
+    "lists namespace",
+  ]);
+});

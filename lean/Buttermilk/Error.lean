@@ -72,6 +72,10 @@ inductive ErrorId where
   | P29
   /-- Expected `<`, a type and `>` after `list`. -/
   | P30
+  /-- Imports come before every declaration. -/
+  | P32
+  /-- An import names a file, then the names it takes in braces. -/
+  | P33
   /-- The representation must be a primitive. -/
   | T1
   /-- A type name starts with an uppercase ASCII letter, then has only ASCII letters
@@ -227,6 +231,20 @@ inductive ErrorId where
   | U12
   /-- A program has an entry point. -/
   | U13
+  /-- A file uses every name it imports. -/
+  | U14
+  /-- An import names a file that exists. -/
+  | I1
+  /-- An import takes names the file declares and gives. -/
+  | I2
+  /-- A name is declared once in a program, and taken once in a file. -/
+  | I3
+  /-- A file uses only what it declares or imports. -/
+  | I4
+  /-- Every imported file is valid. -/
+  | I5
+  /-- Imports form no cycle. -/
+  | I6
   /-- A list's items are of a declared type. -/
   | L1
   /-- A one-or-more list is not empty. -/
@@ -281,6 +299,8 @@ def ErrorId.code : ErrorId → String
   | .P28 => "P28"
   | .P29 => "P29"
   | .P30 => "P30"
+  | .P32 => "P32"
+  | .P33 => "P33"
   | .T1 => "T1"
   | .T3 => "T3"
   | .T4 => "T4"
@@ -367,6 +387,13 @@ def ErrorId.code : ErrorId → String
   | .U11 => "U11"
   | .U12 => "U12"
   | .U13 => "U13"
+  | .U14 => "U14"
+  | .I1 => "I1"
+  | .I2 => "I2"
+  | .I3 => "I3"
+  | .I4 => "I4"
+  | .I5 => "I5"
+  | .I6 => "I6"
 -- #endregion error-id
 
 -- #region found

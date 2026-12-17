@@ -36,6 +36,8 @@ if (!buttermilk) {
 // A construct joins this list when the grammar gains it.
 const name = (r) => r.pick(["A", "u8", "Meters", "typed", "x1", "12a", "é", "_", "first", "count", "list"]);
 const constructs = [
+  // import = "import" name { "." name } "{" name { "," name } "}"
+  (r) => ["import", ...sep(r, ".", () => [name(r)]), "{", ...sep(r, ",", () => [name(r)]), "}"],
   // decl = "type" name ":" body;  body = name
   (r) => ["type", name(r), ":", name(r)],
   // body = "list" "<" name ">" [ "+" ]
@@ -157,7 +159,7 @@ function sep(r, mark, one) {
 }
 
 // Every word and mark the constructs write, and some they never do, for mutations.
-const tokens = ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "list", "first", "count", "_", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", "[", "]", "<", ">", '"', '"a"', '"\\"', '"\\\\"'];
+const tokens = ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "import", "list", "first", "count", "_", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", "[", "]", "<", ">", '"', '"a"', '"\\"', '"\\\\"'];
 
 // What goes between tokens. An empty one joins two words into one.
 const gaps = [" ", " ", " ", "\n", "\t", "\r\n", "  ", ""];

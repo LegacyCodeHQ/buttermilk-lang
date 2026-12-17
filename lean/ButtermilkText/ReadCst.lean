@@ -106,6 +106,12 @@ def platformItemShape : PlatformItem → Shape
       [.token, .token, .token] ++ bodyShape t.body)
   | .op o => opSigShape o
 
+/-- An import's shape: `import`, the file's name and each further part after `.`,
+then the names it takes in braces. -/
+def importShape (i : Import) : Shape :=
+  .node .importDecl ([.token, .token] ++ (i.path.drop 1).flatMap (fun _ => [.token, .token]) ++ [.token] ++
+    sepBy (i.names.map fun _ => .token) ++ [.token])
+
 /-- A declaration's shape. -/
 def declShape : Decl → Shape
   | .type t => .node .typeDecl ([.token, .token, .token] ++ bodyShape t.body)
@@ -172,7 +178,7 @@ end
 /-- The CST of lexemes, shaped by the file the grammar read from them. Lexemes left
 after the last declaration, whitespace, end the file. -/
 def buildCst (file : File) (lexemes : List Lexeme) : Cst :=
-  let (trees, rest) := buildAll (file.decls.map declShape) lexemes
+  let (trees, rest) := buildAll (file.imports.map importShape ++ file.decls.map declShape) lexemes
   .node .file (trees ++ rest.map Lexeme.toCst)
 -- #endregion build-cst
 

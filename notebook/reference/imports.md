@@ -1,6 +1,6 @@
 # Imports and the standard library
 
-**Status:** Decided, not built
+**Status:** Decided; imports built, a file per `.bm` in each target and `std` next
 
 ## The problem
 
@@ -32,6 +32,31 @@ import std.lists { Count }
 - **Imports form no cycle.** A file never imports, directly or not, a file that
   imports it, so each file is checked after the files it imports, as in Go and
   OCaml. It follows O8: nothing depends on itself.
+
+## Rules
+
+| ID | Rule |
+| -- | ---- |
+| I1 | An import names a file that exists: `shapes` is `shapes.bm` next to the file, `std.lists` the standard library's `lists.bm` |
+| I2 | An import takes names the file declares and gives: a type, a value, a function that is no entry point and belongs to no type, or a platform |
+| I3 | A name is declared once in a program, and taken once in a file |
+| I4 | A file uses only what it declares or imports; a type brings its parts, choices, operations and functions, a platform its types and operations |
+| I5 | Every imported file is valid, apart from what nothing uses |
+| I6 | Imports form no cycle |
+| U14 | A file uses every name it imports |
+| P32 | Imports come before every declaration |
+| P33 | An import names a file, then the names it takes in braces |
+
+Until there are namespaces, a program's files are combined into one, which the
+checker checks as it checks any file: what another file declares comes first,
+without its tests, and its errors are that file's, reported at the import that
+brings it (I5). `check_eq_nil_iff` holds for the combined file; the import rules
+around it are not yet stated in Lean as a specification, only as the checker's
+functions (`ButtermilkText/Program.lean`), and are tested.
+
+The reference runs a program's own tests on the combined file. Each target, for
+now, writes one program from it, as it does for one file; one generated file per
+`.bm` file is next.
 
 ## Unused, across files
 

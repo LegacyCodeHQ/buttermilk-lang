@@ -68,8 +68,8 @@ tests only the constructs the grammar has so far.
 
 `queries/highlights.scm` says what each piece of a file is, in tree-sitter's
 common names, so editors color it without setup: `type`, `let`, `op`, `fn`,
-`needs`, `return`, `entry`, `platform`, `in`, `out`, `test` and `returns` are
-keywords; a type's name, what it is stored
+`needs`, `return`, `entry`, `platform`, `in`, `out`, `test`, `returns` and `import` are
+keywords; an import's path, `std.lists`, is a module; a type's name, what it is stored
 as, a part's type, the type an operation is on, what a function returns, a
 platform's name, a platform type's name, the platforms a function needs and the platform before an operation's call are types; a function's name,
 where declared and where called, and the entry point a test calls, is a function; a type's function, where called on a value (`price.doubled()`), is a method; a receiver, `(money: Money)`, is a parameter; and a platform's operation, where declared and where called, is a

@@ -63,7 +63,7 @@ abbrev Tok := LexKind × String
 def isKeyword (text : String) : Bool :=
   text == "type" || text == "let" || text == "op" || text == "fn" || text == "needs" ||
     text == "return" || text == "entry" || text == "platform" ||
-    text == "in" || text == "out" || text == "test" || text == "returns"
+    text == "in" || text == "out" || text == "test" || text == "returns" || text == "import"
 
 /-- A token's index, recorded as a position until `parseTokens` resolves it. -/
 def indexPos (i : Nat) : Position := ⟨0, i⟩
@@ -599,11 +599,52 @@ def declAt (i : Nat) : Except Error (Decl × Nat) :=
       .ok (.op { type, form := .short (first :: rest) }, i)
   | some (.word, "fn") => fnAt ts false i
   | some (.word, "test") => testAt ts i
+  | some (.word, "import") =>
+    .error (errorAt ts .P32 "imports come before every declaration" "move it to the top of the file" i)
   | some (.word, "entry") =>
     if isAt ts .word (i + 1) && ts[i + 1]? == some (.word, "fn") then fnAt ts true (i + 1)
     else .error (errorAt ts .P2 "expected `fn` after `entry`" "entry fn main(): ExitCode { return 0 }" (i + 1))
   | _ => .error (errorAt ts .P1 "expected `type`, `let`, `op`, `fn`, `entry`, `platform` or `test`"
       "type Celsius: int" i)
+
+/-- The names an import takes, after `{`: each after `,`, then `}`. -/
+def importNamesAt (module : String) : Nat → Nat → List Name → Except Error (List Name × Nat)
+  | 0, i, _ => .error (errorAt ts .P33 "expected `}`" "}" i)
+  | fuel + 1, i, acc => do
+    let (name, i) ← nameAt ts .P33 s!"expected a name to take from `{module}`" s!"import {module} \{ Circle }" i
+    if isAt ts .comma i then importNamesAt module fuel (i + 1) (name :: acc)
+    else
+      let i ← expectAt ts .closeBrace .P33 "expected `,` or `}` after a name" ", or }" i
+      .ok ((name :: acc).reverse, i)
+
+/-- The rest of a file's name, each part after `.`. -/
+def modulePathAt : Nat → Nat → List Name → Except Error (List Name × Nat)
+  | 0, i, acc => .ok (acc.reverse, i)
+  | fuel + 1, i, acc =>
+    if isAt ts .dot i then do
+      let (part, i) ← nameAt ts .P33 "expected a name after `.`" "import std.lists { Count }" (i + 1)
+      modulePathAt fuel i (part :: acc)
+    else .ok (acc.reverse, i)
+
+/-- One import, from `import`: `import std.lists { Count }`. -/
+def importAt (i : Nat) : Except Error (Import × Nat) := do
+  let (first, i) ← nameAt ts .P33 "expected a file's name after `import`" "import shapes { Circle }" (i + 1)
+  let (rest, i) ← modulePathAt ts ts.size i []
+  let path := first :: rest
+  let module := ".".intercalate (path.map (·.text))
+  let i ← expectAt ts .openBrace .P33 s!"expected `\{` and the names to take from `{module}`"
+    s!"import {module} \{ Circle }" i
+  let (names, i) ← importNamesAt ts module ts.size i []
+  .ok ({ path, names }, i)
+
+/-- The imports at the start of a file. -/
+def importsAt : Nat → Nat → List Import → Except Error (List Import × Nat)
+  | 0, i, acc => .ok (acc.reverse, i)
+  | fuel + 1, i, acc =>
+    if ts[i]? == some (.word, "import") then do
+      let (imp, i) ← importAt ts i
+      importsAt fuel i (imp :: acc)
+    else .ok (acc.reverse, i)
 
 /-- Declarations from this index to the end. `fuel` bounds them. -/
 def declsAt : Nat → Nat → List Decl → Except Error (List Decl)
@@ -621,7 +662,10 @@ that no quote closes on its line is refused first (P25), as the lexer found it. 
 def parseToks (ts : Array Tok) : Except Error File :=
   match ts.toList.findIdx? (·.1 == .quote) with
   | some i => .error (errorAt ts .P25 "a text literal with no closing `\"` on its line" "\"hello\"" i)
-  | none => (declsAt ts ts.size 0 []).map fun decls => { decls, endsAt := indexPos ts.size }
+  | none => do
+    let (imports, i) ← importsAt ts ts.size 0 []
+    let decls ← declsAt ts ts.size i []
+    .ok { imports, decls, endsAt := indexPos ts.size }
 
 /-- Tokens the grammar reads hold no quote that no quote closes. -/
 theorem parseToks_no_quote (ts : Array Tok) (g : File) (h : parseToks ts = .ok g) :
