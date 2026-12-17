@@ -110,6 +110,11 @@ def functionJson (f : Function) : Json :=
     ("needs", Json.arr (f.needs.map Json.str).toArray),
     ("steps", Json.arr (f.steps.map stepJson).toArray), ("returnValue", exprJson f.returnValue)]
 
+/-- A test: its values, then its call to an entry point. -/
+def testJson (t : Test) : Json :=
+  Json.mkObj [("name", t.name), ("at", atJson t.at_),
+    ("steps", Json.arr (t.steps.map stepJson).toArray), ("call", exprJson t.call)]
+
 /-- A program. -/
 def programJson (p : Program) : Json :=
   Json.mkObj [("version", p.version), ("source", p.source),
@@ -117,7 +122,8 @@ def programJson (p : Program) : Json :=
     ("operations", Json.arr (p.operations.map opDeclJson).toArray),
     ("contracts", Json.arr (p.contracts.map contractJson).toArray),
     ("values", Json.arr (p.values.map valueJson).toArray),
-    ("functions", Json.arr (p.functions.map functionJson).toArray)]
+    ("functions", Json.arr (p.functions.map functionJson).toArray),
+    ("tests", Json.arr (p.tests.map testJson).toArray)]
 -- #endregion ir-json
 
 end ButtermilkText

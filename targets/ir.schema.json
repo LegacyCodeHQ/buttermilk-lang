@@ -11,7 +11,8 @@
     "operations",
     "contracts",
     "values",
-    "functions"
+    "functions",
+    "tests"
   ],
   "additionalProperties": false,
   "properties": {
@@ -52,6 +53,12 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/function"
+      }
+    },
+    "tests": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/test"
       }
     }
   },
@@ -603,6 +610,34 @@
           }
         },
         "returnValue": {
+          "$ref": "#/$defs/expr"
+        }
+      }
+    },
+    "test": {
+      "description": "A test (notebook: reference/tests): its values, then the call to an entry point it runs. Targets write nothing for it; the check runs it.",
+      "type": "object",
+      "required": [
+        "name",
+        "at",
+        "steps",
+        "call"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "at": {
+          "$ref": "#/$defs/at"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        },
+        "call": {
           "$ref": "#/$defs/expr"
         }
       }

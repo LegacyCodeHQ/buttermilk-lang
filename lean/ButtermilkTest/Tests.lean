@@ -66,4 +66,20 @@ def echo := "type Status: int\ntype Body: string\n\n" ++
 #guard formatsAs "test a { handle((body = \"1\")) }\ntest b { let x: Body = \"2\" handle((body = x)) }"
   "test a {\n  handle((body = \"1\"))\n}\n\ntest b {\n  let x: Body = \"2\"\n  handle((body = x))\n}\n"
 
+-- The reference runs each test: its call, each call to a contract, what it returns.
+def recorded (text : String) : List (String × Option (List String)) :=
+  match parse text with
+  | .ok file => IR.runTestsIR (IR.lower "echo.bm" file)
+  | .error _ => []
+
+#guard recorded ("contract Console {\n  fn print(value: any): unit\n}\n" ++
+  "type Status: int\ntype Body: string\n" ++
+  "platform in type Request: (body: Body)\nplatform out type Response: (status: Status, body: Body)\n" ++
+  "entry fn handle(request: Request): Response needs { Console } {\n  Console.print(request)\n" ++
+  "  return (status = 200, body = request.body)\n}\n" ++
+  "entry fn main(): ExitCode {\n  return 0\n}\n" ++
+  "test hello {\n  let greeting: Request = (body = \"hi\")\n  handle(greeting)\n}") ==
+  [("hello", some ["test hello", "  handle((body = \"hi\"))", "  Console.print((body = \"hi\"))",
+    "  returns (status = 200, body = \"hi\")"])]
+
 end ButtermilkTest.Tests

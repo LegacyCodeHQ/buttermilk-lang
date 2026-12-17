@@ -23,6 +23,7 @@ target is a separate tool that turns the IR into its language.
 | 11 | `buttermilk ir <file>` writes the IR; each target is its own tool in its own language, in `targets/<name>` of this repository |
 | 12 | The IR records its source file's name, without its directory, such as `"source": "points.bm"`, so a target can name what it writes after it, such as Go's package. The same file gives the same IR from any directory |
 | 13 | `functions` holds every function the file declares, with `entry`, its parameters, needs, steps and what it returns. `main` is one of them, the entry point named `main`; there is no field of its own. The IR's shape changes with the language |
+| 14 | `tests` holds each test: its name, its `steps`, shaped as a function's, and its `call` to an entry point. Targets write nothing for it; the check runs it ([Tests](../reference/tests)) |
 | 14 | A platform type is a type with `"platform": "in"`, `"out"` or `"in out"` |
 
 ## The format
@@ -49,7 +50,8 @@ buttermilk ir meters.bm > meters.json
                  "left": { "ref": "a", "kind": "value", "type": "Meters" },
                  "right": { "number": 2, "type": "Meters" } } }
   ],
-  "functions": []
+  "functions": [],
+  "tests": []
 }
 ```
 

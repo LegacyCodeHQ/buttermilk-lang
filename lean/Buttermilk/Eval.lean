@@ -448,6 +448,59 @@ inductive RunsSteps (file : File) (returnValue : Value) :
 /-- Running `main` makes the calls `lines` and exits with `code`. -/
 def Runs (file : File) (m : FnDecl) (lines : List Call) (code : Int) : Prop :=
   RunsSteps file m.returnValue [] m.steps lines code
+
+/-- `RunsBody file returnValue type env steps lines r`: running an entry point's
+steps, with its parameters and values so far in `env`, makes the calls `lines`, in
+order; then what it returns, `returnValue`, of `type`, is `r`. -/
+inductive RunsBody (file : File) (returnValue : Value) (type : String) :
+    List (String × Result) → List Step → List Call → Result → Prop where
+  | nil {env : List (String × Result)} {r : Result} :
+      Evaluates file env returnValue type r → RunsBody file returnValue type env [] [] r
+  | bind {env : List (String × Result)} {name t : Name} {value : Value} {steps : List Step}
+      {a : Result} {lines : List Call} {r : Result} :
+      Evaluates file env value t.text a →
+      RunsBody file returnValue type ((name.text, a) :: env) steps lines r →
+      RunsBody file returnValue type env (.bind name t value :: steps) lines r
+  | call {env : List (String × Result)} {contract operation : Name} {arguments : List Value}
+      {steps : List Step} {rs : List Result} {lines : List Call} {r : Result} :
+      PrintsAll file env arguments rs → RunsBody file returnValue type env steps lines r →
+      RunsBody file returnValue type env (.call contract operation arguments :: steps)
+        (⟨contract.text, operation.text, rs⟩ :: lines) r
+
+/-- What running a test records (notebook: reference/tests): the entry point it
+calls and the values it gives, each call the entry point makes to a contract, in
+order, and what it returns. -/
+structure TestRecord where
+  fn : String
+  arguments : List Result
+  calls : List Call
+  returns : Result
+  deriving Repr
+
+/-- A test's record as the reference writes it, under the test's name. -/
+def TestRecord.show (name : String) (t : TestRecord) : List String :=
+  s!"test {name}" ::
+    (s!"  {t.fn}(" ++ ", ".intercalate (t.arguments.map Result.show) ++ ")") ::
+    t.calls.map (fun c => "  " ++ c.show) ++ [s!"  returns {t.returns.show}"]
+
+/-- `RunsTestLines file env lines out`: a test's lines, with its values so far in
+`env`, run its entry point, recording `out`: each `let` is its value, and the call
+gives the entry point its values and runs it. -/
+inductive RunsTestLines (file : File) : List (String × Result) → List TestLine → TestRecord → Prop where
+  | bind {env : List (String × Result)} {name t : Name} {value : Value} {lines : List TestLine}
+      {a : Result} {out : TestRecord} :
+      Evaluates file env value t.text a → RunsTestLines file ((name.text, a) :: env) lines out →
+      RunsTestLines file env (.bind name t value :: lines) out
+  | run {env : List (String × Result)} {fn : Name} {arguments : List Value} {lines : List TestLine}
+      {f : FnDecl} {rs : List Result} {calls : List Call} {r : Result} :
+      file.fnNamed? fn.text = some f →
+      EvaluatesArgs file env arguments (f.params.map (·.type.text)) rs →
+      RunsBody file f.returnValue f.result.text (bindParams f.params rs) f.steps calls r →
+      RunsTestLines file env (.run fn arguments :: lines) ⟨fn.text, rs, calls, r⟩
+
+/-- Running a test records `out`. -/
+def RunsTest (file : File) (t : TestDecl) (out : TestRecord) : Prop :=
+  RunsTestLines file [] t.lines out
 -- #endregion runs
 
 -- #region run
