@@ -981,6 +981,21 @@
     }
   },
   {
+    "type": "text",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "escape_sequence",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "type_decl",
     "named": true,
     "fields": {
@@ -1083,6 +1098,10 @@
     }
   },
   {
+    "type": "\"",
+    "named": false
+  },
+  {
     "type": "(",
     "named": false
   },
@@ -1121,6 +1140,10 @@
   {
     "type": "entry",
     "named": false
+  },
+  {
+    "type": "escape_sequence",
+    "named": true
   },
   {
     "type": "fn",
@@ -1165,10 +1188,6 @@
   {
     "type": "return",
     "named": false
-  },
-  {
-    "type": "text",
-    "named": true
   },
   {
     "type": "type",

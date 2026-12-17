@@ -45,6 +45,7 @@
 (negative) @number
 (number) @number
 (text) @string
+(escape_sequence) @string.escape
 
 ["+" "-"] @operator
 

@@ -176,7 +176,12 @@ let b: Note = (title = "café ☕", text = "")
   (value_decl
     name: (name)
     type: (name)
-    value: (text))
+    value: (text
+      (escape_sequence)
+      (escape_sequence)
+      (escape_sequence)
+      (escape_sequence)
+      (escape_sequence)))
   (value_decl
     name: (name)
     type: (name)

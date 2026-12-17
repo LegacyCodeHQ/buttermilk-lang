@@ -193,7 +193,16 @@ export default grammar({
     // Text, "hello": from a quote to the next quote that no `\` escapes, on one line.
     // Lean reads only the escapes \" \\ \n and \t (P24), and a quote nothing
     // closes is an error (P25); neither is text here, so neither parses.
-    text: () => token(seq('"', repeat(choice(/[^"\\\n]/, /\\["\\nt]/)), '"')),
+    // Its escapes are nodes of their own, for coloring; Lean reads the whole text as
+    // one token, so the drift check leaves them out.
+    text: ($) =>
+      seq(
+        '"',
+        repeat(choice(token.immediate(prec(1, /[^"\\\n]+/)), $.escape_sequence)),
+        token.immediate('"'),
+      ),
+
+    escape_sequence: () => token.immediate(/\\["\\nt]/),
 
     // A word: a run of characters that are not whitespace or punctuation.
     name: () => /[^ \t\r\n:,()|=+\-.{}"]+/,

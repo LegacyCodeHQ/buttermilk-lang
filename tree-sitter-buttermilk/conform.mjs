@@ -220,11 +220,13 @@ async function repository() {
 }
 
 // A tree's nodes as `buttermilk-shape` prints them: no field names, and no `name`,
-// `number` or `text`, which are tokens in Lean's CST.
+// `number` or `text`, which are tokens in Lean's CST, nor a text's escapes.
 function nodesOnly(tree) {
   return tree
     .replace(/\w+: /g, "")
-    .replace(/\((name|number|text)\)/g, "")
+    .replace(/\(escape_sequence\)/g, "")
+    .replace(/\(text\s*\)/g, "")
+    .replace(/\((name|number)\)/g, "")
     .replace(/\s+/g, " ")
     .replace(/ \)/g, ")")
     .trim();
@@ -267,7 +269,7 @@ function leanInventory() {
 }
 
 // The same, in the generated grammar: its reserved words, the punctuation that
-// ends a name, and its named nodes but `name`, `number` and `text`, which are tokens in
+// ends a name, and its named nodes but `name`, `number`, `text` and its escapes, which are tokens in
 // Lean's CST, and `never`, a token no text matches.
 function grammarInventory() {
   const grammar = JSON.parse(readFileSync(join(here, "src", "grammar.json"), "utf8"));
@@ -276,7 +278,7 @@ function grammarInventory() {
   return {
     keywords: grammar.reserved.global.map((r) => r.value),
     punctuation: [...notInName.replace(/\\[trn]|\s/g, "").replace(/\\(.)/g, "$1")],
-    nodes: nodes.filter((n) => n.named && !["name", "number", "text", "never"].includes(n.type)).map((n) => n.type),
+    nodes: nodes.filter((n) => n.named && !["name", "number", "text", "escape_sequence", "never"].includes(n.type)).map((n) => n.type),
   };
 }
 
