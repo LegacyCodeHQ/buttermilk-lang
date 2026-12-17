@@ -289,10 +289,10 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
     | some { body := .parts parts, .. } =>
       if file.platformDir? name == some .in then [{
         id := .B2
-        message := s!"`{name}` is a platform type that comes in: only its framework makes one"
+        message := s!"`{name}` comes from the framework, so Buttermilk can't make one"
         position
         found := .text "("
-        fix := s!"take a `{name}` as an entry point's parameter" }]
+        fix := s!"receive it as an entry point's parameter: `entry fn handle({name.decapitalize}: {name})`" }]
       else fieldsErrors file env fields parts position
     | _ => [{
         id := .V5

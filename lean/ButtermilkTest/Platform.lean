@@ -59,6 +59,12 @@ def echo := "entry fn echo(request: Request): Response {\n  return (status = 200
   | .ok file => (IR.lower "e.bm" file).types.map (·.platform) == [none, none, none, none, none]
   | .error _ => false)
 
+#guard (match parse (base ++ "platform in type Request: (body: Body)\nlet r: Request = (body = \"x\")") with
+  | .ok file => ((check file).find? (·.id == .B2)).map (fun e => (e.message, e.fix))
+  | .error _ => none) ==
+  some ("`Request` comes from the framework, so Buttermilk can't make one",
+    "receive it as an entry point's parameter: `entry fn handle(request: Request)`")
+
 -- U3 for a part of an `in` type that nothing reads; an `out` type's parts are read by
 -- its framework.
 #guard all (base ++ "platform in type Request: (body: Body, path: Body)\n" ++
