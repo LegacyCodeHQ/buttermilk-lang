@@ -4,7 +4,7 @@
   (`tree-sitter-buttermilk/`), through semantic tokens, so there is no second
   grammar to keep in step with the language.
 - **Errors, formatting, highlight, go to definition and type definition,
-  references, rename and hover** from `buttermilk lsp`, the language server built
+  references, rename, hover and inlay hints** from `buttermilk lsp`, the language server built
   into the `buttermilk` command (notebook: reference/editors). `src/lsp.cjs` talks to
   it; `src/extension.cjs` passes VS Code's questions on and shows the answers.
   Formatting is the default for `.bm` files, so Format Document and format on save

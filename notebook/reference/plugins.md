@@ -46,11 +46,25 @@ and it cannot be set per language. Turning it off affects every language:
 |                                                   | Find references, go to definition, rename |
 |                                                   | Search: cmd-F still finds every match    |
 
+Inlay hints ([Editors](./editors#inlay-hints)) are off in Zed until turned on. Zed
+can turn them on for Buttermilk alone:
+
+```json
+{
+  "languages": {
+    "Buttermilk": {
+      "inlay_hints": { "enabled": true }
+    }
+  }
+}
+```
+
 ## VS Code and Cursor
 
 The extension is in `editors/vscode/`. It colors `.bm` files with the grammar and
 starts `buttermilk lsp` for everything else, as Zed does: errors, formatting,
-highlight, go to definition and type definition, references, rename and hover.
+highlight, go to definition and type definition, references, rename, hover and
+inlay hints, which VS Code shows without setup.
 
 ### Install
 

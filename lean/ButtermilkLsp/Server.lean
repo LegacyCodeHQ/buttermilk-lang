@@ -188,7 +188,8 @@ def capabilities : Json :=
       ("typeDefinitionProvider", toJson true),
       ("referencesProvider", toJson true),
       ("renameProvider", toJson true),
-      ("hoverProvider", toJson true)]),
+      ("hoverProvider", toJson true),
+      ("inlayHintProvider", toJson true)]),
     ("serverInfo", Json.mkObj [("name", toJson "buttermilk")])]
 
 /-- The edits that format a text: none when it is already in the layout or cannot
@@ -232,6 +233,15 @@ def update (stdout : IO.FS.Stream) (docs : Documents) (uri text : String) : IO U
   docs.modify fun ds => (uri, text) :: ds.filter (·.1 != uri)
   writeMessage stdout <| notification "textDocument/publishDiagnostics"
     (Json.mkObj [("uri", toJson uri), ("diagnostics", diagnostics uri text)])
+
+/-- A hint as the protocol writes it: a type after a value, a parameter's name
+before one, set apart by a space. -/
+def inlayHint (text : String) (h : Hint) : Json :=
+  match h.kind with
+  | .type => Json.mkObj [("position", lspPosition text h.position), ("label", toJson h.label),
+      ("kind", toJson 1)]
+  | .parameter => Json.mkObj [("position", lspPosition text h.position), ("label", toJson h.label),
+      ("kind", toJson 2), ("paddingRight", toJson true)]
 
 /-- The answer to a request, given the open documents. -/
 def answer (docs : Documents) (method : String) (params : Json) : IO Json := do
@@ -284,6 +294,10 @@ def answer (docs : Documents) (method : String) (params : Json) : IO Json := do
     return match occurrenceAt? text line character with
       | some o => hover text o
       | none => Json.null
+  | "textDocument/inlayHint" =>
+    return match parse text with
+      | .ok file => Json.arr (file.inlayHints.map (inlayHint text)).toArray
+      | .error _ => Json.arr #[]
   | _ => throw (IO.userError s!"unknown method {method}")
 
 /-- Answer messages until `exit`. -/

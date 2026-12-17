@@ -140,6 +140,17 @@ test("a platform highlights its need, its calls and its declaration", async () =
   assert.deepEqual(where(definition.result.range), [9, 9, 16]);
 });
 
+test("inlay hints name a call's parameter and the type of a bare value", async () => {
+  const { result } = await lsp.request("textDocument/inlayHint", {
+    textDocument: { uri },
+    range: { start: { line: 0, character: 0 }, end: { line: 20, character: 0 } },
+  });
+  assert.deepEqual(result.map((h) => [h.position.line, h.position.character, h.label, h.kind]), [
+    [5, 16, "value:", 2],
+    [6, 10, ": ExitCode", 1],
+  ]);
+});
+
 test("a primitive has no line to go to and is not renamed", async () => {
   const primitive = await lsp.request("textDocument/definition", at(0, 14));
   assert.equal(primitive.result, null);

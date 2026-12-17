@@ -166,6 +166,20 @@ async function activate(context) {
         return result && new vscode.Hover(new vscode.MarkdownString(result.contents.value));
       },
     }),
+    vscode.languages.registerInlayHintsProvider(selector, {
+      async provideInlayHints(document, r) {
+        const result = await ask("textDocument/inlayHint", {
+          textDocument: { uri: document.uri.toString() },
+          range: { start: { line: r.start.line, character: r.start.character }, end: { line: r.end.line, character: r.end.character } },
+        });
+        return result?.map((h) => {
+          const kind = h.kind === 2 ? vscode.InlayHintKind.Parameter : vscode.InlayHintKind.Type;
+          const hint = new vscode.InlayHint(new vscode.Position(h.position.line, h.position.character), h.label, kind);
+          hint.paddingRight = h.paddingRight ?? false;
+          return hint;
+        });
+      },
+    }),
     vscode.languages.registerDocumentFormattingEditProvider(selector, {
       async provideDocumentFormattingEdits(document) {
         const result = await ask("textDocument/formatting", { textDocument: { uri: document.uri.toString() }, options: {} });

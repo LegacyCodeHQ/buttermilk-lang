@@ -5,7 +5,7 @@
   queries from `languages/buttermilk/`, a copy of the grammar's.
 - **Outline** from the grammar's `queries/outline.scm`, copied to `languages/buttermilk/`:
   the file's declarations, a type's parts and choices, a platform's types and operations.
-- **Errors, formatting, highlight, go to definition, references, rename and hover**
+- **Errors, formatting, highlight, go to definition, references, rename, hover and inlay hints**
   from `buttermilk lsp`, the language server built into the `buttermilk` command
   (notebook: reference/editors). `src/lib.rs` starts it: in the Buttermilk
   repository, the repository's own build, `lean/.lake/build/bin/buttermilk`

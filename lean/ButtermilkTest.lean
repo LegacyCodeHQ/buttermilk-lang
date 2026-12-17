@@ -13,6 +13,7 @@ import ButtermilkTest.Main
 import ButtermilkTest.IR
 import ButtermilkTest.Command
 import ButtermilkTest.Names
+import ButtermilkTest.Hints
 import ButtermilkTest.FileName
 import ButtermilkTest.Unused
 import ButtermilkTest.Strings

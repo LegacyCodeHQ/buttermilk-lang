@@ -62,6 +62,23 @@ An escape in text, `\n`, shows what it stands for: a line break. A number or tex
 
 A file that cannot be read has no names until it can; its reading error is shown.
 
+## Inlay hints
+
+A value written bare, `0` or `["Ada", "Bo"]`, takes its type from where it is.
+Inlay hints show what the text leaves out, without changing it:
+
+| Where                                     | Hint                                      |
+| ----------------------------------------- | ----------------------------------------- |
+| A value given to a call, `echo(x)`, `Console.print(names)`, `main(["build"])` | The parameter's name before it: `value: names` |
+| A number or text in a list, `["Ada", "Bo"]` | Its type after it: `"Ada": Name`        |
+| A number or text that `return` gives, `return 0` | Its type after it: `0: ExitCode`  |
+| A number or text after `returns` in a test, `Users.count() returns 1` | Its type after it: `1: Count` |
+
+A value written as exactly the parameter's name, `echo(request)` for the parameter
+`request`, takes no hint: it would repeat it. Elsewhere a number or text has its type
+written next to it already, `let a: Meters = 3`, or a part's name, `(x = 0)`, and takes
+none. A file that cannot be read has no hints.
+
 ## Errors
 
 A saved `.bm` file's [name](./files) is checked as well (N1), and its error is
@@ -73,7 +90,7 @@ has no name to check.
 ## In Lean
 
 `Buttermilk/Names.lean` lists every name in a file with the declaration it refers
-to, by the rules above; `ButtermilkLsp/` answers the editor from that list,
+to, by the rules above, and `Buttermilk/Hints.lean` its inlay hints; `ButtermilkLsp/` answers the editor from that list,
 `check` and `format`. The list is tested, not proved, against the checker.
 
 ## Deferred

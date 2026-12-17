@@ -9,6 +9,7 @@ import Buttermilk.Eval
 import Buttermilk.IR
 import Buttermilk.TestRun
 import Buttermilk.Names
+import Buttermilk.Hints
 import Buttermilk.FileName
 
 /-!
