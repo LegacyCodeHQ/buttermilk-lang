@@ -89,11 +89,11 @@ const RESERVED = new Set([
 let taken = new Set<string>();
 
 /** A name in TypeScript: `_` after a reserved word, or one the program takes. Buttermilk names have no `_`. */
-/** A type's function, `Money.doubled`, as a function of its own, `doubledMoney`:
- * TypeScript's types here are plain data, so it takes the value first. */
+/** A type's function, `Money.doubled`, as a function of its type's companion object,
+ * `Money.doubled`: the type is plain data, so the function takes the value first. */
 const methodName = (name: string): string => {
   const dot = name.indexOf(".");
-  return `${name.slice(dot + 1)}${ty(name.slice(0, dot))}`;
+  return `${ty(name.slice(0, dot))}.${name.slice(dot + 1)}`;
 };
 const tsName = (name: string): string =>
   name.includes(".") ? methodName(name) : RESERVED.has(name) || taken.has(name) ? `${name}_` : name;
@@ -124,8 +124,7 @@ let lists = new Map<string, string>();
 function takeNames(p: Program): void {
   lists = new Map(p.types.flatMap((t) => ("list" in t ? [[t.name, t.list] as [string, string]] : [])));
   impls = new Set(p.contracts.map((c) => `${c.name}Impl`));
-  taken = new Set(["show", ...p.operations.map((o) => opName(o.type, o.op)),
-    ...p.functions.filter((f) => f.method).map((f) => methodName(f.name))]);
+  taken = new Set(["show", ...p.operations.map((o) => opName(o.type, o.op))]);
 }
 
 /** An object of members: `{ a, b }`, or `{}` with none. */
@@ -194,6 +193,21 @@ function fn(f: Fn): string {
   return `export function ${tsName(f.name)}(${params}): ${ty(f.result)} {\n${[...steps, `  return ${expr(f.returnValue)};`].join("\n")}\n}`;
 }
 
+/**
+ * A type's companion object, named as the type is: its functions, each taking the
+ * value it belongs to first, `Money.doubled(price)`. TypeScript keeps a type's name
+ * and a value's apart, so both are `Money`.
+ */
+function companion(type: string, methods: Fn[]): string {
+  const members = methods.map((f) => {
+    const params = f.params.map((q) => `${tsName(q.name)}: ${ty(q.type)}`).join(", ");
+    const steps = f.steps.flatMap((s) => ("value" in s ? [`    const ${tsName(s.let)}: ${ty(s.type)} = ${expr(s.value)};`] : []));
+    return `  ${f.name.slice(f.name.indexOf(".") + 1)}(${params}): ${ty(f.result)} {\n` +
+      `${[...steps, `    return ${expr(f.returnValue)};`].join("\n")}\n  },`;
+  });
+  return `export const ${ty(type)} = {\n${members.join("\n")}\n};`;
+}
+
 /** `show`, which writes a value as Buttermilk does: an implementation may use it. */
 const SHOW = [
   "export function show(v: unknown): string {",
@@ -230,7 +244,9 @@ export function typescript(p: Program): string {
     p.types.map(typeDecl),
     p.contracts.map(contract),
     p.operations.filter((o) => o.op === "+" || o.op === "-").map(operation),
-    p.functions.filter((f) => !f.entry).map(fn),
+    p.functions.filter((f) => !f.entry && !f.method).map(fn),
+    p.types.filter((t) => p.functions.some((f) => f.method && f.name.startsWith(`${t.name}.`)))
+      .map((t) => companion(t.name, p.functions.filter((f) => f.method && f.name.startsWith(`${t.name}.`)))),
     p.values.map((v) => `export const ${tsName(v.name)}: ${ty(v.type)} = ${expr(v.value)};`),
     p.functions.filter((f) => f.entry).map(entry),
     [SHOW],

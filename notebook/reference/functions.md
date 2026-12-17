@@ -163,11 +163,14 @@ let total: Money = price.doubled().withTip(50)
 
 | Buttermilk | TypeScript | Go | Java |
 | ---------- | ---------- | -- | ---- |
-| `fn (money: Money) doubled(): Money` | `function doubledMoney(money: Money): Money` | `func (money Money) Doubled() Money` | `Money doubled()`, in `record Money`, with `final Money money = this;` |
-| `price.doubled().withTip(50)` | `withTipMoney(doubledMoney(price), 50)` | `Price.Doubled().WithTip(50)` | `price.doubled().withTip(new Cents(50))` |
+| `fn (money: Money) doubled(): Money` | `doubled(money: Money): Money`, in `const Money = { … }` | `func (money Money) Doubled() Money` | `Money doubled()`, in `record Money`, with `final Money money = this;` |
+| `price.doubled().withTip(50)` | `Money.withTip(Money.doubled(price), 50)` | `Price.Doubled().WithTip(50)` | `price.doubled().withTip(new Cents(50))` |
 
-TypeScript's types are plain data here, so a type's function is a function of its
-own, named after its type, as an operation is: `doubledMoney`. Go and Java write
+TypeScript's types are plain data here, as is idiomatic for data in TypeScript, and
+a type's functions are grouped in a companion object with the type's own name,
+`Money.doubled(price)`: TypeScript keeps a type's name and a value's apart, so a
+type and its companion share one. Classes were considered: they would wrap stored
+types, a branded number today, in an object. Go and Java write
 it as a method of the type; one named like a method the type already has, `plus`,
 or Java's `value`, gets `_` after it. In the IR it is a function named
 `Money.doubled`, with `"method": true`, and a call gives the value it is called on
