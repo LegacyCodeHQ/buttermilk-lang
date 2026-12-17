@@ -109,4 +109,19 @@ def console := "platform Console {\n  fn print(value: any): unit\n}\n"
       ((ButtermilkText.programJson (IR.lower "f.bm" file)).compress.splitOn "\"apply\":\"twice\"").length > 1
   | .error _ => false)
 
+-- `_`: an entry point's parameter it never reads; not another function's (F8), and
+-- never read (O5).
+#guard (match parse ("type Body: string\nplatform Http {\n  in type Request: (body: Body)\n}\n" ++
+    "entry fn ping(_: Request): Body {\n  return \"pong\"\n}\nentry fn main(): ExitCode {\n  return 0\n}") with
+  | .ok file => (check file).map (·.id)
+  | .error e => [e.id]) == [.U3]
+#guard (match parse ("type Body: string\nfn echo(_: Body): Body {\n  return \"x\"\n}\n" ++
+    "entry fn main(): ExitCode {\n  return 0\n}") with
+  | .ok file => ((check file).map (·.id)).contains .F8
+  | .error _ => false)
+#guard (match parse ("type Body: string\nplatform Http {\n  in type Request: (body: Body)\n}\n" ++
+    "entry fn ping(_: Request): Request {\n  return _\n}\nentry fn main(): ExitCode {\n  return 0\n}") with
+  | .ok file => ((check file).map (·.id)).contains .O5
+  | .error _ => false)
+
 end ButtermilkTest.Functions

@@ -503,8 +503,10 @@ def ValidFn (file : File) (f : FnDecl) : Prop :=
     (f.name.text = "main" → f.entry = true ∧ f.params = []) ∧
     (f.name.text = "main" → f.result.text = "ExitCode") ∧
     (f.entry = false → f.params ≠ []) ∧
-    (∀ p ∈ f.params, ValidLowerName p.name.text ∧ (file.typeNamed? p.type.text).isSome) ∧
-    (f.params.map (·.name.text)).Nodup ∧ (file.typeNamed? f.result.text).isSome ∧
+    (∀ p ∈ f.params, ((p.name.text = "_" ∧ f.entry = true) ∨ ValidLowerName p.name.text) ∧
+      (file.typeNamed? p.type.text).isSome) ∧
+    ((f.params.filter (·.name.text != "_")).map (·.name.text)).Nodup ∧
+    (file.typeNamed? f.result.text).isSome ∧
     (f.entry = false → f.needs = []) ∧
     (∀ n ∈ f.needs, (file.contractNamed? n.text).isSome) ∧ (f.needs.map (·.text)).Nodup ∧
     (∀ n ∈ f.needs, ∃ s ∈ f.steps, s.contract? = some n.text) ∧
@@ -786,7 +788,8 @@ def DeclUsed (file : File) (uses : List Use) : Decl → Prop
       ∀ p ∈ d.params, p.text = "_" ∨ Use.inScope p.text ∈ d.bodyUses file
   | .fn f =>
     (f.entry = true ∨ Use.fn f.name.text ∈ uses) ∧
-      (∀ p ∈ f.params, Use.inScope p.name.text ∈ f.bodyUses file) ∧
+      (∀ p ∈ f.params, p.name.text ≠ "_" → Use.inScope p.name.text ∈ f.bodyUses file) ∧
+      (∀ p ∈ f.params, p.name.text = "_" → Use.inScope "_" ∉ f.bodyUses file) ∧
       ∀ n ∈ f.locals, Use.inScope n.text ∈ f.bodyUses file
   | .test t => ∀ n ∈ t.locals, Use.inScope n.text ∈ t.bodyUses file
 
