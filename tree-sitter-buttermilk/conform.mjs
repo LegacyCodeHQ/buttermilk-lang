@@ -321,24 +321,21 @@ function inventoryDrift() {
   return lines;
 }
 
-// Whether `buttermilk ast` reads each file, a few at a time.
-async function leanReads(paths) {
-  const reads = new Array(paths.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < paths.length) {
-      const i = next++;
-      try {
-        await run(buttermilk, ["ast", paths[i]]);
-        reads[i] = true;
-      } catch (e) {
-        if (e.code !== 1) throw e;
-        reads[i] = false;
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: availableParallelism() }, worker));
-  return reads;
+// Whether `buttermilk ast` reads each file: `buttermilk-shape --reads` checks many
+// files in one process, so the files are split among one process for each core.
+async function leanReads(paths, dir) {
+  const shape = join(dirname(buttermilk), "buttermilk-shape");
+  const n = Math.min(availableParallelism(), paths.length);
+  const size = Math.ceil(paths.length / n);
+  const parts = await Promise.all(
+    Array.from({ length: n }, async (_, k) => {
+      const list = join(dir, `reads-${k}.txt`);
+      writeFileSync(list, paths.slice(k * size, (k + 1) * size).join("\n"));
+      const { stdout } = await run(shape, ["--reads", list], { maxBuffer: 1 << 30 });
+      return stdout.split("\n").filter(Boolean).map((line) => line === "1");
+    }),
+  );
+  return parts.flat();
 }
 
 // Whether tree-sitter reads each file without an ERROR or MISSING node.
@@ -381,7 +378,7 @@ try {
     writeFileSync(path, text);
     return path;
   });
-  const [lean, tree] = await Promise.all([leanReads(paths), treeSitterReads(paths, dir)]);
+  const [lean, tree] = await Promise.all([leanReads(paths, dir), treeSitterReads(paths, dir)]);
   const leanRead = new Map(texts.map((text, i) => [text, lean[i]]));
 
   // An example Lean does not read is wrong on its own: an error, not drift.
