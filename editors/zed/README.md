@@ -3,6 +3,8 @@
 - **Coloring** from Buttermilk's tree-sitter grammar. Zed builds the grammar from its
   generated parser at the commit `extension.toml` pins, and reads the highlighting
   queries from `languages/buttermilk/`, a copy of the grammar's.
+- **Outline** from the grammar's `queries/outline.scm`, copied to `languages/buttermilk/`:
+  the file's declarations, a type's parts and choices, a contract's operations.
 - **Errors, formatting, highlight, go to definition, references, rename and hover**
   from `buttermilk lsp`, the language server built into the `buttermilk` command
   (notebook: reference/editors). `src/lib.rs` starts it: in the Buttermilk

@@ -1,5 +1,5 @@
-// The Zed extension against the grammar. Its highlighting queries are a copy of
-// the grammar's, since Zed reads them from the extension: a copy that differs is
+// The Zed extension against the grammar. Its highlighting and outline queries are
+// copies of the grammar's, since Zed reads them from the extension: a copy that differs is
 // an error. Zed builds the grammar at the commit extension.toml pins: a grammar
 // changed since is drift, reported and not an error, like the grammar's drift
 // from Lean.
@@ -12,11 +12,13 @@ const here = new URL(".", import.meta.url).pathname;
 const root = join(here, "..", "..");
 const read = (path) => readFileSync(join(root, path), "utf8");
 
-const copy = "editors/zed/languages/buttermilk/highlights.scm";
-const source = "tree-sitter-buttermilk/queries/highlights.scm";
-if (read(copy) !== read(source)) {
-  console.error(`error: ${copy} differs from ${source}; copy it: cp ${source} ${copy}`);
-  process.exit(1);
+for (const query of ["highlights.scm", "outline.scm"]) {
+  const copy = `editors/zed/languages/buttermilk/${query}`;
+  const source = `tree-sitter-buttermilk/queries/${query}`;
+  if (read(copy) !== read(source)) {
+    console.error(`error: ${copy} differs from ${source}; copy it: cp ${source} ${copy}`);
+    process.exit(1);
+  }
 }
 
 const pin = read("editors/zed/extension.toml").match(/^commit = "(\w+)"/m)?.[1];
