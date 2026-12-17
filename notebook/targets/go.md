@@ -14,8 +14,8 @@ cd out && go run ./agent
 It refuses an IR version other than `"0.0.0"`, and an IR without `main`, which the
 checker never gives: a file without `main` uses nothing it declares
 ([Unused](../reference/effects#unused)). It writes `generated/buttermilk.go`,
-package `generated`, on every run, and `agent/`, package `main`, a file only where
-none is ([Generated and agent code](./#generated-and-agent-code)). `agent/` imports
+package `generated`, and `tests/run.go`, package `main`, on every run, and
+`agent/`, package `main`, a file only where none is ([Generated and agent code](./#generated-and-agent-code)). `agent/` imports
 `generated/` from the module `go.mod` names; with no `go.mod`, it writes one, once,
 named after the program: `module points`.
 
@@ -72,7 +72,12 @@ var s Shape = Shape_Circle{Radius: 5}
 
 ## Show
 
-`generated/` also has `show`, exported as `Show`, written from the IR's types, which writes a value
+`tests/run.go` holds a recorder for each contract, `Console_recorder`, and runs
+`main`, then each test ([Tests](../reference/tests)). It is another package, so
+`generated/` gives it each top-level value and each function that is no entry
+point through an exported accessor, `Value_one()` and `Func_twice(…)`: a
+Buttermilk name has no `_`, so these clash with nothing. `generated/` also has
+`show`, exported as `Show`, written from the IR's types, which writes a value
 as Buttermilk does: `show(p)` is `(x = 0, y = 0)`. An implementation may use it.
 Go's own printing gives `{0 0}`.
 
@@ -83,10 +88,8 @@ running it: `make go`, part of `make check`, for every example in
 `targets/conformance/examples`:
 
 1. `buttermilk ir`, then `buttermilk-go`.
-2. `go vet` accepts `generated/` and `agent/`, with the check's own
-   implementations, in `targets/go/testdata/`, in place of the placeholders: they
-   record each call, `Console.print(3)`.
-3. Run, with `exit N` added at the end, it is exactly what `buttermilk-reference`
+2. `go vet` accepts `generated/`, `tests/` and `agent/`'s placeholders.
+3. `tests/`, run, with `exit N` added at the end, is exactly what `buttermilk-reference`
    records.
 
 `buttermilk-go`'s own tests are in `targets/go/main_test.go`, run by `go test`.

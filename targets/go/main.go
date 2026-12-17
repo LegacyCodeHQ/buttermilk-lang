@@ -3,7 +3,9 @@
 // Reads the IR `buttermilk ir` writes (targets/ir.schema.json) and writes a
 // program into two folders (notebook: targets, Generated and agent code):
 // generated/buttermilk.go, package generated, everything written in Buttermilk,
-// rewritten on every run; and agent/, package main, a placeholder for each
+// rewritten on every run; tests/, package main, a recorder for each contract and
+// a runner for `main` and each test, rewritten on every run; and agent/, package
+// main, a placeholder for each
 // contract's implementation and each entry point's wiring, written only when
 // missing. Each Buttermilk type keeps its name, every operation is a method, and
 // values come in the IR's order, each after what it uses.
@@ -121,6 +123,13 @@ type function struct {
 	ReturnValue expr       `json:"returnValue"`
 }
 
+// test is a test: its values, then its call to an entry point.
+type test struct {
+	Name  string `json:"name"`
+	Steps []step `json:"steps"`
+	Call  expr   `json:"call"`
+}
+
 // Program is the IR.
 type Program struct {
 	Version    string      `json:"version"`
@@ -130,6 +139,7 @@ type Program struct {
 	Contracts  []contract  `json:"contracts"`
 	Values     []valueDecl `json:"values"`
 	Functions  []function  `json:"functions"`
+	Tests      []test      `json:"tests"`
 }
 
 // Names Go does not take for a value, and names the program needs itself.
@@ -141,7 +151,7 @@ func init() {
 		any append bool byte cap clear close complex complex64 complex128 copy delete error false
 		float32 float64 imag int int8 int16 int32 int64 iota len make max min new nil panic print
 		println real recover rune string true uint uint8 uint16 uint32 uint64 uintptr comparable
-		main init fmt strings show`) {
+		main init fmt strings show os generated`) {
 		reserved[w] = true
 	}
 }
@@ -196,11 +206,13 @@ type writer struct {
 	types     map[string]typeDecl
 	needNames map[string]bool
 	impls     map[string]bool
+	// pkg is what names from generated/ start with: empty inside it, `generated.` in tests/.
+	pkg string
 }
 
 // choiceStruct is the struct for a choice: `Shape_Circle`. A Buttermilk type name
 // has no `_`, so it never clashes with a declared type.
-func (w writer) choiceStruct(typ, tag string) string { return w.typ(typ) + "_" + exported(tag) }
+func (w writer) choiceStruct(typ, tag string) string { return w.pkg + w.typ(typ) + "_" + exported(tag) }
 
 func (w writer) fields(typ string, fs []field) string {
 	parts := make([]string, len(fs))
@@ -225,13 +237,19 @@ func (w writer) expr(e expr) string {
 		}
 		return w.fields(w.choiceStruct(e.Type, *e.Tag), fs)
 	case e.Parts != nil:
-		return w.fields(w.typ(e.Type), *e.Parts)
+		return w.fields(w.pkg+w.typ(e.Type), *e.Parts)
 	case e.Ref != nil:
+		if w.pkg != "" && e.Kind == "value" {
+			return w.pkg + "Value_" + *e.Ref + "()"
+		}
 		return w.goName(*e.Ref)
 	case e.Apply != nil:
 		args := make([]string, len(e.Args))
 		for i, a := range e.Args {
 			args[i] = w.expr(a)
+		}
+		if w.pkg != "" {
+			return w.pkg + "Func_" + *e.Apply + "(" + strings.Join(args, ", ") + ")"
 		}
 		return w.goName(*e.Apply) + "(" + strings.Join(args, ", ") + ")"
 	case e.Part != nil:
@@ -239,7 +257,7 @@ func (w writer) expr(e expr) string {
 	default:
 		left := w.expr(*e.Left)
 		if e.Left.Number != nil {
-			left = w.typ(e.Left.Type) + "(" + left + ")"
+			left = w.pkg + w.typ(e.Left.Type) + "(" + left + ")"
 		}
 		return left + "." + method(*e.Call) + "(" + w.expr(*e.Right) + ")"
 	}
@@ -407,6 +425,22 @@ func Generate(p Program) (string, error) {
 			b.WriteString("\n" + w.entry(f) + "\n")
 		}
 	}
+	// tests/ is another package: it reads a value or calls a function through these.
+	for _, v := range p.Values {
+		b.WriteString("\nfunc Value_" + v.Name + "() " + w.typ(v.Type) + " { return " + w.goName(v.Name) + " }\n")
+	}
+	for _, f := range p.Functions {
+		if !f.Entry {
+			params := make([]string, len(f.Params))
+			names := make([]string, len(f.Params))
+			for i, q := range f.Params {
+				params[i] = w.goName(q.Name) + " " + w.typ(q.Type)
+				names[i] = w.goName(q.Name)
+			}
+			b.WriteString("\nfunc Func_" + f.Name + "(" + strings.Join(params, ", ") + ") " + w.typ(f.Result) +
+				" { return " + w.goName(f.Name) + "(" + strings.Join(names, ", ") + ") }\n")
+		}
+	}
 	b.WriteString("\n")
 	b.WriteString(w.show(p.Types) + "\n\n")
 	b.WriteString("// Show writes a value as Buttermilk does: (x = 3, y = 7).\nfunc Show(value any) string { return show(value) }\n")
@@ -450,6 +484,113 @@ func (w writer) entry(f function) string {
 		}
 	}
 	return strings.Join(append(lines, "\treturn "+w.expr(f.ReturnValue), "}"), "\n")
+}
+
+// TestRunner is tests/run.go, package main: a recorder for each contract, then a
+// runner that runs `main` with them, then each test, printing what the reference
+// prints (notebook: reference/tests).
+func TestRunner(p Program, module string) string {
+	w := writer{types: map[string]typeDecl{}, needNames: map[string]bool{}, impls: map[string]bool{}, pkg: "generated."}
+	for _, t := range p.Types {
+		w.types[t.Name] = t
+	}
+	for _, c := range p.Contracts {
+		w.impls[c.Name+"Impl"] = true
+	}
+	w.impls["Show"] = true
+	for _, f := range p.Functions {
+		if f.Entry {
+			w.impls[exported(f.Name)] = true
+		}
+	}
+	var b strings.Builder
+	b.WriteString("// run_indent is what a recorded call starts with: nothing in `main`, two spaces in a test.\n" +
+		"var run_indent = \"\"\n\n")
+	for _, c := range p.Contracts {
+		b.WriteString("type " + c.Name + "_recorder struct{}\n\n")
+		for _, o := range c.Operations {
+			params := make([]string, len(o.Params))
+			shown := make([]string, len(o.Params))
+			for i, q := range o.Params {
+				t := "any"
+				if q.Type != "any" {
+					t = "generated." + w.typ(q.Type)
+				}
+				params[i] = w.goName(q.Name) + " " + t
+				shown[i] = "generated.Show(" + w.goName(q.Name) + ")"
+			}
+			call := "\"" + c.Name + "." + o.Name + "()\""
+			if len(shown) > 0 {
+				call = "\"" + c.Name + "." + o.Name + "(\" + " + strings.Join(shown, " + \", \" + ") + " + \")\""
+			}
+			b.WriteString("func (" + c.Name + "_recorder) " + exported(o.Name) + "(" + strings.Join(params, ", ") + ") {\n" +
+				"\tfmt.Println(run_indent + " + call + ")\n}\n\n")
+		}
+	}
+	given := func(needs []string) []string {
+		rs := make([]string, len(needs))
+		for i, n := range needs {
+			rs[i] = n + "_recorder{}"
+		}
+		return rs
+	}
+	b.WriteString("func main() {\n")
+	if m := mainOf(p); m != nil {
+		b.WriteString("\trun_code := generated.Main(" + strings.Join(given(m.Needs), ", ") + ")\n")
+	} else {
+		b.WriteString("\trun_code := 0\n")
+	}
+	for _, t := range p.Tests {
+		if t.Call.Apply == nil {
+			continue
+		}
+		var g *function
+		for i := range p.Functions {
+			if p.Functions[i].Name == *t.Call.Apply {
+				g = &p.Functions[i]
+			}
+		}
+		if g == nil {
+			continue
+		}
+		b.WriteString("\t{\n\t\tfmt.Println(" + strconv.Quote("test "+t.Name) + ")\n")
+		for _, st := range t.Steps {
+			if st.Let != nil {
+				b.WriteString("\t\tvar " + w.goName(*st.Let) + " generated." + w.typ(st.Type) + " = " + w.expr(*st.Value) + "\n")
+			}
+		}
+		names := make([]string, len(t.Call.Args))
+		shown := make([]string, len(t.Call.Args))
+		for i, a := range t.Call.Args {
+			names[i] = fmt.Sprintf("run_a%d", i)
+			ty := a.Type
+			if i < len(g.Params) {
+				ty = g.Params[i].Type
+			}
+			b.WriteString("\t\tvar " + names[i] + " generated." + w.typ(ty) + " = " + w.expr(a) + "\n")
+			shown[i] = "generated.Show(" + names[i] + ")"
+		}
+		line := "\"  " + *t.Call.Apply + "()\""
+		if len(shown) > 0 {
+			line = "\"  " + *t.Call.Apply + "(\" + " + strings.Join(shown, " + \", \" + ") + " + \")\""
+		}
+		b.WriteString("\t\tfmt.Println(" + line + ")\n\t\trun_indent = \"  \"\n" +
+			"\t\trun_r := generated." + exported(*t.Call.Apply) + "(" + strings.Join(append(given(g.Needs), names...), ", ") + ")\n" +
+			"\t\trun_indent = \"\"\n\t\tfmt.Println(\"  returns \" + generated.Show(run_r))\n\t}\n")
+	}
+	b.WriteString("\tos.Exit(int(run_code))\n}\n")
+	imports := "\t\"os\"\n"
+	if strings.Contains(b.String(), "fmt.") {
+		imports = "\t\"fmt\"\n" + imports
+	}
+	text := "// Generated by buttermilk-go from " + p.Source + ". Rewritten on every run: do not edit.\n" +
+		"// Runs `main`, then each test, recording each call to a contract (notebook: reference/tests).\n\n" +
+		"package main\n\nimport (\n" + imports + "\n\t\"" + module + "/generated\"\n)\n\n" + b.String()
+	src, err := format.Source([]byte(text))
+	if err != nil {
+		return text
+	}
+	return string(src)
 }
 
 // File is a file the generator writes into agent/: its name and first text.
@@ -599,6 +740,15 @@ func run(args []string) error {
 	m := regexp.MustCompile(`(?m)^module\s+(\S+)`).FindSubmatch(text)
 	if m == nil {
 		return fmt.Errorf("%s names no module", mod)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "tests")); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "tests"), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tests", "run.go"), []byte(TestRunner(p, string(m[1]))), 0o644); err != nil {
+		return err
 	}
 	for _, f := range AgentFiles(p, string(m[1])) {
 		path := filepath.Join(dir, "agent", f.Name)

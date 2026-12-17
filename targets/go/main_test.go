@@ -228,3 +228,25 @@ func TestAProgramWithoutMainIsRefused(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestTestsRunMainThenEachTestThroughGenerated(t *testing.T) {
+	p := program(func(p *Program) {
+		p.Types = append(p.Types, typeDecl{Name: "Request", Platform: ptr("in"), Parts: []partType{{"size", "Meters"}}})
+		p.Contracts = []contract{console}
+		p.Functions[0].Needs = []string{"Console"}
+		p.Values = []valueDecl{{Name: "one", Type: "Meters", Value: num(1, "Meters")}}
+		p.Functions = append(p.Functions, function{Name: "handle", Entry: true, Params: []partType{{"request", "Request"}},
+			Result: "Meters", Needs: []string{"Console"},
+			ReturnValue: expr{Part: ptr("size"), Of: &expr{Ref: ptr("request"), Kind: "param", Type: "Request"}, Type: "Meters"}})
+		p.Tests = []test{{Name: "small", Call: expr{Apply: ptr("handle"), Type: "Meters", Args: []expr{
+			{Parts: &[]field{{"size", expr{Ref: ptr("one"), Kind: "value", Type: "Meters"}}}, Type: "Request"}}}}}
+	})
+	contains(t, generate(t, p), "func Value_one() Meters { return one }")
+	contains(t, TestRunner(p, "points"),
+		"\t\"points/generated\"",
+		"func (Console_recorder) Print(value any) {\n\tfmt.Println(run_indent + \"Console.print(\" + generated.Show(value) + \")\")\n}",
+		"\trun_code := generated.Main(Console_recorder{})",
+		"\t\tvar run_a0 generated.Request = generated.Request{Size: generated.Value_one()}",
+		"\t\trun_r := generated.Handle(Console_recorder{}, run_a0)",
+		"\tos.Exit(int(run_code))")
+}
