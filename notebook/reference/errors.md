@@ -58,6 +58,8 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 | `M`    | `main`           | [Dependencies and effects](./effects#rules) |
 | `N`    | File names       | [Files](./files#rules)             |
 | `C`    | Contracts        | [Contracts](./contracts#rules)     |
+| `F`    | Functions        | [Functions](./functions#rules)     |
+| `B`    | The boundary: platform types, `any` and `unit` | [Platform types](./platform-types#rules), [Contracts](./contracts#rules) |
 | `U`    | Unused           | [Unused](./effects#unused)         |
 
 ### Reading errors
@@ -86,7 +88,10 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 | P20 | Expected a step: `let`, a call, or `return`               | `Console.print(a)`             |
 | P21 | Expected `.`, an operation, `(` or `)` in a call          | `Console.print(a)`             |
 | P22 | Expected `}` after `return` and its value                 | `return 0 }`                   |
-| P23 | Expected `{`, `fn` or `}` in a contract                   | `contract Console { fn print(value: any): Unit }` |
+| P23 | Expected `{`, `fn` or `}` in a contract                   | `contract Console { fn print(value: any): unit }` |
+| P24 | A `\` that starts no escape in a text literal            | `\"`, `\\`, `\n` or `\t`         |
+| P25 | A text literal with no closing `"` on its line            | `"hello"`                      |
+| P26 | Expected `in` or `out` after `platform`, then `type`      | `platform in type Request: (…)` |
 
 ## Reading stops at the first error
 

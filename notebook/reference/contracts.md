@@ -24,9 +24,9 @@ A contract nothing needs is unused (U8), as any other declaration.
 
 ## Syntax
 
-```bm
+```bm unread
 contract Console {
-  fn print(value: any): Unit
+  fn print(value: any): unit
 }
 
 type Meters: int
@@ -41,9 +41,15 @@ fn main(): ExitCode needs { Console } {
 | Part | Is |
 | ---- | -- |
 | `contract Console` | The keyword `contract`, then the contract's name, capitalised as a type's (T3) |
-| `fn print(value: any): Unit` | An operation: written like `fn main`, without a body |
+| `fn print(value: any): unit` | An operation: written like `fn main`, without a body |
 | `value: any` | A parameter: `any`, or a type the file declares |
-| `: Unit` | What it returns: `Unit` only, for now |
+| `: unit` | What it returns: `unit` only, for now |
+
+`any` and `unit` are primitives, as `int` and `string` are, and belong to the
+boundary: `any` only as a contract operation's parameter (B3), `unit` only as its
+result (B4). Neither is a type a value can have, so neither appears in a value, a
+part, a function or a declared type. A pure function receiving `any` could do
+nothing with it, and one returning `unit` would do nothing at all.
 
 An operation takes zero or more parameters. A call gives one value for each, in
 order, and each value fits its parameter's type: `Log.write(level, line)`.
@@ -52,11 +58,14 @@ order, and each value fits its parameter's type: `Log.write(level, line)`.
 
 | ID | Rule |
 | -- | ---- |
-| C1 | A contract's name is not a type's, another contract's, `ExitCode` or `Unit` |
+| C1 | A contract's name is not a type's, another contract's, or `ExitCode` |
 | C2 | A contract names each operation once |
 | C3 | An operation names each parameter once |
-| C4 | An operation returns `Unit` |
+| C4 | An operation returns `unit` |
 | C5 | A parameter's type is `any`, or a type the file declares |
+
+| B3 | `any` is only a contract operation's parameter's type |
+| B4 | `unit` is only a contract operation's result |
 
 A contract nothing needs is unused (U8), and so is an operation nothing calls
 (U9): [Unused](./effects#unused).

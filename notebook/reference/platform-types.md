@@ -1,0 +1,60 @@
+# Platform types
+
+**Status:** Decided
+
+A framework has types of its own, such as an HTTP request and response: Node's
+`IncomingMessage` and `ServerResponse`, Go's `*http.Request` and
+`http.ResponseWriter`, Java's `HttpExchange`. Each framework has different ones.
+Buttermilk names none of them. It declares the properties it uses, and the agent
+maps them onto the framework it picked.
+
+There are three kinds of thing a program declares:
+
+| Kind | Who writes it | Example |
+| ---- | ------------- | ------- |
+| A declared type | Buttermilk, transpiled as it is | `type Point: (x: Meters, y: Meters)` |
+| A contract | Buttermilk declares its operations; an agent implements them | `Console.print` |
+| A platform type | The framework has it; Buttermilk declares the properties it uses, and an agent maps them to the framework's type | `Response` with `status` and `body` |
+
+## Direction
+
+A platform type comes in, goes out, or both, and the declaration says which:
+
+```bm unread
+type Status: int
+type Body: string
+
+platform in type Request: (body: Body)
+platform out type Response: (status: Status, body: Body)
+
+entry fn echo(request: Request): Response {
+  return (status = 200, body = request.body)
+}
+```
+
+| Direction | Made by | Its parts are read by | A part nothing in Buttermilk reads |
+| --------- | ------- | --------------------- | ---------------------------------- |
+| `in` | The framework only (B2) | Buttermilk | Unused (U3): declare only what is read |
+| `out` | Buttermilk | The framework | Read, by the framework |
+| `in out` | Either | Either | Read, by the framework |
+
+## Using one
+
+In Buttermilk a platform type is used as a declared type with parts is: made by
+writing its parts, `(status = 200, body = "hello")`, and read by naming them,
+`request.body`. Only its declaration says it is the framework's.
+
+## Rules
+
+| ID | Rule |
+| -- | ---- |
+| B1 | A platform type has parts |
+| B2 | Buttermilk does not make a value of an `in` type |
+
+A platform type's name follows a type's (T3, T4), and so do its parts (T5, T6,
+T10). A platform type nothing uses is unused (U1).
+
+## Not decided yet
+
+- Platform types stored as a primitive, or with choices.
+- How each target hands a platform type to the agent.

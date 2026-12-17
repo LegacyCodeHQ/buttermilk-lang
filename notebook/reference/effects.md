@@ -34,8 +34,9 @@ starts with one simple example, printing, and adapts as it goes.
   parameter of type `any` takes a value of any type.
 - A value given is a declared value or a part of one: `a` or `p.x`. A literal or a
   sum has no type there, so it is named first.
-- A call returns `Unit`: it finishes, with nothing useful to give back, as
+- A call returns `unit`: it finishes, with nothing useful to give back, as
   Kotlin's `Unit` and Haskell's `()`. It is not `Nothing`, which never returns.
+- Only an entry point calls contracts ([Functions](./functions)).
 
 ## `main`
 
@@ -52,7 +53,8 @@ starts with one simple example, printing, and adapts as it goes.
   Unison, Koka, Haskell and Roc.
 - Its body is steps run in order, ending with the exit code.
 - A need used but not declared is an error, and so is one declared but not used.
-- `main` is the only function for now.
+- `main` is an entry point, marked `entry` (M14); other functions are on
+  [Functions](./functions).
 
 ## Scope
 
@@ -73,9 +75,9 @@ compared against it.
 
 ## Syntax
 
-```bm
+```bm unread
 contract Console {
-  fn print(value: any): Unit
+  fn print(value: any): unit
 }
 
 type Meters: int
@@ -105,7 +107,7 @@ fn main(): ExitCode needs { Console } {
 
 | ID  | Rule |
 | --- | ---- |
-| M1  | The only function is `main` |
+| M1  | Gone: other functions exist ([Functions](./functions)) |
 | M2  | A file has at most one `main` |
 | M3  | `main` returns `ExitCode` |
 | M4  | A need, or a call, names a contract the file declares |
@@ -116,7 +118,8 @@ fn main(): ExitCode needs { Console } {
 | M9  | A call gives one value for each parameter, each a name or a part of one that fits the parameter's type |
 | M10 | A value in `main` is used only after it is declared |
 | M11 | `main` declares each value once |
-| M12 | A type does not take a built-in name: `ExitCode` or `Unit` |
+| M12 | A type does not take a built-in name: `ExitCode` |
+| M14 | `main` is an entry point: `entry fn main()` |
 
 Within `main`, errors come in order: its name, its result, its needs, its steps in
 order, its exit code, then each need it does not use. A second `main` (M2) is
@@ -198,7 +201,7 @@ states U1–U9, and is part of `Valid`:
 
 `ValidMain` in
 [`lean/Buttermilk/Valid.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Valid.lean)
-states M1–M12, and `check_eq_nil_iff` still proves the checker accepts exactly the
+states M2–M14, and `check_eq_nil_iff` still proves the checker accepts exactly the
 valid files. `Runs` says what running `main` prints and its exit code, and the
 theorem is that every valid `main` runs:
 

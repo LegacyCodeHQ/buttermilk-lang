@@ -63,7 +63,7 @@ var s Shape = Shape_Circle{Radius: 5}
 | 4 | Every operation is a method, `Plus` or `Minus`; a defined one takes the left parameter as its receiver |
 | 5 | A top-level value is a package-level `var`, in the IR's order. Go has no `const` for a struct; values do not change because nothing assigns them again, and the checker accepts nothing that would |
 | 6 | Each `var` states its type, so a number is written bare, `3`, and Go gives it the type its place needs. Before a method it is converted: `Meters(3).Plus(a)`, since a bare number has no methods |
-| 7 | `main` is `func main_(console Console) ExitCode`, taking each contract it needs, named in lower case. A contract is an interface, `type Console interface{ Print(value any) }`, its operations exported, and `Unit` is no result |
+| 7 | `main` is `func main_(console Console) ExitCode`, taking each contract it needs, named in lower case. A contract is an interface, `type Console interface{ Print(value any) }`, its operations exported, and `unit` is no result |
 | 8 | Go's `main` runs it with each contract's implementation, named `ConsoleImpl`, and exits with its code: `os.Exit(int(main_(ConsoleImpl{})))`. A type or contract named like an implementation gets `_` after it |
 | 9 | A value or parameter whose name Go takes, or the program does (`main`, `main_`, a contract's parameter such as `console`, `fmt`, `os`, `show`, …), gets `_` after it until it is free: `new_`, `console_`, `main__`. Buttermilk names have no `_`, so this clashes with nothing |
 | 10 | A parameter named `_` stays `_`, which Go allows twice |

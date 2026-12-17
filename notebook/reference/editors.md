@@ -51,7 +51,7 @@ applies:
 | A value, a parameter or a part           | Its type, `total: Meters`, and the line that declares it |
 | A tag, `dot`                             | The type it is a choice of, `dot: Shape`, and the line that declares it |
 | A type or contract the file declares     | The line that declares it                 |
-| A call's operation, `print`              | Its line in the contract: `fn print(value: any): Unit` |
+| A call's operation, `print`              | Its line in the contract: `fn print(value: any): unit` |
 | An operation, `+`                        | The `op` line that declares it            |
 | A primitive, a built-in type             | What the language says it is: `ExitCode` is built in, stored as `int`, what `main` returns |
 

@@ -25,7 +25,7 @@ it each contract's implementation, and exits with `main`'s exit code:
 
 ```bm
 contract Console {
-  fn print(value: any): Unit
+  fn print(value: any): unit
 }
 
 type Meters: int
