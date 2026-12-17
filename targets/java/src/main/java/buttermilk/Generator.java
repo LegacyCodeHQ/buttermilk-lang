@@ -85,6 +85,22 @@ final class Generator {
           "IR version \"" + program.version() + "\" is not one buttermilk-java reads: it reads \""
               + VERSION + "\"");
     }
+    if (program.main() == null && program.functions() != null) {
+      for (Function f : program.functions()) {
+        if (f.name().equals("main") && f.entry()) {
+          program =
+              new Program(
+                  program.version(),
+                  program.source(),
+                  program.types(),
+                  program.operations(),
+                  program.contracts(),
+                  program.values(),
+                  program.functions(),
+                  new Ir.MainDecl(f.needs(), f.steps(), f.returnValue()));
+        }
+      }
+    }
     if (program.main() == null) {
       throw new Refused("no `main` to run: add `entry fn main(): ExitCode { return 0 }`");
     }

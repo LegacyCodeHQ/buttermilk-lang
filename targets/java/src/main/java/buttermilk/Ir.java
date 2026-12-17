@@ -28,6 +28,7 @@ final class Ir {
       boolean entry,
       List<PartType> params,
       String result,
+      List<String> needs,
       List<Step> steps,
       Expr returnValue) {}
 

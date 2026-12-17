@@ -11,7 +11,6 @@
     "operations",
     "contracts",
     "values",
-    "main",
     "functions"
   ],
   "additionalProperties": false,
@@ -54,16 +53,6 @@
       "items": {
         "$ref": "#/$defs/function"
       }
-    },
-    "main": {
-      "oneOf": [
-        {
-          "type": "null"
-        },
-        {
-          "$ref": "#/$defs/main"
-        }
-      ]
     }
   },
   "$defs": {
@@ -570,37 +559,6 @@
           }
         }
       ]
-    },
-    "main": {
-      "type": "object",
-      "required": [
-        "at",
-        "needs",
-        "steps",
-        "exitCode"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "at": {
-          "$ref": "#/$defs/at"
-        },
-        "needs": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/name"
-          }
-        },
-        "steps": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/step"
-          }
-        },
-        "exitCode": {
-          "description": "What main returns: a value of ExitCode.",
-          "$ref": "#/$defs/expr"
-        }
-      }
     },
     "function": {
       "description": "A function: every one the file declares, entry points and `main` included.",

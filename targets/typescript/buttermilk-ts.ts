@@ -60,7 +60,6 @@ type Program = {
   contracts: Contract[];
   values: { name: string; type: string; at: At; value: Expr }[];
   functions: Fn[];
-  main: { at: At; needs: string[]; steps: Step[]; exitCode: Expr } | null;
 };
 
 /** Words TypeScript does not take as a name, and names a program needs itself. */
@@ -167,8 +166,8 @@ export function typescript(p: Program): string {
   if (p.version !== VERSION) {
     throw new Error(`IR version ${JSON.stringify(p.version)} is not one buttermilk-ts reads: it reads ${VERSION}`);
   }
-  const main = p.main;
-  if (main === null) throw new Error("no `main` to run: add `entry fn main(): ExitCode { return 0 }`");
+  const main = p.functions.find((f) => f.name === "main" && f.entry);
+  if (main === undefined) throw new Error("no `main` to run: add `entry fn main(): ExitCode { return 0 }`");
   const platform = p.types.find((t) => t.platform !== undefined);
   if (platform !== undefined) {
     throw new Error(`\`${platform.name}\` is a platform type, which buttermilk-ts does not write yet`);
@@ -192,7 +191,7 @@ export function typescript(p: Program): string {
     p.operations.map(operation),
     p.functions.filter((f) => !f.entry).map(fn),
     p.values.map((v) => `const ${tsName(v.name)}: ${ty(v.type)} = ${expr(v.value)};`),
-    [`function $main(${params}): number {\n${[...steps, `  return ${expr(main.exitCode)};`].join("\n")}\n}`],
+    [`function $main(${params}): number {\n${[...steps, `  return ${expr(main.returnValue)};`].join("\n")}\n}`],
     [SHOW],
     ["declare const process: { exitCode: number };", `process.exitCode = $main(${given});`],
   ].filter((s) => s.length > 0);

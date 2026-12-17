@@ -103,11 +103,6 @@ def stepJson : Step → Json
     Json.mkObj [("contract", contract), ("operation", operation), ("at", atJson at_),
       ("arguments", Json.arr (arguments.map exprJson).toArray)]
 
-/-- `main`. -/
-def mainJson (m : Main) : Json :=
-  Json.mkObj [("at", atJson m.at_), ("needs", Json.arr (m.needs.map Json.str).toArray),
-    ("steps", Json.arr (m.steps.map stepJson).toArray), ("exitCode", exprJson m.exitCode)]
-
 /-- A function, with its parameters, needs, steps and what it returns. -/
 def functionJson (f : Function) : Json :=
   Json.mkObj [("name", f.name), ("entry", f.entry), ("at", atJson f.at_),
@@ -122,8 +117,7 @@ def programJson (p : Program) : Json :=
     ("operations", Json.arr (p.operations.map opDeclJson).toArray),
     ("contracts", Json.arr (p.contracts.map contractJson).toArray),
     ("values", Json.arr (p.values.map valueJson).toArray),
-    ("functions", Json.arr (p.functions.map functionJson).toArray),
-    ("main", match p.main with | some m => mainJson m | none => Json.null)]
+    ("functions", Json.arr (p.functions.map functionJson).toArray)]
 -- #endregion ir-json
 
 end ButtermilkText

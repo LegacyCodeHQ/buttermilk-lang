@@ -130,15 +130,6 @@ inductive Step where
   | call (contract : String) (operation : String) (at_ : At) (arguments : List Expr)
   deriving Repr
 
-/-- `main`. -/
-structure Main where
-  at_ : At
-  needs : List String
-  steps : List Step
-  /-- What `main` returns: a value of `ExitCode`, seeing `main`'s own values. -/
-  exitCode : Expr
-  deriving Repr
-
 /-- A function, with its parameters and their types; an entry point, with what it
 needs, or not. Its steps, then what it returns, seeing its parameters and the
 values it declares. -/
@@ -162,10 +153,12 @@ structure Program where
   operations : List OpDecl
   contracts : List Contract
   values : List ValueDecl
-  /-- Every function the file declares, entry points included. -/
+  /-- Every function the file declares, entry points and `main` included. -/
   functions : List Function
-  main : Option Main
   deriving Repr
+
+/-- The program's `main`, if it has one. -/
+def Program.main? (p : Program) : Option Function := p.functions.find? (·.name == "main")
 -- #endregion ir
 
 -- #region lower
@@ -316,12 +309,6 @@ def lowerExit (file : File) (names : List (String × String)) (steps : List Butt
     (returnValue : Value) : Expr :=
   lowerReturn file names steps returnValue "ExitCode"
 
-/-- `main` in the IR. -/
-def lowerMain (file : File) (m : FnDecl) : Main :=
-  { at_ := atOf m.name.position, needs := m.needs.map (·.text),
-    steps := lowerSteps file [] m.steps,
-    exitCode := lowerExit file [] m.steps m.returnValue }
-
 /-- A function in the IR: its parameters are what is in scope when its steps start. -/
 def lowerFn (file : File) (f : FnDecl) : Function :=
   { name := f.name.text, entry := f.entry, at_ := atOf f.name.position, params := f.scope,
@@ -331,7 +318,6 @@ def lowerFn (file : File) (f : FnDecl) : Function :=
 
 /-- A valid file's IR. -/
 def lower (source : String) (file : File) : Program :=
-  let main := file.mains.head?.map (lowerMain file)
   { source,
     types := file.types.map (fun t =>
         { lowerType false t with platform := (file.platformDir? t.name.text).map Direction.name }) ++
@@ -339,8 +325,7 @@ def lower (source : String) (file : File) : Program :=
     operations := file.ops.flatMap (lowerOp file),
     contracts := file.contracts.map lowerContract,
     values := (valueOrder file).map (lowerValueDecl file),
-    functions := file.fns.map (lowerFn file),
-    main }
+    functions := file.fns.map (lowerFn file) }
 -- #endregion lower
 
 -- #region runs-ir
@@ -445,7 +430,7 @@ inductive RunsStepsIR (p : Program) (exit : Expr) :
 
 /-- Running the program's `main` makes the calls `lines` and exits with `code`. -/
 def RunsIR (p : Program) (lines : List Call) (code : Int) : Prop :=
-  ∃ m, p.main = some m ∧ RunsStepsIR p m.exitCode [] m.steps lines code
+  ∃ m, p.main? = some m ∧ RunsStepsIR p m.returnValue [] m.steps lines code
 -- #endregion runs-ir
 
 -- #region run-ir
@@ -544,8 +529,8 @@ def runStepsIR (p : Program) (exit : Expr) :
 /-- The calls running the program's `main` makes, each as the reference writes it,
 and its exit code; none for a program without `main`. -/
 def runIR (p : Program) : Option (List String × Int) :=
-  match p.main with
-  | some m => (runStepsIR p m.exitCode [] m.steps).map fun (lines, code) => (lines.map Call.show, code)
+  match p.main? with
+  | some m => (runStepsIR p m.returnValue [] m.steps).map fun (lines, code) => (lines.map Call.show, code)
   | none => none
 
 mutual
@@ -1142,10 +1127,26 @@ theorem lower_preserves (source : String) (file : File) (hv : Valid file) (m : F
     | [x], hx => simp at hx; rw [hx]
     | [], hx => cases hx
     | _ :: _ :: _, _ => rw [h] at hlen; simp at hlen
-  have hmain : (lower source file).main = some (lowerMain file m) := by simp [lower, hone]
+  have hmain : (lower source file).main? = some (lowerFn file m) := by
+    simp only [Program.main?, lower, List.find?_map]
+    have hc : ((fun g : Function => g.name == "main") ∘ lowerFn file) =
+        (fun g : FnDecl => g.name.text == "main") := by
+      funext g; simp [lowerFn]
+    rw [hc, ← List.head?_filter]
+    have : file.fns.filter (·.name.text == "main") = [m] := hone
+    rw [this]; rfl
+  have hfm : m ∈ file.fns := (List.mem_filter.mp hm).1
+  have hname : m.name.text = "main" := by simpa using (List.mem_filter.mp hm).2
+  obtain ⟨_, _, hM14, hM3, _⟩ := hv.2.2.2.2.2.2.2.2.1 m hfm
+  have hscope : m.scope = [] := by simp [FnDecl.scope, (hM14 hname).2]
+  have hsteps : (lowerFn file m).steps = lowerSteps file [] m.steps := by
+    simp [lowerFn, hscope]
+  have hret : (lowerFn file m).returnValue = lowerExit file [] m.steps m.returnValue := by
+    simp [lowerFn, hscope, hM3 hname, lowerExit]
   have forward : ∀ lines code, Runs file m lines code → RunsIR (lower source file) lines code :=
     fun lines code h =>
-      ⟨lowerMain file m, hmain, runsSteps_lower file hv m.returnValue h [] (fun n => by simp)⟩
+      ⟨lowerFn file m, hmain, by
+        rw [hsteps, hret]; exact runsSteps_lower file hv m.returnValue h [] (fun n => by simp)⟩
   refine ⟨forward lines code, fun h => ?_⟩
   obtain ⟨lines0, code0, h0⟩ := valid_runs file hv m hm
   obtain ⟨m', hm', hsteps'⟩ := h

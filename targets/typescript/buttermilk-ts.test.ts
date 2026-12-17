@@ -11,9 +11,15 @@ const exitCode = (n: number) => ({ number: n, type: "ExitCode" });
 const plus = { type: "Meters", op: "+" as const, at, primitive: true as const };
 const num = (n: number) => ({ number: n, type: "Meters" });
 const ref = (name: string, kind: "value" | "local" | "param" = "value", type = "Meters") => ({ ref: name, kind, type });
-const program = (over: object) => ({
-  version: "0.0.0", source: "points.bm", types: [meters], operations: [plus], contracts: [console], values: [], functions: [], main: null, ...over,
-});
+type MainOver = { at: object; needs: string[]; steps: object[]; exitCode: object } | null;
+// A program; `main`, when given, is added to its functions as the entry point it is.
+const program = (over: { main?: MainOver; functions?: object[] } & Record<string, unknown>) => {
+  const { main = null, functions = [], ...rest } = over;
+  const mainFn = main === null ? [] : [{ name: "main", entry: true, at, params: [], result: "ExitCode",
+    needs: main.needs, steps: main.steps, returnValue: main.exitCode }];
+  return { version: "0.0.0", source: "points.bm", types: [meters], operations: [plus], contracts: [console],
+    values: [], functions: [...functions, ...mainFn], ...rest };
+};
 const console = { name: "Console", operations: [{ name: "print", params: [{ name: "value", type: "any" }], returns: "unit" }] };
 const print = (argument: object) => ({ contract: "Console", operation: "print", at, arguments: [argument] });
 const lines = (text: string) => text.split("\n");

@@ -117,6 +117,7 @@ type function struct {
 	Entry       bool       `json:"entry"`
 	Params      []partType `json:"params"`
 	Result      string     `json:"result"`
+	Needs       []string   `json:"needs"`
 	Steps       []step     `json:"steps"`
 	ReturnValue expr       `json:"returnValue"`
 }
@@ -130,7 +131,8 @@ type Program struct {
 	Contracts  []contract  `json:"contracts"`
 	Values     []valueDecl `json:"values"`
 	Functions  []function  `json:"functions"`
-	Main       *mainDecl   `json:"main"`
+	// Main is the function `main`, from Functions when it is not given.
+	Main *mainDecl `json:"-"`
 }
 
 // Names Go does not take for a value, and names the program needs itself.
@@ -365,6 +367,13 @@ func (w writer) show(types []typeDecl) string {
 func Generate(p Program) (string, error) {
 	if p.Version != version {
 		return "", fmt.Errorf("IR version %q is not one buttermilk-go reads: it reads %q", p.Version, version)
+	}
+	if p.Main == nil {
+		for _, f := range p.Functions {
+			if f.Name == "main" && f.Entry {
+				p.Main = &mainDecl{Needs: f.Needs, Steps: f.Steps, ExitCode: f.ReturnValue}
+			}
+		}
 	}
 	if p.Main == nil {
 		return "", fmt.Errorf("no `main` to run: add `entry fn main(): ExitCode { return 0 }`")
