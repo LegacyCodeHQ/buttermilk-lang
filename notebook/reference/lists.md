@@ -80,6 +80,12 @@ declarations.
 `main` declares only what it uses ([`main`](./effects#main)): a program that wants
 its arguments models them as its own type, usually a list, and takes it.
 
+## Moving to the standard library
+
+Lists are built in until Buttermilk can define them; then `List` and `Count` move
+to the standard library, and the transpilers map them to each target's own list
+([Imports and the standard library](./imports)).
+
 ## Not decided yet
 
 - Going over every item, which needs functions as values or a loop.
