@@ -67,16 +67,17 @@ var s Shape = Shape_Circle{Radius: 5}
 | 6 | Each `var` states its type, so a number is written bare, `3`, and Go gives it the type its place needs. Before a method it is converted: `Meters(3).Plus(a)`, since a bare number has no methods |
 | 7 | An entry point is exported, `main` as `func Main(console Console) ExitCode`, taking each contract it needs, named in lower case, then its parameters. A contract is an interface, `type Console interface{ Print(value any) }`, its operations exported, and `unit` is no result |
 | 8 | `agent/main.go` runs it with each contract's implementation, named `ConsoleImpl`, and exits with its code: `os.Exit(int(generated.Main(ConsoleImpl{})))`. Each implementation starts as a placeholder that panics: `Console.print is not written yet`. A type named like an implementation, an entry point (`Main`) or `Show` gets `_` after it |
-| 9 | A value or parameter whose name Go takes, or the program does (`main`, a contract's parameter such as `console`, `fmt`, `strings`, `show`, …), gets `_` after it until it is free: `new_`, `console_`, `main_`. Buttermilk names have no `_`, so this clashes with nothing |
+| 9 | A parameter or a value a function declares whose name Go takes, or the program does (`main`, a contract's parameter such as `console`, `fmt`, `strings`, `show`, …), gets `_` after it until it is free: `new_`, `console_`, `main_`. Buttermilk names have no `_`, so this clashes with nothing |
 | 10 | A parameter named `_` stays `_`, which Go allows twice |
 
 ## Show
 
 `tests/run.go` holds a recorder for each contract, `ConsoleRecorder`, and runs
 `main`, then each test ([Tests](../reference/tests)). It is another package, so
-`generated/` gives it each top-level value and each function that is no entry
-point through an exported accessor, `Value_one()` and `Func_twice(…)`: a
-Buttermilk name has no `_`, so these clash with nothing. `generated/` also has
+`generated/` exports each top-level value and each function that is no entry
+point: `one` is `One`, `twice` is `Twice`. One whose exported name a type, a
+contract, an entry point or `Show` already takes gets `_` after it: a value `log`
+beside the contract `Log` is `Log_`. `generated/` also has
 `show`, exported as `Show`, written from the IR's types, which writes a value
 as Buttermilk does: `show(p)` is `(x = 0, y = 0)`. An implementation may use it.
 Go's own printing gives `{0 0}`.

@@ -175,6 +175,20 @@ func (w writer) typ(name string) string {
 	return name
 }
 
+// exportName is a top-level value's or function's name, exported so that tests/
+// and agent/ can use it: `one` is `One`. One that a type, contract, entry point,
+// implementation or Show already takes gets `_` after it, until it is free.
+func (w writer) exportName(name string) string {
+	n := exported(name)
+	for {
+		_, isType := w.types[n]
+		if !isType && !w.impls[n] && !w.contracts[n] {
+			return n
+		}
+		n += "_"
+	}
+}
+
 // needName is an entry point's parameter for a contract: Console is console.
 func needName(contract string) string {
 	return strings.ToLower(contract[:1]) + contract[1:]
@@ -208,6 +222,8 @@ type writer struct {
 	impls     map[string]bool
 	// pkg is what names from generated/ start with: empty inside it, `generated.` in tests/.
 	pkg string
+	// contracts are the contracts' names, which an exported value or function must not take.
+	contracts map[string]bool
 }
 
 // choiceStruct is the struct for a choice: `Shape_Circle`. A Buttermilk type name
@@ -239,8 +255,8 @@ func (w writer) expr(e expr) string {
 	case e.Parts != nil:
 		return w.fields(w.pkg+w.typ(e.Type), *e.Parts)
 	case e.Ref != nil:
-		if w.pkg != "" && e.Kind == "value" {
-			return w.pkg + "Value_" + *e.Ref + "()"
+		if e.Kind == "value" {
+			return w.pkg + w.exportName(*e.Ref)
 		}
 		return w.goName(*e.Ref)
 	case e.Apply != nil:
@@ -248,10 +264,7 @@ func (w writer) expr(e expr) string {
 		for i, a := range e.Args {
 			args[i] = w.expr(a)
 		}
-		if w.pkg != "" {
-			return w.pkg + "Func_" + *e.Apply + "(" + strings.Join(args, ", ") + ")"
-		}
-		return w.goName(*e.Apply) + "(" + strings.Join(args, ", ") + ")"
+		return w.pkg + w.exportName(*e.Apply) + "(" + strings.Join(args, ", ") + ")"
 	case e.Part != nil:
 		return w.expr(*e.Of) + "." + fieldName(*e.Part)
 	default:
@@ -304,7 +317,7 @@ func (w writer) fn(f function) string {
 	for i, p := range f.Params {
 		params[i] = w.goName(p.Name) + " " + w.typ(p.Type)
 	}
-	lines := []string{"func " + w.goName(f.Name) + "(" + strings.Join(params, ", ") + ") " + w.typ(f.Result) + " {"}
+	lines := []string{"func " + w.exportName(f.Name) + "(" + strings.Join(params, ", ") + ") " + w.typ(f.Result) + " {"}
 	for _, s := range f.Steps {
 		if s.Let != nil {
 			lines = append(lines, "\tvar "+w.goName(*s.Let)+" "+w.typ(s.Type)+" = "+w.expr(*s.Value))
@@ -390,9 +403,11 @@ func Generate(p Program) (string, error) {
 	for _, t := range p.Types {
 		w.types[t.Name] = t
 	}
+	w.contracts = map[string]bool{}
 	for _, c := range p.Contracts {
 		w.needNames[needName(c.Name)] = true
 		w.impls[c.Name+"Impl"] = true
+		w.contracts[c.Name] = true
 	}
 	// An entry point, Main, and Show are exported: a type named like one gets `_`.
 	w.impls["Show"] = true
@@ -418,27 +433,11 @@ func Generate(p Program) (string, error) {
 		}
 	}
 	for _, v := range p.Values {
-		b.WriteString("var " + w.goName(v.Name) + " " + w.typ(v.Type) + " = " + w.expr(v.Value) + "\n")
+		b.WriteString("var " + w.exportName(v.Name) + " " + w.typ(v.Type) + " = " + w.expr(v.Value) + "\n")
 	}
 	for _, f := range p.Functions {
 		if f.Entry {
 			b.WriteString("\n" + w.entry(f) + "\n")
-		}
-	}
-	// tests/ is another package: it reads a value or calls a function through these.
-	for _, v := range p.Values {
-		b.WriteString("\nfunc Value_" + v.Name + "() " + w.typ(v.Type) + " { return " + w.goName(v.Name) + " }\n")
-	}
-	for _, f := range p.Functions {
-		if !f.Entry {
-			params := make([]string, len(f.Params))
-			names := make([]string, len(f.Params))
-			for i, q := range f.Params {
-				params[i] = w.goName(q.Name) + " " + w.typ(q.Type)
-				names[i] = w.goName(q.Name)
-			}
-			b.WriteString("\nfunc Func_" + f.Name + "(" + strings.Join(params, ", ") + ") " + w.typ(f.Result) +
-				" { return " + w.goName(f.Name) + "(" + strings.Join(names, ", ") + ") }\n")
 		}
 	}
 	b.WriteString("\n")
@@ -492,12 +491,14 @@ func (w writer) entry(f function) string {
 // `generated.Meters`, and each test's values are in a method of their own, so no
 // name of the runner meets one of the program's.
 func TestRunner(p Program, module string) string {
-	w := writer{types: map[string]typeDecl{}, needNames: map[string]bool{}, impls: map[string]bool{}, pkg: "generated."}
+	w := writer{types: map[string]typeDecl{}, needNames: map[string]bool{}, impls: map[string]bool{},
+		pkg: "generated.", contracts: map[string]bool{}}
 	for _, t := range p.Types {
 		w.types[t.Name] = t
 	}
 	for _, c := range p.Contracts {
 		w.impls[c.Name+"Impl"] = true
+		w.contracts[c.Name] = true
 	}
 	w.impls["Show"] = true
 	for _, f := range p.Functions {
