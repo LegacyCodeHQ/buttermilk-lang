@@ -10,7 +10,7 @@ It is a tool of its own, written in Java 21 and built with Gradle, in
 buttermilk ir points.bm > points.json
 cd targets/java && ./gradlew installDist && cd -
 targets/java/build/install/buttermilk-java/bin/buttermilk-java points.json out
-javac -d classes out/generated/*.java out/agent/*.java && java -cp classes Main
+javac -d classes out/generated/*.java out/agent/*.java && java -cp classes agent.Main
 ```
 
 It refuses an IR version other than `"0.0.0"`, and an IR without `main`, which the
@@ -19,8 +19,10 @@ checker never gives: a file without `main` uses nothing it declares
 type, as Java has it, `Program.java`, `Meters.java`, `Console.java`, `Show.java`,
 on every run; and `agent/`, a file only where none is: `Main.java`, which starts
 the program, and a placeholder for each contract's implementation and each other
-entry point ([Generated and agent code](./#generated-and-agent-code)). Both are
-in Java's unnamed package.
+entry point ([Generated and agent code](./#generated-and-agent-code)). Each folder
+is a package named after it: `generated/` is `package generated`, its types,
+contracts, `Program`'s entry points and `Show.show` public; `agent/` starts as
+`package agent`, importing `generated.*`.
 
 ## What it becomes
 
@@ -107,5 +109,8 @@ running it: `make java`, part of `make check`, for every example in
 - **Jackson** reads the IR; **JUnit 5** runs `buttermilk-java`'s own tests.
 
 ## Not decided yet
+
+- Package names: they come from the folders, `generated` and `agent`, until
+  Buttermilk has namespaces, which will decide them.
 
 - Overflow: left to Java for now, whose `int` wraps ([Integers](../primitives/integers#overflow)).

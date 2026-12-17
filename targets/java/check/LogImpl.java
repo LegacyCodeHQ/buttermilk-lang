@@ -1,5 +1,9 @@
 // The check's implementation of `Log` (notebook: targets/java): it records each call
 // as the reference does, Log.write(warn, 12).
+package agent;
+
+import generated.*;
+
 final class LogImpl implements Log {
   @Override
   public void write(Level level, java.lang.Object size) {

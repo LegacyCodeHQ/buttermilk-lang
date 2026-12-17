@@ -55,7 +55,7 @@ for path in "$examples"/*.bm; do
   "$javac" -Xlint:all -Werror -d "$dir/classes" "$dir/generated"/*.java "$dir/agent"/*.java
 
   "$reference" "$path" > "$dir/expected.txt" || true
-  code=0; "$java" -cp "$dir/classes" Main > "$dir/actual.txt" || code=$?
+  code=0; "$java" -cp "$dir/classes" agent.Main > "$dir/actual.txt" || code=$?
   echo "exit $code" >> "$dir/actual.txt"
 
   if cmp -s "$dir/expected.txt" "$dir/actual.txt"; then
