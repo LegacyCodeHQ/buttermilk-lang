@@ -1,5 +1,5 @@
 import Buttermilk.IR
-import Buttermilk.Precondition
+import Buttermilk.Verification
 
 /-!
 # Running tests in the checker
@@ -95,7 +95,7 @@ namespace Buttermilk
 def checkAll (file : File) : List Error :=
   match check file with
   | [] =>
-    match Verification.preErrors file with
+    match verify file with
     | [] => IR.runErrors file
     | errors => errors
   | errors => errors
@@ -106,5 +106,11 @@ theorem valid_of_checkAll (file : File) (h : checkAll file = []) : Valid file :=
   cases hc : check file with
   | nil => exact (check_eq_nil_iff file).mp hc
   | cons e es => rw [hc] at h; cases h
+
+/-- Success at the public check gate implies successful contract verification. -/
+theorem verified_of_checkAll (file : File) (h : checkAll file = []) : verify file = [] := by
+  unfold checkAll at h
+  split at h <;> try contradiction
+  split at h <;> first | assumption | contradiction
 
 end Buttermilk

@@ -9,6 +9,8 @@ import Buttermilk.Check
 import Buttermilk.Eval
 import Buttermilk.Bounds
 import Buttermilk.Precondition
+import Buttermilk.Postcondition
+import Buttermilk.Verification
 import Buttermilk.IR
 import Buttermilk.TestRun
 import Buttermilk.Names

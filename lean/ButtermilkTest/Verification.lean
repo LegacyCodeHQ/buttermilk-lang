@@ -70,4 +70,25 @@ def program (clauses : String := both) (arg : String := "5") (body : String := "
 #guard (irCommand "stock.bm" (program both "0")).stdout == ""
 #guard (irCommand "stock.bm" (program both "0")).exit == 1
 
+-- A good test input cannot hide a counterexample at the lower endpoint.
+#guard ids (program both "5" "stock - 2") == ["K5"]
+#guard ids (program "requires stock > 0 ensures result > 0") == ["K5"]
+#guard ids (program "requires stock >= 2 ensures result > 0") == []
+#guard ids (program "requires stock >= 0 ensures result >= -1" "0") == []
+#guard ids (program both "1" "stock - 1 - 1") == ["K5"]
+#guard ids (program both "1" "stock - -1") == ["K6"]
+#guard ids (program both "1" "stock - -1 - 1") == ["K6"]
+#guard ids (program "ensures result >= -2147483648") == ["K6"]
+#guard ids (program "requires stock > -2147483648 ensures result >= -2147483648") == []
+#guard ids "type N: int fn id(x: N): N ensures result >= 0 { return x } entry fn run(): N { return id(5) }" == ["K5"]
+#guard ids (program both "5" "one - stock" ++ " let one: Stock = 1") == ["K5"]
+#guard ids (stock ++ "fn removeOne(stock: Stock): Stock " ++ both ++
+  " { let one: Stock = 1 let n: Stock = stock - one return n } entry fn run(): Stock { return removeOne(5) }") == []
+#guard ids (stock ++ "fn removeOne(stock: Stock): Stock " ++ both ++
+  " { let n: Stock = stock - -1 return n - 1 } entry fn run(): Stock { return removeOne(5) }") == ["K6"]
+-- A call result cannot serve as a postcondition proof in this slice.
+#guard ids (removal both ++ "fn sell(x: Stock): Stock ensures result >= 0 { return removeOne(5) - x } entry fn run(): Stock { return sell(0) }") == ["K5"]
+#guard (irCommand "stock.bm" (program both "5" "stock - 2")).exit == 1
+#guard (irCommand "stock.bm" (program both)).stdout == (irCommand "stock.bm" (program "")).stdout
+
 end ButtermilkTest.Verification
