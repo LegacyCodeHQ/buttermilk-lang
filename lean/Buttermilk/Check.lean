@@ -894,20 +894,23 @@ def typeErrors (file : File) (writableNames : List String) (t : TypeDecl) : List
       position := t.name.position
       found := .text t.name.text
       fix := "a different name" }] else []) ++
-    (if (file.platformDir? t.name.text).isSome && !(match t.body with | .parts _ => true | _ => false)
-      then [{
-        id := .B1
-        message := s!"`{t.name.text}` is a platform type, so it has parts"
-        position := t.name.position
-        found := .text t.name.text
-        fix := s!"the parts Buttermilk uses, such as `(body: Body)`, or a declared type: `type {t.name.text}: …`" }]
-      else []) ++
     (if body.isEmpty && !writableNames.contains t.name.text then [{
       id := .T9
       message := s!"no value of `{t.name.text}` can be written: it always needs another"
       position := t.name.position
       found := .text t.name.text
       fix := "add a choice that ends it, such as `| end`" }] else [])
+
+/-- A platform type's own error (B1): it has parts. -/
+def platformErrors (t : TypeDecl) : List Error :=
+  match t.body with
+  | .parts _ => []
+  | _ => [{
+      id := .B1
+      message := s!"`{t.name.text}` is a platform type, so it has parts"
+      position := t.name.position
+      found := .text t.name.text
+      fix := s!"the parts Buttermilk uses, such as `(body: Body)`, or a declared type: `type {t.name.text}: …`" }]
 
 /-- The errors in declarations, given the type, value, function and contract names
 declared before them. -/
@@ -919,7 +922,7 @@ def checkDecls (file : File) (writableNames : List String) :
     typeErrors file writableNames t ++ repeatError .T4 "declaration" types t.name ++
       checkDecls file writableNames (addSeen types t.name) values fns contracts decls
   | types, values, fns, contracts, .platform _ t :: decls =>
-    typeErrors file writableNames t ++ repeatError .T4 "declaration" types t.name ++
+    typeErrors file writableNames t ++ platformErrors t ++ repeatError .T4 "declaration" types t.name ++
       checkDecls file writableNames (addSeen types t.name) values fns contracts decls
   | types, values, fns, contracts, .value v :: decls =>
     valueErrors file v ++ repeatError .V2 "declaration" values v.name ++
@@ -1839,9 +1842,7 @@ theorem typeErrors_eq_nil_iff (file : File) (w : List String) (t : TypeDecl) :
       exact fun hm => h (List.contains_iff_mem.mpr hm)
   rw [hb']
   cases hb : bodyErrors file t with
-  | nil =>
-    by_cases hd : (file.platformDir? t.name.text).isSome = true <;>
-      cases hbd : t.body <;> simp [hd, and_assoc]
+  | nil => simp [and_assoc]
   | cons e es => simp
 
 /-- Following parts gives no error exactly when it reaches some type. -/
@@ -2067,6 +2068,12 @@ theorem mainRepeats_eq_nil_iff (file : File) : mainRepeats file = [] ↔ file.ma
   | nil => simp
   | cons first rest => simp
 
+/-- A platform type has no error of its own exactly when it has parts (B1). -/
+theorem platformErrors_eq_nil_iff (t : TypeDecl) :
+    platformErrors t = [] ↔ ∃ ps, t.body = .parts ps := by
+  unfold platformErrors
+  split <;> simp_all
+
 /-- Over declarations, the checker finds no error exactly when it finds none among
 the types, the values, the functions and the contracts, each walked on its own, and
 none in an `op` line. -/
@@ -2082,44 +2089,50 @@ theorem checkDecls_eq_nil_iff (file : File) (w : List String) :
           walk (·.name) (fun _ => []) .F7 "function" fns
             (decls.filterMap fun | .fn f => if f.name.text == "main" then none else some f | _ => none) = [] ∧
           walk (·.name) (contractErrors file) .C1 "contract" contracts
-            (decls.filterMap fun | .contract c => some c | _ => none) = []
+            (decls.filterMap fun | .contract c => some c | _ => none) = [] ∧
+          ∀ t ∈ decls.filterMap (fun | .platform _ t => some t | _ => none), platformErrors t = []
   | _, _, _, _, [] => by simp [checkDecls, walk]
   | types, values, fns, contracts, .type t :: decls => by
     simp only [checkDecls, List.filterMap_cons, Decl.typeDecl?, walk, List.append_eq_nil_iff,
       checkDecls_eq_nil_iff file w _ values fns contracts decls, and_assoc]
   | types, values, fns, contracts, .platform d t :: decls => by
     simp only [checkDecls, List.filterMap_cons, Decl.typeDecl?, walk, List.append_eq_nil_iff,
-      checkDecls_eq_nil_iff file w _ values fns contracts decls, and_assoc]
+      checkDecls_eq_nil_iff file w _ values fns contracts decls, List.forall_mem_cons, and_assoc]
+    constructor
+    · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
+      exact ⟨h1, h3, h4, h5, h6, h7, h8, h9, h2, h10⟩
+    · rintro ⟨h1, h3, h4, h5, h6, h7, h8, h9, h2, h10⟩
+      exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
   | types, values, fns, contracts, .value v :: decls => by
     simp only [checkDecls, List.filterMap_cons, Decl.typeDecl?, walk, List.append_eq_nil_iff,
       checkDecls_eq_nil_iff file w types _ fns contracts decls, and_assoc, and_left_comm]
   | types, values, fns, contracts, .op d :: decls => by
     simp only [checkDecls, List.filterMap_cons, Decl.typeDecl?, List.append_eq_nil_iff,
-      checkDecls_eq_nil_iff file w types values fns contracts decls, List.forall_mem_cons]
+      checkDecls_eq_nil_iff file w types values fns contracts decls, List.forall_mem_cons, and_assoc]
     constructor
-    · rintro ⟨h1, h2, h3, h4, h5, h6⟩; exact ⟨h2, h3, ⟨h1, h4⟩, h5, h6⟩
-    · rintro ⟨h2, h3, ⟨h1, h4⟩, h5, h6⟩; exact ⟨h1, h2, h3, h4, h5, h6⟩
+    · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩; exact ⟨h2, h3, h1, h4, h5, h6, h7, h8⟩
+    · rintro ⟨h2, h3, h1, h4, h5, h6, h7, h8⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
   | types, values, fns, contracts, .fn f :: decls => by
     by_cases hm : f.name.text = "main"
     · simp only [checkDecls, List.filterMap_cons, Decl.typeDecl?, hm, beq_self_eq_true, ↓reduceIte,
         List.append_eq_nil_iff, checkDecls_eq_nil_iff file w types values fns contracts decls,
-        List.forall_mem_cons]
+        List.forall_mem_cons, and_assoc]
       constructor
-      · rintro ⟨h1, h2, h3, h4, h5, h6, h7⟩; exact ⟨h2, h3, h4, ⟨h1, h5⟩, h6, h7⟩
-      · rintro ⟨h2, h3, h4, ⟨h1, h5⟩, h6, h7⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7⟩
+      · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩; exact ⟨h2, h3, h4, h1, h5, h6, h7, h8⟩
+      · rintro ⟨h2, h3, h4, h1, h5, h6, h7, h8⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
     · have hb : (f.name.text == "main") = false := by simpa using hm
       simp only [checkDecls, List.filterMap_cons, Decl.typeDecl?, hb, Bool.false_eq_true, ↓reduceIte,
         walk, List.append_eq_nil_iff, checkDecls_eq_nil_iff file w types values _ contracts decls,
-        List.forall_mem_cons, List.nil_append]
+        List.forall_mem_cons, List.nil_append, and_assoc]
       constructor
-      · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩; exact ⟨h3, h4, h5, ⟨h1, h6⟩, ⟨h2, h7⟩, h8⟩
-      · rintro ⟨h3, h4, h5, ⟨h1, h6⟩, ⟨h2, h7⟩, h8⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
+      · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩; exact ⟨h3, h4, h5, h1, h6, h2, h7, h8, h9⟩
+      · rintro ⟨h3, h4, h5, h1, h6, h2, h7, h8, h9⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
   | types, values, fns, contracts, .contract c :: decls => by
     simp only [checkDecls, List.filterMap_cons, Decl.typeDecl?, walk, List.append_eq_nil_iff,
-      checkDecls_eq_nil_iff file w types values fns _ decls]
+      checkDecls_eq_nil_iff file w types values fns _ decls, and_assoc]
     constructor
-    · rintro ⟨⟨h1, h2⟩, h3, h4, h5, h6, h7, h8⟩; exact ⟨h3, h4, h5, h6, h7, ⟨h1, h2⟩, h8⟩
-    · rintro ⟨h3, h4, h5, h6, h7, ⟨h1, h2⟩, h8⟩; exact ⟨⟨h1, h2⟩, h3, h4, h5, h6, h7, h8⟩
+    · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩; exact ⟨h3, h4, h5, h6, h7, h1, h2, h8, h9⟩
+    · rintro ⟨h3, h4, h5, h6, h7, h1, h2, h8, h9⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
 
 /-- Each operation as declared, without where it is written, is what the file
 declares. -/
@@ -2165,6 +2178,7 @@ theorem check_eq_nil_iff (file : File) : check file = [] ↔ Valid file := by
     loopErrors_eq_nil_iff, mainRepeats_eq_nil_iff, unusedErrors_eq_nil_iff]
   simp only [File.types, File.values, File.ops, File.fns, File.contracts, typeErrors_eq_nil_iff,
     valueErrors_eq_nil_iff, opErrors_eq_nil_iff, fnErrors_eq_nil_iff, contractErrors_eq_nil_iff,
+    platformErrors_eq_nil_iff, File.platformTypes,
     mem_writable_iff,
     List.not_mem_nil, false_implies, implies_true, and_true]
   have hnodes : (∀ n ∈ file.nodes, n ∈ resolved file) ↔
@@ -2175,10 +2189,10 @@ theorem check_eq_nil_iff (file : File) : check file = [] ↔ Valid file := by
   simp only [imp_and, forall_and, File.otherFns, List.not_mem_nil, false_implies, implies_true,
     and_true, true_and, and_assoc]
   constructor
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h11, h12, h7, h13, h8, h9, h10, h14⟩
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h11, h12, h7, h13, h8, h9, h10, h14⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h12, h13, h7, h14, h8, h9, h10, h11, h15⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h12, h13, h7, h14, h8, h9, h10, h11, h15⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15⟩
 -- #endregion check-eq-nil-iff
 -- #endregion check-correct
 

@@ -77,8 +77,7 @@ def builtinNames : List String := ["ExitCode"]
 /-- A type declaration: a valid name (T3) that is not built in (M12), and a valid
 body. -/
 def ValidTypeDecl (file : File) (t : TypeDecl) : Prop :=
-  ValidTypeName t.name.text ∧ t.name.text ∉ builtinNames ∧ ValidBody file t.body ∧
-    ((file.platformDir? t.name.text).isSome → ∃ ps, t.body = .parts ps)
+  ValidTypeName t.name.text ∧ t.name.text ∉ builtinNames ∧ ValidBody file t.body
 
 /-- An ASCII digit, `0` to `9`. -/
 def IsDigit (c : Char) : Prop := '0' ≤ c ∧ c ≤ '9'
@@ -659,6 +658,7 @@ def Valid (file : File) : Prop :=
     (file.otherFns.map (·.name.text)).Nodup ∧
     (∀ c ∈ file.contracts, ValidContractDecl file c) ∧
     (file.contracts.map (·.name.text)).Nodup ∧
+    (∀ t ∈ file.platformTypes, ∃ ps, t.body = .parts ps) ∧
     AllUsed file
 -- #endregion valid
 

@@ -47,10 +47,9 @@ def echo := "entry fn echo(request: Request): Response {\n  return (status = 200
 -- B2: Buttermilk does not make a value of an `in` type.
 #guard errors (base ++ "platform in type Request: (body: Body)\nlet r: Request = (body = \"x\")") ==
   [(.B2, 4, 18)]
--- T4: a platform type's name is a type's. The type of that name is then taken for the
--- platform's too (B1), as every rule finds a type by its name.
-#guard errors (base ++ "type Request: int\nplatform in type Request: (body: Body)") ==
-  [(.B1, 3, 6), (.T4, 4, 18)]
+-- T4: a platform type's name is a type's. B1 is about a platform declaration only,
+-- so a plain type of the same name is not one.
+#guard errors (base ++ "type Request: int\nplatform in type Request: (body: Body)") == [(.T4, 4, 18)]
 
 -- U3 for a part of an `in` type that nothing reads; an `out` type's parts are read by
 -- its framework.

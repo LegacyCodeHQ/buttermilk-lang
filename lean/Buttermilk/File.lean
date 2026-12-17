@@ -37,6 +37,10 @@ structure File where
 def File.types (file : File) : List TypeDecl :=
   file.decls.filterMap Decl.typeDecl?
 
+/-- The file's platform types, in order. -/
+def File.platformTypes (file : File) : List TypeDecl :=
+  file.decls.filterMap fun | .platform _ t => some t | _ => none
+
 /-- The direction of the first platform type of this name, if any. -/
 def File.platformDir? (file : File) (name : String) : Option Direction :=
   file.decls.findSome? fun
