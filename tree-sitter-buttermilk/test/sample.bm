@@ -13,3 +13,8 @@ let greeting: Body = "hello\n"
 let echoed: Body = echo(greeting)
 
 platform in type Request: (body: Body)
+
+test hello {
+  let words: Body = "hi"
+  echo(words)
+}

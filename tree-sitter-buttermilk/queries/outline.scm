@@ -16,3 +16,5 @@
 
 (contract_decl "contract" @context name: (name) @name) @item
 (op_sig "fn" @context name: (name) @name) @item
+
+(test_decl "test" @context name: (name) @name) @item

@@ -22,7 +22,7 @@ export default grammar({
 
   // No name may be a keyword, wherever it is.
   reserved: {
-    global: () => ["type", "let", "op", "fn", "needs", "return", "contract", "entry", "platform", "in", "out"],
+    global: () => ["type", "let", "op", "fn", "needs", "return", "contract", "entry", "platform", "in", "out", "test"],
   },
 
   rules: {
@@ -30,7 +30,7 @@ export default grammar({
     file: ($) => repeat($._decl),
 
     _decl: ($) =>
-      choice($.type_decl, $.platform_decl, $.value_decl, $.op_decl, $.fn_decl, $.contract_decl),
+      choice($.type_decl, $.platform_decl, $.value_decl, $.op_decl, $.fn_decl, $.contract_decl, $.test_decl),
 
     // decl = "type" name ":" body
     type_decl: ($) => seq("type", field("name", $.name), ":", field("body", $._body)),
@@ -90,6 +90,16 @@ export default grammar({
         optional(field("needs", $.needs)),
         field("body", $.body),
       ),
+
+    // decl = "test" name "{" { line } "}"
+    // line = "let" name ":" name "=" value
+    //      | name "(" [ value { "," value } ] ")"   -- a call to an entry point
+    test_decl: ($) => seq("test", field("name", $.name), field("body", alias($._test_body, $.body))),
+
+    _test_body: ($) => seq("{", repeat(choice($.let_step, $.run_step)), "}"),
+
+    run_step: ($) =>
+      seq(field("function", $.name), "(", optional(commaSep1(field("argument", $._value))), ")"),
 
     // decl = "contract" name "{" { opSig } "}"
     contract_decl: ($) => seq("contract", field("name", $.name), field("body", $.contract_body)),

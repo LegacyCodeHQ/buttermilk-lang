@@ -13,7 +13,7 @@ compiled, and a target could return the wrong `Response` with no check noticing.
 
 A test plays the part of the platform: it gives an entry point its values, once.
 
-```bm unread
+```bm
 entry fn handle(request: Request): Response {
   return (status = 200, body = request.body)
 }

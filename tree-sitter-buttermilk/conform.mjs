@@ -64,6 +64,16 @@ const constructs = [
     "contract", name(r), "{",
     ...Array.from({ length: r.int(3) }, () => ["fn", name(r), ...sigParams(r), ":", name(r)]).flat(), "}",
   ],
+  // decl = "test" name "{" { line } "}"
+  // line = "let" name ":" name "=" value | name "(" [ value { "," value } ] ")"
+  (r) => [
+    "test", name(r), "{",
+    ...Array.from({ length: r.int(4) }, () =>
+      r.int(2)
+        ? ["let", name(r), ":", name(r), "=", ...value(r, 2)]
+        : [name(r), "(", ...(r.int(4) ? sep(r, ",", () => value(r, 2)) : []), ")"],
+    ).flat(), "}",
+  ],
 ];
 
 // "(" [ param { "," param } ] ")";  param = name ":" name
@@ -121,7 +131,7 @@ function sep(r, mark, one) {
 }
 
 // Every word and mark the constructs write, and some they never do, for mutations.
-const tokens = ["type", "let", "op", "fn", "needs", "return", "contract", "entry", "platform", "in", "out", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", '"', '"a"', '"\\"', '"\\\\"'];
+const tokens = ["type", "let", "op", "fn", "needs", "return", "contract", "entry", "platform", "in", "out", "test", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", '"', '"a"', '"\\"', '"\\\\"'];
 
 // What goes between tokens. An empty one joins two words into one.
 const gaps = [" ", " ", " ", "\n", "\t", "\r\n", "  ", ""];

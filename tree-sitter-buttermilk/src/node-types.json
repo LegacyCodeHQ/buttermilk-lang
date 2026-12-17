@@ -105,7 +105,7 @@
     "fields": {},
     "children": {
       "multiple": true,
-      "required": true,
+      "required": false,
       "types": [
         {
           "type": "call_step",
@@ -117,6 +117,10 @@
         },
         {
           "type": "return_step",
+          "named": true
+        },
+        {
+          "type": "run_step",
           "named": true
         }
       ]
@@ -426,6 +430,10 @@
         },
         {
           "type": "platform_decl",
+          "named": true
+        },
+        {
+          "type": "test_decl",
           "named": true
         },
         {
@@ -955,6 +963,64 @@
     }
   },
   {
+    "type": "run_step",
+    "named": true,
+    "fields": {
+      "argument": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "binary",
+            "named": true
+          },
+          {
+            "type": "call",
+            "named": true
+          },
+          {
+            "type": "fields",
+            "named": true
+          },
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "path",
+            "named": true
+          },
+          {
+            "type": "tag_value",
+            "named": true
+          },
+          {
+            "type": "text",
+            "named": true
+          }
+        ]
+      },
+      "function": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "tag_value",
     "named": true,
     "fields": {
@@ -969,6 +1035,32 @@
         ]
       },
       "tag": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "test_decl",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "body",
+            "named": true
+          }
+        ]
+      },
+      "name": {
         "multiple": false,
         "required": true,
         "types": [
@@ -1187,6 +1279,10 @@
   },
   {
     "type": "return",
+    "named": false
+  },
+  {
+    "type": "test",
     "named": false
   },
   {
