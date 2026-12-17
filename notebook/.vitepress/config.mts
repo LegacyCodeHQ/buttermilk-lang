@@ -85,6 +85,7 @@ export default defineConfig({
           page("Dependencies and effects", "/reference/effects"),
           page("Contracts", "/reference/contracts"),
           page("Functions", "/reference/functions"),
+          page("Verification", "/reference/verification"),
           page("Lists", "/reference/lists"),
           page("Imports and the standard library", "/reference/imports"),
           page("Platforms", "/reference/platforms"),
