@@ -6,7 +6,10 @@
 
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { after, before, test } from "node:test";
 
 const { start } = createRequire(import.meta.url)("./vscode/src/lsp.cjs");
@@ -18,15 +21,27 @@ const uri = "file:///example.bm";
  * requests with answers, and the notifications sent. */
 function client() {
   const listeners = [];
+  const seen = [];
   const server = start(executable, {
     onNotification: (method, params) => {
+      seen.push({ method, params });
       for (const listen of listeners.splice(0)) listen({ method, params });
     },
   });
+  /** The first diagnostics for a document sent after `mark`, waiting for them. */
+  const diagnosticsAfter = async (mark, uri) => {
+    for (;;) {
+      const found = seen.slice(mark).find((n) => n.params.uri === uri);
+      if (found) return found.params.diagnostics;
+      await new Promise((resolve) => listeners.push(resolve));
+    }
+  };
   return {
     request: server.request,
     notify: server.notify,
     nextNotification: () => new Promise((resolve) => listeners.push(resolve)),
+    mark: () => seen.length,
+    diagnosticsAfter,
     stop: server.stop,
   };
 }
@@ -319,3 +334,33 @@ test("a failed requirement highlights the actual argument, including a named zer
   assert.deepEqual(params.diagnostics.map((d) => [d.code, ...where(d.range)]), [["K4", 4, 41, 46]]);
   assert.match(params.diagnostics[0].message, /x > 0/);
 });
+
+test("a document's imports load from its folder, an open one as it stands", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "buttermilk-lsp-"));
+  writeFileSync(join(dir, "shapes.bm"), "type Side: int\ntype Square: (side: Side)\n");
+  const app = {
+    uri: pathToFileURL(join(dir, "app.bm")).href,
+    languageId: "buttermilk",
+    version: 1,
+    text: "import shapes { Square }\n\nentry fn keep(s: Square): Square {\n  return s\n}\n",
+  };
+  const opened = lsp.nextNotification();
+  lsp.notify("textDocument/didOpen", { textDocument: app });
+  assert.deepEqual((await opened).params, { uri: app.uri, diagnostics: [] });
+  // The imported file open with an error, not saved: the file importing it shows it, at
+  // its import (I5).
+  const broken = lsp.mark();
+  lsp.notify("textDocument/didOpen", {
+    textDocument: { uri: pathToFileURL(join(dir, "shapes.bm")).href, languageId: "buttermilk", version: 1, text: "type Square: (side: Nothing)\n" },
+  });
+  const rechecked = await lsp.diagnosticsAfter(broken, app.uri);
+  assert.deepEqual(rechecked.map((d) => [d.code, ...where(d.range)]), [["I5", 0, 7, 13]]);
+  // A file not there, I1.
+  const missing = lsp.mark();
+  lsp.notify("textDocument/didChange", {
+    textDocument: { uri: app.uri, version: 2 },
+    contentChanges: [{ text: app.text.replace("shapes", "circles") }],
+  });
+  assert.deepEqual((await lsp.diagnosticsAfter(missing, app.uri)).map((d) => d.code), ["I1"]);
+});
+

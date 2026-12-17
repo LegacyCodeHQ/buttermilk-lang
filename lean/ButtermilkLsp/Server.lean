@@ -65,11 +65,63 @@ def errorLength : Error → Nat
   | { found := .within .., .. } => 1
   | { found := .endOfFile, .. } => 0
 
-/-- The errors in the text: its reading error, or every rule error. -/
-def errors (text : String) : List Error :=
-  match parseProgram text with
-  | .error e => [e]
-  | .ok file => checkAll file
+/-- The errors in the text, as `buttermilk check` finds them: its reading error, an
+import's, or every rule error. `sources` are the texts of the files it imports. -/
+def errors (text : String) (sources : List (String × String) := []) : List Error :=
+  match readProgram text sources with
+  | .error es => es
+  | .ok program => program.errors
+
+/-- A hexadecimal digit's value. -/
+def hexValue? (c : Char) : Option Nat :=
+  if c.isDigit then some (c.toNat - '0'.toNat)
+  else if 'a' ≤ c && c ≤ 'f' then some (c.toNat - 'a'.toNat + 10)
+  else if 'A' ≤ c && c ≤ 'F' then some (c.toNat - 'A'.toNat + 10)
+  else none
+
+/-- A URI's path with its `%20`-style escapes read. -/
+def percentDecode (s : String) : String :=
+  let rec go : List Char → ByteArray → ByteArray
+    | '%' :: a :: b :: rest, acc =>
+      match hexValue? a, hexValue? b with
+      | some x, some y => go rest (acc.push (x * 16 + y).toUInt8)
+      | _, _ => go (a :: b :: rest) (acc.append "%".toUTF8)
+    | c :: rest, acc => go rest (acc.append c.toString.toUTF8)
+    | [], acc => acc
+  (String.fromUTF8? (go s.toList .empty)).getD s
+
+/-- Where a document is on disk, from its `file:` URI. -/
+def pathOf? (uri : String) : Option System.FilePath :=
+  if uri.startsWith "file://" then some ⟨percentDecode (uri.drop 7).toString⟩ else none
+
+/-- The texts of the files a document imports, directly or not, by the name each is
+imported by: from its folder, and `std.` ones from the standard library, as `check`
+finds them (`loadSources`). An open document's text is read in place of the file's.
+A file that cannot be found is left out, for the checker to report (I1). -/
+partial def sourcesFor (docs : List (String × String)) (uri text : String) :
+    IO (List (String × String)) := do
+  let std ← stdFolder
+  let folder? := (pathOf? uri).bind (·.parent)
+  let read (key : String) : IO (Option String) := do
+    let path? : Option System.FilePath :=
+      if key.startsWith "std." then some (importPath "." std key)
+      else folder?.map (importPath · std key)
+    match path? with
+    | none => return none
+    | some path =>
+      match docs.find? (fun (u, _) => ((pathOf? u).map toString) == some path.toString) with
+      | some (_, t) => return some t
+      | none => return (← (IO.FS.readFile path).toBaseIO).toOption
+  let rec go (pending : List String) (acc : List (String × String)) : IO (List (String × String)) := do
+    match pending with
+    | [] => return acc
+    | key :: rest =>
+      if acc.any (·.1 == key) then go rest acc
+      else
+        match ← read key with
+        | some t => go (rest ++ (importsOf t).map Buttermilk.Import.module) (acc ++ [(key, t)])
+        | none => go rest acc
+  go ((importsOf text).map Buttermilk.Import.module) []
 
 /-- The file name a document's URI gives, when it is a `.bm` file on disk: an
 unsaved document has no name to check yet. -/
@@ -81,15 +133,15 @@ def fileName? (uri : String) : Option String :=
 
 /-- The document's errors: its name's (N1), then its text's. The name's error marks
 the start of the file and covers nothing there, since the name is not in the text. -/
-def documentErrors (uri text : String) : List (Error × Nat) :=
+def documentErrors (uri text : String) (sources : List (String × String) := []) : List (Error × Nat) :=
   let named := match fileName? uri with
     | some name => (fileNameErrors (stemOf name)).map (·, 0)
     | none => []
-  named ++ (errors text).map fun e => (e, errorLength e)
+  named ++ (errors text sources).map fun e => (e, errorLength e)
 
 /-- The document's errors as the protocol's diagnostics. -/
-def diagnostics (uri text : String) : Json :=
-  Json.arr ((documentErrors uri text).map fun (e, length) =>
+def diagnostics (uri text : String) (sources : List (String × String) := []) : Json :=
+  Json.arr ((documentErrors uri text sources).map fun (e, length) =>
     Json.mkObj [("range", lspRange text e.position length), ("severity", toJson 1),
       ("code", toJson e.id.code), ("source", toJson "buttermilk"),
       ("message", toJson s!"{e.message}\nwrite: {e.fix}")]).toArray
@@ -231,11 +283,20 @@ abbrev Documents := IO.Ref (List (String × String))
 def text (docs : Documents) (uri : String) : IO String := do
   return ((← docs.get).lookup uri).getD ""
 
-/-- Keep a document's text, and send its errors. -/
+/-- Send a document's errors, its imports loaded. -/
+def publish (stdout : IO.FS.Stream) (docs : List (String × String)) (uri text : String) : IO Unit := do
+  let sources ← sourcesFor docs uri text
+  writeMessage stdout <| notification "textDocument/publishDiagnostics"
+    (Json.mkObj [("uri", toJson uri), ("diagnostics", diagnostics uri text sources)])
+
+/-- Keep a document's text, and send its errors; then those of every other open
+document that imports something, since what it imports may be this one. -/
 def update (stdout : IO.FS.Stream) (docs : Documents) (uri text : String) : IO Unit := do
   docs.modify fun ds => (uri, text) :: ds.filter (·.1 != uri)
-  writeMessage stdout <| notification "textDocument/publishDiagnostics"
-    (Json.mkObj [("uri", toJson uri), ("diagnostics", diagnostics uri text)])
+  let ds ← docs.get
+  publish stdout ds uri text
+  for (u, t) in ds do
+    if u != uri && !(importsOf t).isEmpty then publish stdout ds u t
 
 /-- A hint as the protocol writes it: a type after a value, a parameter's name
 before one, set apart by a space. -/

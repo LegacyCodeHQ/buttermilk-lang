@@ -89,6 +89,12 @@ which stops at that error, the server also shows the text's own errors: a file
 being written is worth checking before it is renamed. A document not yet saved
 has no name to check.
 
+A document's [imports](./imports) are loaded as `buttermilk check` loads them: each
+from the document's folder, `std.` ones from the standard library. An imported file
+open in the editor is read as it stands there, saved or not, so a change to it shows
+at once in every open file that imports it. A document not yet saved has no folder,
+so only its `std.` imports can be found.
+
 ## In Lean
 
 `Buttermilk/Names.lean` lists every name in a file with the declaration it refers
