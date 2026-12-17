@@ -51,7 +51,7 @@ writing its parts, `(status = 200, body = "hello")`, and read by naming them,
 
 | ID | Rule |
 | -- | ---- |
-| B1 | A platform type has parts |
+| B1 | A platform type has parts, a list, or a stored primitive: not choices |
 | B2 | Buttermilk does not make a value of an `in` type |
 
 A platform type's name follows a type's (T3, T4), and so do its parts (T5, T6,

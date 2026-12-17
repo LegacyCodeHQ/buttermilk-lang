@@ -207,6 +207,38 @@ theorem is that every valid `main` runs:
 
 <<< lean:lean/Buttermilk/Eval.lean#valid-runs
 
+## `main`
+
+**Status:** Decided, replacing what this page says of `main` above, while it is
+built.
+
+- **`main` is optional.** A program has at least one entry point (U13), `main` or
+  another: a library offers its functions through entry points, which is also how
+  its tests reach them. There is no `export`.
+- **`main` takes at most one parameter**, of any type the program declares, and
+  only if it uses it. Turning the platform's real arguments into it is the agent's
+  wiring, as `toRequest` is for `handle`. No entry point takes `_`: one declares
+  only the parameters it uses.
+- **`main` returns the program's exit code**: an `out` platform type stored as
+  `int`. `ExitCode` is no longer built in; a program declares its own, usually in
+  a platform:
+
+  ```bm unread
+  platform Process {
+    in type Arguments: list<Argument>
+    out type ExitCode: int
+  }
+
+  entry fn main(arguments: Arguments): ExitCode {
+    return 0
+  }
+  ```
+
+  What range of codes the platform keeps, 0 to 255 on most, is the implementing
+  application's.
+- **`main` runs only through its tests**, as every entry point does: `main()` or
+  `main(["build"])`. X3 and M15 are gone.
+
 ## Not decided yet
 
 - Namespaces or aliases, so a file can use a name that is built in, such as

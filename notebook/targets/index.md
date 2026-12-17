@@ -58,9 +58,10 @@ A target writes a program into two folders, each owned by one writer:
   loudly when run before it is written: `Console.print is not written yet`. Its
   header says who owns it, what to write, and where in the `.bm` file it comes
   from.
-- **The wiring is the agent's.** `agent/main` starts the program and gives `main`
-  its contracts' implementations; the target writes it filled in, since `main`
-  needs nothing else. Each other entry point, such as `handle`, gets a
+- **The wiring is the agent's.** `agent/main` starts the program: it gives `main`
+  its contracts' implementations, turns the real arguments into `main`'s parameter
+  when it has one, and its result into the process's exit. The target writes it
+  as a placeholder for those conversions, as for any entry point. Each other entry point, such as `handle`, gets a
   placeholder that calls it from its platform.
 - **A platform type is Buttermilk's view.** `generated/` writes it as plain data,
   the parts the declaration lists. The platform's real type, its framework's,

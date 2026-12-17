@@ -1,6 +1,6 @@
 # Lists
 
-**Status:** Decided; `main`'s arguments being built
+**Status:** Decided
 
 ## The problem
 
@@ -58,7 +58,7 @@ list. Buttermilk follows Dafny: a sequence, which every target has as an array.
 
 ## The standard library
 
-`ExitCode`, `Count`, and the list operations are a small standard library: what
+`Count` and the list operations are a small standard library: what
 every program can use without declaring it. Until Buttermilk has more than one
 file and imports, they are built in, known to the checker as if every file
 declared them. With imports, they move into a library file of ordinary
@@ -77,24 +77,8 @@ declarations.
 
 ## `main`'s arguments
 
-`main` always takes its arguments: a list of a type the program declares, stored as
-`string`. The list may be empty.
-
-```bm unread
-type Argument: string
-type Arguments: list<Argument>
-
-entry fn main(arguments: Arguments): ExitCode {
-  return 0
-}
-```
-
-An entry point's parameter the program ignores is `_`, `main(_: Arguments)`: the
-platform passes it either way. A function that is no entry point takes no `_`:
-Buttermilk calls it, so an unused parameter is removed instead (U11).
-
-`main` is run by its tests, as every entry point is, and only by them; a test gives
-it arguments, and answers: `main(["Ada"])` ([Tests](./tests)).
+`main` declares only what it uses ([`main`](./effects#main)): a program that wants
+its arguments models them as its own type, usually a list, and takes it.
 
 ## Not decided yet
 
