@@ -105,6 +105,7 @@ running it: `make java`, part of `make check`, for every example in
 ## Not decided yet
 
 - A file for a type that was removed is not removed: the generator writes files, and
-  never deletes one, since it cannot tell its own from an agent's.
+  never deletes one, since it cannot tell its own from an agent's. Tracked in
+  `KNOWN_ISSUES.md` at the root of the repository.
 
 - Overflow: left to Java for now, whose `int` wraps ([Integers](../primitives/integers#overflow)).

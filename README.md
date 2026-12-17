@@ -40,7 +40,8 @@ then reports every rule error at once.
 A monorepo. `lean/` is the language; every other project follows it, and
 `make check` fails when one does not. `lean/` is a Lake project; the rest are npm
 workspaces, each with its own `package.json`, dependencies and scripts, installed
-together by `npm install` at the root.
+together by `npm install` at the root. Problems left open on purpose are listed in
+[`KNOWN_ISSUES.md`](KNOWN_ISSUES.md).
 
 | Path                      | Project                | Holds                                                          |
 | ------------------------- | ---------------------- | -------------------------------------------------------------- |
