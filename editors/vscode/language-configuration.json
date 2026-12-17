@@ -1,6 +1,11 @@
 {
-  "brackets": [["(", ")"]],
-  "autoClosingPairs": [{ "open": "(", "close": ")" }],
-  "surroundingPairs": [["(", ")"]],
-  "wordPattern": "[^\\s:,()|=+\\-.]+"
+  "brackets": [["{", "}"], ["(", ")"], ["[", "]"]],
+  "autoClosingPairs": [
+    { "open": "{", "close": "}" },
+    { "open": "(", "close": ")" },
+    { "open": "[", "close": "]" },
+    { "open": "\"", "close": "\"", "notIn": ["string"] }
+  ],
+  "surroundingPairs": [["{", "}"], ["(", ")"], ["[", "]"], ["\"", "\""]],
+  "wordPattern": "[^\\s:,()|=+\\-.{}\"<>\\[\\]]+"
 }

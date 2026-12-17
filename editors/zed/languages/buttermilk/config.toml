@@ -4,4 +4,6 @@ path_suffixes = ["bm"]
 brackets = [
   { start = "(", end = ")", close = true, newline = false },
   { start = "{", end = "}", close = true, newline = true },
+  { start = "[", end = "]", close = true, newline = false },
+  { start = "\"", end = "\"", close = true, newline = false, not_in = ["string"] },
 ]
