@@ -7,6 +7,7 @@ import Buttermilk.Valid
 import Buttermilk.Check
 import Buttermilk.Eval
 import Buttermilk.IR
+import Buttermilk.TestRun
 import Buttermilk.Names
 import Buttermilk.FileName
 

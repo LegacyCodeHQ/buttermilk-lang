@@ -1,4 +1,5 @@
 import Buttermilk.Check
+import Buttermilk.TestRun
 import Buttermilk.FileName
 import ButtermilkText.Parse
 import ButtermilkText.IRJson
@@ -52,7 +53,7 @@ def checkCommand (name text : String) : Outcome :=
   match parse text with
   | .error e => { stdout := "", stderr := e.render, exit := 1 }
   | .ok file =>
-    match check file with
+    match checkAll file with
     | [] => { stdout := "", stderr := "", exit := 0 }
     | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
 /-- `buttermilk ir`: the file's IR as JSON, when it is valid; otherwise what
@@ -62,7 +63,7 @@ def irCommand (name text : String) : Outcome :=
   match parse text with
   | .error e => { stdout := "", stderr := e.render, exit := 1 }
   | .ok file =>
-    match check file with
+    match checkAll file with
     | [] => { stdout := (programJson (IR.lower name file)).pretty, stderr := "", exit := 0 }
     | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
 -- #endregion commands

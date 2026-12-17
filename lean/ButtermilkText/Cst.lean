@@ -78,6 +78,10 @@ inductive NodeKind where
   | testDecl
   /-- A test's call to an entry point, `handle((body = "hi"))`. -/
   | runStep
+  /-- A value a call answers, `let user: User = Users.find(id)`. -/
+  | askStep
+  /-- A test's answer to a call, `Users.find(7) returns (id = 7, name = "Ada")`. -/
+  | answerStep
   deriving DecidableEq, Repr
 
 /-- A concrete syntax tree: tokens hold the text exactly as written, and nodes group

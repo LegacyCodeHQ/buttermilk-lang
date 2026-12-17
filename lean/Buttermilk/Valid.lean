@@ -326,6 +326,8 @@ def stepsDeps (file : File) (returnValue : Value) (result : String) :
     value.deps file scope type.text ++ stepsDeps file returnValue result (name.text :: scope) steps
   | scope, .call _ _ arguments :: steps =>
     arguments.flatMap (·.deps file scope "") ++ stepsDeps file returnValue result scope steps
+  | scope, .ask name _ _ _ arguments :: steps =>
+    arguments.flatMap (·.deps file scope "") ++ stepsDeps file returnValue result (name.text :: scope) steps
 
 /-- What a node depends on: the value's own, the defined operation's result's, or
 the function's body's. A node that nothing declares depends on nothing. -/
@@ -381,6 +383,31 @@ def CallFits (file : File) (env : List (String × String)) (contract operation :
     | none => False
   | none => True
 
+/-- What a call answers is a value of this type: the operation's result. One the
+file does not declare is M4's or M8's. -/
+def AskFits (file : File) (contract operation type : String) : Prop :=
+  match file.contractNamed? contract with
+  | some c =>
+    match c.opNamed? operation with
+    | some o => o.result.text = type
+    | none => True
+  | none => True
+
+/-- A value given in a test's answer fits its parameter: as a call's value for an
+`any` parameter (M9), and as any value of its type otherwise. -/
+def AnswerArgFits (file : File) (env : List (String × String)) (type : String) (v : Value) : Prop :=
+  (type = "any" ∧ ArgFits file env type v) ∨ (type ≠ "any" ∧ Fits file.forTest env v type)
+
+/-- A test's answer names an operation of a platform (M4, M8) that returns a value
+(X5), with a value for each parameter, each fitting it, and a value of what it
+returns. -/
+def AnswerFits (file : File) (env : List (String × String)) (contract operation : String)
+    (arguments : List Value) (value : Value) : Prop :=
+  ∃ c o, file.contractNamed? contract = some c ∧ c.opNamed? operation = some o ∧
+    o.result.text ≠ "unit" ∧ o.params.length = arguments.length ∧
+    (∀ pa ∈ o.params.zip arguments, AnswerArgFits file env pa.1.type.text pa.2) ∧
+    Fits file.forTest env value o.result.text
+
 /-- A function's steps, in order, with `needs` its needs, `result` its result type,
 and `env` its parameters and the values it has declared so far. A value's name is
 valid (V1) and not one already in `env` (M11), though it may hide a top-level
@@ -400,6 +427,13 @@ def ValidSteps (file : File) (needs : List String) (result : String) (returnValu
     (file.contractNamed? contract.text).isSome ∧ contract.text ∈ needs ∧
       CallFits file env contract.text operation.text arguments ∧
       ValidSteps file needs result returnValue env steps
+  | env, .ask name type contract operation arguments :: steps =>
+    ValidLowerName name.text ∧ name.text ∉ env.map (·.1) ∧ ¬ IsPrimitive type.text ∧
+      (file.typeNamed? type.text).isSome ∧
+      (file.contractNamed? contract.text).isSome ∧ contract.text ∈ needs ∧
+      CallFits file env contract.text operation.text arguments ∧
+      AskFits file contract.text operation.text type.text ∧
+      ValidSteps file needs result returnValue ((name.text, type.text) :: env) steps
 
 /-- A function's parameters, each with its type: what is in scope when its body
 starts. -/
@@ -422,7 +456,8 @@ def ValidFn (file : File) (f : FnDecl) : Prop :=
     (f.entry = false → f.needs = []) ∧
     (∀ n ∈ f.needs, (file.contractNamed? n.text).isSome) ∧ (f.needs.map (·.text)).Nodup ∧
     (∀ n ∈ f.needs, ∃ s ∈ f.steps, s.contract? = some n.text) ∧
-    ValidSteps file (f.needs.map (·.text)) f.result.text f.returnValue f.scope f.steps
+    ValidSteps file (f.needs.map (·.text)) f.result.text f.returnValue f.scope f.steps ∧
+    (f.name.text = "main" → ∀ s ∈ f.steps, s.asks = false)
 
 /-- A test's lines (notebook: reference/tests), with `env` its values so far and `ran`
 whether it has called its entry point: each `let` as in a function, but checked as
@@ -438,6 +473,9 @@ def ValidTestLines (file : File) : List (String × String) → Bool → List Tes
   | env, ran, .run fn arguments :: lines =>
     ran = false ∧ (∃ f, file.fnNamed? fn.text = some f ∧ f.entry = true ∧ fn.text ≠ "main" ∧
       FitsArgs file.forTest env arguments f.params) ∧ ValidTestLines file env true lines
+  | env, ran, .answer contract operation arguments value :: lines =>
+    ran = false ∧ AnswerFits file env contract.text operation.text arguments value ∧
+      ValidTestLines file env ran lines
 
 /-- A test: a valid name (V1), and valid lines. -/
 def ValidTest (file : File) (t : TestDecl) : Prop :=
@@ -449,10 +487,11 @@ def ValidParam (file : File) (p : ParamDecl) : Prop :=
   ValidLowerName p.name.text ∧ (p.type.text = "any" ∨ (file.typeNamed? p.type.text).isSome)
 
 /-- An operation of a contract: a valid name (V1), valid parameters, each named once
-(C3), returning `unit` (C4). -/
+(C3), returning `unit` or a declared type (C4). -/
 def ValidContractOp (file : File) (o : ContractOpDecl) : Prop :=
   ValidLowerName o.name.text ∧ (∀ p ∈ o.params, ValidParam file p) ∧
-    (o.params.map (·.name.text)).Nodup ∧ o.result.text = "unit"
+    (o.params.map (·.name.text)).Nodup ∧
+    (o.result.text = "unit" ∨ (file.typeNamed? o.result.text).isSome)
 
 /-- A contract (notebook: reference/contracts): a valid type name (T3), not built in
 nor a type's (C1), with valid operations, each named once (C2). -/
@@ -571,6 +610,9 @@ def stepUses (file : File) (result : String) (returnValue : Value) :
   | scope, .call contract operation arguments :: steps =>
     .contractOp contract.text operation.text :: arguments.flatMap (printUses file scope) ++
       stepUses file result returnValue scope steps
+  | scope, .ask name type contract operation arguments :: steps =>
+    .type type.text :: .contractOp contract.text operation.text :: arguments.flatMap (printUses file scope) ++
+      stepUses file result returnValue ((name.text, type.text) :: scope) steps
 
 /-- A type's parts, each with the tag of its choice, if it is in one. -/
 def TypeDecl.partDecls (t : TypeDecl) : List (Option String × PartDecl) :=
@@ -600,7 +642,7 @@ def OpDecl.bodyUses (file : File) (d : OpDecl) : List Use :=
 
 /-- The values a function declares. -/
 def FnDecl.locals (f : FnDecl) : List Name :=
-  f.steps.filterMap fun | .bind name .. => some name | .call .. => none
+  f.steps.filterMap fun | .bind name .. => some name | .ask name .. => some name | .call .. => none
 
 /-- What a function's body uses, with its parameters in scope. -/
 def FnDecl.bodyUses (file : File) (f : FnDecl) : List Use :=
@@ -608,7 +650,7 @@ def FnDecl.bodyUses (file : File) (f : FnDecl) : List Use :=
 
 /-- The values a test declares. -/
 def TestDecl.locals (t : TestDecl) : List Name :=
-  t.lines.filterMap fun | .bind name .. => some name | .run .. => none
+  t.lines.filterMap fun | .bind name .. => some name | _ => none
 
 /-- What a test's lines use, with `scope` its values so far. -/
 def testUses (file : File) : List (String × String) → List TestLine → List Use
@@ -618,6 +660,15 @@ def testUses (file : File) : List (String × String) → List TestLine → List 
   | scope, .run fn arguments :: lines =>
     (match file.fnNamed? fn.text with
       | some f => (arguments.zip f.params).flatMap fun (a, p) => Value.uses file scope a p.type.text
+      | none => []) ++ testUses file scope lines
+  | scope, .answer contract operation arguments value :: lines =>
+    (match file.contractNamed? contract.text with
+      | some c =>
+        match c.opNamed? operation.text with
+        | some o =>
+          ((arguments.zip o.params).flatMap fun (a, p) => Value.uses file scope a p.type.text) ++
+            Value.uses file scope value o.result.text
+        | none => []
       | none => []) ++ testUses file scope lines
 
 /-- What a test's lines use. -/

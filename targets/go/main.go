@@ -85,6 +85,8 @@ type step struct {
 	Contract  string  `json:"contract"`
 	Operation string  `json:"operation"`
 	Arguments []expr  `json:"arguments"`
+	// Returns is what a test's answer gives its call.
+	Returns *expr `json:"returns"`
 }
 
 type param struct {
@@ -151,7 +153,7 @@ func init() {
 		any append bool byte cap clear close complex complex64 complex128 copy delete error false
 		float32 float64 imag int int8 int16 int32 int64 iota len make max min new nil panic print
 		println real recover rune string true uint uint8 uint16 uint32 uint64 uintptr comparable
-		main init fmt strings show os generated record tests`) {
+		main init fmt strings show os generated record tests answers`) {
 		reserved[w] = true
 	}
 }
@@ -347,7 +349,11 @@ func (w writer) contract(c contract) string {
 			}
 			ps[i] = w.goName(p.Name) + " " + t
 		}
-		lines = append(lines, "\t"+exported(o.Name)+"("+strings.Join(ps, ", ")+")")
+		result := ""
+		if o.Returns != "unit" {
+			result = " " + w.typ(o.Returns)
+		}
+		lines = append(lines, "\t"+exported(o.Name)+"("+strings.Join(ps, ", ")+")"+result)
 	}
 	return strings.Join(append(lines, "}"), "\n")
 }
@@ -472,14 +478,19 @@ func (w writer) entry(f function) string {
 	}
 	lines := []string{"func " + exported(f.Name) + "(" + strings.Join(params, ", ") + ") " + w.typ(f.Result) + " {"}
 	for _, s := range f.Steps {
-		if s.Let != nil {
+		if s.Value != nil {
 			lines = append(lines, "\tvar "+w.goName(*s.Let)+" "+w.typ(s.Type)+" = "+w.expr(*s.Value))
 		} else {
 			args := make([]string, len(s.Arguments))
 			for i, a := range s.Arguments {
 				args[i] = w.expr(a)
 			}
-			lines = append(lines, "\t"+needName(s.Contract)+"."+exported(s.Operation)+"("+strings.Join(args, ", ")+")")
+			call := needName(s.Contract) + "." + exported(s.Operation) + "(" + strings.Join(args, ", ") + ")"
+			if s.Let != nil {
+				lines = append(lines, "\tvar "+w.goName(*s.Let)+" "+w.typ(s.Type)+" = "+call)
+			} else {
+				lines = append(lines, "\t"+call)
+			}
 		}
 	}
 	return strings.Join(append(lines, "\treturn "+w.expr(f.ReturnValue), "}"), "\n")
@@ -510,7 +521,7 @@ func TestRunner(p Program, module string) string {
 	b.WriteString("// indent is what a recorded call starts with: nothing in `main`, two spaces in a test.\n" +
 		"var indent = \"\"\n\n")
 	for _, c := range p.Contracts {
-		b.WriteString("type " + c.Name + "Recorder struct{}\n\n")
+		b.WriteString("type " + c.Name + "Recorder struct{ answers map[string]any }\n\n")
 		for _, o := range c.Operations {
 			params := make([]string, len(o.Params))
 			shown := make([]string, len(o.Params))
@@ -526,16 +537,31 @@ func TestRunner(p Program, module string) string {
 			if len(shown) > 0 {
 				call = "\"" + c.Name + "." + o.Name + "(\" + " + strings.Join(shown, " + \", \" + ") + " + \")\""
 			}
-			b.WriteString("func (" + c.Name + "Recorder) " + exported(o.Name) + "(" + strings.Join(params, ", ") + ") {\n" +
-				"\tfmt.Println(indent + " + call + ")\n}\n\n")
+			if o.Returns == "unit" {
+				b.WriteString("func (" + c.Name + "Recorder) " + exported(o.Name) + "(" + strings.Join(params, ", ") + ") {\n" +
+					"\tfmt.Println(indent + " + call + ")\n}\n\n")
+			} else {
+				t := "generated." + w.typ(o.Returns)
+				b.WriteString("func (r " + c.Name + "Recorder) " + exported(o.Name) + "(" + strings.Join(params, ", ") + ") " + t + " {\n" +
+					"\tcall := " + call + "\n\tfmt.Println(indent + call)\n" +
+					"\tanswer, ok := r.answers[call]\n\tif !ok {\n\t\tpanic(call + \" has no answer\")\n\t}\n" +
+					"\treturn answer.(" + t + ")\n}\n\n")
+			}
 		}
 	}
-	given := func(needs []string) []string {
+	given := func(needs []string, answers string) []string {
 		rs := make([]string, len(needs))
 		for i, n := range needs {
-			rs[i] = n + "Recorder{}"
+			rs[i] = n + "Recorder{" + answers + "}"
 		}
 		return rs
+	}
+	// typed is a value of its type, so that Show knows it: `generated.UserId(7)`.
+	typed := func(e expr) string {
+		if e.Number != nil || e.Text != nil {
+			return "generated." + w.typ(e.Type) + "(" + w.expr(e) + ")"
+		}
+		return w.expr(e)
 	}
 	var methods, runs strings.Builder
 	for _, t := range p.Tests {
@@ -557,30 +583,43 @@ func TestRunner(p Program, module string) string {
 			names[i] = w.goName(q.Name)
 			types[i] = "generated." + w.typ(q.Type)
 		}
-		if len(g.Params) > 0 {
-			result := strings.Join(types, ", ")
-			if len(types) > 1 {
-				result = "(" + result + ")"
-			}
-			methods.WriteString("func (tests) " + w.goName(t.Name) + "() " + result + " {\n")
-			for _, st := range t.Steps {
-				if st.Let != nil {
-					methods.WriteString("\tvar " + w.goName(*st.Let) + " generated." + w.typ(st.Type) + " = " + w.expr(*st.Value) + "\n")
-				}
-			}
-			args := make([]string, len(t.Call.Args))
-			for i, a := range t.Call.Args {
-				args[i] = w.expr(a)
-			}
-			methods.WriteString("\treturn " + strings.Join(args, ", ") + "\n}\n\n")
+		result := strings.Join(types, ", ")
+		if len(types) > 1 {
+			result = "(" + result + ")"
 		}
-		runs.WriteString("\t{\n")
+		methods.WriteString("func (tests) " + w.goName(t.Name) + "(answers map[string]any) " + result + " {\n")
+		for _, st := range t.Steps {
+			if st.Value != nil {
+				methods.WriteString("\tvar " + w.goName(*st.Let) + " generated." + w.typ(st.Type) + " = " + w.expr(*st.Value) + "\n")
+			} else if st.Returns != nil {
+				shown := make([]string, len(st.Arguments))
+				for i, a := range st.Arguments {
+					shown[i] = "generated.Show(" + typed(a) + ")"
+				}
+				key := "\"" + st.Contract + "." + st.Operation + "()\""
+				if len(shown) > 0 {
+					key = "\"" + st.Contract + "." + st.Operation + "(\" + " + strings.Join(shown, " + \", \" + ") + " + \")\""
+				}
+				methods.WriteString("\tanswers[" + key + "] = " + typed(*st.Returns) + "\n")
+			}
+		}
+		args := make([]string, len(t.Call.Args))
+		for i, a := range t.Call.Args {
+			args[i] = w.expr(a)
+		}
+		if len(args) > 0 {
+			methods.WriteString("\treturn " + strings.Join(args, ", ") + "\n")
+		}
+		methods.WriteString("}\n\n")
+		runs.WriteString("\t{\n\t\tanswers := map[string]any{}\n")
 		if len(g.Params) > 0 {
-			runs.WriteString("\t\t" + strings.Join(names, ", ") + " := tests{}." + w.goName(t.Name) + "()\n")
+			runs.WriteString("\t\t" + strings.Join(names, ", ") + " := tests{}." + w.goName(t.Name) + "(answers)\n")
+		} else {
+			runs.WriteString("\t\ttests{}." + w.goName(t.Name) + "(answers)\n")
 		}
 		runs.WriteString("\t\trecord(" + strconv.Quote(t.Name) + ", " + strconv.Quote(*t.Call.Apply) + ", []any{" +
 			strings.Join(names, ", ") + "}, func() any { return generated." + exported(*t.Call.Apply) + "(" +
-			strings.Join(append(given(g.Needs), names...), ", ") + ") })\n\t}\n")
+			strings.Join(append(given(g.Needs, "answers"), names...), ", ") + ") })\n\t}\n")
 	}
 	if methods.Len() > 0 {
 		b.WriteString("// tests holds each test's values for its entry point.\ntype tests struct{}\n\n" + methods.String())
@@ -598,7 +637,7 @@ func TestRunner(p Program, module string) string {
 	}
 	b.WriteString("func main() {\n")
 	if m := mainOf(p); m != nil {
-		b.WriteString("\tcode := generated.Main(" + strings.Join(given(m.Needs), ", ") + ")\n")
+		b.WriteString("\tcode := generated.Main(" + strings.Join(given(m.Needs, "map[string]any{}"), ", ") + ")\n")
 	} else {
 		b.WriteString("\tcode := 0\n")
 	}
@@ -674,7 +713,12 @@ func AgentFiles(p Program, module string) []File {
 				}
 				params[i] = w.goName(q.Name) + " " + t
 			}
-			ops = append(ops, "func ("+w.typ(c.Name)+"Impl) "+exported(o.Name)+"("+strings.Join(params, ", ")+") {\n"+
+			result := ""
+			if o.Returns != "unit" {
+				result = " " + gen(o.Returns)
+				usesGenerated = true
+			}
+			ops = append(ops, "func ("+w.typ(c.Name)+"Impl) "+exported(o.Name)+"("+strings.Join(params, ", ")+")"+result+" {\n"+
 				"\tpanic(\""+c.Name+"."+o.Name+" is not written yet\")\n}")
 		}
 		text := owned(p, "Implement the contract `"+c.Name+"`, generated."+w.typ(c.Name)+": Buttermilk calls it, and you decide what it does.") +

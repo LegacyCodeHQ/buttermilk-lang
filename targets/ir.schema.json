@@ -286,7 +286,8 @@
                 }
               },
               "returns": {
-                "const": "unit"
+                "description": "unit, or a declared type.",
+                "$ref": "#/$defs/name"
               }
             }
           }
@@ -564,6 +565,43 @@
               }
             }
           }
+        },
+        {
+          "description": "A value the function declares: what a call to an operation answers.",
+          "type": "object",
+          "required": [
+            "let",
+            "type",
+            "at",
+            "contract",
+            "operation",
+            "arguments"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "let": {
+              "$ref": "#/$defs/name"
+            },
+            "type": {
+              "$ref": "#/$defs/name"
+            },
+            "at": {
+              "$ref": "#/$defs/at"
+            },
+            "contract": {
+              "$ref": "#/$defs/name"
+            },
+            "operation": {
+              "$ref": "#/$defs/name"
+            },
+            "arguments": {
+              "description": "One value for each parameter.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expr"
+              }
+            }
+          }
         }
       ]
     },
@@ -634,13 +672,74 @@
         "steps": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/step"
+            "$ref": "#/$defs/testStep"
           }
         },
         "call": {
           "$ref": "#/$defs/expr"
         }
       }
+    },
+    "testStep": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "let",
+            "type",
+            "at",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "let": {
+              "$ref": "#/$defs/name"
+            },
+            "type": {
+              "$ref": "#/$defs/name"
+            },
+            "at": {
+              "$ref": "#/$defs/at"
+            },
+            "value": {
+              "$ref": "#/$defs/expr"
+            }
+          }
+        },
+        {
+          "description": "A test's answer to a call to an operation.",
+          "type": "object",
+          "required": [
+            "contract",
+            "operation",
+            "at",
+            "arguments",
+            "returns"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "contract": {
+              "$ref": "#/$defs/name"
+            },
+            "operation": {
+              "$ref": "#/$defs/name"
+            },
+            "at": {
+              "$ref": "#/$defs/at"
+            },
+            "arguments": {
+              "description": "One value for each parameter.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expr"
+              }
+            },
+            "returns": {
+              "$ref": "#/$defs/expr"
+            }
+          }
+        }
+      ]
     }
   }
 }

@@ -213,13 +213,19 @@ def Decl.mapPositions (f : Position → Position) : Decl → Decl
             needs := m.needs.map (Name.mapPosition f),
             steps := m.steps.map fun
               | .bind n t v => .bind (n.mapPosition f) (t.mapPosition f) (v.mapPositions f)
-              | .call s o args => .call (s.mapPosition f) (o.mapPosition f) (args.map (Value.mapPositions f)),
+              | .call s o args => .call (s.mapPosition f) (o.mapPosition f) (args.map (Value.mapPositions f))
+              | .ask n t s o args =>
+                .ask (n.mapPosition f) (t.mapPosition f) (s.mapPosition f) (o.mapPosition f)
+                  (args.map (Value.mapPositions f)),
             returnValue := m.returnValue.mapPositions f }
   | .test t =>
     .test { name := t.name.mapPosition f,
             lines := t.lines.map fun
               | .bind n ty v => .bind (n.mapPosition f) (ty.mapPosition f) (v.mapPositions f)
-              | .run g args => .run (g.mapPosition f) (args.map (Value.mapPositions f)) }
+              | .run g args => .run (g.mapPosition f) (args.map (Value.mapPositions f))
+              | .answer c o args v =>
+                .answer (c.mapPosition f) (o.mapPosition f) (args.map (Value.mapPositions f))
+                  (v.mapPositions f) }
 
 /-- A file with each position replaced. -/
 def File.mapPositions (f : Position → Position) (file : File) : File :=

@@ -322,3 +322,98 @@ test is a keyword
 let test: Body = 1
 
 --------------------------------------------------------------------------------
+
+================================================================================
+An operation that returns a value, in a function and answered in a test
+================================================================================
+
+entry fn show(request: Request): Response needs { Users } {
+  let user: User = Users.find(request.id)
+  let none: Id = Users.count()
+  return user
+}
+
+test ada {
+  Users.find(7) returns (id = 7, name = "Ada")
+  let request: Request = (id = 7)
+  Users.count() returns 1
+  show(request)
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (fn_decl
+    name: (name)
+    params: (params
+      (param
+        name: (name)
+        type: (name)))
+    result: (name)
+    needs: (needs
+      (name))
+    body: (body
+      (ask_step
+        name: (name)
+        type: (name)
+        platform: (name)
+        operation: (name)
+        argument: (path
+          (name)
+          part: (name)))
+      (ask_step
+        name: (name)
+        type: (name)
+        platform: (name)
+        operation: (name))
+      (return_step
+        value: (name))))
+  (test_decl
+    name: (name)
+    body: (body
+      (answer_step
+        platform: (name)
+        operation: (name)
+        argument: (number)
+        value: (fields
+          (field
+            name: (name)
+            value: (number))
+          (field
+            name: (name)
+            value: (text))))
+      (let_step
+        name: (name)
+        type: (name)
+        value: (fields
+          (field
+            name: (name)
+            value: (number))))
+      (answer_step
+        platform: (name)
+        operation: (name)
+        value: (number))
+      (run_step
+        function: (name)
+        argument: (name)))))
+
+================================================================================
+An operation's value is the whole value, never part of one
+:error
+================================================================================
+
+entry fn main(): ExitCode needs { Users } {
+  let n: Id = Users.count() + 1
+  return 0
+}
+
+--------------------------------------------------------------------------------
+
+================================================================================
+returns is a keyword
+:error
+================================================================================
+
+let returns: Body = 1
+
+--------------------------------------------------------------------------------

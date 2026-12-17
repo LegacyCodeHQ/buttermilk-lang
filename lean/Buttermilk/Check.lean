@@ -707,6 +707,62 @@ def callErrors (file : File) (env : List (String × String)) (contract operation
         fix := s!"one of the operations of `{contract.text}`: {", ".intercalate (c.ops.map (·.name.text))}" }]
   | none => []
 
+/-- A name declared twice among the values so far (M11). -/
+def dupErrors (env : List (String × String)) (name : Name) : List Error :=
+  if (env.map (·.1)).contains name.text then [{
+    id := .M11
+    message := s!"`{name.text}` is already declared in `main`"
+    position := name.position
+    found := .text name.text
+    fix := "a different name" }] else []
+
+/-- A value's type is a declared type: not a primitive (T2), and declared (V4). -/
+def letTypeErrors (file : File) (type : Name) : List Error :=
+  if isPrimitive type.text then [{
+    id := .T2
+    message := "a value's type must be a declared type, not a primitive"
+    position := type.position
+    found := .text type.text
+    fix := "a declared type, such as `Celsius` for `type Celsius: int`" }]
+  else if !isDeclared file type.text then [{
+    id := .V4
+    message := s!"`{type.text}` is not a declared type"
+    position := type.position
+    found := .text type.text
+    fix := s!"declare it, `type {type.text}: int`, or use a declared type" }]
+  else []
+
+/-- A call's platform is one with operations (M4), and the function needs it (M6). -/
+def needCallErrors (file : File) (needs : List String) (contract operation : Name) : List Error :=
+  if !(file.contractNamed? contract.text).isSome then [{
+    id := .M4
+    message := s!"`{contract.text}` is not a platform with operations to call"
+    position := contract.position
+    found := .text contract.text
+    fix := s!"declare it, `platform {contract.text} \{ fn {operation.text}(value: any): unit }`" }]
+  else if !needs.contains contract.text then [{
+    id := .M6
+    message := s!"`main` uses `{contract.text}` but does not need it"
+    position := contract.position
+    found := .text contract.text
+    fix := s!"add it: `needs \{ {contract.text} }`" }]
+  else []
+
+/-- What a call answers is a value of the `let`'s type (O9). -/
+def askErrors (file : File) (contract operation type : Name) : List Error :=
+  match file.contractNamed? contract.text with
+  | some c =>
+    match c.opNamed? operation.text with
+    | some o =>
+      if o.result.text == type.text then [] else [{
+        id := .O9
+        message := s!"`{contract.text}.{operation.text}` returns `{o.result.text}`, but `{type.text}` is expected here"
+        position := operation.position
+        found := .text operation.text
+        fix := s!"let {"{"}name{"}"}: {o.result.text} = {contract.text}.{operation.text}(…)" }]
+    | none => []
+  | none => []
+
 /-- An error for a name no value had yet, when `main` declares it later: M10 in
 place of O6. -/
 def laterError (later : List Name) (e : Error) : Error :=
@@ -722,7 +778,7 @@ def laterError (later : List Name) (e : Error) : Error :=
 
 /-- The names `main` declares in these steps. -/
 def boundNames (steps : List Step) : List Name :=
-  steps.filterMap fun | .bind name .. => some name | .call .. => none
+  steps.filterMap fun | .bind name .. => some name | .ask name .. => some name | .call .. => none
 
 /-- The errors in `main`'s steps, in order, with `needs` its needs and `env` the
 values it has declared so far (V1, M11, T2, V4, the value's own, M4, M6, M8, M9,
@@ -768,6 +824,12 @@ def stepsErrors (file : File) (needs : List String) (result : String) (returnVal
       else []) ++
       (callErrors file env contract operation arguments).map (laterError (boundNames steps)) ++
       stepsErrors file needs result returnValue env steps
+  | env, .ask name type contract operation arguments :: steps =>
+    (lowerNameError? .V1 "a value name" name.text name.position).toList ++ dupErrors env name ++
+      letTypeErrors file type ++ needCallErrors file needs contract operation ++
+      (callErrors file env contract operation arguments).map (laterError (boundNames steps)) ++
+      askErrors file contract operation type ++
+      stepsErrors file needs result returnValue ((name.text, type.text) :: env) steps
 
 /-- A need's own error (M4): it is a declared contract. -/
 def needErrors (file : File) (need : Name) : List Error :=
@@ -789,6 +851,30 @@ def fnParamErrors (file : File) (p : ParamDecl) : List Error :=
       position := p.type.position
       found := .text p.type.text
       fix := s!"declare it, `type {p.type.text}: int`, or use a declared type" }])
+
+/-- `main` asks no platform for a value (M15): nothing answers it, since only a
+test gives answers. -/
+def mainAskErrors (f : FnDecl) : List Error :=
+  if f.name.text == "main" then
+    f.steps.filterMap fun
+      | .ask _ _ contract operation _ => some {
+          id := .M15
+          message := s!"`main` cannot ask `{contract.text}.{operation.text}` for a value: nothing answers it"
+          position := contract.position
+          found := .text contract.text
+          fix := "ask in an entry point a test runs, which gives the answer" }
+      | _ => none
+  else []
+
+theorem mainAskErrors_eq_nil_iff (f : FnDecl) :
+    mainAskErrors f = [] ↔ (f.name.text = "main" → ∀ s ∈ f.steps, s.asks = false) := by
+  unfold mainAskErrors
+  by_cases h : f.name.text = "main"
+  · simp only [h, beq_self_eq_true, ↓reduceIte, List.filterMap_eq_nil_iff, true_implies]
+    apply forall_congr'; intro s; apply forall_congr'; intro _
+    cases s <;> simp [Step.asks]
+  · have hb : (f.name.text == "main") = false := by simpa using h
+    simp [hb, h]
 
 /-- The errors in a function, in order: its name (V1, F7), `main`'s kind and result
 (M14, M3), its parameters (F1, V1, F3, F2), its result (F3), its needs (F4, M4, M5),
@@ -834,12 +920,13 @@ def fnErrors (file : File) (f : FnDecl) : List Error :=
     fix := s!"remove its needs, or make it an entry point: `entry fn {f.name.text}`" }] else []) ++
   walk id (needErrors file) .M5 "need" [] f.needs ++
   stepsErrors file (f.needs.map (·.text)) f.result.text f.returnValue f.scope f.steps ++
-  (f.needs.filter fun n => !f.steps.any (·.contract? == some n.text)).map fun n => {
+  ((f.needs.filter fun n => !f.steps.any (·.contract? == some n.text)).map fun n => {
     id := .M7
     message := s!"`{f.name.text}` needs `{n.text}` but never uses it"
     position := n.position
     found := .text n.text
-    fix := s!"remove `{n.text}` from `needs`" }
+    fix := s!"remove `{n.text}` from `needs`" }) ++
+  mainAskErrors f
 
 /-- Each `main` after the first (M2). -/
 def mainRepeats (file : File) : List Error :=
@@ -852,6 +939,50 @@ def mainRepeats (file : File) : List Error :=
       found := .text m.name.text
       fix := "remove this `main`" }
 -- #endregion main
+
+/-- A value given in an answer fits its parameter's type: as a call's value for
+`any` (M9), and as any value of the type otherwise. -/
+def answerArgErrors (file : File) (env : List (String × String)) (type : String) (v : Value) :
+    List Error :=
+  if type == "any" then argErrors file env type v else fitErrors file.forTest env v type
+
+/-- The errors in a test's answer: its platform (M4) and operation (M8), which returns
+a value (X5); a value for each parameter (M9); and its answer, of the operation's
+result. -/
+def answerErrors (file : File) (env : List (String × String)) (contract operation : Name)
+    (arguments : List Value) (value : Value) : List Error :=
+  match file.contractNamed? contract.text with
+  | none => [{
+      id := .M4
+      message := s!"`{contract.text}` is not a platform with operations to call"
+      position := contract.position
+      found := .text contract.text
+      fix := "a platform the program declares, with this operation" }]
+  | some c =>
+    match c.opNamed? operation.text with
+    | none => [{
+        id := .M8
+        message := s!"`{contract.text}` has no operation `{operation.text}`"
+        position := operation.position
+        found := .text operation.text
+        fix := s!"one of the operations of `{contract.text}`: {", ".intercalate (c.ops.map (·.name.text))}" }]
+    | some o =>
+      if o.result.text == "unit" then [{
+        id := .X5
+        message := s!"`{contract.text}.{operation.text}` returns nothing, so it takes no answer"
+        position := operation.position
+        found := .text operation.text
+        fix := "remove this answer: the call is recorded as it is" }]
+      else
+        (if o.params.length == arguments.length then
+          (o.params.zip arguments).flatMap fun pa => answerArgErrors file env pa.1.type.text pa.2
+        else [{
+          id := .M9
+          message := s!"`{contract.text}.{operation.text}` takes {o.params.length} values, not {arguments.length}"
+          position := operation.position
+          found := .text operation.text
+          fix := s!"{contract.text}.{operation.text}({", ".intercalate (o.params.map (·.name.text))}) returns …" }]) ++
+        fitErrors file.forTest env value o.result.text
 
 -- #region tests
 /-- The errors in a test's lines (notebook: reference/tests), with `env` its values
@@ -917,6 +1048,15 @@ def testLinesErrors (file : File) (test : Name) :
             fix := "call another entry point" }]
           else callArgsErrors file.forTest env fn arguments f.params) ++
       testLinesErrors file test env true lines
+  | env, ran, .answer contract operation arguments value :: lines =>
+    (if ran then [{
+        id := .X2
+        message := "an answer comes before the test's call to its entry point"
+        position := contract.position
+        found := .text contract.text
+        fix := "move it before the call" }] else []) ++
+      answerErrors file env contract operation arguments value ++
+      testLinesErrors file test env ran lines
 
 /-- A test's own errors: its name (V1), then its lines. -/
 def testErrors (file : File) (t : TestDecl) : List Error :=
@@ -945,12 +1085,12 @@ def contractParamErrors (file : File) (p : ParamDecl) : List Error :=
 def contractOpErrors (file : File) (o : ContractOpDecl) : List Error :=
   (lowerNameError? .V1 "an operation name" o.name.text o.name.position).toList ++
     walk (·.name) (contractParamErrors file) .C3 "parameter" [] o.params ++
-    (if o.result.text == "unit" then [] else [{
+    (if o.result.text == "unit" || isDeclared file o.result.text then [] else [{
       id := .C4
-      message := s!"an operation returns `unit`, not `{o.result.text}`"
+      message := s!"an operation returns `unit` or a declared type, not `{o.result.text}`"
       position := o.result.position
       found := .text o.result.text
-      fix := "unit" }])
+      fix := s!"unit, or declare it: `type {o.result.text}: …`" }])
 
 /-- A platform declares something (C6): a type or an operation. -/
 def platformEmptyErrors (p : PlatformDecl) : List Error :=
@@ -2017,6 +2157,74 @@ theorem callErrors_eq_nil_iff (file : File) (env : List (String × String)) (con
     | none => simp
     | some o => exact argsErrors_eq_nil_iff file env contract operation o.params arguments
 
+theorem dupErrors_eq_nil_iff (env : List (String × String)) (name : Name) :
+    dupErrors env name = [] ↔ name.text ∉ env.map (·.1) := by
+  unfold dupErrors
+  by_cases h : (env.map (·.1)).contains name.text = true
+  · simp only [h, ↓reduceIte, reduceCtorEq, false_iff, Decidable.not_not]
+    exact List.contains_iff_mem.mp h
+  · simp only [h, Bool.false_eq_true, ↓reduceIte, true_iff]
+    exact fun hm => h (List.contains_iff_mem.mpr hm)
+
+theorem letTypeErrors_eq_nil_iff (file : File) (type : Name) :
+    letTypeErrors file type = [] ↔ ¬ IsPrimitive type.text ∧ (file.typeNamed? type.text).isSome := by
+  unfold letTypeErrors
+  by_cases hp : isPrimitive type.text = true
+  · simp [hp, (isPrimitive_iff _).mp hp]
+  · have hnp : ¬ IsPrimitive type.text := fun h => hp ((isPrimitive_iff _).mpr h)
+    by_cases hd : isDeclared file type.text = true
+    · simp [hp, hd, hnp, (isDeclared_iff _ _).mp hd]
+    · have hs : ¬ (file.typeNamed? type.text).isSome := fun h => hd ((isDeclared_iff _ _).mpr h)
+      simp [hp, hd, hs]
+
+theorem needCallErrors_eq_nil_iff (file : File) (needs : List String) (contract operation : Name) :
+    needCallErrors file needs contract operation = [] ↔
+      (file.contractNamed? contract.text).isSome ∧ contract.text ∈ needs := by
+  unfold needCallErrors
+  by_cases hs : (file.contractNamed? contract.text).isSome = true
+  · by_cases hn : needs.contains contract.text = true
+    · simp [hs, List.contains_iff_mem.mp hn]
+    · have hm : contract.text ∉ needs := fun h => hn (List.contains_iff_mem.mpr h)
+      simp [hs, hm]
+  · simp [hs]
+
+theorem askErrors_eq_nil_iff (file : File) (contract operation type : Name) :
+    askErrors file contract operation type = [] ↔ AskFits file contract.text operation.text type.text := by
+  unfold askErrors AskFits
+  cases file.contractNamed? contract.text with
+  | none => simp
+  | some c =>
+    simp only
+    cases c.opNamed? operation.text with
+    | none => simp
+    | some o => by_cases h : o.result.text = type.text <;> simp [h]
+
+theorem answerArgErrors_eq_nil_iff (file : File) (env : List (String × String)) (type : String) (v : Value) :
+    answerArgErrors file env type v = [] ↔ AnswerArgFits file env type v := by
+  unfold answerArgErrors AnswerArgFits
+  by_cases h : type = "any"
+  · subst h; simp [argErrors_eq_nil_iff]
+  · have hb : (type == "any") = false := by simpa using h
+    simp [hb, h, fitErrors_eq_nil_iff]
+
+theorem answerErrors_eq_nil_iff (file : File) (env : List (String × String)) (contract operation : Name)
+    (arguments : List Value) (value : Value) :
+    answerErrors file env contract operation arguments value = [] ↔
+      AnswerFits file env contract.text operation.text arguments value := by
+  unfold answerErrors AnswerFits
+  cases hc : file.contractNamed? contract.text with
+  | none => simp
+  | some c =>
+    cases ho : c.opNamed? operation.text with
+    | none => simp [ho]
+    | some o =>
+      by_cases hu : o.result.text = "unit"
+      · simp [ho, hu]
+      · have hb : (o.result.text == "unit") = false := by simpa using hu
+        by_cases hl : o.params.length = arguments.length
+        · simp [ho, hb, hu, hl, List.flatMap_eq_nil_iff, answerArgErrors_eq_nil_iff, fitErrors_eq_nil_iff]
+        · simp [ho, hb, hl]
+
 /-- The checker finds no error in `main`'s steps exactly when they are valid. -/
 theorem stepsErrors_eq_nil_iff (file : File) (needs : List String) (result : String)
     (returnValue : Value) : ∀ (env : List (String × String)) (steps : List Step),
@@ -2050,6 +2258,11 @@ theorem stepsErrors_eq_nil_iff (file : File) (needs : List String) (result : Str
         simp [hnp, hs, and_assoc]
       · have hs : ¬ (file.typeNamed? type.text).isSome := fun h => hd ((isDeclared_iff _ _).mpr h)
         simp [hd, hs]
+  | env, .ask name type contract operation arguments :: steps => by
+    simp only [stepsErrors, ValidSteps, List.append_eq_nil_iff, Option.toList_eq_nil_iff,
+      lowerNameError?_eq_none_iff, dupErrors_eq_nil_iff, letTypeErrors_eq_nil_iff,
+      needCallErrors_eq_nil_iff, List.map_eq_nil_iff, callErrors_eq_nil_iff, askErrors_eq_nil_iff,
+      stepsErrors_eq_nil_iff file needs result returnValue _ steps, and_assoc]
   | env, .call contract operation arguments :: steps => by
     simp only [stepsErrors, ValidSteps, List.append_eq_nil_iff, List.map_eq_nil_iff,
       callErrors_eq_nil_iff, stepsErrors_eq_nil_iff file needs result returnValue env steps]
@@ -2093,7 +2306,7 @@ theorem fnErrors_eq_nil_iff (file : File) (f : FnDecl) : fnErrors file f = [] �
   simp only [List.append_eq_nil_iff, Option.toList_eq_nil_iff, lowerNameError?_eq_none_iff,
     walk_eq_nil_iff, fnParamErrors_eq_nil_iff, needErrors_eq_nil_iff, stepsErrors_eq_nil_iff,
     List.map_eq_nil_iff, List.filter_eq_nil_iff, List.not_mem_nil, false_implies, implies_true,
-    and_true, id, ite_single_nil, ite_nil_single, isDeclared_iff]
+    and_true, id, ite_single_nil, ite_nil_single, isDeclared_iff, mainAskErrors_eq_nil_iff]
   have hused : (∀ n ∈ f.needs, ¬ (!f.steps.any (·.contract? == some n.text)) = true) ↔
       ∀ n ∈ f.needs, ∃ s ∈ f.steps, s.contract? = some n.text := by
     simp
@@ -2114,10 +2327,10 @@ theorem fnErrors_eq_nil_iff (file : File) (f : FnDecl) : fnErrors file f = [] �
   rw [hvalue, hmain, hexit, hparams, hneeds]
   simp only [and_assoc]
   constructor
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h13, h12⟩
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h13, h12⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h13, h12, h14⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h13, h12, h14⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14⟩
 
 /-- The checker finds no error in a contract's parameter exactly when it is valid. -/
 theorem contractParamErrors_eq_nil_iff (file : File) (p : ParamDecl) :
@@ -2139,7 +2352,7 @@ theorem contractOpErrors_eq_nil_iff (file : File) (o : ContractOpDecl) :
   simp only [List.append_eq_nil_iff, Option.toList_eq_nil_iff, lowerNameError?_eq_none_iff,
     walk_eq_nil_iff, contractParamErrors_eq_nil_iff, List.not_mem_nil, false_implies,
     implies_true, and_true, and_assoc]
-  by_cases hu : o.result.text = "unit" <;> simp [hu]
+  by_cases hu : o.result.text = "unit" <;> simp [hu, isDeclared_iff, Option.isSome_iff_ne_none]
 
 /-- The checker finds no error of a contract's own exactly when it is valid. -/
 theorem contractErrors_eq_nil_iff (file : File) (c : ContractDecl) :
@@ -2309,6 +2522,10 @@ theorem testLinesErrors_eq_nil_iff (file : File) (test : Name) :
         · simp [hm]
         · have hb : (fn.text == "main") = false := by simpa using hm
           simp [hb, hm, callArgsErrors_eq_nil_iff]
+  | env, ran, .answer contract operation arguments value :: lines => by
+    simp only [testLinesErrors, ValidTestLines, List.append_eq_nil_iff, answerErrors_eq_nil_iff,
+      testLinesErrors_eq_nil_iff file test env ran lines]
+    cases ran <;> simp
 
 /-- The checker finds no error in a test exactly when it is valid. -/
 theorem testErrors_eq_nil_iff (file : File) (t : TestDecl) :

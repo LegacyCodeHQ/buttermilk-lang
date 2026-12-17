@@ -48,7 +48,7 @@ final class Generator {
           // The program's own names.
           "main", "args", "java", "show",
           // tests/TestRunner.java names generated/ by its package.
-          "generated");
+          "generated", "answers");
 
   /** Thrown for an IR this target does not read. */
   static final class Refused extends Exception {
@@ -404,7 +404,8 @@ final class Generator {
       for (Param p : o.params()) {
         ps.add((p.type().equals("any") ? "java.lang.Object" : javaType(p.type())) + " " + name(p.name()));
       }
-      b.append("  void ").append(name(o.name())).append("(").append(String.join(", ", ps)).append(");\n");
+      b.append("  ").append(returned(o.returns())).append(" ").append(name(o.name())).append("(")
+          .append(String.join(", ", ps)).append(");\n");
     }
     return b.append("}\n").toString();
   }
@@ -426,7 +427,7 @@ final class Generator {
     StringBuilder b = new StringBuilder("  public static " + javaType(f.result()) + " " + method + "(");
     b.append(String.join(", ", params)).append(") {\n");
     for (Step s : f.steps()) {
-      if (s.let() != null) {
+      if (s.value() != null) {
         b.append("    final ").append(javaType(s.type())).append(" ").append(name(s.let()))
             .append(" = ").append(expr(s.value(), Place.MAIN)).append(";\n");
       } else {
@@ -434,8 +435,13 @@ final class Generator {
         for (Expr a : s.arguments()) {
           args.add(expr(a, Place.MAIN));
         }
-        b.append("    ").append(needName(s.contract())).append(".").append(name(s.operation()))
-            .append("(").append(String.join(", ", args)).append(");\n");
+        String call = needName(s.contract()) + "." + name(s.operation()) + "(" + String.join(", ", args) + ")";
+        if (s.let() != null) {
+          b.append("    final ").append(javaType(s.type())).append(" ").append(name(s.let()))
+              .append(" = ").append(call).append(";\n");
+        } else {
+          b.append("    ").append(call).append(";\n");
+        }
       }
     }
     return b.append("    return ").append(expr(f.returnValue(), Place.MAIN)).append(";\n  }\n").toString();
@@ -483,6 +489,11 @@ final class Generator {
     return new Generator(program).writeTests();
   }
 
+  /** What an operation returns: `void` for `unit`, or a declared type. */
+  private String returned(String type) {
+    return type.equals("unit") ? "void" : javaType(type);
+  }
+
   /** A type as tests/ names it. */
   private String qualified(String type) {
     return type.equals("int") ? "int" : "generated." + typeName(type);
@@ -499,7 +510,10 @@ final class Generator {
         + "  static java.lang.String indent = \"\";\n");
     for (Contract c : program.contracts()) {
       b.append("\n  static final class ").append(c.name()).append("Recorder implements generated.")
-          .append(typeName(c.name())).append(" {\n");
+          .append(typeName(c.name())).append(" {\n")
+          .append("    final java.util.Map<java.lang.String, java.lang.Object> answers;\n\n")
+          .append("    ").append(c.name()).append("Recorder(java.util.Map<java.lang.String, java.lang.Object> answers) {\n")
+          .append("      this.answers = answers;\n    }\n\n");
       for (ContractOp o : c.operations()) {
         List<String> ps = new ArrayList<>();
         List<String> shown = new ArrayList<>();
@@ -508,10 +522,18 @@ final class Generator {
           shown.add("generated.Show.show(" + name(p.name()) + ")");
         }
         String args = shown.isEmpty() ? " + " : " + " + String.join(" + \", \" + ", shown) + " + ";
-        b.append("    @Override\n    public void ").append(name(o.name())).append("(")
+        String result = o.returns().equals("unit") ? "void" : qualified(o.returns());
+        b.append("    @Override\n    public ").append(result).append(" ").append(name(o.name())).append("(")
             .append(String.join(", ", ps)).append(") {\n")
-            .append("      java.lang.System.out.println(indent + \"").append(c.name()).append(".")
-            .append(o.name()).append("(\"").append(args).append("\")\");\n    }\n");
+            .append("      final java.lang.String call = \"").append(c.name()).append(".")
+            .append(o.name()).append("(\"").append(args).append("\")\";\n")
+            .append("      java.lang.System.out.println(indent + call);\n");
+        if (!o.returns().equals("unit")) {
+          b.append("      if (!answers.containsKey(call)) {\n")
+              .append("        throw new java.lang.IllegalStateException(call + \" has no answer\");\n      }\n")
+              .append("      return (").append(result).append(") answers.get(call);\n");
+        }
+        b.append("    }\n");
       }
       b.append("  }\n");
     }
@@ -532,11 +554,21 @@ final class Generator {
         if (g == null) {
           continue;
         }
-        methods.append("\n    static java.lang.Object[] ").append(name(t.name())).append("() {\n");
+        methods.append("\n    static java.lang.Object[] ").append(name(t.name()))
+            .append("(java.util.Map<java.lang.String, java.lang.Object> answers) {\n");
         for (Step s : t.steps()) {
-          if (s.let() != null) {
+          if (s.value() != null) {
             methods.append("      final ").append(qualified(s.type())).append(" ").append(name(s.let()))
                 .append(" = ").append(expr(s.value(), Place.OPERATION)).append(";\n");
+          } else if (s.returns() != null) {
+            List<String> shown = new ArrayList<>();
+            for (Expr a : s.arguments()) {
+              shown.add("generated.Show.show(" + expr(a, Place.OPERATION) + ")");
+            }
+            String args = shown.isEmpty() ? " + " : " + " + String.join(" + \", \" + ", shown) + " + ";
+            methods.append("      answers.put(\"").append(s.contract()).append(".").append(s.operation())
+                .append("(\"").append(args).append("\")\", ").append(expr(s.returns(), Place.OPERATION))
+                .append(");\n");
           }
         }
         List<String> values = new ArrayList<>();
@@ -546,13 +578,13 @@ final class Generator {
         methods.append("      return new java.lang.Object[] {").append(String.join(", ", values)).append("};\n    }\n");
         List<String> given = new ArrayList<>();
         for (String n : g.needs()) {
-          given.add("new " + n + "Recorder()");
+          given.add("new " + n + "Recorder(answers)");
         }
         for (int i = 0; i < g.params().size(); i++) {
           given.add("(" + qualified(g.params().get(i).type()) + ") values[" + i + "]");
         }
         runs.append("    record(").append(javaString(t.name())).append(", ").append(javaString(call.apply()))
-            .append(", Tests.").append(name(t.name())).append("(), values -> generated.Program.")
+            .append(", Tests::").append(name(t.name())).append(", (answers, values) -> generated.Program.")
             .append(name(g.name())).append("(").append(String.join(", ", given)).append("));\n");
       }
     }
@@ -561,18 +593,21 @@ final class Generator {
           .append(methods).append("  }\n");
     }
     b.append("\n  /** Runs a test's entry point with its values, recording the call, each call to a contract, and what it returns. */\n")
-        .append("  static void record(java.lang.String test, java.lang.String entry, java.lang.Object[] values,\n")
-        .append("      java.util.function.Function<java.lang.Object[], java.lang.Object> run) {\n")
+        .append("  static void record(java.lang.String test, java.lang.String entry,\n")
+        .append("      java.util.function.Function<java.util.Map<java.lang.String, java.lang.Object>, java.lang.Object[]> given,\n")
+        .append("      java.util.function.BiFunction<java.util.Map<java.lang.String, java.lang.Object>, java.lang.Object[], java.lang.Object> run) {\n")
+        .append("    final java.util.Map<java.lang.String, java.lang.Object> answers = new java.util.HashMap<>();\n")
+        .append("    final java.lang.Object[] values = given.apply(answers);\n")
         .append("    java.lang.System.out.println(\"test \" + test);\n")
         .append("    final java.util.List<java.lang.String> shown = new java.util.ArrayList<>();\n")
         .append("    for (final java.lang.Object value : values) {\n      shown.add(generated.Show.show(value));\n    }\n")
         .append("    java.lang.System.out.println(\"  \" + entry + \"(\" + java.lang.String.join(\", \", shown) + \")\");\n")
-        .append("    indent = \"  \";\n    final java.lang.Object result = run.apply(values);\n    indent = \"\";\n")
+        .append("    indent = \"  \";\n    final java.lang.Object result = run.apply(answers, values);\n    indent = \"\";\n")
         .append("    java.lang.System.out.println(\"  returns \" + generated.Show.show(result));\n  }\n");
     Function main = mainOf(program);
     List<String> mainGiven = new ArrayList<>();
     for (String n : main.needs()) {
-      mainGiven.add("new " + n + "Recorder()");
+      mainGiven.add("new " + n + "Recorder(new java.util.HashMap<>())");
     }
     b.append("\n  public static void main(java.lang.String[] args) {\n")
         .append("    final generated.ExitCode code = generated.Program.main(").append(String.join(", ", mainGiven))
@@ -612,7 +647,7 @@ final class Generator {
         for (Param p : o.params()) {
           ps.add((p.type().equals("any") ? "java.lang.Object" : javaType(p.type())) + " " + name(p.name()));
         }
-        ops.add("  @Override\n  public void " + name(o.name()) + "(" + String.join(", ", ps) + ") {\n"
+        ops.add("  @Override\n  public " + returned(o.returns()) + " " + name(o.name()) + "(" + String.join(", ", ps) + ") {\n"
             + "    throw new java.lang.UnsupportedOperationException(\"" + c.name() + "." + o.name()
             + " is not written yet\");\n  }\n");
       }

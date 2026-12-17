@@ -24,7 +24,7 @@ A contract nothing needs is unused (U8), as any other declaration.
 
 ## Syntax
 
-```bm unread
+```bm
 platform Console {
   fn print(value: any): unit
 }
@@ -62,6 +62,7 @@ order, and each value fits its parameter's type: `Log.write(level, line)`.
 | C2 | A contract names each operation once |
 | C3 | An operation names each parameter once |
 | C4 | An operation returns `unit` or a type the file declares |
+| M15 | `main` asks no operation for a value |
 | C5 | A parameter's type is `any`, or a type the file declares |
 
 | B3 | `any` is only a contract operation's parameter's type |
@@ -72,7 +73,7 @@ A contract nothing needs is unused (U8), and so is an operation nothing calls
 
 ## Operations that return a value
 
-```bm unread
+```bm
 platform Users {
   fn find(id: UserId): User
 }
@@ -95,7 +96,7 @@ entry fn handle(request: Request): Response needs { Users } {
 The check records calls in place of doing them, so a test gives the answer to each
 call that returns a value ([Tests](./tests)):
 
-```bm unread
+```bm
 test known {
   let ada: User = (id = 7, name = "Ada")
   Users.find(7) returns ada
@@ -114,6 +115,9 @@ test known {
   with no answer is an error (X4), and so is an answer no call uses (U12). When
   Buttermilk has values not known in advance, this becomes an error of the run.
 - The record shows the call, not its answer: `Users.find(7)`.
+
+`main` asks for no value (M15): nothing answers its calls, since only a test gives
+answers. That comes back with how `main` is tested.
 
 ## Running and checking
 

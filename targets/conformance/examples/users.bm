@@ -1,0 +1,28 @@
+type UserId: int
+type Name: string
+type Status: int
+type User: (name: Name)
+
+platform Users {
+  fn find(id: UserId): User
+}
+
+platform Http {
+  in type Request: (id: UserId)
+  out type Response: (status: Status, body: Name)
+}
+
+entry fn handle(request: Request): Response needs { Users } {
+  let user: User = Users.find(request.id)
+  return (status = 200, body = user.name)
+}
+
+entry fn main(): ExitCode {
+  return 0
+}
+
+test known {
+  let ada: User = (name = "Ada")
+  Users.find(7) returns ada
+  handle((id = 7))
+}

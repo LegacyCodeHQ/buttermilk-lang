@@ -25,6 +25,41 @@ inductive Result where
   | tag (name : String) (fields : List (String × Result))
   deriving Repr, Inhabited
 
+mutual
+/-- Whether two results are the same. -/
+def Result.decEq : (a b : Result) → Decidable (a = b)
+  | .number m, .number n => if h : m = n then isTrue (h ▸ rfl) else isFalse (fun e => by cases e; exact h rfl)
+  | .text s, .text t => if h : s = t then isTrue (h ▸ rfl) else isFalse (fun e => by cases e; exact h rfl)
+  | .parts fs, .parts gs =>
+    match Result.decEqFields fs gs with
+    | isTrue h => isTrue (h ▸ rfl)
+    | isFalse h => isFalse (fun e => by cases e; exact h rfl)
+  | .tag a fs, .tag b gs =>
+    if ha : a = b then
+      match Result.decEqFields fs gs with
+      | isTrue h => isTrue (ha ▸ h ▸ rfl)
+      | isFalse h => isFalse (fun e => by cases e; exact h rfl)
+    else isFalse (fun e => by cases e; exact ha rfl)
+  | .number _, .text _ | .number _, .parts _ | .number _, .tag _ _
+  | .text _, .number _ | .text _, .parts _ | .text _, .tag _ _
+  | .parts _, .number _ | .parts _, .text _ | .parts _, .tag _ _
+  | .tag _ _, .number _ | .tag _ _, .text _ | .tag _ _, .parts _ => isFalse (fun e => by cases e)
+
+/-- Whether two lists of named results are the same. -/
+def Result.decEqFields : (a b : List (String × Result)) → Decidable (a = b)
+  | [], [] => isTrue rfl
+  | [], _ :: _ | _ :: _, [] => isFalse (fun e => by cases e)
+  | (n, r) :: fs, (m, s) :: gs =>
+    if hn : n = m then
+      match Result.decEq r s, Result.decEqFields fs gs with
+      | isTrue h1, isTrue h2 => isTrue (hn ▸ h1 ▸ h2 ▸ rfl)
+      | isFalse h1, _ => isFalse (fun e => by cases e; exact h1 rfl)
+      | _, isFalse h2 => isFalse (fun e => by cases e; exact h2 rfl)
+    else isFalse (fun e => by cases e; exact hn rfl)
+end
+
+instance : DecidableEq Result := Result.decEq
+
 /-- The result reached by following parts: `p` then `x`. -/
 def Result.project : Result → List Name → Option Result
   | r, [] => some r
@@ -232,6 +267,7 @@ def evalBody (file : File) (fuel : Nat) (env : List (String × Result)) :
     | some a => evalBody file fuel ((name.text, a) :: env) steps returnValue type
     | none => none
   | .call .. :: _, _, _ => none
+  | .ask .. :: _, _, _ => none
 termination_by steps => (fuel, 2, steps.length)
 end
 
@@ -392,6 +428,7 @@ theorem evalBody_sound (file : File) (fuel : Nat) : ∀ (env : List (String × R
         (evalBody_sound file fuel _ steps returnValue type r h)
     · cases h
   | env, .call .. :: _, _, _, _, h => by simp [evalBody] at h
+  | env, .ask .. :: _, _, _, _, h => by simp [evalBody] at h
 termination_by _ steps => (fuel, 2, steps.length)
 end
 
@@ -402,7 +439,7 @@ structure Call where
   contract : String
   operation : String
   arguments : List Result
-  deriving Repr
+  deriving Repr, DecidableEq
 
 /-- A call as the reference writes it: `Console.print((x = 0, y = 0))`. -/
 def Call.show (c : Call) : String :=
@@ -449,23 +486,52 @@ inductive RunsSteps (file : File) (returnValue : Value) :
 def Runs (file : File) (m : FnDecl) (lines : List Call) (code : Int) : Prop :=
   RunsSteps file m.returnValue [] m.steps lines code
 
-/-- `RunsBody file returnValue type env steps lines r`: running an entry point's
-steps, with its parameters and values so far in `env`, makes the calls `lines`, in
-order; then what it returns, `returnValue`, of `type`, is `r`. -/
-inductive RunsBody (file : File) (returnValue : Value) (type : String) :
+/-- A test's answer to a call: the call, and what it answers (notebook:
+reference/contracts). -/
+structure Answer where
+  call : Call
+  result : Result
+  deriving Repr
+
+/-- `RunsBody file answers returnValue type env steps lines r`: running an entry
+point's steps, with its parameters and values so far in `env`, makes the calls
+`lines`, in order, each call that asks for a value answered from `answers`; then
+what it returns, `returnValue`, of `type`, is `r`. -/
+inductive RunsBody (file : File) (answers : List Answer) (returnValue : Value) (type : String) :
     List (String × Result) → List Step → List Call → Result → Prop where
   | nil {env : List (String × Result)} {r : Result} :
-      Evaluates file env returnValue type r → RunsBody file returnValue type env [] [] r
+      Evaluates file env returnValue type r → RunsBody file answers returnValue type env [] [] r
   | bind {env : List (String × Result)} {name t : Name} {value : Value} {steps : List Step}
       {a : Result} {lines : List Call} {r : Result} :
       Evaluates file env value t.text a →
-      RunsBody file returnValue type ((name.text, a) :: env) steps lines r →
-      RunsBody file returnValue type env (.bind name t value :: steps) lines r
+      RunsBody file answers returnValue type ((name.text, a) :: env) steps lines r →
+      RunsBody file answers returnValue type env (.bind name t value :: steps) lines r
   | call {env : List (String × Result)} {contract operation : Name} {arguments : List Value}
       {steps : List Step} {rs : List Result} {lines : List Call} {r : Result} :
-      PrintsAll file env arguments rs → RunsBody file returnValue type env steps lines r →
-      RunsBody file returnValue type env (.call contract operation arguments :: steps)
+      PrintsAll file env arguments rs → RunsBody file answers returnValue type env steps lines r →
+      RunsBody file answers returnValue type env (.call contract operation arguments :: steps)
         (⟨contract.text, operation.text, rs⟩ :: lines) r
+  | ask {env : List (String × Result)} {name t contract operation : Name} {arguments : List Value}
+      {steps : List Step} {rs : List Result} {a : Result} {lines : List Call} {r : Result} :
+      PrintsAll file env arguments rs →
+      answers.find? (·.call == ⟨contract.text, operation.text, rs⟩) = some ⟨⟨contract.text, operation.text, rs⟩, a⟩ →
+      RunsBody file answers returnValue type ((name.text, a) :: env) steps lines r →
+      RunsBody file answers returnValue type env (.ask name t contract operation arguments :: steps)
+        (⟨contract.text, operation.text, rs⟩ :: lines) r
+
+/-- The values a test's answer gives a call, each at its parameter's type: a name in
+scope, or a part of one, for an `any` parameter, as a call gives it. -/
+inductive AnswerArgs (file : File) (env : List (String × Result)) :
+    List Value → List ParamDecl → List Result → Prop where
+  | nil : AnswerArgs file env [] [] []
+  | any {v : Value} {vs : List Value} {p : ParamDecl} {ps : List ParamDecl} {r : Result}
+      {rs : List Result} :
+      p.type.text = "any" → Prints file env v r → AnswerArgs file env vs ps rs →
+      AnswerArgs file env (v :: vs) (p :: ps) (r :: rs)
+  | typed {v : Value} {vs : List Value} {p : ParamDecl} {ps : List ParamDecl} {r : Result}
+      {rs : List Result} :
+      p.type.text ≠ "any" → Evaluates file env v p.type.text r → AnswerArgs file env vs ps rs →
+      AnswerArgs file env (v :: vs) (p :: ps) (r :: rs)
 
 /-- What running a test records (notebook: reference/tests): the entry point it
 calls and the values it gives, each call the entry point makes to a contract, in
@@ -483,24 +549,33 @@ def TestRecord.show (name : String) (t : TestRecord) : List String :=
     (s!"  {t.fn}(" ++ ", ".intercalate (t.arguments.map Result.show) ++ ")") ::
     t.calls.map (fun c => "  " ++ c.show) ++ [s!"  returns {t.returns.show}"]
 
-/-- `RunsTestLines file env lines out`: a test's lines, with its values so far in
-`env`, run its entry point, recording `out`: each `let` is its value, and the call
-gives the entry point its values and runs it. -/
-inductive RunsTestLines (file : File) : List (String × Result) → List TestLine → TestRecord → Prop where
-  | bind {env : List (String × Result)} {name t : Name} {value : Value} {lines : List TestLine}
-      {a : Result} {out : TestRecord} :
-      Evaluates file env value t.text a → RunsTestLines file ((name.text, a) :: env) lines out →
-      RunsTestLines file env (.bind name t value :: lines) out
-  | run {env : List (String × Result)} {fn : Name} {arguments : List Value} {lines : List TestLine}
-      {f : FnDecl} {rs : List Result} {calls : List Call} {r : Result} :
+/-- `RunsTestLines file answers env lines out`: a test's lines, with its answers and
+values so far, run its entry point, recording `out`: each `let` is its value, each
+answer is what its call answers, and the call gives the entry point its values and
+runs it. -/
+inductive RunsTestLines (file : File) :
+    List Answer → List (String × Result) → List TestLine → TestRecord → Prop where
+  | bind {answers : List Answer} {env : List (String × Result)} {name t : Name} {value : Value}
+      {lines : List TestLine} {a : Result} {out : TestRecord} :
+      Evaluates file env value t.text a → RunsTestLines file answers ((name.text, a) :: env) lines out →
+      RunsTestLines file answers env (.bind name t value :: lines) out
+  | answer {answers : List Answer} {env : List (String × Result)} {contract operation : Name}
+      {arguments : List Value} {value : Value} {lines : List TestLine} {c : ContractDecl}
+      {o : ContractOpDecl} {rs : List Result} {a : Result} {out : TestRecord} :
+      file.contractNamed? contract.text = some c → c.opNamed? operation.text = some o →
+      AnswerArgs file env arguments o.params rs → Evaluates file env value o.result.text a →
+      RunsTestLines file (answers ++ [⟨⟨contract.text, operation.text, rs⟩, a⟩]) env lines out →
+      RunsTestLines file answers env (.answer contract operation arguments value :: lines) out
+  | run {answers : List Answer} {env : List (String × Result)} {fn : Name} {arguments : List Value}
+      {lines : List TestLine} {f : FnDecl} {rs : List Result} {calls : List Call} {r : Result} :
       file.fnNamed? fn.text = some f →
       EvaluatesArgs file env arguments (f.params.map (·.type.text)) rs →
-      RunsBody file f.returnValue f.result.text (bindParams f.params rs) f.steps calls r →
-      RunsTestLines file env (.run fn arguments :: lines) ⟨fn.text, rs, calls, r⟩
+      RunsBody file answers f.returnValue f.result.text (bindParams f.params rs) f.steps calls r →
+      RunsTestLines file answers env (.run fn arguments :: lines) ⟨fn.text, rs, calls, r⟩
 
 /-- Running a test records `out`. -/
 def RunsTest (file : File) (t : TestDecl) (out : TestRecord) : Prop :=
-  RunsTestLines file [] t.lines out
+  RunsTestLines file [] [] t.lines out
 -- #endregion runs
 
 -- #region run
@@ -538,6 +613,7 @@ def runSteps (file : File) (returnValue : Value) :
     match printAll file env arguments, runSteps file returnValue env steps with
     | some rs, some (lines, code) => some (⟨contract.text, operation.text, rs⟩ :: lines, code)
     | _, _ => none
+  | _, .ask .. :: _ => none
 
 /-- The calls running the file's `main` makes, each as the reference writes it, and
 its exit code; none for a file without `main`. -/
@@ -605,6 +681,8 @@ theorem runSteps_sound (file : File) (returnValue : Value) : ∀ (env : List (St
       exact .call (printAll_sound file env arguments rs hr)
         (runSteps_sound file returnValue env steps rest c hrest)
     · cases h
+  | _, .ask .. :: _, _, _, h => by simp [runSteps] at h
+
 -- #endregion run
 
 -- #region evaluates-proof
@@ -948,7 +1026,7 @@ theorem valid_nodeOK (file : File) (hv : Valid file) (n : Node) : NodeOK file n 
     | fn name =>
       intro f hf hentry rs hs
       have hfm : f ∈ file.fns := List.mem_of_find?_eq_some hf
-      obtain ⟨_, _, _, _, _, _, _, _, hF4, _, _, _, hsteps⟩ := hv.2.2.2.2.2.2.2.2.1 f hfm
+      obtain ⟨_, _, _, _, _, _, _, _, hF4, _, _, _, hsteps, _⟩ := hv.2.2.2.2.2.2.2.2.1 f hfm
       have hneeds : f.needs = [] := hF4 hentry
       rw [hneeds] at hsteps
       have hdeps : (Node.fn name).deps file =
@@ -1034,12 +1112,12 @@ theorem argsFit_prints (file : File) (hv : Valid file) (env : List (String × St
 theorem steps_run (file : File) (hv : Valid file) (needs : List String) (returnValue : Value) :
     ∀ (steps : List Step) (env : List (String × String)) (envR : List (String × Result)),
     EnvOK file env envR → ValidSteps file needs "ExitCode" returnValue env steps →
-      ∃ lines code, RunsSteps file returnValue envR steps lines code
-  | [], env, envR, he, hs => by
+      (∀ s ∈ steps, s.asks = false) → ∃ lines code, RunsSteps file returnValue envR steps lines code
+  | [], env, envR, he, hs, _ => by
     obtain ⟨r, her, hsr⟩ := fits_evaluates file hv env envR he hs (fun d _ => valid_nodeOK file hv d)
     obtain ⟨code, rfl⟩ := exitCode_number file hv r hsr
     exact ⟨[], code, .nil her⟩
-  | .bind name type value :: steps, env, envR, he, hs => by
+  | .bind name type value :: steps, env, envR, he, hs, hna => by
     obtain ⟨_, _, _, _, hfit, hrest⟩ := hs
     obtain ⟨r, her, hsr⟩ := fits_evaluates file hv env envR he hfit (fun d _ => valid_nodeOK file hv d)
     have he' : EnvOK file ((name.text, type.text) :: env) ((name.text, r) :: envR) := by
@@ -1052,11 +1130,13 @@ theorem steps_run (file : File) (hv : Valid file) (needs : List String) (returnV
         · rename_i hne
           obtain ⟨r', hr', hs'⟩ := he.2 n ty h
           exact ⟨r', by simp [hr'], hs'⟩
-    obtain ⟨lines, code, hl⟩ := steps_run file hv needs returnValue steps _ _ he' hrest
+    obtain ⟨lines, code, hl⟩ :=
+      steps_run file hv needs returnValue steps _ _ he' hrest (fun s hs => hna s (by simp [hs]))
     exact ⟨lines, code, .bind her hl⟩
-  | .call contract operation arguments :: steps, env, envR, he, hs => by
+  | .call contract operation arguments :: steps, env, envR, he, hs, hna => by
     obtain ⟨hc, _, hcall, hrest⟩ := hs
-    obtain ⟨lines, code, hl⟩ := steps_run file hv needs returnValue steps env envR he hrest
+    obtain ⟨lines, code, hl⟩ :=
+      steps_run file hv needs returnValue steps env envR he hrest (fun s hs => hna s (by simp [hs]))
     obtain ⟨c, hcn⟩ := Option.isSome_iff_exists.mp hc
     simp only [CallFits, hcn] at hcall
     cases hon : c.opNamed? operation.text with
@@ -1065,6 +1145,7 @@ theorem steps_run (file : File) (hv : Valid file) (needs : List String) (returnV
       rw [hon] at hcall
       obtain ⟨rs, hrs⟩ := argsFit_prints file hv env envR he o.params arguments hcall
       exact ⟨⟨contract.text, operation.text, rs⟩ :: lines, code, .call hrs hl⟩
+  | .ask .. :: _, _, _, _, _, hna => by simp [Step.asks] at hna
 
 -- #region valid-runs
 /-- Every valid file's `main` runs: it prints its lines and exits with its code. -/
@@ -1073,10 +1154,11 @@ theorem valid_runs (file : File) (hv : Valid file) :
   intro m hm
   have hfm : m ∈ file.fns := (List.mem_filter.mp hm).1
   have hname : m.name.text = "main" := by simpa using (List.mem_filter.mp hm).2
-  obtain ⟨_, _, hM14, hM3, _, _, _, _, _, _, _, _, hsteps⟩ := hv.2.2.2.2.2.2.2.2.1 m hfm
+  obtain ⟨_, _, hM14, hM3, _, _, _, _, _, _, _, _, hsteps, hM15⟩ := hv.2.2.2.2.2.2.2.2.1 m hfm
   have hscope : m.scope = [] := by simp [FnDecl.scope, (hM14 hname).2]
   rw [hscope, hM3 hname] at hsteps
   exact steps_run file hv _ _ m.steps [] [] ⟨fun _ => by simp, fun _ _ h => by simp at h⟩ hsteps
+    (hM15 hname)
 -- #endregion valid-runs
 -- #endregion evaluates-proof
 

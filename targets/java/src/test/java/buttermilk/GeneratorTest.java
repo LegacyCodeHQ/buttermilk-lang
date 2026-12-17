@@ -382,11 +382,12 @@ class GeneratorTest {
     contains(out,
         "package tests;\n\npublic final class TestRunner {\n",
         "  static final class ConsoleRecorder implements generated.Console {\n",
-        "      java.lang.System.out.println(indent + \"Console.print(\" + generated.Show.show(value) + \")\");\n",
-        "    static java.lang.Object[] small() {\n      return new java.lang.Object[] {new generated.Request(generated.Program.one)};\n    }\n",
-        "    final generated.ExitCode code = generated.Program.main(new ConsoleRecorder());\n",
-        "    record(\"small\", \"handle\", Tests.small(), values -> generated.Program.handle(new ConsoleRecorder(), "
-            + "(generated.Request) values[0]));\n",
+        "      final java.lang.String call = \"Console.print(\" + generated.Show.show(value) + \")\";\n",
+        "      java.lang.System.out.println(indent + call);\n",
+        "    static java.lang.Object[] small(java.util.Map<java.lang.String, java.lang.Object> answers) {\n      return new java.lang.Object[] {new generated.Request(generated.Program.one)};\n    }\n",
+        "    final generated.ExitCode code = generated.Program.main(new ConsoleRecorder(new java.util.HashMap<>()));\n",
+        "    record(\"small\", \"handle\", Tests::small, (answers, values) -> generated.Program.handle("
+            + "new ConsoleRecorder(answers), (generated.Request) values[0]));\n",
         "    java.lang.System.exit(code.value());\n");
   }
 

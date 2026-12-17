@@ -69,12 +69,15 @@ const constructs = [
   ],
   // decl = "test" name "{" { line } "}"
   // line = "let" name ":" name "=" value | name "(" [ value { "," value } ] ")"
+  //      | name "." name "(" [ value { "," value } ] ")" "returns" value
   (r) => [
     "test", name(r), "{",
     ...Array.from({ length: r.int(4) }, () =>
-      r.int(2)
-        ? ["let", name(r), ":", name(r), "=", ...value(r, 2)]
-        : [name(r), "(", ...(r.int(4) ? sep(r, ",", () => value(r, 2)) : []), ")"],
+      [
+        () => ["let", name(r), ":", name(r), "=", ...value(r, 2)],
+        () => [...opCall(r), "returns", ...value(r, 2)],
+        () => [name(r), "(", ...(r.int(4) ? sep(r, ",", () => value(r, 2)) : []), ")"],
+      ][r.int(3)](),
     ).flat(), "}",
   ],
 ];
@@ -86,10 +89,17 @@ function sigParams(r) {
 
 // step = "let" name ":" name "=" value
 //      | name "." name "(" [ value { "," value } ] ")"
+//      | "let" name ":" name "=" name "." name "(" [ value { "," value } ] ")"
 function step(r) {
-  return r.int(2)
-    ? ["let", name(r), ":", name(r), "=", ...value(r, 2)]
-    : [name(r), ".", name(r), "(", ...(r.int(4) ? sep(r, ",", () => value(r, 2)) : []), ")"];
+  const k = r.int(3);
+  if (k === 0) return ["let", name(r), ":", name(r), "=", ...value(r, 2)];
+  if (k === 1) return ["let", name(r), ":", name(r), "=", ...opCall(r)];
+  return opCall(r);
+}
+
+// name "." name "(" [ value { "," value } ] ")"
+function opCall(r) {
+  return [name(r), ".", name(r), "(", ...(r.int(4) ? sep(r, ",", () => value(r, 2)) : []), ")"];
 }
 
 // opSym = "+" | "-"
@@ -134,7 +144,7 @@ function sep(r, mark, one) {
 }
 
 // Every word and mark the constructs write, and some they never do, for mutations.
-const tokens = ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", '"', '"a"', '"\\"', '"\\\\"'];
+const tokens = ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", '"', '"a"', '"\\"', '"\\\\"'];
 
 // What goes between tokens. An empty one joins two words into one.
 const gaps = [" ", " ", " ", "\n", "\t", "\r\n", "  ", ""];

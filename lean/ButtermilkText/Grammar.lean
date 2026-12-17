@@ -20,6 +20,7 @@ decl   = "type" name ":" body
        | "test" name "{" { line } "}"
 line   = "let" name ":" name "=" value
        | name "(" [ value { "," value } ] ")"     -- a call to an entry point
+       | name "." name "(" [ value { "," value } ] ")" "returns" value   -- an answer
 item   = ( "in" [ "out" ] | "out" ) "type" name ":" body
        | opSig
 opSig  = "fn" name "(" [ param { "," param } ] ")" ":" name
@@ -39,12 +40,12 @@ term   = [ "-" ] number                        -- a number, negative after "-"
        | "(" field { "," field } ")"
 field  = name "=" value
 needs  = "needs" "{" name { "," name } "}"
-step   = "let" name ":" name "=" value
+step   = "let" name ":" name "=" ( value | name "." name "(" [ value { "," value } ] ")" )
        | name "." name "(" [ value { "," value } ] ")"   -- a call: Console.print(a)
 ```
 
-`type`, `let`, `op`, `fn`, `needs`, `return`, `entry`, `platform`, `in`, `out`
-and `test` are keywords, and no name may be one.
+`type`, `let`, `op`, `fn`, `needs`, `return`, `entry`, `platform`, `in`, `out`,
+`test` and `returns` are keywords, and no name may be one.
 
 The grammar reads tokens by their kind and text only. Each position it records is
 the index of a token, which `parseTokens` then replaces with where that token
@@ -62,7 +63,7 @@ abbrev Tok := LexKind × String
 def isKeyword (text : String) : Bool :=
   text == "type" || text == "let" || text == "op" || text == "fn" || text == "needs" ||
     text == "return" || text == "entry" || text == "platform" ||
-    text == "in" || text == "out" || text == "test"
+    text == "in" || text == "out" || text == "test" || text == "returns"
 
 /-- A token's index, recorded as a position until `parseTokens` resolves it. -/
 def indexPos (i : Nat) : Position := ⟨0, i⟩
@@ -92,7 +93,7 @@ def nameAt (id : ErrorId) (message fix : String) (i : Nat) : Except Error (Name 
   | some (.word, text) =>
     if isKeyword text then
       .error (errorAt ts .P11 s!"`{text}` is a keyword, so it cannot be a name"
-        "a name that is not a keyword: `type`, `let`, `op`, `fn`, `needs`, `return`, `entry`, `platform`, `in`, `out` or `test`" i)
+        "a name that is not a keyword: `type`, `let`, `op`, `fn`, `needs`, `return`, `entry`, `platform`, `in`, `out`, `test` or `returns`" i)
     else .ok (⟨text, indexPos i⟩, i + 1)
   | _ => .error (errorAt ts id message fix i)
 
@@ -299,16 +300,6 @@ def needsAt : Nat → Nat → List Name → Except Error (List Name × Nat)
       let i ← expectAt ts .closeBrace .P18 "expected `,` or `}` after a need" "needs { Console }" i
       .ok ((need :: acc).reverse, i)
 
-/-- A value `main` declares: `let name: Type = value`, from `let`. -/
-def letStepAt (i : Nat) : Except Error (Step × Nat) := do
-  let (name, i) ← nameAt ts .P2 "expected the value's name after `let`" "let total: Meters = 0" (i + 1)
-  let i ← expectAt ts .colon .P3 "expected `:` after the value's name" s!"let {name.text}: Meters = 0" i
-  let (type, i) ← nameAt ts .P4 "expected the value's type after `:`" s!"let {name.text}: Meters = 0" i
-  let i ← expectAt ts .equals .P5 "expected `=` after the value's type"
-    s!"let {name.text}: {type.text} = 0" i
-  let (value, i) ← valueAt ts ts.size i
-  .ok (.bind name type value, i)
-
 /-- A call's values, each after `,`, then `)`. `fuel` bounds them. -/
 def argsAt (fix : String) : Nat → Nat → List Value → Except Error (List Value × Nat)
   | 0, i, _ => .error (errorAt ts .P21 "expected `)` after the call's values" fix i)
@@ -318,6 +309,34 @@ def argsAt (fix : String) : Nat → Nat → List Value → Except Error (List Va
     else
       let i ← expectAt ts .closeParen .P21 "expected `,` or `)` after a value in a call" fix i
       .ok ((value :: acc).reverse, i)
+
+/-- Whether a call to an operation starts here: `Contract.operation(`. -/
+def callAt (i : Nat) : Bool :=
+  isAt ts .word i && isAt ts .dot (i + 1) && isAt ts .word (i + 2) && isAt ts .openParen (i + 3)
+
+/-- A call to an operation, from its contract's name: `Contract.operation(values)`. -/
+def opCallAt (i : Nat) : Except Error (Name × Name × List Value × Nat) := do
+  let contract : Name := ⟨(ts[i]?.map (·.2)).getD "", indexPos i⟩
+  let operation : Name := ⟨(ts[i + 2]?.map (·.2)).getD "", indexPos (i + 2)⟩
+  let (arguments, i) ←
+    if isAt ts .closeParen (i + 4) then .ok ([], i + 5)
+    else argsAt ts s!"{contract.text}.{operation.text}(a)" ts.size (i + 4) []
+  .ok (contract, operation, arguments, i)
+
+/-- A value a function declares: `let name: Type = value`, from `let`; or the answer
+of a call, `let user: User = Users.find(id)`. -/
+def letStepAt (i : Nat) : Except Error (Step × Nat) := do
+  let (name, i) ← nameAt ts .P2 "expected the value's name after `let`" "let total: Meters = 0" (i + 1)
+  let i ← expectAt ts .colon .P3 "expected `:` after the value's name" s!"let {name.text}: Meters = 0" i
+  let (type, i) ← nameAt ts .P4 "expected the value's type after `:`" s!"let {name.text}: Meters = 0" i
+  let i ← expectAt ts .equals .P5 "expected `=` after the value's type"
+    s!"let {name.text}: {type.text} = 0" i
+  if callAt ts i then do
+    let (contract, operation, arguments, i) ← opCallAt ts i
+    .ok (.ask name type contract operation arguments, i)
+  else do
+    let (value, i) ← valueAt ts ts.size i
+    .ok (.bind name type value, i)
 
 /-- A call: `Contract.operation(values)`. -/
 def callStepAt (i : Nat) : Except Error (Step × Nat) := do
@@ -385,9 +404,19 @@ def testLinesAt : Nat → Nat → List TestLine → Except Error (List TestLine 
       let (step, i) ← letStepAt ts i
       match step with
       | .bind name type value => testLinesAt fuel i (.bind name type value :: acc)
+      | .ask _ _ contract _ _ => .error (errorAt ts .P28
+          "a test calls no operation: it gives the call's answer" "Users.find(7) returns …"
+          contract.position.column)
       | .call .. => testLinesAt fuel i acc
     | some (.word, w) =>
-      if !isKeyword w && isAt ts .openParen (i + 1) then do
+      if callAt ts i then do
+        let (contract, operation, arguments, j) ← opCallAt ts i
+        if ts[j]? == some (.word, "returns") then do
+          let (value, j) ← valueAt ts ts.size (j + 1)
+          testLinesAt fuel j (.answer contract operation arguments value :: acc)
+        else .error (errorAt ts .P28 "expected `returns` and the call's answer"
+          s!"{contract.text}.{operation.text}(…) returns …" j)
+      else if !isKeyword w && isAt ts .openParen (i + 1) then do
         let (args, j) ←
           if isAt ts .closeParen (i + 2) then .ok ([], i + 3)
           else argsAt ts s!"{w}(…)" ts.size (i + 2) []

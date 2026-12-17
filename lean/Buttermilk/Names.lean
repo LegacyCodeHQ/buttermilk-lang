@@ -183,6 +183,10 @@ def stepNames (file : File) (result : String) (returnValue : Value) : Scope → 
   | scope, .call contract operation arguments :: steps =>
     contractUse file contract ++ operationUse file contract operation ++
       arguments.flatMap (valueUses file scope · "") ++ stepNames file result returnValue scope steps
+  | scope, .ask name type contract operation arguments :: steps =>
+    ⟨name, some name, type.text⟩ :: typeUse file type ++ contractUse file contract ++
+      operationUse file contract operation ++ arguments.flatMap (valueUses file scope · "") ++
+      stepNames file result returnValue ((name.text, type.text, name) :: scope) steps
 
 /-- The names in a test's lines, each value in the scope of the values before it. -/
 def testLineNames (file : File) : Scope → List TestLine → List Occurrence
@@ -194,6 +198,12 @@ def testLineNames (file : File) : Scope → List TestLine → List Occurrence
     (match file.fnNamed? fn.text with
       | some f => ⟨fn, some f.name, ""⟩ :: argUses file scope arguments f.params
       | none => argUses file scope arguments []) ++ testLineNames file scope lines
+  | scope, .answer contract operation arguments value :: lines =>
+    contractUse file contract ++ operationUse file contract operation ++
+      (match (file.contractNamed? contract.text).bind (·.opNamed? operation.text) with
+        | some o => argUses file scope arguments o.params ++ valueUses file scope value o.result.text
+        | none => argUses file scope arguments [] ++ valueUses file scope value "") ++
+      testLineNames file scope lines
 
 /-- The names in a type declaration. -/
 def typeDeclNames (file : File) (t : TypeDecl) : List Occurrence :=

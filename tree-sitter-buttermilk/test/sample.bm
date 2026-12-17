@@ -17,6 +17,7 @@ platform Http {
 }
 
 test hello {
+  Console.read() returns "hi"
   let words: Body = "hi"
   echo(words)
 }

@@ -74,6 +74,10 @@ in it: a test against a real server is the agent's own.
 | X2 | A test calls no entry point | a test must call an entry point | end the test with a call, such as `handle(…)` |
 | X2 | A test calls two | a test can have only one call to an entry point | move this call into a test of its own |
 | X3 | A test calls `main` | a test cannot call `main`, which runs on its own | call another entry point |
+| X4 | A call has no answer in the test | `Users.find(8)` has no answer in `known` | add `Users.find(8) returns …` to the test |
+| X5 | An answer to an operation that returns nothing | `Console.print` returns nothing, so it takes no answer | remove this answer |
+| X6 | A second answer to one call | `Users.find(7)` already has an answer in `known` | remove this answer |
+| U12 | An answer no call uses | the answer to `Users.find(9)` is never used in `known` | remove it, or give the call it answers |
 
 A test's body holds only `let`s and calls; anything else, such as `return`, is a
 reading error, P28: expected `let` or a call to an entry point in a test.

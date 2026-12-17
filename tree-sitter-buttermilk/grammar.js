@@ -22,7 +22,7 @@ export default grammar({
 
   // No name may be a keyword, wherever it is.
   reserved: {
-    global: () => ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test"],
+    global: () => ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns"],
   },
 
   rules: {
@@ -101,7 +101,21 @@ export default grammar({
     //      | name "(" [ value { "," value } ] ")"   -- a call to an entry point
     test_decl: ($) => seq("test", field("name", $.name), field("body", alias($._test_body, $.body))),
 
-    _test_body: ($) => seq("{", repeat(choice($.let_step, $.run_step)), "}"),
+    _test_body: ($) => seq("{", repeat(choice($.let_step, $.answer_step, $.run_step)), "}"),
+
+    // line = name "." name "(" [ value { "," value } ] ")" "returns" value
+    //   -- what an operation answers in the test: Users.find(7) returns (id = 7)
+    answer_step: ($) =>
+      seq(
+        field("platform", $.name),
+        ".",
+        field("operation", $.name),
+        "(",
+        optional(commaSep1(field("argument", $._value))),
+        ")",
+        "returns",
+        field("value", $._value),
+      ),
 
     run_step: ($) =>
       seq(field("function", $.name), "(", optional(commaSep1(field("argument", $._value))), ")"),
@@ -128,10 +142,27 @@ export default grammar({
 
     // step = "let" name ":" name "=" value
     //      | name "." name "(" [ value { "," value } ] ")"   -- a call: Console.print(a)
-    _step: ($) => choice($.let_step, $.call_step),
+    _step: ($) => choice($.let_step, $.ask_step, $.call_step),
 
     let_step: ($) =>
       seq("let", field("name", $.name), ":", field("type", $.name), "=", field("value", $._value)),
+
+    // step = "let" name ":" name "=" name "." name "(" [ value { "," value } ] ")"
+    //   -- an operation that returns a value: let user: User = Users.find(id)
+    ask_step: ($) =>
+      seq(
+        "let",
+        field("name", $.name),
+        ":",
+        field("type", $.name),
+        "=",
+        field("platform", $.name),
+        ".",
+        field("operation", $.name),
+        "(",
+        optional(commaSep1(field("argument", $._value))),
+        ")",
+      ),
 
     call_step: ($) =>
       seq(

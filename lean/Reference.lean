@@ -23,8 +23,8 @@ def main (args : List String) : IO UInt32 := do
     match parse text with
     | .error e => IO.eprintln e.render; pure 2
     | .ok file =>
-      if !(check file).isEmpty then
-        IO.eprintln (renderAll (check file)); pure 2
+      if !(checkAll file).isEmpty then
+        IO.eprintln (renderAll (checkAll file)); pure 2
       else
         let program := IR.lower ((System.FilePath.mk path).fileName.getD path) file
         match IR.runIR program with

@@ -176,13 +176,14 @@ test("tests/run.ts records main's calls, then each test's call, its contracts' c
       call: { apply: "handle", arguments: [ref("r", "local", "Request")], type: "Meters" } }] };
   const out = testRunner(p);
   assert.ok(out.includes('import * as generated from "../generated/buttermilk.ts";'));
-  assert.ok(out.includes("class ConsoleRecorder implements generated.Console {\n  print(value: unknown): void {\n" +
-    "    console.log(`${indent}Console.print(${generated.show(value)})`);"));
-  assert.ok(out.includes('  "small"(): [generated.Request] {\n    const r: generated.Request = { size: 2 as generated.Meters };\n' +
+  assert.ok(out.includes("class ConsoleRecorder implements generated.Console {\n"));
+  assert.ok(out.includes("  print(value: unknown): void {\n    const call = `Console.print(${generated.show(value)})`;\n" +
+    "    console.log(indent + call);\n  }"));
+  assert.ok(out.includes('  "small"(answers: Map<string, unknown>): [generated.Request] {\n    const r: generated.Request = { size: 2 as generated.Meters };\n' +
     "    return [r];\n  },"));
-  assert.ok(out.includes("const code = generated.main(new ConsoleRecorder());"));
-  assert.ok(out.includes('record("small", "handle", tests["small"](), (request: generated.Request) => ' +
-    "generated.handle(new ConsoleRecorder(), request));"));
+  assert.ok(out.includes("const code = generated.main(new ConsoleRecorder(new Map()));"));
+  assert.ok(out.includes('record("small", "handle", tests["small"], (answers: Map<string, unknown>, request: generated.Request) => ' +
+    "generated.handle(new ConsoleRecorder(answers), request));"));
   assert.ok(out.endsWith("process.exitCode = code;\n"));
 });
 

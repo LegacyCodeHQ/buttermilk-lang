@@ -69,7 +69,7 @@ def errorLength : Error → Nat
 def errors (text : String) : List Error :=
   match parse text with
   | .error e => [e]
-  | .ok file => check file
+  | .ok file => checkAll file
 
 /-- The file name a document's URI gives, when it is a `.bm` file on disk: an
 unsaved document has no name to check yet. -/

@@ -128,6 +128,16 @@ inductive Step where
   | bind (name : String) (type : String) (at_ : At) (value : Expr)
   /-- A call to a contract's operation, with one value for each parameter. -/
   | call (contract : String) (operation : String) (at_ : At) (arguments : List Expr)
+  /-- A value the function declares, what a call to an operation answers. -/
+  | ask (name : String) (type : String) (at_ : At) (contract : String) (operation : String)
+      (arguments : List Expr)
+  deriving Repr
+
+/-- One of a test's lines before its call: a value of its own, or the answer to a
+call. -/
+inductive TestStep where
+  | bind (name : String) (type : String) (at_ : At) (value : Expr)
+  | answer (contract : String) (operation : String) (at_ : At) (arguments : List Expr) (value : Expr)
   deriving Repr
 
 /-- A function, with its parameters and their types; an entry point, with what it
@@ -149,7 +159,7 @@ it runs. -/
 structure Test where
   name : String
   at_ : At
-  steps : List Step
+  steps : List TestStep
   call : Expr
   deriving Repr
 
@@ -316,12 +326,17 @@ def lowerSteps (file : File) (kind : String → RefKind) :
   | names, .call contract operation arguments :: steps =>
     .call contract.text operation.text (atOf contract.position)
       (arguments.map (lowerPrint file kind names)) :: lowerSteps file kind names steps
+  | names, .ask name type contract operation arguments :: steps =>
+    .ask name.text type.text (atOf name.position) contract.text operation.text
+      (arguments.map (lowerPrint file kind names)) ::
+      lowerSteps file kind ((name.text, type.text) :: names) steps
 
 /-- The values in scope after `main`'s steps. -/
 def finalNames : List (String × String) → List Buttermilk.Step → List (String × String)
   | names, [] => names
   | names, .bind name type _ :: steps => finalNames ((name.text, type.text) :: names) steps
   | names, .call .. :: steps => finalNames names steps
+  | names, .ask name type .. :: steps => finalNames ((name.text, type.text) :: names) steps
 
 /-- What a function returns, of this type, after its steps. -/
 def lowerReturn (file : File) (kind : String → RefKind) (names : List (String × String))
@@ -336,18 +351,39 @@ def lowerFn (file : File) (f : FnDecl) : Function :=
     returnValue :=
       lowerReturn file (fnKind (f.params.map (·.name.text))) f.scope f.steps f.returnValue f.result.text }
 
-/-- A test's values, up to its call, each a local. -/
-def lowerTestSteps (file : File) : List (String × String) → List TestLine → List Step
+/-- The operation a test's answer is for, if the file declares it. -/
+def answerOp? (file : File) (contract operation : String) : Option ContractOpDecl :=
+  (file.contractNamed? contract).bind (·.opNamed? operation)
+
+/-- The values a test's answer gives a call, each at its parameter's type: for an
+`any` parameter, a name in scope, as a call gives it. -/
+def lowerAnswerArgs (file : File) (names : List (String × String)) : List Value → List ParamDecl → List Expr
+  | [], _ => []
+  | v :: vs, p :: ps =>
+    (if p.type.text == "any" then lowerPrint file allLocal names v
+     else lowerValue file allLocal names v p.type.text) :: lowerAnswerArgs file names vs ps
+  | v :: vs, [] => lowerValue file allLocal names v "" :: lowerAnswerArgs file names vs []
+
+/-- A test's values and answers, up to its call, each value a local. -/
+def lowerTestSteps (file : File) : List (String × String) → List TestLine → List TestStep
   | _, [] => []
   | names, .bind name type value :: lines =>
     .bind name.text type.text (atOf name.position) (lowerValue file allLocal names value type.text) ::
       lowerTestSteps file ((name.text, type.text) :: names) lines
+  | names, .answer contract operation arguments value :: lines =>
+    .answer contract.text operation.text (atOf contract.position)
+      (lowerAnswerArgs file names arguments
+        (((answerOp? file contract.text operation.text).map (·.params)).getD []))
+      (lowerValue file allLocal names value
+        (((answerOp? file contract.text operation.text).map (·.result.text)).getD "")) ::
+      lowerTestSteps file names lines
   | _, .run .. :: _ => []
 
 /-- A test's call to its entry point. -/
 def lowerTestCall (file : File) : List (String × String) → List TestLine → Expr
   | _, [] => .number 0 ""
   | names, .bind name type _ :: lines => lowerTestCall file ((name.text, type.text) :: names) lines
+  | names, .answer .. :: lines => lowerTestCall file names lines
   | names, .run fn arguments :: _ =>
     .apply fn.text (lowerArgs file allLocal names arguments (file.paramTypes fn.text))
       (((file.fnNamed? fn.text).map (·.result.text)).getD "")
@@ -476,31 +512,46 @@ def RunsIR (p : Program) (lines : List Call) (code : Int) : Prop :=
 
 /-- Running an entry point's IR steps, with its parameters and values so far in
 `env`, makes the calls `lines`; then what it returns, `ret`, is `r`. -/
-inductive RunsBodyIR (p : Program) (ret : Expr) :
+inductive RunsBodyIR (p : Program) (answers : List Answer) (ret : Expr) :
     List (String × Result) → List Step → List Call → Result → Prop where
   | nil {env : List (String × Result)} {r : Result} :
-      EvalIR p env ret r → RunsBodyIR p ret env [] [] r
+      EvalIR p env ret r → RunsBodyIR p answers ret env [] [] r
   | bind {env : List (String × Result)} {name type : String} {at_ : At} {value : Expr}
       {steps : List Step} {a : Result} {lines : List Call} {r : Result} :
-      EvalIR p env value a → RunsBodyIR p ret ((name, a) :: env) steps lines r →
-      RunsBodyIR p ret env (.bind name type at_ value :: steps) lines r
+      EvalIR p env value a → RunsBodyIR p answers ret ((name, a) :: env) steps lines r →
+      RunsBodyIR p answers ret env (.bind name type at_ value :: steps) lines r
   | call {env : List (String × Result)} {contract operation : String} {at_ : At}
       {arguments : List Expr} {steps : List Step} {rs : List Result} {lines : List Call} {r : Result} :
-      EvalAllIR p env arguments rs → RunsBodyIR p ret env steps lines r →
-      RunsBodyIR p ret env (.call contract operation at_ arguments :: steps)
+      EvalAllIR p env arguments rs → RunsBodyIR p answers ret env steps lines r →
+      RunsBodyIR p answers ret env (.call contract operation at_ arguments :: steps)
+        (⟨contract, operation, rs⟩ :: lines) r
+  | ask {env : List (String × Result)} {name type contract operation : String} {at_ : At}
+      {arguments : List Expr} {steps : List Step} {rs : List Result} {a : Result} {lines : List Call}
+      {r : Result} :
+      EvalAllIR p env arguments rs →
+      answers.find? (·.call == ⟨contract, operation, rs⟩) = some ⟨⟨contract, operation, rs⟩, a⟩ →
+      RunsBodyIR p answers ret ((name, a) :: env) steps lines r →
+      RunsBodyIR p answers ret env (.ask name type at_ contract operation arguments :: steps)
         (⟨contract, operation, rs⟩ :: lines) r
 
-/-- Running a test's IR, with its values so far in `env`, records `out`. -/
-inductive RunsTestIR (p : Program) : List (String × Result) → List Step → Expr → TestRecord → Prop where
-  | bind {env : List (String × Result)} {name type : String} {at_ : At} {value : Expr}
-      {steps : List Step} {call : Expr} {a : Result} {out : TestRecord} :
-      EvalIR p env value a → RunsTestIR p ((name, a) :: env) steps call out →
-      RunsTestIR p env (.bind name type at_ value :: steps) call out
-  | run {env : List (String × Result)} {fn : String} {arguments : List Expr} {type : String}
-      {g : Function} {rs : List Result} {calls : List Call} {r : Result} :
+/-- Running a test's IR, with its answers and values so far, records `out`. -/
+inductive RunsTestIR (p : Program) :
+    List Answer → List (String × Result) → List TestStep → Expr → TestRecord → Prop where
+  | bind {answers : List Answer} {env : List (String × Result)} {name type : String} {at_ : At}
+      {value : Expr} {steps : List TestStep} {call : Expr} {a : Result} {out : TestRecord} :
+      EvalIR p env value a → RunsTestIR p answers ((name, a) :: env) steps call out →
+      RunsTestIR p answers env (.bind name type at_ value :: steps) call out
+  | answer {answers : List Answer} {env : List (String × Result)} {contract operation : String}
+      {at_ : At} {arguments : List Expr} {value : Expr} {steps : List TestStep} {call : Expr}
+      {rs : List Result} {a : Result} {out : TestRecord} :
+      EvalAllIR p env arguments rs → EvalIR p env value a →
+      RunsTestIR p (answers ++ [⟨⟨contract, operation, rs⟩, a⟩]) env steps call out →
+      RunsTestIR p answers env (.answer contract operation at_ arguments value :: steps) call out
+  | run {answers : List Answer} {env : List (String × Result)} {fn : String} {arguments : List Expr}
+      {type : String} {g : Function} {rs : List Result} {calls : List Call} {r : Result} :
       p.functions.find? (·.name == fn) = some g → EvalArgsIR p env arguments rs →
-      RunsBodyIR p g.returnValue (bindNames g.params rs) g.steps calls r →
-      RunsTestIR p env [] (.apply fn arguments type) ⟨fn, rs, calls, r⟩
+      RunsBodyIR p answers g.returnValue (bindNames g.params rs) g.steps calls r →
+      RunsTestIR p answers env [] (.apply fn arguments type) ⟨fn, rs, calls, r⟩
 -- #endregion runs-ir
 
 -- #region run-ir
@@ -569,6 +620,7 @@ def evalBodyIR (p : Program) (fuel : Nat) (env : List (String × Result)) :
     | some a => evalBodyIR p fuel ((name, a) :: env) steps returnValue
     | none => none
   | .call .. :: _, _ => none
+  | .ask .. :: _, _ => none
 termination_by steps => (fuel, 2, steps.length)
 end
 
@@ -595,6 +647,7 @@ def runStepsIR (p : Program) (exit : Expr) :
     match evalAllIR p env arguments, runStepsIR p exit env steps with
     | some rs, some (lines, code) => some (⟨contract, operation, rs⟩ :: lines, code)
     | _, _ => none
+  | _, .ask .. :: _ => none
 
 /-- The calls running the program's `main` makes, each as the reference writes it,
 and its exit code; none for a program without `main`. -/
@@ -603,36 +656,52 @@ def runIR (p : Program) : Option (List String × Int) :=
   | some m => (runStepsIR p m.returnValue [] m.steps).map fun (lines, code) => (lines.map Call.show, code)
   | none => none
 
-/-- The calls running an entry point's IR steps makes, and what it returns. -/
-def runBodyIR (p : Program) (ret : Expr) :
+/-- The calls running an entry point's IR steps makes, each call that asks for a
+value answered from `answers`, and what it returns. -/
+def runBodyIR (p : Program) (answers : List Answer) (ret : Expr) :
     List (String × Result) → List Step → Option (List Call × Result)
   | env, [] => (evalExpr p evalFuel env ret).map fun r => ([], r)
   | env, .bind name _ _ value :: steps =>
     match evalExpr p evalFuel env value with
-    | some a => runBodyIR p ret ((name, a) :: env) steps
+    | some a => runBodyIR p answers ret ((name, a) :: env) steps
     | none => none
   | env, .call contract operation _ arguments :: steps =>
-    match evalAllIR p env arguments, runBodyIR p ret env steps with
+    match evalAllIR p env arguments, runBodyIR p answers ret env steps with
     | some rs, some (lines, r) => some (⟨contract, operation, rs⟩ :: lines, r)
     | _, _ => none
+  | env, .ask name _ _ contract operation arguments :: steps =>
+    match evalAllIR p env arguments with
+    | some rs =>
+      match answers.find? (·.call == ⟨contract, operation, rs⟩) with
+      | some ans =>
+        match runBodyIR p answers ret ((name, ans.result) :: env) steps with
+        | some (lines, r) => some (⟨contract, operation, rs⟩ :: lines, r)
+        | none => none
+      | none => none
+    | none => none
 
 /-- What running a test's IR records. -/
-def runTestIR (p : Program) : List (String × Result) → List Step → Expr → Option TestRecord
-  | env, .bind name _ _ value :: steps, call =>
+def runTestIR (p : Program) :
+    List Answer → List (String × Result) → List TestStep → Expr → Option TestRecord
+  | answers, env, .bind name _ _ value :: steps, call =>
     match evalExpr p evalFuel env value with
-    | some a => runTestIR p ((name, a) :: env) steps call
+    | some a => runTestIR p answers ((name, a) :: env) steps call
     | none => none
-  | env, [], .apply fn arguments _ =>
+  | answers, env, .answer contract operation _ arguments value :: steps, call =>
+    match evalAllIR p env arguments, evalExpr p evalFuel env value with
+    | some rs, some a => runTestIR p (answers ++ [⟨⟨contract, operation, rs⟩, a⟩]) env steps call
+    | _, _ => none
+  | answers, env, [], .apply fn arguments _ =>
     match p.functions.find? (·.name == fn), evalArgsIR p evalFuel env arguments with
     | some g, some rs =>
-      (runBodyIR p g.returnValue (bindNames g.params rs) g.steps).map fun (calls, r) => ⟨fn, rs, calls, r⟩
+      (runBodyIR p answers g.returnValue (bindNames g.params rs) g.steps).map fun (calls, r) => ⟨fn, rs, calls, r⟩
     | _, _ => none
-  | _, _, _ => none
+  | _, _, _, _ => none
 
 /-- Each test's name and what running it records, as the reference writes it; none
 for a test that does not run. -/
 def runTestsIR (p : Program) : List (String × Option (List String)) :=
-  p.tests.map fun t => (t.name, (runTestIR p [] t.steps t.call).map (TestRecord.show t.name))
+  p.tests.map fun t => (t.name, (runTestIR p [] [] t.steps t.call).map (TestRecord.show t.name))
 
 mutual
 /-- What `evalExpr` gives is what the IR value is. -/
@@ -730,6 +799,7 @@ theorem evalBodyIR_sound (p : Program) (fuel : Nat) : ∀ (env : List (String ×
       exact .bind (evalExpr_sound p fuel env value a ha) (evalBodyIR_sound p fuel _ steps returnValue r h)
     · cases h
   | env, .call .. :: _, _, _, h => by simp [evalBodyIR] at h
+  | env, .ask .. :: _, _, _, h => by simp [evalBodyIR] at h
 termination_by _ steps => (fuel, 2, steps.length)
 end
 
@@ -772,11 +842,18 @@ theorem runStepsIR_sound (p : Program) (exit : Expr) : ∀ (env : List (String �
       obtain ⟨rfl, rfl⟩ := h
       exact .call (evalAllIR_sound p env arguments rs hr) (runStepsIR_sound p exit env steps rest c hrest)
     · cases h
+  | _, .ask .. :: _, _, _, h => by simp [runStepsIR] at h
+
+/-- A call found among answers is answered by the answer found. -/
+theorem find_answer {answers : List Answer} {c : Call} {ans : Answer}
+    (h : answers.find? (·.call == c) = some ans) : answers.find? (·.call == c) = some ⟨c, ans.result⟩ := by
+  have hc : ans.call = c := by simpa using List.find?_some h
+  rw [h]; obtain ⟨call, r⟩ := ans; simp only at hc; subst hc; rfl
 
 /-- What `runBodyIR` gives is what running the steps does. -/
-theorem runBodyIR_sound (p : Program) (ret : Expr) : ∀ (env : List (String × Result))
+theorem runBodyIR_sound (p : Program) (answers : List Answer) (ret : Expr) : ∀ (env : List (String × Result))
     (steps : List Step) (lines : List Call) (r : Result),
-    runBodyIR p ret env steps = some (lines, r) → RunsBodyIR p ret env steps lines r
+    runBodyIR p answers ret env steps = some (lines, r) → RunsBodyIR p answers ret env steps lines r
   | env, [], lines, r, h => by
     simp only [runBodyIR, Option.map_eq_some_iff, Prod.mk.injEq] at h
     obtain ⟨r', hr, rfl, rfl⟩ := h
@@ -785,7 +862,7 @@ theorem runBodyIR_sound (p : Program) (ret : Expr) : ∀ (env : List (String × 
     simp only [runBodyIR] at h
     split at h
     · rename_i a ha
-      exact .bind (evalExpr_sound p _ env value a ha) (runBodyIR_sound p ret _ steps lines r h)
+      exact .bind (evalExpr_sound p _ env value a ha) (runBodyIR_sound p answers ret _ steps lines r h)
     · cases h
   | env, .call _ _ _ arguments :: steps, lines, r, h => by
     simp only [runBodyIR] at h
@@ -793,29 +870,53 @@ theorem runBodyIR_sound (p : Program) (ret : Expr) : ∀ (env : List (String × 
     · rename_i rs rest r' hr hrest
       simp only [Option.some.injEq, Prod.mk.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
-      exact .call (evalAllIR_sound p env arguments rs hr) (runBodyIR_sound p ret env steps rest r' hrest)
+      exact .call (evalAllIR_sound p env arguments rs hr)
+        (runBodyIR_sound p answers ret env steps rest r' hrest)
+    · cases h
+  | env, .ask name _ _ contract operation arguments :: steps, lines, r, h => by
+    simp only [runBodyIR] at h
+    split at h
+    · rename_i rs hrs
+      split at h
+      · rename_i ans hans
+        split at h
+        · rename_i rest r' hrest
+          simp only [Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          exact .ask (evalAllIR_sound p env arguments rs hrs) (find_answer hans)
+            (runBodyIR_sound p answers ret _ steps rest r' hrest)
+        · cases h
+      · cases h
     · cases h
 
 /-- What `runTestIR` gives is what running the test records. -/
-theorem runTestIR_sound (p : Program) : ∀ (env : List (String × Result)) (steps : List Step)
-    (call : Expr) (out : TestRecord), runTestIR p env steps call = some out → RunsTestIR p env steps call out
-  | env, .bind name _ _ value :: steps, call, out, h => by
+theorem runTestIR_sound (p : Program) : ∀ (answers : List Answer) (env : List (String × Result))
+    (steps : List TestStep) (call : Expr) (out : TestRecord),
+    runTestIR p answers env steps call = some out → RunsTestIR p answers env steps call out
+  | answers, env, .bind name _ _ value :: steps, call, out, h => by
     simp only [runTestIR] at h
     split at h
     · rename_i a ha
-      exact .bind (evalExpr_sound p _ env value a ha) (runTestIR_sound p _ steps call out h)
+      exact .bind (evalExpr_sound p _ env value a ha) (runTestIR_sound p answers _ steps call out h)
     · cases h
-  | env, [], .apply fn arguments _, out, h => by
+  | answers, env, .answer contract operation _ arguments value :: steps, call, out, h => by
+    simp only [runTestIR] at h
+    split at h
+    · rename_i rs a hrs ha
+      exact .answer (evalAllIR_sound p env arguments rs hrs) (evalExpr_sound p _ env value a ha)
+        (runTestIR_sound p _ env steps call out h)
+    · cases h
+  | answers, env, [], .apply fn arguments _, out, h => by
     simp only [runTestIR] at h
     split at h
     · rename_i g rs hg hrs
       simp only [Option.map_eq_some_iff] at h
       obtain ⟨⟨calls, r⟩, hb, rfl⟩ := h
-      exact .run hg (evalArgsIR_sound p _ env arguments rs hrs) (runBodyIR_sound p _ _ _ calls r hb)
+      exact .run hg (evalArgsIR_sound p _ env arguments rs hrs) (runBodyIR_sound p _ _ _ _ calls r hb)
     · cases h
-  | _, [], .number .., _, h | _, [], .text .., _, h | _, [], .parts .., _, h | _, [], .tag .., _, h
-  | _, [], .ref .., _, h | _, [], .part .., _, h | _, [], .call .., _, h => by simp [runTestIR] at h
-  | _, .call .. :: _, _, _, h => by simp [runTestIR] at h
+  | _, _, [], .number .., _, h | _, _, [], .text .., _, h | _, _, [], .parts .., _, h
+  | _, _, [], .tag .., _, h | _, _, [], .ref .., _, h | _, _, [], .part .., _, h
+  | _, _, [], .call .., _, h => by simp [runTestIR] at h
 -- #endregion run-ir
 
 -- #region lower-proof
@@ -1198,12 +1299,12 @@ theorem runsSteps_lower (file : File) (hv : Valid file) (returnValue : Value)
       (runsSteps_lower file hv returnValue kind hk hrest names hs)
 
 /-- Lowering keeps what running an entry point's steps does. -/
-theorem runsBody_lower (file : File) (hv : Valid file) (returnValue : Value) (type : String)
-    (kind : String → RefKind) (hk : ∀ n, kind n ≠ .value) :
+theorem runsBody_lower (file : File) (hv : Valid file) (answers : List Answer) (returnValue : Value)
+    (type : String) (kind : String → RefKind) (hk : ∀ n, kind n ≠ .value) :
     ∀ {env : List (String × Result)} {steps : List Buttermilk.Step} {lines : List Call} {r : Result},
-    RunsBody file returnValue type env steps lines r → ∀ (names : List (String × String)),
+    RunsBody file answers returnValue type env steps lines r → ∀ (names : List (String × String)),
     ScopeOK names env →
-      RunsBodyIR (lower source file) (lowerReturn file kind names steps returnValue type) env
+      RunsBodyIR (lower source file) answers (lowerReturn file kind names steps returnValue type) env
         (lowerSteps file kind names steps) lines r
   | _, _, _, _, .nil he, names, hs => .nil (evaluates_lower file hv he kind names hk hs)
   | _, _, _, _, .bind he hrest, names, hs => by
@@ -1213,7 +1314,7 @@ theorem runsBody_lower (file : File) (hv : Valid file) (returnValue : Value) (ty
         lowerReturn file kind ((n.text, t.text) :: names) rest returnValue type := by
       intros; simp [lowerReturn, finalNames]
     rw [hret]
-    exact runsBody_lower file hv returnValue type kind hk hrest _ (scopeOK_cons hs _ _ _)
+    exact runsBody_lower file hv answers returnValue type kind hk hrest _ (scopeOK_cons hs _ _ _)
   | _, _, _, _, .call hp hrest, names, hs => by
     simp only [lowerSteps]
     have hret : ∀ c o args rest, lowerReturn file kind names (.call c o args :: rest) returnValue type =
@@ -1221,7 +1322,31 @@ theorem runsBody_lower (file : File) (hv : Valid file) (returnValue : Value) (ty
       intros; simp [lowerReturn, finalNames]
     rw [hret]
     exact .call (printsAll_lower file hv hp kind hk names hs)
-      (runsBody_lower file hv returnValue type kind hk hrest names hs)
+      (runsBody_lower file hv answers returnValue type kind hk hrest names hs)
+  | _, _, _, _, .ask hp hans hrest, names, hs => by
+    simp only [lowerSteps]
+    have hret : ∀ n t c o args rest, lowerReturn file kind names (.ask n t c o args :: rest) returnValue type =
+        lowerReturn file kind ((n.text, t.text) :: names) rest returnValue type := by
+      intros; simp [lowerReturn, finalNames]
+    rw [hret]
+    exact .ask (printsAll_lower file hv hp kind hk names hs) hans
+      (runsBody_lower file hv answers returnValue type kind hk hrest _ (scopeOK_cons hs _ _ _))
+
+/-- Lowering keeps what the values a test's answer gives are. -/
+theorem answerArgs_lower (file : File) (hv : Valid file) {env : List (String × Result)} :
+    ∀ {vs : List Value} {ps : List ParamDecl} {rs : List Result}, AnswerArgs file env vs ps rs →
+      ∀ (names : List (String × String)), ScopeOK names env →
+      EvalAllIR (lower source file) env (lowerAnswerArgs file names vs ps) rs
+  | _, _, _, .nil, _, _ => by simp only [lowerAnswerArgs]; exact .nil
+  | _, _, _, .any ht hp hrest, names, hs => by
+    simp only [lowerAnswerArgs, ht, beq_self_eq_true, ↓reduceIte]
+    exact .cons (prints_lower file hv hp allLocal (fun _ => by simp [allLocal]) names hs)
+      (answerArgs_lower file hv hrest names hs)
+  | _, _, _, .typed (p := q) ht he hrest, names, hs => by
+    have hb : (q.type.text == "any") = false := by simpa using ht
+    simp only [lowerAnswerArgs, hb, Bool.false_eq_true, ↓reduceIte]
+    exact .cons (evaluates_lower file hv he allLocal names (fun _ => by simp [allLocal]) hs)
+      (answerArgs_lower file hv hrest names hs)
 
 /-- In the IR, a function is found by its name as in the file. -/
 theorem lower_fn_find (file : File) {name : String} {f : FnDecl} (hf : file.fnNamed? name = some f) :
@@ -1237,15 +1362,21 @@ theorem lower_fn_find (file : File) {name : String} {f : FnDecl} (hf : file.fnNa
 
 /-- Lowering keeps what running a test's lines records. -/
 theorem runsTestLines_lower (file : File) (hv : Valid file) :
-    ∀ {env : List (String × Result)} {lines : List TestLine} {out : TestRecord},
-    RunsTestLines file env lines out → ∀ (names : List (String × String)), ScopeOK names env →
-      RunsTestIR (lower source file) env (lowerTestSteps file names lines)
+    ∀ {answers : List Answer} {env : List (String × Result)} {lines : List TestLine} {out : TestRecord},
+    RunsTestLines file answers env lines out → ∀ (names : List (String × String)), ScopeOK names env →
+      RunsTestIR (lower source file) answers env (lowerTestSteps file names lines)
         (lowerTestCall file names lines) out
-  | _, _, _, .bind he hrest, names, hs => by
+  | _, _, _, _, .bind he hrest, names, hs => by
     simp only [lowerTestSteps, lowerTestCall]
     exact .bind (evaluates_lower file hv he allLocal names (fun _ => by simp [allLocal]) hs)
       (runsTestLines_lower file hv hrest _ (scopeOK_cons hs _ _ _))
-  | _, .run fn arguments :: _, _, .run (f := f) (rs := rs) hf hargs hbody, names, hs => by
+  | _, _, .answer contract operation _ _ :: _, _, .answer (o := o) hc ho hargs hv' hrest, names, hs => by
+    have hop : answerOp? file contract.text operation.text = some o := by simp [answerOp?, hc, ho]
+    simp only [lowerTestSteps, lowerTestCall, hop, Option.map_some, Option.getD_some]
+    exact .answer (answerArgs_lower file hv hargs names hs)
+      (evaluates_lower file hv hv' allLocal names (fun _ => by simp [allLocal]) hs)
+      (runsTestLines_lower file hv hrest names hs)
+  | _, _, .run fn arguments :: _, _, .run (f := f) (rs := rs) hf hargs hbody, names, hs => by
     have htypes : file.paramTypes fn.text = f.params.map (·.type.text) := by
       simp [File.paramTypes, hf]
     simp only [lowerTestSteps, lowerTestCall, htypes]
@@ -1254,7 +1385,7 @@ theorem runsTestLines_lower (file : File) (hv : Valid file) :
     have hlen := evaluatesArgs_length hargs
     simp only [lowerFn, FnDecl.scope]
     rw [bindNames_scope]
-    exact runsBody_lower file hv _ _ _ (fun n => by unfold fnKind; split <;> simp) hbody _
+    exact runsBody_lower file hv _ _ _ _ (fun n => by unfold fnKind; split <;> simp) hbody _
       (scopeOK_bind f.params rs (by simpa using hlen.symm))
 
 mutual
@@ -1334,9 +1465,10 @@ theorem runsStepsIR_det {p : Program} {exit : Expr} :
     exact ⟨rfl, rfl⟩
 
 /-- Running an entry point's IR steps makes one list of calls, and returns one thing. -/
-theorem runsBodyIR_det {p : Program} {ret : Expr} :
+theorem runsBodyIR_det {p : Program} {answers : List Answer} {ret : Expr} :
     ∀ {env : List (String × Result)} {steps : List Step} {lines lines' : List Call} {r r' : Result},
-    RunsBodyIR p ret env steps lines r → RunsBodyIR p ret env steps lines' r' → lines = lines' ∧ r = r'
+    RunsBodyIR p answers ret env steps lines r → RunsBodyIR p answers ret env steps lines' r' →
+      lines = lines' ∧ r = r'
   | _, _, _, _, _, _, .nil h, .nil h' => by
     have := evalIR_det h h'; cases this; exact ⟨rfl, rfl⟩
   | _, _, _, _, _, _, .bind h hs, .bind h' hs' => by
@@ -1345,14 +1477,24 @@ theorem runsBodyIR_det {p : Program} {ret : Expr} :
     rw [evalAllIR_det h h']
     obtain ⟨rfl, rfl⟩ := runsBodyIR_det hs hs'
     exact ⟨rfl, rfl⟩
+  | _, _, _, _, _, _, .ask h ha hs, .ask h' ha' hs' => by
+    have := evalAllIR_det h h'; subst this
+    rw [ha] at ha'; cases ha'
+    obtain ⟨rfl, rfl⟩ := runsBodyIR_det hs hs'
+    exact ⟨rfl, rfl⟩
 
 /-- Running a test's IR records one thing. -/
 theorem runsTestIR_det {p : Program} :
-    ∀ {env : List (String × Result)} {steps : List Step} {call : Expr} {out out' : TestRecord},
-    RunsTestIR p env steps call out → RunsTestIR p env steps call out' → out = out'
-  | _, _, _, _, _, .bind h hs, .bind h' hs' => by
+    ∀ {answers : List Answer} {env : List (String × Result)} {steps : List TestStep} {call : Expr}
+      {out out' : TestRecord},
+    RunsTestIR p answers env steps call out → RunsTestIR p answers env steps call out' → out = out'
+  | _, _, _, _, _, _, .bind h hs, .bind h' hs' => by
     have := evalIR_det h h'; subst this; exact runsTestIR_det hs hs'
-  | _, _, _, _, _, .run hg ha hb, .run hg' ha' hb' => by
+  | _, _, _, _, _, _, .answer h ha hs, .answer h' ha' hs' => by
+    have := evalAllIR_det h h'; subst this
+    have := evalIR_det ha ha'; subst this
+    exact runsTestIR_det hs hs'
+  | _, _, _, _, _, _, .run hg ha hb, .run hg' ha' hb' => by
     rw [hg] at hg'; cases hg'
     have := evalArgsIR_det ha ha'; subst this
     obtain ⟨rfl, rfl⟩ := runsBodyIR_det hb hb'
@@ -1405,7 +1547,7 @@ theorem lower_preserves (source : String) (file : File) (hv : Valid file) (m : F
 IR's test records `out`, and nothing else. -/
 theorem lower_preserves_test (source : String) (file : File) (hv : Valid file) (t : TestDecl)
     (out : TestRecord) (h : RunsTest file t out) (out' : TestRecord) :
-    RunsTestIR (lower source file) [] (lowerTest file t).steps (lowerTest file t).call out' ↔ out' = out := by
+    RunsTestIR (lower source file) [] [] (lowerTest file t).steps (lowerTest file t).call out' ↔ out' = out := by
   have hir := runsTestLines_lower (source := source) file hv h [] (fun _ => by simp)
   constructor
   · intro h'; exact runsTestIR_det h' hir

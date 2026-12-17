@@ -39,7 +39,11 @@ type Operation =
   | { type: string; op: Op; at: At; left: string; right: string; body: Expr };
 type Step =
   | { let: string; type: string; at: At; value: Expr }
+  | { let: string; type: string; at: At; contract: string; operation: string; arguments: Expr[] }
   | { contract: string; operation: string; at: At; arguments: Expr[] };
+type TestStep =
+  | { let: string; type: string; at: At; value: Expr }
+  | { contract: string; operation: string; at: At; arguments: Expr[]; returns: Expr };
 type Contract = {
   name: string;
   operations: { name: string; params: { name: string; type: string }[]; returns: string }[];
@@ -62,7 +66,7 @@ type Program = {
   contracts: Contract[];
   values: { name: string; type: string; at: At; value: Expr }[];
   functions: Fn[];
-  tests?: { name: string; at: At; steps: Step[]; call: Expr }[];
+  tests?: { name: string; at: At; steps: TestStep[]; call: Expr }[];
 };
 
 /** Words TypeScript does not take as a name, and names a program needs itself. */
@@ -73,8 +77,8 @@ const RESERVED = new Set([
   "true", "try", "typeof", "var", "void", "while", "with", "yield", "let", "static",
   "implements", "interface", "package", "private", "protected", "public", "await",
   "arguments", "eval", "undefined", "NaN", "Infinity", "console", "globalThis", "process",
-  // tests/run.ts imports generated/ under this name.
-  "generated",
+  // tests/run.ts imports generated/ under this name, and gives each test its answers.
+  "generated", "answers",
 ]);
 
 /** Names generated/ takes for itself: `show`, and each operation's function, `plusMeters`. */
@@ -138,10 +142,13 @@ function typeDecl(t: TypeDecl): string {
   return `export type ${name} =\n${choices.join("\n")};`;
 }
 
+/** What an operation returns: `void` for `unit`, or a declared type. */
+const returned = (type: string): string => (type === "unit" ? "void" : ty(type));
+
 /** A contract as an interface, exported for its implementation: `any` is `unknown`. */
 function contract(c: Contract): string {
   const ops = c.operations.map((o) =>
-    `  ${o.name}(${o.params.map((p) => `${tsName(p.name)}: ${p.type === "any" ? "unknown" : ty(p.type)}`).join(", ")}): void;`);
+    `  ${o.name}(${o.params.map((p) => `${tsName(p.name)}: ${p.type === "any" ? "unknown" : ty(p.type)}`).join(", ")}): ${returned(o.returns)};`);
   return `export interface ${ty(c.name)} {\n${ops.join("\n")}\n}`;
 }
 
@@ -159,7 +166,7 @@ function operation(o: Operation): string {
 /** A function that is no entry point: its values, then what it returns. */
 function fn(f: Fn): string {
   const params = f.params.map((p) => `${tsName(p.name)}: ${ty(p.type)}`).join(", ");
-  const steps = f.steps.map((s) => ("let" in s ? `  const ${tsName(s.let)}: ${ty(s.type)} = ${expr(s.value)};` : ""));
+  const steps = f.steps.map((s) => ("value" in s ? `  const ${tsName(s.let)}: ${ty(s.type)} = ${expr(s.value)};` : ""));
   return `export function ${tsName(f.name)}(${params}): ${ty(f.result)} {\n${[...steps, `  return ${expr(f.returnValue)};`].join("\n")}\n}`;
 }
 
@@ -179,9 +186,11 @@ const SHOW = [
 function entry(f: Fn): string {
   const params = [...f.needs.map((n) => `${ty(n)}: ${ty(n)}`), ...f.params.map((p) => `${tsName(p.name)}: ${ty(p.type)}`)];
   const steps = f.steps.map((s) =>
-    "let" in s
+    "value" in s
       ? `  const ${tsName(s.let)}: ${ty(s.type)} = ${expr(s.value)};`
-      : `  ${ty(s.contract)}.${s.operation}(${s.arguments.map(expr).join(", ")});`,
+      : "let" in s
+        ? `  const ${tsName(s.let)}: ${ty(s.type)} = ${ty(s.contract)}.${s.operation}(${s.arguments.map(expr).join(", ")});`
+        : `  ${ty(s.contract)}.${s.operation}(${s.arguments.map(expr).join(", ")});`,
   );
   return `export function ${tsName(f.name)}(${params.join(", ")}): ${ty(f.result)} {\n${[...steps, `  return ${expr(f.returnValue)};`].join("\n")}\n}`;
 }
@@ -223,11 +232,17 @@ export function testRunner(p: Program): string {
     const ops = c.operations.map((o) => {
       const params = o.params.map((q) => `${tsName(q.name)}: ${q.type === "any" ? "unknown" : g(q.type)}`);
       const shown = o.params.map((q) => `\${generated.show(${tsName(q.name)})}`).join(", ");
-      return `  ${o.name}(${params.join(", ")}): void {\n    console.log(\`\${indent}${c.name}.${o.name}(${shown})\`);\n  }`;
+      const call = `const call = \`${c.name}.${o.name}(${shown})\`;\n    console.log(indent + call);`;
+      if (o.returns === "unit") return `  ${o.name}(${params.join(", ")}): void {\n    ${call}\n  }`;
+      return `  ${o.name}(${params.join(", ")}): ${g(o.returns)} {\n    ${call}\n` +
+        `    if (!this.answers.has(call)) throw new Error(\`\${call} has no answer\`);\n` +
+        `    return this.answers.get(call) as ${g(o.returns)};\n  }`;
     });
-    return `class ${c.name}Recorder implements ${g(c.name)} {\n${ops.join("\n")}\n}`;
+    return `class ${c.name}Recorder implements ${g(c.name)} {\n` +
+      `  readonly answers: Map<string, unknown>;\n\n` +
+      `  constructor(answers: Map<string, unknown>) {\n    this.answers = answers;\n  }\n\n${ops.join("\n")}\n}`;
   };
-  const given = (needs: string[]): string[] => needs.map((n) => `new ${n}Recorder()`);
+  const given = (needs: string[], answers: string): string[] => needs.map((n) => `new ${n}Recorder(${answers})`);
   const main = p.functions.find((f) => f.entry && f.name === "main");
   const methods: string[] = [];
   const runs: string[] = [];
@@ -237,16 +252,21 @@ export function testRunner(p: Program): string {
     const f = p.functions.find((fn) => fn.name === call.apply);
     if (f === undefined) continue;
     const types = f.params.map((q) => g(q.type));
-    const lets = t.steps.flatMap((st) => ("let" in st ? [`    const ${tsName(st.let)}: ${g(st.type)} = ${expr(st.value)};`] : []));
+    const lines = t.steps.map((st) =>
+      "value" in st
+        ? `    const ${tsName(st.let)}: ${g(st.type)} = ${expr(st.value)};`
+        : `    answers.set(\`${st.contract}.${st.operation}(${st.arguments.map((a) => `\${generated.show(${expr(a)})}`).join(", ")})\`, ` +
+          `${expr(st.returns)});`);
     methods.push([
-      `  ${JSON.stringify(t.name)}(): [${types.join(", ")}] {`,
-      ...lets,
+      `  ${JSON.stringify(t.name)}(answers: Map<string, unknown>): [${types.join(", ")}] {`,
+      ...lines,
       `    return [${call.arguments.map(expr).join(", ")}];`,
       "  },",
     ].join("\n"));
     const params = f.params.map((q, i) => `${tsName(q.name)}: ${types[i]}`);
-    runs.push(`record(${JSON.stringify(t.name)}, ${JSON.stringify(call.apply)}, tests[${JSON.stringify(t.name)}](), ` +
-      `(${params.join(", ")}) => generated.${tsName(call.apply)}(${[...given(f.needs), ...f.params.map((q) => tsName(q.name))].join(", ")}));`);
+    runs.push(`record(${JSON.stringify(t.name)}, ${JSON.stringify(call.apply)}, tests[${JSON.stringify(t.name)}], ` +
+      `(${["answers: Map<string, unknown>", ...params].join(", ")}) => ` +
+      `generated.${tsName(call.apply)}(${[...given(f.needs, "answers"), ...f.params.map((q) => tsName(q.name))].join(", ")}));`);
   }
   qual = "";
   return [
@@ -261,20 +281,23 @@ export function testRunner(p: Program): string {
     'let indent = "";',
     "",
     ...p.contracts.map((c) => `${recorder(c)}\n`),
-    "/** Each test's values for its entry point. */",
+    "/** Each test's values for its entry point; it gives the answers its calls need. */",
     `const tests = {\n${methods.join("\n")}\n};`,
     "",
     "/** Runs a test's entry point with its values, recording the call, each call to a contract, and what it returns. */",
-    "function record<A extends unknown[]>(test: string, entry: string, values: A, run: (...values: A) => unknown): void {",
+    "function record<A extends unknown[]>(test: string, entry: string, given: (answers: Map<string, unknown>) => A,",
+    "    run: (answers: Map<string, unknown>, ...values: A) => unknown): void {",
+    "  const answers = new Map<string, unknown>();",
+    "  const values = given(answers);",
     "  console.log(`test ${test}`);",
     '  console.log(`  ${entry}(${values.map(generated.show).join(", ")})`);',
     '  indent = "  ";',
-    "  const result = run(...values);",
+    "  const result = run(answers, ...values);",
     '  indent = "";',
     "  console.log(`  returns ${generated.show(result)}`);",
     "}",
     "",
-    `const code = ${main === undefined ? "0" : `generated.${tsName(main.name)}(${given(main.needs).join(", ")})`};`,
+    `const code = ${main === undefined ? "0" : `generated.${tsName(main.name)}(${given(main.needs, "new Map()").join(", ")})`};`,
     ...runs,
     "process.exitCode = code;",
     "",
@@ -298,9 +321,10 @@ export function agentFiles(p: Program): Map<string, string> {
       `process.exitCode = main(${main.needs.map((n) => `new ${implName(n)}()`).join(", ")});\n`);
   }
   for (const c of p.contracts) {
-    const types = new Set(c.operations.flatMap((o) => o.params.map((q) => q.type)).filter((t) => t !== "any").map(ty));
+    const types = new Set(c.operations.flatMap((o) => [...o.params.map((q) => q.type), o.returns])
+      .filter((t) => t !== "any" && t !== "unit").map(ty));
     const ops = c.operations.map((o) =>
-      `  ${o.name}(${o.params.map((q) => `${tsName(q.name)}: ${q.type === "any" ? "unknown" : ty(q.type)}`).join(", ")}): void {\n` +
+      `  ${o.name}(${o.params.map((q) => `${tsName(q.name)}: ${q.type === "any" ? "unknown" : ty(q.type)}`).join(", ")}): ${returned(o.returns)} {\n` +
       `    throw new Error("${c.name}.${o.name} is not written yet");\n  }`);
     files.set(implFile(c.name), owned(p, `Implement the contract \`${c.name}\`: Buttermilk calls it, and you decide what it does.`) +
       `import type { ${[ty(c.name), ...types].join(", ")} } from "../generated/buttermilk.ts";\n\n` +

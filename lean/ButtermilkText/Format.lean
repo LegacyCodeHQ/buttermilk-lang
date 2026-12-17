@@ -81,11 +81,12 @@ def FmtCtx.blankBefore (c : FmtCtx) (next : Tok) (following : Option Tok) : Bool
 the token after `next`, if any. -/
 def gap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : String :=
   if c.sign && prev.1 == .minus && next.1 == .word && isNumber next.2 then ""
-  else if next.1 == .word && isKeyword next.2 && next.2 != "needs" && !leadsKeyword prev then
+  else if next.1 == .word && isKeyword next.2 && next.2 != "needs" && next.2 != "returns" &&
+      !leadsKeyword prev then
     if c.body then "\n  " else if c.blankBefore next following then "\n\n" else "\n"
   else if next.1 == .closeBrace then
     if c.needs then " " else "\n"
-  else if c.body && next.1 == .word &&
+  else if c.body && next.1 == .word && next.2 != "returns" &&
       ((prev.1 == .word && !isKeyword prev.2) || prev.1 == .text || prev.1 == .closeParen ||
         prev.1 == .openBrace) then
     "\n  "

@@ -73,12 +73,18 @@ def stepShape : Step → Shape
   | .bind _ _ value => .node .letStep [.token, .token, .token, .token, .token, valueShape value]
   | .call _ _ arguments =>
     .node .callStep ([.token, .token, .token, .token] ++ sepBy (arguments.map valueShape) ++ [.token])
+  | .ask _ _ _ _ arguments =>
+    .node .askStep ([.token, .token, .token, .token, .token, .token, .token, .token, .token] ++
+      sepBy (arguments.map valueShape) ++ [.token])
 
 /-- A test's line's shape. -/
 def testLineShape : TestLine → Shape
   | .bind _ _ value => .node .letStep [.token, .token, .token, .token, .token, valueShape value]
   | .run _ arguments =>
     .node .runStep ([.token, .token] ++ sepBy (arguments.map valueShape) ++ [.token])
+  | .answer _ _ arguments value =>
+    .node .answerStep ([.token, .token, .token, .token] ++ sepBy (arguments.map valueShape) ++
+      [.token, .token, valueShape value])
 
 /-- Parameters, each `name: Type`, in parentheses. -/
 def paramsShape (params : List ParamDecl) : Shape :=

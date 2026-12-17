@@ -124,11 +124,20 @@ inductive Step where
   | bind (name : Name) (type : Name) (value : Value)
   /-- `Contract.operation(values)`: a call, such as `Console.print(a)`. -/
   | call (contract : Name) (operation : Name) (arguments : List Value)
+  /-- `let name: Type = Contract.operation(values)`: a call whose answer is a value of
+  the function's own, such as `let user: User = Users.find(id)`. -/
+  | ask (name : Name) (type : Name) (contract : Name) (operation : Name) (arguments : List Value)
   deriving Repr
+
+/-- Whether a step asks a platform for a value. -/
+def Step.asks : Step → Bool
+  | .ask .. => true
+  | _ => false
 
 /-- The contract a step calls, if it is a call. -/
 def Step.contract? : Step → Option String
   | .call contract _ _ => some contract.text
+  | .ask _ _ contract _ _ => some contract.text
   | .bind .. => none
 
 /-- A function, `fn echo(body: Body): Response { steps; return value }`, or an entry
@@ -158,6 +167,8 @@ inductive TestLine where
   | bind (name : Name) (type : Name) (value : Value)
   /-- `handle(values)`: a call to an entry point, which the test runs. -/
   | run (fn : Name) (arguments : List Value)
+  /-- `Users.find(7) returns value`: what a call to an operation answers in the test. -/
+  | answer (contract : Name) (operation : Name) (arguments : List Value) (value : Value)
   deriving Repr
 
 /-- A test, `test name { lines }`: it gives an entry point its values, once. -/

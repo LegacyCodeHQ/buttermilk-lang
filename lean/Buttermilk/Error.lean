@@ -201,16 +201,26 @@ inductive ErrorId where
   | F7
   /-- `main` is an entry point. -/
   | M14
+  /-- `main` asks no platform for a value. -/
+  | M15
   /-- A function is an entry point, or something calls it. -/
   | U10
   /-- A function's parameter is read by its body. -/
   | U11
+  /-- A test's answer is given to a call. -/
+  | U12
   /-- No two tests have the same name. -/
   | X1
   /-- A test calls one entry point. -/
   | X2
   /-- A test does not call `main`. -/
   | X3
+  /-- A call in a test has an answer. -/
+  | X4
+  /-- Only an operation that returns a value takes an answer. -/
+  | X5
+  /-- A call has one answer in a test. -/
+  | X6
   deriving DecidableEq, Repr
 
 /-- How an ID is written, such as `P3`. -/
@@ -308,11 +318,16 @@ def ErrorId.code : ErrorId → String
   | .F6 => "F6"
   | .F7 => "F7"
   | .M14 => "M14"
+  | .M15 => "M15"
   | .X1 => "X1"
   | .X2 => "X2"
   | .X3 => "X3"
+  | .X4 => "X4"
+  | .X5 => "X5"
+  | .X6 => "X6"
   | .U10 => "U10"
   | .U11 => "U11"
+  | .U12 => "U12"
 -- #endregion error-id
 
 -- #region found

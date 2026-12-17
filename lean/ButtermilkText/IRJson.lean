@@ -102,6 +102,17 @@ def stepJson : Step → Json
   | .call contract operation at_ arguments =>
     Json.mkObj [("contract", contract), ("operation", operation), ("at", atJson at_),
       ("arguments", Json.arr (arguments.map exprJson).toArray)]
+  | .ask name type at_ contract operation arguments =>
+    Json.mkObj [("let", name), ("type", type), ("at", atJson at_), ("contract", contract),
+      ("operation", operation), ("arguments", Json.arr (arguments.map exprJson).toArray)]
+
+/-- One of a test's lines before its call: a value of its own, or an answer. -/
+def testStepJson : TestStep → Json
+  | .bind name type at_ value =>
+    Json.mkObj [("let", name), ("type", type), ("at", atJson at_), ("value", exprJson value)]
+  | .answer contract operation at_ arguments value =>
+    Json.mkObj [("contract", contract), ("operation", operation), ("at", atJson at_),
+      ("arguments", Json.arr (arguments.map exprJson).toArray), ("returns", exprJson value)]
 
 /-- A function, with its parameters, needs, steps and what it returns. -/
 def functionJson (f : Function) : Json :=
@@ -113,7 +124,7 @@ def functionJson (f : Function) : Json :=
 /-- A test: its values, then its call to an entry point. -/
 def testJson (t : Test) : Json :=
   Json.mkObj [("name", t.name), ("at", atJson t.at_),
-    ("steps", Json.arr (t.steps.map stepJson).toArray), ("call", exprJson t.call)]
+    ("steps", Json.arr (t.steps.map testStepJson).toArray), ("call", exprJson t.call)]
 
 /-- A program. -/
 def programJson (p : Program) : Json :=

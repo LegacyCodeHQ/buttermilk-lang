@@ -132,7 +132,7 @@ def log := "type Meters: int\nlet a: Meters = 3\nplatform Log {\n  fn write(size
 -- C3: a parameter twice.
 #guard errors "platform Log {\n  fn write(a: any, a: any): unit\n}" == [(.C3, 2, 20, .text "a")]
 -- C4: an operation returning other than `unit`.
-#guard errors "platform Log {\n  fn write(): ExitCode\n}" == [(.C4, 2, 15, .text "ExitCode")]
+#guard errors "platform Log {\n  fn write(): int\n}" == [(.C4, 2, 15, .text "int")]
 -- C5: a parameter's type that is neither `any` nor declared.
 #guard errors "platform Log {\n  fn write(a: Meters): unit\n}" == [(.C5, 2, 15, .text "Meters")]
 #guard checks "platform Log {\n  fn write(a: ExitCode, b: any): unit\n}" == []

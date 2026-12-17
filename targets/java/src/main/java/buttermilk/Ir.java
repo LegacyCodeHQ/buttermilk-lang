@@ -100,7 +100,8 @@ final class Ir {
       Expr value,
       String contract,
       String operation,
-      List<Expr> arguments) {}
+      List<Expr> arguments,
+      Expr returns) {}
 
   /** Where a declaration is, in the `.bm` file. */
   @JsonIgnoreProperties(ignoreUnknown = true)
