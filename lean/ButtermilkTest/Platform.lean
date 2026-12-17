@@ -63,7 +63,7 @@ def echo := "entry fn echo(request: Request): Response {\n  return (status = 200
   | .ok file => ((check file).find? (·.id == .B2)).map (fun e => (e.message, e.fix))
   | .error _ => none) ==
   some ("`Request` comes from the framework, so Buttermilk can't make one",
-    "receive it as an entry point's parameter: `entry fn handle(request: Request)`")
+    "make it in a `test`, or receive it as an entry point's parameter: `entry fn handle(request: Request)`")
 
 -- U3 for a part of an `in` type that nothing reads; an `out` type's parts are read by
 -- its framework.

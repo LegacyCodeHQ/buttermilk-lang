@@ -424,6 +424,25 @@ def ValidFn (file : File) (f : FnDecl) : Prop :=
     (∀ n ∈ f.needs, ∃ s ∈ f.steps, s.contract? = some n.text) ∧
     ValidSteps file (f.needs.map (·.text)) f.result.text f.returnValue f.scope f.steps
 
+/-- A test's lines (notebook: reference/tests), with `env` its values so far and `ran`
+whether it has called its entry point: each `let` as in a function, but checked as
+the platform sees the file, so it may make what comes in (B2); then one call (X2),
+to an entry point (F5, X2) other than `main` (X3), with a value for each parameter
+(F6). -/
+def ValidTestLines (file : File) : List (String × String) → Bool → List TestLine → Prop
+  | _, ran, [] => ran = true
+  | env, ran, .bind name type value :: lines =>
+    ValidLowerName name.text ∧ name.text ∉ env.map (·.1) ∧ ¬ IsPrimitive type.text ∧
+      (file.typeNamed? type.text).isSome ∧ Fits file.forTest env value type.text ∧
+      ValidTestLines file ((name.text, type.text) :: env) ran lines
+  | env, ran, .run fn arguments :: lines =>
+    ran = false ∧ (∃ f, file.fnNamed? fn.text = some f ∧ f.entry = true ∧ fn.text ≠ "main" ∧
+      FitsArgs file.forTest env arguments f.params) ∧ ValidTestLines file env true lines
+
+/-- A test: a valid name (V1), and valid lines. -/
+def ValidTest (file : File) (t : TestDecl) : Prop :=
+  ValidLowerName t.name.text ∧ ValidTestLines file [] false t.lines
+
 /-- A parameter of a contract's operation: a valid name (V1), of type `any` or a
 declared type (C5). -/
 def ValidParam (file : File) (p : ParamDecl) : Prop :=
@@ -587,8 +606,26 @@ def FnDecl.locals (f : FnDecl) : List Name :=
 def FnDecl.bodyUses (file : File) (f : FnDecl) : List Use :=
   stepUses file f.result.text f.returnValue f.scope f.steps
 
+/-- The values a test declares. -/
+def TestDecl.locals (t : TestDecl) : List Name :=
+  t.lines.filterMap fun | .bind name .. => some name | .run .. => none
+
+/-- What a test's lines use, with `scope` its values so far. -/
+def testUses (file : File) : List (String × String) → List TestLine → List Use
+  | _, [] => []
+  | scope, .bind name type value :: lines =>
+    Value.uses file scope value type.text ++ testUses file ((name.text, type.text) :: scope) lines
+  | scope, .run fn arguments :: lines =>
+    (match file.fnNamed? fn.text with
+      | some f => (arguments.zip f.params).flatMap fun (a, p) => Value.uses file scope a p.type.text
+      | none => []) ++ testUses file scope lines
+
+/-- What a test's lines use. -/
+def TestDecl.bodyUses (file : File) (t : TestDecl) : List Use := testUses file [] t.lines
+
 /-- What one declaration uses. A type's parts may be of its own type, which does
-not count as a use of it. -/
+not count as a use of it. A test's uses do not count: what only tests use is
+unused. -/
 def Decl.uses (file : File) : Decl → List Use
   | .type t => (t.partDecls.map fun (_, p) => Use.type p.type.text).filter (· != .type t.name.text)
   | .platform _ t =>
@@ -599,6 +636,7 @@ def Decl.uses (file : File) : Decl → List Use
     .type f.result.text :: f.params.map (fun p => Use.type p.type.text) ++
       f.needs.map (fun n => Use.contract n.text) ++ f.bodyUses file
   | .contract c => c.ops.flatMap fun o => o.params.map fun p => Use.type p.type.text
+  | .test _ => []
 
 /-- What the whole file uses. -/
 def File.uses (file : File) : List Use := file.decls.flatMap (Decl.uses file)
@@ -629,6 +667,7 @@ def DeclUsed (file : File) (uses : List Use) : Decl → Prop
       ∀ n ∈ f.locals, Use.inScope n.text ∈ f.bodyUses file
   | .contract c =>
     Use.contract c.name.text ∈ uses ∧ ∀ o ∈ c.ops, Use.contractOp c.name.text o.name.text ∈ uses
+  | .test t => ∀ n ∈ t.locals, Use.inScope n.text ∈ t.bodyUses file
 
 /-- Every declaration in the file is used (U1–U11). -/
 def AllUsed (file : File) : Prop := ∀ d ∈ file.decls, DeclUsed file file.uses d
@@ -641,8 +680,8 @@ value declaration is valid (V1, V3–V5, O4, O6, O7, O9), no two values share a 
 (O3), nothing depends on itself (O8): every value and defined operation is
 reached by following what it depends on only finitely often, and there is at most
 one `main` (M2), which is valid (M1, M3–M12), every contract is valid (T3, V1,
-C1–C5), no two contracts share a name (C1), and every declaration is used
-(U1–U9). Names are compared
+C1–C5), no two contracts share a name (C1), every test is valid (V1, X2, X3), no
+two tests share a name (X1), and every declaration is used (U1–U11). Names are compared
 exactly, so `Celsius` and `CELSIUS` differ. -/
 def Valid (file : File) : Prop :=
   (∀ t ∈ file.types, ValidTypeDecl file t) ∧
@@ -659,6 +698,8 @@ def Valid (file : File) : Prop :=
     (∀ c ∈ file.contracts, ValidContractDecl file c) ∧
     (file.contracts.map (·.name.text)).Nodup ∧
     (∀ t ∈ file.platformTypes, ∃ ps, t.body = .parts ps) ∧
+    (∀ t ∈ file.tests, ValidTest file t) ∧
+    (file.tests.map (·.name.text)).Nodup ∧
     AllUsed file
 -- #endregion valid
 

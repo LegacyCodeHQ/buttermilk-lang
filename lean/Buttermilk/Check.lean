@@ -292,7 +292,7 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
         message := s!"`{name}` comes from the framework, so Buttermilk can't make one"
         position
         found := .text "("
-        fix := s!"receive it as an entry point's parameter: `entry fn handle({name.decapitalize}: {name})`" }]
+        fix := s!"make it in a `test`, or receive it as an entry point's parameter: `entry fn handle({name.decapitalize}: {name})`" }]
       else fieldsErrors file env fields parts position
     | _ => [{
         id := .V5
@@ -378,7 +378,7 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
         message := s!"`{fn.text}` is an entry point: only what is outside Buttermilk calls it"
         position := fn.position
         found := .text fn.text
-        fix := "call a function that is no entry point" }]
+        fix := "only a `test` calls an entry point: call a function that is no entry point" }]
       else if f.result.text != name then [{
         id := .O9
         message := s!"`{fn.text}` returns `{f.result.text}`, but `{name}` is expected here"
@@ -846,6 +846,82 @@ def mainRepeats (file : File) : List Error :=
       fix := "remove this `main`" }
 -- #endregion main
 
+-- #region tests
+/-- The errors in a test's lines (notebook: reference/tests), with `env` its values
+so far and `ran` whether it has called its entry point: each `let` as in a function,
+checked as the platform sees the file (B2); then its one call (X2), to an entry point
+(F5, X2) other than `main` (X3), with a value for each parameter (F6). -/
+def testLinesErrors (file : File) (test : Name) :
+    List (String × String) → Bool → List TestLine → List Error
+  | _, ran, [] => if ran then [] else [{
+      id := .X2
+      message := "a test must call an entry point"
+      position := test.position
+      found := .text test.text
+      fix := "end the test with a call, such as `handle(…)`" }]
+  | env, ran, .bind name type value :: lines =>
+    (lowerNameError? .V1 "a value name" name.text name.position).toList ++
+      (if (env.map (·.1)).contains name.text then [{
+        id := .M11
+        message := s!"`{name.text}` is already declared in the test"
+        position := name.position
+        found := .text name.text
+        fix := "a different name" }] else []) ++
+      (if isPrimitive type.text then [{
+          id := .T2
+          message := "a value's type must be a declared type, not a primitive"
+          position := type.position
+          found := .text type.text
+          fix := "a declared type, such as `Celsius` for `type Celsius: int`" }]
+        else if !isDeclared file type.text then [{
+          id := .V4
+          message := s!"`{type.text}` is not a declared type"
+          position := type.position
+          found := .text type.text
+          fix := s!"declare it, `type {type.text}: int`, or use a declared type" }]
+        else fitErrors file.forTest env value type.text) ++
+      testLinesErrors file test ((name.text, type.text) :: env) ran lines
+  | env, ran, .run fn arguments :: lines =>
+    (if ran then [{
+        id := .X2
+        message := "a test can have only one call to an entry point"
+        position := fn.position
+        found := .text fn.text
+        fix := "move this call into a test of its own" }] else []) ++
+      (match file.fnNamed? fn.text with
+        | none => [{
+            id := .F5
+            message := s!"`{fn.text}` is not a declared function"
+            position := fn.position
+            found := .text fn.text
+            fix := "call a declared entry point" }]
+        | some f =>
+          if !f.entry then [{
+            id := .X2
+            message := "a test must call an entry point"
+            position := fn.position
+            found := .text fn.text
+            fix := s!"call an entry point: `{fn.text}` is not one" }]
+          else if fn.text == "main" then [{
+            id := .X3
+            message := "a test cannot call `main`, which runs on its own"
+            position := fn.position
+            found := .text fn.text
+            fix := "call another entry point" }]
+          else callArgsErrors file.forTest env fn arguments f.params) ++
+      testLinesErrors file test env true lines
+
+/-- A test's own errors: its name (V1), then its lines. -/
+def testErrors (file : File) (t : TestDecl) : List Error :=
+  (lowerNameError? .V1 "a test name" t.name.text t.name.position).toList ++
+    testLinesErrors file t.name [] false t.lines
+
+/-- The errors in the file's tests: each test's own, and each name a test already
+has (X1). -/
+def testsErrors (file : File) : List Error :=
+  walk (·.name) (testErrors file) .X1 "test" [] file.tests
+-- #endregion tests
+
 -- #region contracts
 /-- A contract's parameter's errors: its name (V1), then its type (C5). -/
 def contractParamErrors (file : File) (p : ParamDecl) : List Error :=
@@ -937,6 +1013,8 @@ def checkDecls (file : File) (writableNames : List String) :
   | types, values, fns, contracts, .contract c :: decls =>
     contractErrors file c ++ repeatError .C1 "contract" contracts c.name ++
       checkDecls file writableNames types values fns (addSeen contracts c.name) decls
+  | types, values, fns, contracts, .test _ :: decls =>
+    checkDecls file writableNames types values fns contracts decls
 
 -- #region unused
 /-- An error for a declaration that nothing uses (U1–U7). -/
@@ -987,6 +1065,9 @@ def declUnused (file : File) (uses : List Use) : Decl → List Error
       else [unusedError .U8 s!"contract `{c.name.text}` is never needed" c.name]) ++
     (c.ops.filter fun o => !uses.contains (.contractOp c.name.text o.name.text)).map
       (fun o => unusedError .U9 s!"operation `{o.name.text}` of `{c.name.text}` is never called" o.name)
+  | .test t =>
+    (t.locals.filter fun n => !(t.bodyUses file).contains (.inScope n.text)).map
+      (fun n => unusedError .U6 s!"`{n.text}` is never used" n)
 
 /-- The errors for everything nothing uses, declaration by declaration (U1–U9). -/
 def unusedErrors (file : File) : List Error := file.decls.flatMap (declUnused file file.uses)
@@ -1018,7 +1099,7 @@ then each operation a type declares twice (O3), then each loop (O8), then a seco
 where a declared type belongs is B3 or B4. None means it is accepted. -/
 def check (file : File) : List Error :=
   (checkDecls file (writable file) [] [] [] [] file.decls ++ opRepeats [] file.opSyms ++
-    loopErrors file ++ mainRepeats file ++ unusedErrors file).map boundary
+    loopErrors file ++ mainRepeats file ++ testsErrors file ++ unusedErrors file).map boundary
 -- #endregion check
 
 -- #region check-correct
@@ -2133,6 +2214,70 @@ theorem checkDecls_eq_nil_iff (file : File) (w : List String) :
     constructor
     · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩; exact ⟨h3, h4, h5, h6, h7, h1, h2, h8, h9⟩
     · rintro ⟨h3, h4, h5, h6, h7, h1, h2, h8, h9⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
+  | types, values, fns, contracts, .test _ :: decls => by
+    simp only [checkDecls, List.filterMap_cons, Decl.typeDecl?,
+      checkDecls_eq_nil_iff file w types values fns contracts decls]
+
+/-- The checker finds no error in a test's lines exactly when they are valid. -/
+theorem testLinesErrors_eq_nil_iff (file : File) (test : Name) :
+    ∀ (env : List (String × String)) (ran : Bool) (lines : List TestLine),
+    testLinesErrors file test env ran lines = [] ↔ ValidTestLines file env ran lines
+  | _, ran, [] => by cases ran <;> simp [testLinesErrors, ValidTestLines]
+  | env, ran, .bind name type value :: lines => by
+    simp only [testLinesErrors, ValidTestLines, List.append_eq_nil_iff, Option.toList_eq_nil_iff,
+      lowerNameError?_eq_none_iff, testLinesErrors_eq_nil_iff file test _ ran lines]
+    have hdup : (if (env.map (·.1)).contains name.text then [({
+        id := .M11
+        message := s!"`{name.text}` is already declared in the test"
+        position := name.position
+        found := .text name.text
+        fix := "a different name" } : Error)] else []) = [] ↔ name.text ∉ env.map (·.1) := by
+      by_cases h : (env.map (·.1)).contains name.text = true
+      · simp only [h, ↓reduceIte, reduceCtorEq, false_iff, Decidable.not_not]
+        exact List.contains_iff_mem.mp h
+      · simp only [h, Bool.false_eq_true, ↓reduceIte, true_iff]
+        exact fun hm => h (List.contains_iff_mem.mpr hm)
+    rw [hdup]
+    by_cases hp : isPrimitive type.text = true
+    · have := (isPrimitive_iff _).mp hp
+      simp [hp, this]
+    · have hnp : ¬ IsPrimitive type.text := fun h => hp ((isPrimitive_iff _).mpr h)
+      simp only [hp, Bool.false_eq_true, ↓reduceIte]
+      by_cases hd : isDeclared file type.text = true
+      · have hs := (isDeclared_iff _ _).mp hd
+        simp only [hd, Bool.not_true, Bool.false_eq_true, ↓reduceIte, fitErrors_eq_nil_iff]
+        simp [hnp, hs, and_assoc]
+      · have hs : ¬ (file.typeNamed? type.text).isSome := fun h => hd ((isDeclared_iff _ _).mpr h)
+        simp [hd, hs]
+  | env, ran, .run fn arguments :: lines => by
+    simp only [testLinesErrors, ValidTestLines, List.append_eq_nil_iff,
+      testLinesErrors_eq_nil_iff file test env true lines]
+    have hran : ((if ran = true then [({
+        id := .X2
+        message := "a test can have only one call to an entry point"
+        position := fn.position
+        found := .text fn.text
+        fix := "move this call into a test of its own" } : Error)] else []) = []) ↔ ran = false := by
+      cases ran <;> simp
+    rw [hran, and_assoc]
+    apply and_congr Iff.rfl
+    apply and_congr _ Iff.rfl
+    cases hf : file.fnNamed? fn.text with
+    | none => simp
+    | some f =>
+      simp only [Option.some.injEq, exists_eq_left']
+      cases he : f.entry
+      · simp
+      · by_cases hm : fn.text = "main"
+        · simp [hm]
+        · have hb : (fn.text == "main") = false := by simpa using hm
+          simp [hb, hm, callArgsErrors_eq_nil_iff]
+
+/-- The checker finds no error in a test exactly when it is valid. -/
+theorem testErrors_eq_nil_iff (file : File) (t : TestDecl) :
+    testErrors file t = [] ↔ ValidTest file t := by
+  simp only [testErrors, ValidTest, List.append_eq_nil_iff, Option.toList_eq_nil_iff,
+    lowerNameError?_eq_none_iff, testLinesErrors_eq_nil_iff]
 
 /-- Each operation as declared, without where it is written, is what the file
 declares. -/
@@ -2160,6 +2305,7 @@ theorem declUnused_eq_nil_iff (file : File) (uses : List Use) (d : Decl) :
     · simp
   | contract c => simp [declUnused, DeclUsed, List.filter_eq_nil_iff]
   | platform d t => cases d <;> simp [declUnused, DeclUsed, List.filter_eq_nil_iff]
+  | test t => simp [declUnused, DeclUsed, List.filter_eq_nil_iff]
 
 /-- The checker finds nothing unused exactly when every declaration is used. -/
 theorem unusedErrors_eq_nil_iff (file : File) : unusedErrors file = [] ↔ AllUsed file := by
@@ -2171,14 +2317,15 @@ valid file, and at least one for every file that is not. -/
 theorem check_eq_nil_iff (file : File) : check file = [] ↔ Valid file := by
   unfold check Valid
   rw [List.map_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff,
-    List.append_eq_nil_iff,
+    List.append_eq_nil_iff, List.append_eq_nil_iff,
     checkDecls_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff,
+    testsErrors, walk_eq_nil_iff,
     opRepeats_eq_nil_iff,
     opSyms_map,
     loopErrors_eq_nil_iff, mainRepeats_eq_nil_iff, unusedErrors_eq_nil_iff]
   simp only [File.types, File.values, File.ops, File.fns, File.contracts, typeErrors_eq_nil_iff,
     valueErrors_eq_nil_iff, opErrors_eq_nil_iff, fnErrors_eq_nil_iff, contractErrors_eq_nil_iff,
-    platformErrors_eq_nil_iff, File.platformTypes,
+    platformErrors_eq_nil_iff, File.platformTypes, testErrors_eq_nil_iff,
     mem_writable_iff,
     List.not_mem_nil, false_implies, implies_true, and_true]
   have hnodes : (∀ n ∈ file.nodes, n ∈ resolved file) ↔
@@ -2189,10 +2336,10 @@ theorem check_eq_nil_iff (file : File) : check file = [] ↔ Valid file := by
   simp only [imp_and, forall_and, File.otherFns, List.not_mem_nil, false_implies, implies_true,
     and_true, true_and, and_assoc]
   constructor
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h12, h13, h7, h14, h8, h9, h10, h11, h15⟩
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h12, h13, h7, h14, h8, h9, h10, h11, h15⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h12, h13, h7, h14, h8, h9, h10, h11, h15, h16, h17⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h12, h13, h7, h14, h8, h9, h10, h11, h15, h16, h17⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17⟩
 -- #endregion check-eq-nil-iff
 -- #endregion check-correct
 

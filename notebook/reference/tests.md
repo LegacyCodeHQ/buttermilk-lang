@@ -64,6 +64,9 @@ must record exactly the same lines.
 | X2 | A test calls two | a test can have only one call to an entry point | move this call into a test of its own |
 | X3 | A test calls `main` | a test cannot call `main`, which runs on its own | call another entry point |
 
+A test's body holds only `let`s and calls; anything else, such as `return`, is a
+reading error, P28: expected `let` or a call to an entry point in a test.
+
 A `let` after the call is used by nothing, so the unused rules report it. F5's fix
 says only a `test` calls an entry point; B2's, to make the value in a `test` or
 receive it as an entry point's parameter.

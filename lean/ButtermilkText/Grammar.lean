@@ -18,6 +18,9 @@ decl   = "type" name ":" body
        | [ "entry" ] "fn" name "(" [ param { "," param } ] ")" ":" name [ needs ]
          "{" { step } "return" value "}"
        | "contract" name "{" { opSig } "}"
+       | "test" name "{" { line } "}"
+line   = "let" name ":" name "=" value
+       | name "(" [ value { "," value } ] ")"     -- a call to an entry point
 opSig  = "fn" name "(" [ param { "," param } ] ")" ":" name
 param  = name ":" name
 body   = name                                  -- a primitive
@@ -39,8 +42,8 @@ step   = "let" name ":" name "=" value
        | name "." name "(" [ value { "," value } ] ")"   -- a call: Console.print(a)
 ```
 
-`type`, `let`, `op`, `fn`, `needs`, `return` and `contract` are keywords, and no
-name may be one.
+`type`, `let`, `op`, `fn`, `needs`, `return`, `contract`, `entry`, `platform`,
+`in`, `out` and `test` are keywords, and no name may be one.
 
 The grammar reads tokens by their kind and text only. Each position it records is
 the index of a token, which `parseTokens` then replaces with where that token
@@ -58,7 +61,7 @@ abbrev Tok := LexKind × String
 def isKeyword (text : String) : Bool :=
   text == "type" || text == "let" || text == "op" || text == "fn" || text == "needs" ||
     text == "return" || text == "contract" || text == "entry" || text == "platform" ||
-    text == "in" || text == "out"
+    text == "in" || text == "out" || text == "test"
 
 /-- A token's index, recorded as a position until `parseTokens` resolves it. -/
 def indexPos (i : Nat) : Position := ⟨0, i⟩
@@ -88,7 +91,7 @@ def nameAt (id : ErrorId) (message fix : String) (i : Nat) : Except Error (Name 
   | some (.word, text) =>
     if isKeyword text then
       .error (errorAt ts .P11 s!"`{text}` is a keyword, so it cannot be a name"
-        "a name that is not a keyword: `type`, `let`, `op`, `fn`, `needs`, `return`, `contract`, `entry`, `platform`, `in` or `out`" i)
+        "a name that is not a keyword: `type`, `let`, `op`, `fn`, `needs`, `return`, `contract`, `entry`, `platform`, `in`, `out` or `test`" i)
     else .ok (⟨text, indexPos i⟩, i + 1)
   | _ => .error (errorAt ts id message fix i)
 
@@ -384,6 +387,36 @@ def stepsAt : Nat → Nat → List Step → Except Error (List Step × Value × 
       let (step, i) ← callStepAt ts i
       stepsAt fuel i (step :: acc)
 
+/-- A test's lines, up to `}`: `let`s and calls. `fuel` bounds them. -/
+def testLinesAt : Nat → Nat → List TestLine → Except Error (List TestLine × Nat)
+  | 0, i, _ => .error (errorAt ts .P28 "expected `}` to end the test" "}" i)
+  | fuel + 1, i, acc =>
+    match ts[i]? with
+    | some (.closeBrace, _) => .ok (acc.reverse, i + 1)
+    | some (.word, "let") => do
+      let (step, i) ← letStepAt ts i
+      match step with
+      | .bind name type value => testLinesAt fuel i (.bind name type value :: acc)
+      | .call .. => testLinesAt fuel i acc
+    | some (.word, w) =>
+      if !isKeyword w && isAt ts .openParen (i + 1) then do
+        let (args, j) ←
+          if isAt ts .closeParen (i + 2) then .ok ([], i + 3)
+          else argsAt ts s!"{w}(…)" ts.size (i + 2) []
+        testLinesAt fuel j (.run ⟨w, indexPos i⟩ args :: acc)
+      else .error (errorAt ts .P28 "expected `let` or a call to an entry point in the test"
+        "handle(…)" i)
+    | _ => .error (errorAt ts .P28 "expected `let` or a call to an entry point in the test"
+        "handle(…)" i)
+
+/-- A test, from `test`: `test name { lines }`. -/
+def testAt (i : Nat) : Except Error (Decl × Nat) := do
+  let (name, i) ← nameAt ts .P2 "expected the test's name after `test`" "test hello { handle(…) }" (i + 1)
+  let i ← expectAt ts .openBrace .P19 "expected `{` to start the test's body"
+    s!"test {name.text} \{ handle(…) }" i
+  let (lines, i) ← testLinesAt ts ts.size i []
+  .ok (.test { name, lines }, i)
+
 /-- A type, from `type`: `type Name: body`. -/
 def typeDeclAt (i : Nat) : Except Error (TypeDecl × Nat) := do
   let (name, i) ← nameAt ts .P2 "expected the type's name after `type`" "type Celsius: int" (i + 1)
@@ -460,6 +493,7 @@ def declAt (i : Nat) : Except Error (Decl × Nat) :=
       let (rest, i) ← moreOpsAt ts ts.size i []
       .ok (.op { type, form := .short (first :: rest) }, i)
   | some (.word, "fn") => fnAt ts false i
+  | some (.word, "test") => testAt ts i
   | some (.word, "entry") =>
     if isAt ts .word (i + 1) && ts[i + 1]? == some (.word, "fn") then fnAt ts true (i + 1)
     else .error (errorAt ts .P2 "expected `fn` after `entry`" "entry fn main(): ExitCode { return 0 }" (i + 1))
@@ -470,7 +504,7 @@ def declAt (i : Nat) : Except Error (Decl × Nat) :=
       s!"contract {name.text} \{ fn print(value: any): unit }" i
     let (ops, i) ← contractOpsAt ts name ts.size i []
     .ok (.contract { name, ops }, i)
-  | _ => .error (errorAt ts .P1 "expected `type`, `let`, `op`, `fn`, `entry`, `contract` or `platform`"
+  | _ => .error (errorAt ts .P1 "expected `type`, `let`, `op`, `fn`, `entry`, `contract`, `platform` or `test`"
       "type Celsius: int" i)
 
 /-- Declarations from this index to the end. `fuel` bounds them. -/

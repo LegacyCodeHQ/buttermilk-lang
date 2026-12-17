@@ -15,8 +15,8 @@ place of the whitespace that was written:
 | F4   | The file ends with a single newline; a file with no declarations is empty |
 | F5   | No space before `,` or `)` or after `(`; none between a tag and its `(`; none around `.`; one space elsewhere |
 | F6   | A declaration is never broken across lines                              |
-| F7   | One blank line where the kind of declaration changes, none within a kind but between functions; an `op` on the type just above it follows it with no blank line |
-| F8   | In a function's body, each step on its own line, indented two spaces, and `}` on its own line |
+| F7   | One blank line where the kind of declaration changes, none within a kind but between functions and between tests; an `op` on the type just above it follows it with no blank line |
+| F8   | In a function's or test's body, each step on its own line, indented two spaces, and `}` on its own line |
 
 Text that cannot be read is not formatted; formatting gives its reading error.
 -/
@@ -41,7 +41,7 @@ outside a body. -/
 def FmtCtx.starts (c : FmtCtx) (t : Tok) : Bool :=
   !c.body && t.1 == .word &&
     (t.2 == "type" || t.2 == "let" || t.2 == "op" || t.2 == "fn" || t.2 == "contract" ||
-      t.2 == "entry" || t.2 == "platform")
+      t.2 == "entry" || t.2 == "platform" || t.2 == "test")
 
 /-- Whether a keyword leads the keywords after it on the same line: `entry fn`,
 `platform in out type`. -/
@@ -73,7 +73,7 @@ def FmtCtx.step (c : FmtCtx) (prev next : Tok) : FmtCtx :=
 name after it being `following`. Not before the first, nor between declarations
 of one kind, but functions, nor before an `op` on the type declared just above it. -/
 def FmtCtx.blankBefore (c : FmtCtx) (next : Tok) (following : Option Tok) : Bool :=
-  c.decl != "" && (c.decl != next.2 || next.2 == "fn" || next.2 == "entry") &&
+  c.decl != "" && (c.decl != next.2 || next.2 == "fn" || next.2 == "entry" || next.2 == "test") &&
     !(next.2 == "op" && c.decl == "type" && (following.map (·.2)) == some c.name)
 
 /-- The whitespace the layout puts between two significant tokens; `following` is

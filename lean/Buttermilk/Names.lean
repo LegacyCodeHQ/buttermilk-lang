@@ -184,6 +184,17 @@ def stepNames (file : File) (result : String) (returnValue : Value) : Scope → 
     contractUse file contract ++ operationUse file contract operation ++
       arguments.flatMap (valueUses file scope · "") ++ stepNames file result returnValue scope steps
 
+/-- The names in a test's lines, each value in the scope of the values before it. -/
+def testLineNames (file : File) : Scope → List TestLine → List Occurrence
+  | _, [] => []
+  | scope, .bind name type value :: lines =>
+    ⟨name, some name, type.text⟩ :: typeUse file type ++ valueUses file scope value type.text ++
+      testLineNames file ((name.text, type.text, name) :: scope) lines
+  | scope, .run fn arguments :: lines =>
+    (match file.fnNamed? fn.text with
+      | some f => ⟨fn, some f.name, ""⟩ :: argUses file scope arguments f.params
+      | none => argUses file scope arguments []) ++ testLineNames file scope lines
+
 /-- The names in one declaration. -/
 def declNames (file : File) : Decl → List Occurrence
   | .type t =>
@@ -213,6 +224,7 @@ def declNames (file : File) : Decl → List Occurrence
       f.needs.flatMap (contractUse file) ++
       stepNames file f.result.text f.returnValue
         (f.params.reverse.map fun p => (p.name.text, p.type.text, p.name)) f.steps
+  | .test t => ⟨t.name, some t.name, ""⟩ :: testLineNames file [] t.lines
   | .contract c =>
     ⟨c.name, some c.name, ""⟩ :: c.ops.flatMap fun o =>
       ⟨o.name, some o.name, ""⟩ :: (o.params.flatMap fun p =>

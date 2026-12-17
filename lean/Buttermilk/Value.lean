@@ -150,6 +150,23 @@ structure FnDecl where
   /-- What it returns. -/
   returnValue : Value
   deriving Repr
+
+/-- A line of a test (notebook: reference/tests): a value of its own, or its call to
+an entry point. -/
+inductive TestLine where
+  /-- `let name: Type = value`. -/
+  | bind (name : Name) (type : Name) (value : Value)
+  /-- `handle(values)`: a call to an entry point, which the test runs. -/
+  | run (fn : Name) (arguments : List Value)
+  deriving Repr
+
+/-- A test, `test name { lines }`: it gives an entry point its values, once. -/
+structure TestDecl where
+  /-- The test's name. -/
+  name : Name
+  /-- Its lines, in order: `let`s, then one call to an entry point. -/
+  lines : List TestLine
+  deriving Repr
 -- #endregion value
 
 end Buttermilk

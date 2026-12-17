@@ -65,6 +65,7 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 | `F`    | Functions        | [Functions](./functions#rules)     |
 | `B`    | The boundary: platform types, `any` and `unit` | [Platform types](./platform-types#rules), [Contracts](./contracts#rules) |
 | `U`    | Unused           | [Unused](./effects#unused)         |
+| `X`    | Tests            | [Tests](./tests#errors)            |
 
 ### Reading errors
 
@@ -96,6 +97,8 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 | P24 | A `\` that starts no escape in a text literal            | `\"`, `\\`, `\n` or `\t`         |
 | P25 | A text literal with no closing `"` on its line            | `"hello"`                      |
 | P26 | Expected `in` or `out` after `platform`, then `type`      | `platform in type Request: (…)` |
+| P27 | Expected `,` or `)` after a value in a call               | `twice(a)`                     |
+| P28 | Expected `let` or a call to an entry point in a test      | `handle(…)`                    |
 
 ## Reading stops at the first error
 

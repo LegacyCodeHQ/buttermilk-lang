@@ -74,6 +74,10 @@ inductive NodeKind where
   | call
   /-- A platform type, `platform in type Request: (body: Body)`. -/
   | platformDecl
+  /-- A test, `test hello { handle((body = "hi")) }`. -/
+  | testDecl
+  /-- A test's call to an entry point, `handle((body = "hi"))`. -/
+  | runStep
   deriving DecidableEq, Repr
 
 /-- A concrete syntax tree: tokens hold the text exactly as written, and nodes group

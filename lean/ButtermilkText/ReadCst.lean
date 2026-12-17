@@ -74,6 +74,12 @@ def stepShape : Step → Shape
   | .call _ _ arguments =>
     .node .callStep ([.token, .token, .token, .token] ++ sepBy (arguments.map valueShape) ++ [.token])
 
+/-- A test's line's shape. -/
+def testLineShape : TestLine → Shape
+  | .bind _ _ value => .node .letStep [.token, .token, .token, .token, .token, valueShape value]
+  | .run _ arguments =>
+    .node .runStep ([.token, .token] ++ sepBy (arguments.map valueShape) ++ [.token])
+
 /-- Parameters, each `name: Type`, in parentheses. -/
 def paramsShape (params : List ParamDecl) : Shape :=
   .node .params ([.token] ++ sepBy (params.map fun _ => .node .param [.token, .token, .token]) ++ [.token])
@@ -105,6 +111,8 @@ def declShape : Decl → Shape
   | .contract c =>
     .node .contractDecl [.token, .token,
       .node .contractBody ([.token] ++ c.ops.map opSigShape ++ [.token])]
+  | .test t =>
+    .node .testDecl [.token, .token, .node .body ([.token] ++ t.lines.map testLineShape ++ [.token])]
 -- #endregion shape
 
 -- #region build-cst

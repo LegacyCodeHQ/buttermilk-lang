@@ -66,6 +66,8 @@ inductive ErrorId where
   | P26
   /-- Expected `,` or `)` after a value in a call. -/
   | P27
+  /-- Expected `let` or a call to an entry point in a test. -/
+  | P28
   /-- The representation must be a primitive. -/
   | T1
   /-- A type name starts with an uppercase ASCII letter, then has only ASCII letters
@@ -201,6 +203,12 @@ inductive ErrorId where
   | U10
   /-- A function's parameter is read by its body. -/
   | U11
+  /-- No two tests have the same name. -/
+  | X1
+  /-- A test calls one entry point. -/
+  | X2
+  /-- A test does not call `main`. -/
+  | X3
   deriving DecidableEq, Repr
 
 /-- How an ID is written, such as `P3`. -/
@@ -232,6 +240,7 @@ def ErrorId.code : ErrorId → String
   | .P25 => "P25"
   | .P26 => "P26"
   | .P27 => "P27"
+  | .P28 => "P28"
   | .T1 => "T1"
   | .T3 => "T3"
   | .T4 => "T4"
@@ -296,6 +305,9 @@ def ErrorId.code : ErrorId → String
   | .F6 => "F6"
   | .F7 => "F7"
   | .M14 => "M14"
+  | .X1 => "X1"
+  | .X2 => "X2"
+  | .X3 => "X3"
   | .U10 => "U10"
   | .U11 => "U11"
 -- #endregion error-id

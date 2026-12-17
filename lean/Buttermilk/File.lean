@@ -20,6 +20,8 @@ inductive Decl where
   /-- A platform type, `platform in type Request: (body: Body)`: the framework's, with
   the parts Buttermilk uses. -/
   | platform (direction : Direction) (decl : TypeDecl)
+  /-- A test, `test hello { handle((body = "hi")) }` (notebook: reference/tests). -/
+  | test (decl : TestDecl)
   deriving Repr
 
 /-- The type a declaration declares, a platform type's included. -/
@@ -82,6 +84,15 @@ def File.contracts (file : File) : List ContractDecl :=
 /-- The first contract declared with this name, if any. -/
 def File.contractNamed? (file : File) (name : String) : Option ContractDecl :=
   file.contracts.find? (·.name.text == name)
+
+/-- The file's tests, in order. -/
+def File.tests (file : File) : List TestDecl :=
+  file.decls.filterMap fun | .test t => some t | _ => none
+
+/-- The file as a test sees it: a test plays the platform's part, so it may make
+what comes in, and every `in` platform type is `in out` to it (B2). -/
+def File.forTest (file : File) : File :=
+  { decls := file.decls.map fun | .platform .in t => .platform .inOut t | d => d }
 
 /-- The types built into the language, as if every file declared them:
 `type ExitCode: int` (notebook: reference/effects). -/
@@ -165,6 +176,11 @@ def Decl.mapPositions (f : Position → Position) : Decl → Decl
               | .bind n t v => .bind (n.mapPosition f) (t.mapPosition f) (v.mapPositions f)
               | .call s o args => .call (s.mapPosition f) (o.mapPosition f) (args.map (Value.mapPositions f)),
             returnValue := m.returnValue.mapPositions f }
+  | .test t =>
+    .test { name := t.name.mapPosition f,
+            lines := t.lines.map fun
+              | .bind n ty v => .bind (n.mapPosition f) (ty.mapPosition f) (v.mapPositions f)
+              | .run g args => .run (g.mapPosition f) (args.map (Value.mapPositions f)) }
   | .contract c =>
     .contract { name := c.name.mapPosition f,
                 ops := c.ops.map fun o =>
