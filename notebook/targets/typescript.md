@@ -14,7 +14,10 @@ node out/tests/run.ts
 ```
 
 `buttermilk ir` checks the file first: with errors, it prints them and exits 1.
-`buttermilk-ts` refuses an IR version it does not know; otherwise it writes `out/generated/buttermilk.ts` and `out/tests/run.ts`,
+`buttermilk-ts` refuses an IR version it does not know; otherwise it writes `out/generated/`, a module for each `.bm` file of the
+program, `points.ts` for `points.bm`, each importing what the files before it
+export, `builtin.ts` for the built-in types and `show`, and `buttermilk.ts`, which
+exports them all for `tests/` and `agent/` to import; and `out/tests/run.ts`,
 rewritten on every run, and `out/agent/`, a file only where none is
 ([Generated and agent code](./#generated-and-agent-code)). Recent Node runs a
 `.ts` file directly. `tests/run.ts` runs the program's tests; the program itself
@@ -42,7 +45,7 @@ entry fn main(): ExitCode needs { Console } {
 }
 ```
 
-`generated/buttermilk.ts` imports nothing. A contract is an exported interface,
+`generated/` imports nothing from outside itself. A contract is an exported interface,
 with `any` as `unknown`; each entry point is an exported function that takes the
 contracts it needs, then its parameters:
 

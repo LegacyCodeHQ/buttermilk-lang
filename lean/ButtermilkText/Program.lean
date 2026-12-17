@@ -192,6 +192,18 @@ def Program.errors (p : Program) : List Error :=
         s!"buttermilk check {key.replace "." "/"}.bm" (i.path.headD ⟨key, p.main.endsAt⟩)
   if broken.isEmpty then p.fileErrors p.main true else broken.eraseDups
 
+/-- The file a name is declared in, by the name it is imported by; `main` for the
+checked file's, and `""` for a built-in. -/
+def Program.fileOf (p : Program) (main : String) (name : String) : String :=
+  if builtinNames.contains name then ""
+  else ((p.deps.find? fun (_, g) => (g.decls.flatMap Decl.declaredNames).contains name).map (·.1)).getD main
+
+/-- The program's files, each after those it imports, the checked file's last, each
+with what it imports: each file's name and the names it takes. -/
+def Program.files (p : Program) (main : String) : List (String × List (String × List String)) :=
+  let imports := fun (f : File) => f.imports.map fun i => (i.module, i.names.map (·.text))
+  p.deps.map (fun (key, g) => (key, imports g)) ++ [(main, imports p.main)]
+
 /-- The name of the file an import names, from the folder of the importing file:
 `shapes.bm`, `std/lists.bm` for the standard library's. -/
 def _root_.Buttermilk.Import.fileName (i : Import) : String := "/".intercalate (i.path.map (·.text)) ++ ".bm"

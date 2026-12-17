@@ -66,7 +66,9 @@ def irCommand (name text : String) (sources : List (String × String) := []) : O
   | .ok program =>
     match program.errors with
     | [] =>
-      { stdout := (programJson (IR.lower name program.forIR)).pretty, stderr := "", exit := 0 }
+      let main := stemOf name
+      { stdout := (programJson (IR.lower name program.forIR) (program.fileOf main) (program.files main)).pretty,
+        stderr := "", exit := 0 }
     | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
 -- #endregion commands
 

@@ -78,8 +78,9 @@ A target writes a program into two folders, each owned by one writer:
 | Entry point `handle` | `handle.ts` | `handle.go` | `Handle.java` |
 | Entry point `main` | `main.ts` | `main.go` | `Main.java` |
 
-Java's generated class for values and functions is `Program`, since `Main` starts
-the program in `agent/`.
+Each target writes a file of its own for each `.bm` file of the program
+([Imports](../reference/imports)). Java's class for a file's values and functions is
+named after it, `PointsBm`, since `Main` starts the program in `agent/`.
 
 A target also writes `tests/` on every run: a recorder for each contract, and a
 runner that runs each test, printing what the reference prints

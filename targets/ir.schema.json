@@ -7,6 +7,7 @@
   "required": [
     "version",
     "source",
+    "files",
     "types",
     "operations",
     "contracts",
@@ -23,6 +24,45 @@
       "description": "The name of the file it was lowered from, without its directory, such as `points.bm`.",
       "type": "string",
       "pattern": "^[a-z][a-z0-9_]*(\\.[^/]*)?$"
+    },
+    "files": {
+      "description": "The program's files, each after the files it imports, the checked file's last: each by the name it is imported by, `shapes` or `std.lists`, with what it imports. A target writes one file of its own for each.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "imports"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "imports": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "file",
+                "names"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "names": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/name"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "types": {
       "type": "array",
@@ -117,7 +157,8 @@
       "required": [
         "name",
         "builtin",
-        "at"
+        "at",
+        "file"
       ],
       "properties": {
         "name": {
@@ -181,6 +222,10 @@
         "nonEmpty": {
           "description": "Whether the list holds one or more items.",
           "type": "boolean"
+        },
+        "file": {
+          "description": "The file it is declared in, one of `files`; `\"\"` for a built-in.",
+          "type": "string"
         }
       },
       "additionalProperties": false,
@@ -213,7 +258,8 @@
       "required": [
         "type",
         "op",
-        "at"
+        "at",
+        "file"
       ],
       "properties": {
         "type": {
@@ -237,6 +283,10 @@
         },
         "body": {
           "$ref": "#/$defs/expr"
+        },
+        "file": {
+          "description": "The file it is declared in, one of `files`; `\"\"` for a built-in.",
+          "type": "string"
         }
       },
       "additionalProperties": false,
@@ -260,7 +310,8 @@
       "type": "object",
       "required": [
         "name",
-        "operations"
+        "operations",
+        "file"
       ],
       "additionalProperties": false,
       "properties": {
@@ -307,6 +358,10 @@
               }
             }
           }
+        },
+        "file": {
+          "description": "The file it is declared in, one of `files`; `\"\"` for a built-in.",
+          "type": "string"
         }
       }
     },
@@ -316,7 +371,8 @@
         "name",
         "type",
         "at",
-        "value"
+        "value",
+        "file"
       ],
       "additionalProperties": false,
       "properties": {
@@ -331,6 +387,10 @@
         },
         "value": {
           "$ref": "#/$defs/expr"
+        },
+        "file": {
+          "description": "The file it is declared in, one of `files`; `\"\"` for a built-in.",
+          "type": "string"
         }
       }
     },
@@ -652,7 +712,8 @@
         "needs",
         "steps",
         "returnValue",
-        "method"
+        "method",
+        "file"
       ],
       "additionalProperties": false,
       "properties": {
@@ -689,6 +750,10 @@
         "method": {
           "description": "Whether it is a type's function: its name is `Money.doubled`, its first parameter the value it is called on, which a target writes as a method; a call of it gives that value first.",
           "type": "boolean"
+        },
+        "file": {
+          "description": "The file it is declared in, one of `files`; `\"\"` for a built-in.",
+          "type": "string"
         }
       }
     },

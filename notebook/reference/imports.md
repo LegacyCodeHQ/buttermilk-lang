@@ -1,6 +1,6 @@
 # Imports and the standard library
 
-**Status:** Decided; imports built, a file per `.bm` in each target and `std` next
+**Status:** Decided; imports and a file per `.bm` file built, `std` next
 
 ## The problem
 
@@ -54,9 +54,9 @@ brings it (I5). `check_eq_nil_iff` holds for the combined file; the import rules
 around it are not yet stated in Lean as a specification, only as the checker's
 functions (`ButtermilkText/Program.lean`), and are tested.
 
-The reference runs a program's own tests on the combined file. Each target, for
-now, writes one program from it, as it does for one file; one generated file per
-`.bm` file is next.
+The reference runs a program's own tests on the combined file. The IR says which
+file each declaration is in, and lists the files, each with its imports, so each
+target writes a file of its own for each `.bm` file.
 
 ## Unused, across files
 

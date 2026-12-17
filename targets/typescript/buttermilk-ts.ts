@@ -31,14 +31,14 @@ type Expr =
   | { call: Op; kind: "primitive" | "defined"; type: string; left: Expr; right: Expr }
   | { apply: string; arguments: Expr[]; type: string }
   | { list: Expr[]; type: string };
-type TypeDecl = { platform?: string } & (
+type TypeDecl = { platform?: string } & InFile & (
   | { name: string; builtin: boolean; at: At | null; stored: string }
   | { name: string; builtin: boolean; at: At | null; parts: PartType[] }
   | { name: string; builtin: boolean; at: At | null; choices: { tag: string; parts: PartType[] }[] }
   | { name: string; builtin: boolean; at: At | null; list: string; nonEmpty: boolean });
-type Operation =
+type Operation = InFile & (
   | { type: string; op: Op; at: At; primitive: true }
-  | { type: string; op: Op; at: At; left: string; right: string; body: Expr };
+  | { type: string; op: Op; at: At; left: string; right: string; body: Expr });
 type Step =
   | { let: string; type: string; at: At; value: Expr }
   | { let: string; type: string; at: At; contract: string; operation: string; arguments: Expr[] }
@@ -46,7 +46,7 @@ type Step =
 type TestStep =
   | { let: string; type: string; at: At; value: Expr }
   | { contract: string; operation: string; at: At; arguments: Expr[]; returns: Expr };
-type Contract = {
+type Contract = InFile & {
   name: string;
   operations: { name: string; params: { name: string; type: string }[]; returns: string }[];
 };
@@ -61,14 +61,18 @@ type Fn = {
   returnValue: Expr;
   /** A type's function, named `Money.doubled`, its first parameter the value it is called on. */
   method?: boolean;
+  file?: string;
 };
+/** Where a declaration is: one of the program's files, `""` for a built-in. */
+type InFile = { file?: string };
 type Program = {
   version: string;
   source: string;
+  files?: { name: string }[];
   types: TypeDecl[];
   operations: Operation[];
   contracts: Contract[];
-  values: { name: string; type: string; at: At; value: Expr }[];
+  values: ({ name: string; type: string; at: At; value: Expr } & InFile)[];
   functions: Fn[];
   tests?: { name: string; at: At; steps: TestStep[]; call: Expr }[];
 };
@@ -255,6 +259,67 @@ export function typescript(p: Program): string {
     `${sections.map((s) => s.join("\n")).join("\n\n")}`;
 }
 
+/** What a file of the program declares, as TypeScript sections in order. */
+function sections(p: Program, inFile: (file: string) => boolean): string[][] {
+  const at = (d: InFile): boolean => inFile(d.file ?? "");
+  const methodsOf = (t: string): Fn[] => p.functions.filter((f) => f.method && f.name.startsWith(`${t}.`));
+  return [
+    p.types.filter(at).map(typeDecl),
+    p.contracts.filter(at).map(contract),
+    p.operations.filter((o) => at(o) && (o.op === "+" || o.op === "-")).map(operation),
+    p.functions.filter((f) => at(f) && !f.entry && !f.method).map(fn),
+    p.types.filter((t) => at(t) && methodsOf(t.name).length > 0).map((t) => companion(t.name, methodsOf(t.name))),
+    p.values.filter(at).map((v) => `export const ${tsName(v.name)}: ${ty(v.type)} = ${expr(v.value)};`),
+    p.functions.filter((f) => at(f) && f.entry).map(entry),
+  ].filter((s) => s.length > 0);
+}
+
+/** What a file of the program exports, as an import names it: a type with no
+ * companion and a contract as types only. */
+function exportsOf(p: Program, file: string): string[] {
+  const at = (d: InFile): boolean => (d.file ?? "") === file;
+  const hasCompanion = (t: string): boolean => p.functions.some((f) => f.method && f.name.startsWith(`${t}.`));
+  return [
+    ...p.types.filter(at).map((t) => (hasCompanion(t.name) ? ty(t.name) : `type ${ty(t.name)}`)),
+    ...p.contracts.filter(at).map((c) => `type ${ty(c.name)}`),
+    ...p.operations.filter((o) => at(o) && (o.op === "+" || o.op === "-")).map((o) => opName(o.type, o.op)),
+    ...p.functions.filter((f) => at(f) && !f.method).map((f) => tsName(f.name)),
+    ...p.values.filter(at).map((v) => tsName(v.name)),
+  ];
+}
+
+/** A file's module in generated/: `shop.bm` is `shop.ts`, `std.lists` is `std_lists.ts`. */
+const moduleName = (file: string): string => `${file === "" ? "builtin" : file.replaceAll(".", "_")}.ts`;
+
+/**
+ * generated/: one module for each of the program's files, each importing what the
+ * files before it export, then builtin.ts, with the built-in types and `show`, and
+ * buttermilk.ts, which exports them all, for tests/ and agent/ to import.
+ */
+export function typescriptFiles(p: Program): Map<string, string> {
+  if (p.files === undefined || p.files.length === 0) return new Map([["buttermilk.ts", typescript(p)]]);
+  if (p.version !== VERSION) {
+    throw new Error(`IR version ${JSON.stringify(p.version)} is not one buttermilk-ts reads: it reads ${VERSION}`);
+  }
+  takeNames(p);
+  const files = new Map<string, string>();
+  const names = ["", ...p.files.map((f) => f.name)];
+  names.forEach((name, k) => {
+    const imports = names.slice(0, k).flatMap((before) => {
+      const exported = exportsOf(p, before);
+      return exported.length === 0 ? [] : [`import { ${exported.join(", ")} } from "./${moduleName(before)}";`];
+    });
+    const body = [...sections(p, (file) => file === name), ...(name === "" ? [[SHOW]] : [])];
+    const from = name === "" ? p.source : `${name.replaceAll(".", "/")}.bm`;
+    files.set(moduleName(name), `// Generated by buttermilk-ts from ${from}. Rewritten on every run: do not edit.\n\n` +
+      (imports.length > 0 ? `${imports.join("\n")}\n\n` : "") + `${body.map((s) => s.join("\n")).join("\n\n")}\n`);
+  });
+  files.set("buttermilk.ts", `// Generated by buttermilk-ts from ${p.source}. Rewritten on every run: do not edit.\n` +
+    `// Everything the program's files declare, for tests/ and agent/ to import.\n\n` +
+    names.map((name) => `export * from "./${moduleName(name)}";`).join("\n") + "\n");
+  return files;
+}
+
 /**
  * tests/run.ts: a recorder for each contract, then a runner that runs each test,
  * printing what the reference prints (notebook:
@@ -402,10 +467,10 @@ if (import.meta.main) {
   try {
     if (path === undefined || dir === undefined) throw new Error("usage: buttermilk-ts <file.json> <directory>");
     const program = JSON.parse(readFileSync(path, "utf8")) as Program;
-    const generated = typescript(program);
+    const generated = typescriptFiles(program);
     rmSync(join(dir, "generated"), { recursive: true, force: true });
     mkdirSync(join(dir, "generated"), { recursive: true });
-    writeFileSync(join(dir, "generated", "buttermilk.ts"), `${generated}\n`);
+    for (const [name, text] of generated) writeFileSync(join(dir, "generated", name), text.endsWith("\n") ? text : `${text}\n`);
     rmSync(join(dir, "tests"), { recursive: true, force: true });
     mkdirSync(join(dir, "tests"), { recursive: true });
     writeFileSync(join(dir, "tests", "run.ts"), testRunner(program));

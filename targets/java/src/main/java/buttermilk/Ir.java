@@ -14,12 +14,17 @@ final class Ir {
   record Program(
       String version,
       String source,
+      List<FileInfo> files,
       List<TypeDecl> types,
       List<Operation> operations,
       List<Contract> contracts,
       List<ValueDecl> values,
       List<Function> functions,
       List<Test> tests) {}
+
+  /** One of the program's files, by the name it is imported by. */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  record FileInfo(String name) {}
 
   /** A test: its values, then its call to an entry point. */
   @JsonIgnoreProperties(ignoreUnknown = true)
@@ -36,7 +41,8 @@ final class Ir {
       List<String> needs,
       List<Step> steps,
       Expr returnValue,
-      boolean method) {}
+      boolean method,
+      String file) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Param(String name, String type) {}
@@ -46,7 +52,7 @@ final class Ir {
   record ContractOp(String name, List<Param> params, String returns) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record Contract(String name, List<ContractOp> operations) {}
+  record Contract(String name, List<ContractOp> operations, String file) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   record PartType(String name, String type) {}
@@ -64,7 +70,8 @@ final class Ir {
       List<Choice> choices,
       String platform,
       String list,
-      Boolean nonEmpty) {}
+      Boolean nonEmpty,
+      String file) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Field(String name, Expr value) {}
@@ -91,10 +98,10 @@ final class Ir {
   /** Primitive, or defined with a left and right parameter and a body. */
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Operation(
-      String type, String op, boolean primitive, String left, String right, Expr body) {}
+      String type, String op, boolean primitive, String left, String right, Expr body, String file) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record ValueDecl(String name, String type, Expr value) {}
+  record ValueDecl(String name, String type, Expr value, String file) {}
 
   /** A let (with type and value) or a call (with contract, operation, arguments). */
   @JsonIgnoreProperties(ignoreUnknown = true)

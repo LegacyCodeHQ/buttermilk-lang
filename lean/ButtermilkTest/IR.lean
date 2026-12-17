@@ -30,11 +30,11 @@ def meters := "type Meters: int\nop Meters: +\n"
 
 -- Names say what they refer to, and `+` says whose operation it is.
 #guard irJson (meters ++ "let a: Meters = 1\nlet b: Meters = a + 2") ==
-  "{\"contracts\":[],\"functions\":[],\"operations\":[{\"at\":{\"column\":12,\"line\":2},\"op\":\"+\",\"primitive\":true,\"type\":\"Meters\"}]," ++
-  "\"source\":\"points.bm\",\"tests\":[],\"types\":[{\"at\":{\"column\":6,\"line\":1},\"builtin\":false,\"name\":\"Meters\",\"stored\":\"int\"}," ++
-  "{\"at\":null,\"builtin\":true,\"name\":\"Count\",\"stored\":\"int\"}]," ++
-  "\"values\":[{\"at\":{\"column\":5,\"line\":3},\"name\":\"a\",\"type\":\"Meters\",\"value\":{\"number\":1,\"type\":\"Meters\"}}," ++
-  "{\"at\":{\"column\":5,\"line\":4},\"name\":\"b\",\"type\":\"Meters\",\"value\":{\"call\":\"+\",\"kind\":\"primitive\"," ++
+  "{\"contracts\":[],\"files\":[],\"functions\":[],\"operations\":[{\"at\":{\"column\":12,\"line\":2},\"file\":\"\",\"op\":\"+\",\"primitive\":true,\"type\":\"Meters\"}]," ++
+  "\"source\":\"points.bm\",\"tests\":[],\"types\":[{\"at\":{\"column\":6,\"line\":1},\"builtin\":false,\"file\":\"\",\"name\":\"Meters\",\"stored\":\"int\"}," ++
+  "{\"at\":null,\"builtin\":true,\"file\":\"\",\"name\":\"Count\",\"stored\":\"int\"}]," ++
+  "\"values\":[{\"at\":{\"column\":5,\"line\":3},\"file\":\"\",\"name\":\"a\",\"type\":\"Meters\",\"value\":{\"number\":1,\"type\":\"Meters\"}}," ++
+  "{\"at\":{\"column\":5,\"line\":4},\"file\":\"\",\"name\":\"b\",\"type\":\"Meters\",\"value\":{\"call\":\"+\",\"kind\":\"primitive\"," ++
   "\"left\":{\"kind\":\"value\",\"ref\":\"a\",\"type\":\"Meters\"},\"right\":{\"number\":2,\"type\":\"Meters\"},\"type\":\"Meters\"}}]," ++
   "\"version\":\"0.0.0\"}"
 
@@ -49,7 +49,7 @@ def meters := "type Meters: int\nop Meters: +\n"
 -- Contracts are declared, with their operations and each one's parameters.
 #guard (irJson ("type M: int\nlet a: M = 1\nentry fn main(): ExitCode needs { Console } {\n  Console.print(a)\n  return 0\n}" ++
   "\nplatform Console {\n  fn print(value: any): unit\n}")).contains
-  ("\"contracts\":[{\"name\":\"Console\",\"operations\":[{\"name\":\"print\"," ++
+  ("\"contracts\":[{\"file\":\"\",\"name\":\"Console\",\"operations\":[{\"name\":\"print\"," ++
     "\"params\":[{\"name\":\"value\",\"type\":\"any\"}],\"returns\":\"unit\"}]}]")
 
 -- Running the IR's tests records each call, and what the entry point returns.

@@ -131,14 +131,24 @@ def testJson (t : Test) : Json :=
   Json.mkObj [("name", t.name), ("at", atJson t.at_),
     ("steps", Json.arr (t.steps.map testStepJson).toArray), ("call", exprJson t.call)]
 
-/-- A program. -/
-def programJson (p : Program) : Json :=
+/-- A declaration's JSON with the file it is declared in. -/
+def inFile (fileOf : String → String) (name : String) (j : Json) : Json :=
+  j.setObjVal! "file" (fileOf name)
+
+/-- The program's IR as JSON. `fileOf` gives the file each declaration is in, by its
+name, `""` for a built-in; `files` lists the program's files, each after those it
+imports, with what each imports (notebook: reference/imports). -/
+def programJson (p : Program) (fileOf : String → String := fun _ => "")
+    (files : List (String × List (String × List String)) := []) : Json :=
   Json.mkObj [("version", p.version), ("source", p.source),
-    ("types", Json.arr (p.types.map typeJson).toArray),
-    ("operations", Json.arr (p.operations.map opDeclJson).toArray),
-    ("contracts", Json.arr (p.contracts.map contractJson).toArray),
-    ("values", Json.arr (p.values.map valueJson).toArray),
-    ("functions", Json.arr (p.functions.map functionJson).toArray),
+    ("files", Json.arr (files.map fun (name, imports) => Json.mkObj [("name", name),
+      ("imports", Json.arr (imports.map fun (file, names) => Json.mkObj [("file", file),
+        ("names", Json.arr (names.map Json.str).toArray)]).toArray)]).toArray),
+    ("types", Json.arr (p.types.map fun t => inFile fileOf t.name (typeJson t)).toArray),
+    ("operations", Json.arr (p.operations.map fun o => inFile fileOf o.type (opDeclJson o)).toArray),
+    ("contracts", Json.arr (p.contracts.map fun c => inFile fileOf c.name (contractJson c)).toArray),
+    ("values", Json.arr (p.values.map fun v => inFile fileOf v.name (valueJson v)).toArray),
+    ("functions", Json.arr (p.functions.map fun f => inFile fileOf f.name (functionJson f)).toArray),
     ("tests", Json.arr (p.tests.map testJson).toArray)]
 -- #endregion ir-json
 

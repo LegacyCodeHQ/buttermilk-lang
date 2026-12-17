@@ -11,8 +11,10 @@ go run ./targets/go points.json out
 cd out && go run ./tests
 ```
 
-It refuses an IR version other than `"0.0.0"`. It writes `generated/buttermilk.go`,
-package `generated`, and `tests/run.go`, package `main`, on every run, and
+It refuses an IR version other than `"0.0.0"`. It writes `generated/`, package
+`generated`, a file for each `.bm` file of the program, `points.go` for `points.bm`
+and `std_lists.go` for `std.lists`, with `builtin.go` for the built-in types and
+`Show`; one package, so no file imports another, and `tests/run.go`, package `main`, on every run, and
 `agent/`, package `main`, a file only where none is ([Generated and agent code](./#generated-and-agent-code)). `agent/` imports
 `generated/` from the module `go.mod` names; with no `go.mod`, it writes one, once,
 named after the program: `module points`.
