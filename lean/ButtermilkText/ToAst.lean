@@ -12,11 +12,18 @@ namespace ButtermilkText
 
 open Buttermilk
 
+/-- Where a CST's text ends, for an error about the whole file: just after its last
+word or symbol, on its last line that holds one; `1:1` for a file with none. -/
+def Cst.endsAt (tree : Cst) : Position :=
+  match (significant tree.tokens).getLast? with
+  | some l => l.text.toList.foldl Position.after l.position
+  | none => ⟨1, 1⟩
+
 -- #region to-ast
 /-- The AST of a CST: its significant tokens read by the grammar. A CST that does not
 read, which `readCst` never gives, has no declarations. -/
 def Cst.toAst (tree : Cst) : File :=
-  match parseTokens tree.tokens ⟨1, 1⟩ with
+  match parseTokens tree.tokens tree.endsAt with
   | .ok file => file
   | .error _ => { decls := [] }
 -- #endregion to-ast

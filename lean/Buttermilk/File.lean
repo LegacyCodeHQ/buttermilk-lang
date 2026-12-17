@@ -59,6 +59,9 @@ def Decl.typeDecls : Decl → List TypeDecl
 /-- A Buttermilk file: its declarations, in order. -/
 structure File where
   decls : List Decl
+  /-- Where the file ends, after its last character: where an error about the
+  whole file, such as having no entry point (U13), points. -/
+  endsAt : Position := ⟨1, 1⟩
   deriving Repr
 
 /-- The file's type declarations, platform types included, in order. -/
@@ -223,7 +226,7 @@ def Decl.mapPositions (f : Position → Position) : Decl → Decl
 
 /-- A file with each position replaced. -/
 def File.mapPositions (f : Position → Position) (file : File) : File :=
-  { decls := file.decls.map (Decl.mapPositions f) }
+  { decls := file.decls.map (Decl.mapPositions f), endsAt := f file.endsAt }
 
 /-- What a file means, apart from positions: every position set to the same place.
 Formatting moves text, so it changes positions and must change nothing else. -/

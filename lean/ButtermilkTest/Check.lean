@@ -69,7 +69,7 @@ def printsAs (text : String) (printed : String) : Bool :=
 def emptyName : TypeDecl :=
   { name := ⟨"", ⟨1, 6⟩⟩, body := .stored ⟨"int", ⟨1, 8⟩⟩ }
 
-#guard (ruleErrors ⟨[.type emptyName]⟩).map (·.id) == [.T3]
+#guard (ruleErrors { decls := [.type emptyName] }).map (·.id) == [.T3]
 
 -- T4: each repeat of a name, at its name; the first declaration has no error.
 #guard refusedWith "type Celsius: int\ntype Kelvin: int\ntype Celsius: int"

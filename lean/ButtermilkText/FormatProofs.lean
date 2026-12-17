@@ -571,7 +571,8 @@ theorem read_of_toks (text : String) (g : File) (h : parseToks (toks (lex text).
       ∃ r, (buildCst file (lex text).1).toAst = g.mapPositions r := by
   obtain ⟨r, hr⟩ := parseTokens_ok (lex text).1 (lex text).2 g h
   refine ⟨g.mapPositions r, by unfold readCst; rw [hr], ?_⟩
-  obtain ⟨r', hr'⟩ := parseTokens_ok (buildCst (g.mapPositions r) (lex text).1).tokens ⟨1, 1⟩ g
+  obtain ⟨r', hr'⟩ := parseTokens_ok (buildCst (g.mapPositions r) (lex text).1).tokens
+    (buildCst (g.mapPositions r) (lex text).1).endsAt g
     (by rw [tokens_buildCst]; exact h)
   refine ⟨r', ?_⟩
   unfold Cst.toAst

@@ -1365,7 +1365,7 @@ def unusedErrors (file : File) : List Error :=
     if file.fns.any (·.entry) then [] else [{
       id := .U13
       message := "the program has no entry point, so nothing in it is used"
-      position := ⟨1, 1⟩
+      position := file.endsAt
       found := .endOfFile
       fix := "mark a function the platform calls `entry`: `entry fn main(): ExitCode`" }]
 -- #endregion unused

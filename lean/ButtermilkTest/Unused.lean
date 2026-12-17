@@ -26,6 +26,10 @@ def printing (body : String) (v : String) : String :=
 
 -- An empty file declares nothing, and has no entry point (U13).
 #guard unused "" == [(.U13, "")]
+-- U13 points just after the file's last word, on its last line that holds one.
+#guard (match parse "type Meters: int\nlet a: Meters = 1\n\n" with
+  | .ok file => (check file).getLast?.map fun e => (e.id, e.position.line, e.position.column)
+  | .error _ => none) == some (.U13, 2, 18)
 
 -- U4, then U1 at the next run: `a` is unused, and `Meters` is used by `a`.
 #guard unused "type Meters: int\nlet a: Meters = 1\nentry fn main(): ExitCode { return 0 }" ==

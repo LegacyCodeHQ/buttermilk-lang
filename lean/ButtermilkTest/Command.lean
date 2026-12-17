@@ -31,7 +31,7 @@ open Buttermilk ButtermilkText
       "\n\n" ++
       "error[U1]: type `celsius` is never used\n  at 1:6\n  found: `celsius`\n  write: use it, or remove it" ++
       "\n\n" ++
-      "error[U13]: the program has no entry point, so nothing in it is used\n  at 1:1\n  found: end of file\n" ++
+      "error[U13]: the program has no entry point, so nothing in it is used\n  at 1:21\n  found: end of file\n" ++
       "  write: mark a function the platform calls `entry`: `entry fn main(): ExitCode`",
     exit := 1 }
 

@@ -159,7 +159,7 @@ test("formatting gives the layout, and a changed document its new errors", async
     contentChanges: [{ text: "type   M :int\nlet a: M = 1" }],
   });
   // Nothing uses `a` (U4).
-  assert.deepEqual((await sent).params.diagnostics.map((d) => [d.code, ...where(d.range)]), [["U4", 1, 4, 5], ["U13", 0, 0, 0]]);
+  assert.deepEqual((await sent).params.diagnostics.map((d) => [d.code, ...where(d.range)]), [["U4", 1, 4, 5], ["U13", 1, 12, 12]]);
   const { result } = await lsp.request("textDocument/formatting", { textDocument: { uri }, options: {} });
   assert.equal(result[0].newText, "type M: int\n\nlet a: M = 1\n");
 });
@@ -203,7 +203,7 @@ test("a saved file's name is checked too (N1), and an unsaved document's is not"
   const { params } = await named;
   // N1 at the start, covering nothing; the text's own error still shown.
   assert.deepEqual(params.diagnostics.map((d) => [d.code, ...where(d.range)]),
-    [["N1", 0, 0, 0], ["T3", 0, 5, 6], ["U1", 0, 5, 6], ["U13", 0, 0, 0]]);
+    [["N1", 0, 0, 0], ["T3", 0, 5, 6], ["U1", 0, 5, 6], ["U13", 0, 11, 11]]);
   assert.match(params.diagnostics[0].message, /my_points\.bm/);
   const unsaved = lsp.nextNotification();
   lsp.notify("textDocument/didOpen", {

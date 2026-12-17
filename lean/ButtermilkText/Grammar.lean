@@ -579,7 +579,7 @@ that no quote closes on its line is refused first (P25), as the lexer found it. 
 def parseToks (ts : Array Tok) : Except Error File :=
   match ts.toList.findIdx? (·.1 == .quote) with
   | some i => .error (errorAt ts .P25 "a text literal with no closing `\"` on its line" "\"hello\"" i)
-  | none => (declsAt ts ts.size 0 []).map fun decls => { decls }
+  | none => (declsAt ts ts.size 0 []).map fun decls => { decls, endsAt := indexPos ts.size }
 
 /-- Tokens the grammar reads hold no quote that no quote closes. -/
 theorem parseToks_no_quote (ts : Array Tok) (g : File) (h : parseToks ts = .ok g) :

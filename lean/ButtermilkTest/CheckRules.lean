@@ -32,7 +32,7 @@ def tag (name : String) (fs : List (String × Value) := []) : Value :=
   .tag (n name) (fs.map fun (part, value) => (n part, value))
 
 /-- The IDs of the errors the checker gives, in order. -/
-def ids (decls : List Decl) : List ErrorId := (ruleErrors ⟨decls⟩).map (·.id)
+def ids (decls : List Decl) : List ErrorId := (ruleErrors { decls }).map (·.id)
 
 def meters : Decl := ty "Meters" (stored "int")
 def point : Decl := ty "Point" (withParts [("x", "Meters"), ("y", "Meters")])
