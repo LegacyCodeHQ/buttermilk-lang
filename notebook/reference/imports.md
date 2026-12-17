@@ -1,6 +1,6 @@
 # Imports and the standard library
 
-**Status:** Decided; imports and a file per `.bm` file built, `std` next
+**Status:** Decided; built, apart from `List` in Buttermilk
 
 ## The problem
 
@@ -94,8 +94,11 @@ target writes a file of its own for each `.bm` file.
 The standard library is Buttermilk files, read as any other: what it declares can
 be opened and read.
 
-- **`Count` moves there**, `type Count: int`, in `std/lists.bm`. A file that grants
-  a list `count` imports it.
+- **`Count` is there**, `type Count: int`, in `std/lists.bm`. A file that grants
+  a list `count` imports it, `import std.lists { Count }`, or declares a `Count`
+  stored as `int` of its own (L5); nothing is built in any more. `std/lists.bm`
+  has an entry point only for its test, the stopgap above. `make check` checks
+  every file in `std/`.
 - **`List` is defined in Buttermilk,** once the language can write it:
 
   ```bm unread

@@ -56,8 +56,7 @@ def builtinDescription? (text : String) : Option String :=
   | some .int => some "`int`: a primitive, a signed 32-bit integer"
   | some .string => some "`string`: a primitive, text"
   | none =>
-    if text == "Count" then some "`Count`: built in, stored as `int`, what a list's `count` gives"
-    else none
+    none
 
 /-- A use of a type: the first one the file declares with its name, or a built-in
 type or primitive. -/

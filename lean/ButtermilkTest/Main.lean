@@ -142,8 +142,9 @@ def arguments := "type Argument: string\nplatform Process {\n  in type Arguments
 -- M11: a value `main` declares twice.
 #guard errors ("type Meters: int\nentry fn main(): ExitCode {\n  let x: Meters = 1\n  let x: Meters = 2\n" ++
   "  return 0\n}") == [(.M11, 4, 7, .text "x")]
--- M12: a type named as a built-in, `Count`. `Console` is not one, nor `ExitCode`.
-#guard errors "type Count: int" == [(.M12, 1, 6, .text "Count")]
+-- M12: a type named as a built-in. None is built in now: `Count` is the standard
+-- library's, and `Console` and `ExitCode` are the program's.
+#guard errors "type Count: int" == []
 #guard checks "type Console: int\ntype Unit: int" == []
 -- What `main` returns is a value of `ExitCode`, an `int`: any `int`, a value of
 -- `ExitCode`, or one of `main`'s own; a value of another type is not.
@@ -156,9 +157,9 @@ def arguments := "type Argument: string\nplatform Process {\n  in type Arguments
 #guard records ("entry fn main(): ExitCode {\n  let code: ExitCode = 4\n  return code\n}" ++ runsMain) ==
   some ["test runs", "  main()", "  returns 4"]
 
--- C1: a platform named as a type, a built-in, or another platform.
+-- C1: a platform named as a type, or another platform.
 #guard errors "type Meters: int\nplatform Meters { fn ping(): unit }" == [(.C1, 2, 10, .text "Meters")]
-#guard checks "platform Unit { fn ping(): unit }\nplatform Count { fn ping(): unit }" == [.C1]
+#guard checks "platform Unit { fn ping(): unit }\nplatform Count { fn ping(): unit }" == []
 #guard errors "platform Log { fn ping(): unit }\nplatform Log { fn ping(): unit }" == [(.C1, 2, 10, .text "Log")]
 -- T3 and V1: a platform's name is a type's; an operation's and a parameter's are values'.
 #guard checks "platform log { fn ping(): unit }" == [.T3]

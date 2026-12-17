@@ -825,7 +825,7 @@ theorem lookup_eq_none_iff_not_mem (env : List (String × String)) (n : String) 
 /-- What a valid file's lists need: `Count` is stored as a primitive, and only a
 one-or-more list declares `first`. -/
 def ListOK (file : File) : Prop :=
-  (∃ t r, file.typeNamed? "Count" = some t ∧ t.body = .stored r) ∧
+  ((∃ type, (type, Op.count) ∈ file.declaredOps) → ∃ t r, file.typeNamed? "Count" = some t ∧ t.body = .stored r) ∧
     ∀ type t item nonEmpty, file.typeNamed? type = some t → t.body = .list item nonEmpty →
       (type, Op.first) ∈ file.declaredOps → nonEmpty = true
 
@@ -876,7 +876,8 @@ theorem project_shape (file : File) (hl : ListOK file) : ∀ (parts : List Name)
           by_cases hc : part.text = "count"
           · simp only [hc, beq_self_eq_true, Bool.true_and] at hf
             split at hf
-            · obtain ⟨ct, cr, hct, hcb⟩ := hl.1
+            · rename_i hd
+              obtain ⟨ct, cr, hct, hcb⟩ := hl.1 ⟨_, by simpa using hd⟩
               obtain ⟨r', hr', hs'⟩ := project_shape file hl parts (.number items.length) "Count" target
                 (.number hct hcb) hf
               exact ⟨r', by simp [Result.project, hc, hr'], hs'⟩
@@ -961,24 +962,11 @@ theorem declares_form (file : File) (hv : Valid file) (type : String) (op : Op)
       exact (hform o hom).1
     | defined o p q body => rw [hf] at hform; exact hform.elim
 
-/-- `Count` is the built-in type in a valid file: none of its types takes the name. -/
-theorem count_stored (file : File) (hv : Valid file) :
-    file.typeNamed? "Count" = some ⟨⟨"Count", ⟨0, 0⟩⟩, .stored ⟨"int", ⟨0, 0⟩⟩⟩ := by
-  unfold File.typeNamed? File.allTypes
-  rw [List.find?_append]
-  have : file.types.find? (·.name.text == "Count") = none := by
-    rw [List.find?_eq_none]
-    intro t ht heq
-    have := (hv.1 t ht).2.1
-    simp only [beq_iff_eq] at heq
-    rw [heq] at this
-    exact this (by simp [builtinNames])
-  rw [this]
-  rfl
-
 /-- A valid file's lists are as `ListOK` says. -/
 theorem valid_listOK (file : File) (hv : Valid file) : ListOK file := by
-  refine ⟨⟨_, _, count_stored file hv, rfl⟩, fun type t item ne ht hb hdecl => ?_⟩
+  refine ⟨fun ⟨ty, hmem⟩ => ?_, fun type t item ne ht hb hdecl => ?_⟩
+  · obtain ⟨t, r, ht, hb, _⟩ := hv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ty hmem
+    exact ⟨t, r, ht, hb⟩
   simp only [File.declaredOps, List.mem_flatMap, List.mem_map] at hdecl
   obtain ⟨d, hdm, o, ho, heq⟩ := hdecl
   simp only [Prod.mk.injEq] at heq

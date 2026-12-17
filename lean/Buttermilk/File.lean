@@ -141,7 +141,7 @@ def File.tests (file : File) : List TestDecl :=
 /-- The types built into the language, as if every file declared them: `type
 Count: int`, what a list's `count` gives (notebook: reference/lists). -/
 def builtinTypes : List TypeDecl :=
-  [{ name := ⟨"Count", ⟨0, 0⟩⟩, body := .stored ⟨"int", ⟨0, 0⟩⟩ }]
+  []
 
 /-- The file's types, then the built-in ones. -/
 def File.allTypes (file : File) : List TypeDecl := file.types ++ builtinTypes

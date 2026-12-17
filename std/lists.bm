@@ -1,0 +1,9 @@
+type Count: int
+
+entry fn counted(count: Count): Count {
+  return count
+}
+
+test counts {
+  counted(3)
+}

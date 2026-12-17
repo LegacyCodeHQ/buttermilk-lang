@@ -34,6 +34,7 @@ tree-sitter-strict:
 conformance:
 	cd lean && lake build buttermilk
 	npm run conformance:check
+	for f in std/*.bm; do lean/.lake/build/bin/buttermilk check "$$f" || exit 1; done
 
 # Writes every example in targets/conformance/examples as TypeScript; `tsc --strict`
 # checks it with the check's own implementation of each contract, which records each

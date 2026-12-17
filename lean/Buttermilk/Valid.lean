@@ -76,7 +76,7 @@ inductive Writable (file : File) : String → Prop where
 
 /-- The names built into the language (notebook: reference/effects), which no type
 may take (M12). -/
-def builtinNames : List String := ["Count"]
+def builtinNames : List String := []
 
 /-- A type declaration: a valid name (T3) that is not built in (M12), and a valid
 body. -/
@@ -554,6 +554,11 @@ says. -/
 def FnNameOK (file : File) (f : FnDecl) : Prop :=
   (f.method = true → ValidMethod file f) ∧ (f.method = false → ValidLowerName f.name.text)
 
+/-- What a list's `count` gives, `Count`, is a type stored as `int` (L5): the
+standard library's, `import std.lists { Count }` (notebook: reference/lists). -/
+def CountOK (file : File) : Prop :=
+  ∃ t r, file.typeNamed? "Count" = some t ∧ t.body = .stored r ∧ r.text = "int"
+
 /-- A function (notebook: reference/functions): a valid name (V1), no value's (F7); `main` an entry
 point taking nothing (M14), returning `ExitCode` (M3); one that is no entry point taking at least
 one parameter (F1) and needing nothing (F4); each parameter a valid name (V1) of a
@@ -893,6 +898,7 @@ def Valid (file : File) : Prop :=
     (∀ p ∈ file.platforms, p.items ≠ []) ∧
     (∀ t ∈ file.tests, ValidTest file t) ∧
     (file.tests.map (·.name.text)).Nodup ∧
+    (∀ type, (type, Op.count) ∈ file.declaredOps → CountOK file) ∧
     AllUsed file
 -- #endregion valid
 

@@ -25,7 +25,7 @@ def formatsAs (text formatted : String) : Bool :=
   | .ok out => out == formatted
   | .error _ => false
 
-def base := "type Name: string\ntype Names: list<Name>\ntype Arguments: list<Name>+\nop Arguments: first, count\n"
+def base := "type Count: int\ntype Name: string\ntype Names: list<Name>\ntype Arguments: list<Name>+\nop Arguments: first, count\n"
 
 def uses := "let a: Arguments = [\"x\"]\nlet n: Count = a.count\nlet f: Name = a.first\nlet ns: Names = []\n"
 
@@ -45,8 +45,9 @@ def uses := "let a: Arguments = [\"x\"]\nlet n: Count = a.count\nlet f: Name = a
 #guard all (base ++ "let ns: Names = []\nlet n: Count = ns.count") |>.any (·.1 == .O4)
 #guard all (base ++ "op Names: +") |>.any (·.1 == .O2)
 #guard all "type Meters: int\nop Meters: count" |>.any (·.1 == .O2)
--- `Count` is built in.
-#guard all "type Count: int" |>.any (·.1 == .M12)
+-- L5: `count` gives a `Count` stored as `int`, which the program declares or imports.
+#guard all "type Name: string\ntype Names: list<Name>\nop Names: count" |>.any (·.1 == .L5)
+#guard all "type Count: string\ntype Name: string\ntype Names: list<Name>\nop Names: count" |>.any (·.1 == .L5)
 
 -- Reading errors.
 #guard all "type Names: list<Name" |>.any (·.1 == .P30)

@@ -31,8 +31,7 @@ def meters := "type Meters: int\nop Meters: +\n"
 -- Names say what they refer to, and `+` says whose operation it is.
 #guard irJson (meters ++ "let a: Meters = 1\nlet b: Meters = a + 2") ==
   "{\"contracts\":[],\"files\":[],\"functions\":[],\"operations\":[{\"at\":{\"column\":12,\"line\":2},\"file\":\"\",\"op\":\"+\",\"primitive\":true,\"type\":\"Meters\"}]," ++
-  "\"source\":\"points.bm\",\"tests\":[],\"types\":[{\"at\":{\"column\":6,\"line\":1},\"builtin\":false,\"file\":\"\",\"name\":\"Meters\",\"stored\":\"int\"}," ++
-  "{\"at\":null,\"builtin\":true,\"file\":\"\",\"name\":\"Count\",\"stored\":\"int\"}]," ++
+  "\"source\":\"points.bm\",\"tests\":[],\"types\":[{\"at\":{\"column\":6,\"line\":1},\"builtin\":false,\"file\":\"\",\"name\":\"Meters\",\"stored\":\"int\"}]," ++
   "\"values\":[{\"at\":{\"column\":5,\"line\":3},\"file\":\"\",\"name\":\"a\",\"type\":\"Meters\",\"value\":{\"number\":1,\"type\":\"Meters\"}}," ++
   "{\"at\":{\"column\":5,\"line\":4},\"file\":\"\",\"name\":\"b\",\"type\":\"Meters\",\"value\":{\"call\":\"+\",\"kind\":\"primitive\"," ++
   "\"left\":{\"kind\":\"value\",\"ref\":\"a\",\"type\":\"Meters\"},\"right\":{\"number\":2,\"type\":\"Meters\"},\"type\":\"Meters\"}}]," ++

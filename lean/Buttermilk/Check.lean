@@ -1048,6 +1048,31 @@ theorem exitCodeType_iff (file : File) (name : String) :
     obtain ⟨tn, body⟩ := t
     cases body <;> simp
 
+/-- Whether `Count` is a type stored as `int`. -/
+def countOK (file : File) : Bool :=
+  match file.typeNamed? "Count" with
+  | some { body := .stored r, .. } => r.text == "int"
+  | _ => false
+
+theorem countOK_iff (file : File) : countOK file = true ↔ CountOK file := by
+  unfold countOK CountOK
+  cases h : file.typeNamed? "Count" with
+  | none => simp
+  | some t =>
+    obtain ⟨tn, body⟩ := t
+    cases body <;> simp
+
+/-- L5: each `count` an `op` line grants needs a `Count` stored as `int`. -/
+def countErrors (file : File) : List Error :=
+  file.ops.flatMap fun d => d.symbols.filterMap fun o =>
+    if o.op == .count && !countOK file then some {
+      id := .L5
+      message := "`count` gives a `Count`, a type stored as `int`, which this program does not have"
+      position := o.position
+      found := .text "count"
+      fix := "import it: `import std.lists { Count }`" }
+    else none
+
 /-- The errors in a function's name: a value's (V1); for a type's function, also its
 type the program's own (F8), no entry point (F9), and no part's name (F10). -/
 def fnNameErrors (file : File) (f : FnDecl) : List Error :=
@@ -1469,7 +1494,7 @@ then each operation a type declares twice (O3), then each loop (O8), then a seco
 where a declared type belongs is B3 or B4. None means it is accepted. -/
 def check (file : File) : List Error :=
   (checkDecls file (writable file) [] [] [] [] file.decls ++ opRepeats [] file.opSyms ++
-    loopErrors file ++ mainRepeats file ++ testsErrors file ++ unusedErrors file).map boundary
+    loopErrors file ++ mainRepeats file ++ testsErrors file ++ countErrors file ++ unusedErrors file).map boundary
 -- #endregion check
 
 -- #region check-correct
@@ -3023,18 +3048,46 @@ theorem unusedErrors_eq_nil_iff (file : File) : unusedErrors file = [] ↔ AllUs
   apply and_congr Iff.rfl
   split <;> simp_all [List.any_eq_true]
 
+/-- The checker finds no L5 error exactly when every `count` gives a `Count` stored
+as `int`. -/
+theorem countErrors_eq_nil_iff (file : File) :
+    countErrors file = [] ↔ ∀ type, (type, Op.count) ∈ file.declaredOps → CountOK file := by
+  rw [← countOK_iff]
+  unfold countErrors
+  constructor
+  · intro h type hmem
+    simp only [File.declaredOps, List.mem_flatMap, List.mem_map] at hmem
+    obtain ⟨d, hd, o, ho, heq⟩ := hmem
+    simp only [Prod.mk.injEq] at heq
+    have h2 := List.filterMap_eq_nil_iff.mp (List.flatMap_eq_nil_iff.mp h d hd) o ho
+    cases hc : countOK file
+    · simp [heq.2, hc] at h2
+    · rfl
+  · intro h
+    apply List.flatMap_eq_nil_iff.mpr
+    intro d hd
+    apply List.filterMap_eq_nil_iff.mpr
+    intro o ho
+    by_cases hop : o.op = Op.count
+    · have := h d.type.text (by
+        simp only [File.declaredOps, List.mem_flatMap, List.mem_map]
+        exact ⟨d, hd, o, ho, by simp [hop]⟩)
+      simp [hop, this]
+    · have : (o.op == Op.count) = false := by simpa using hop
+      simp [this]
+
 -- #region check-eq-nil-iff
 /-- The checker accepts a file exactly when it is valid: it reports no error for a
 valid file, and at least one for every file that is not. -/
 theorem check_eq_nil_iff (file : File) : check file = [] ↔ Valid file := by
   unfold check Valid
   rw [List.map_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff,
-    List.append_eq_nil_iff, List.append_eq_nil_iff,
+    List.append_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff,
     checkDecls_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff,
     testsErrors, walk_eq_nil_iff,
     opRepeats_eq_nil_iff,
     opSyms_map,
-    loopErrors_eq_nil_iff, mainRepeats_eq_nil_iff, unusedErrors_eq_nil_iff]
+    loopErrors_eq_nil_iff, mainRepeats_eq_nil_iff, countErrors_eq_nil_iff, unusedErrors_eq_nil_iff]
   simp only [File.types, File.values, File.ops, File.fns, File.contracts, typeErrors_eq_nil_iff,
     valueErrors_eq_nil_iff, opErrors_eq_nil_iff, fnErrors_eq_nil_iff, contractErrors_eq_nil_iff,
     platformErrors_eq_nil_iff, File.platformTypes, File.platforms, platformEmptyErrors_eq_nil_iff,
@@ -3050,10 +3103,10 @@ theorem check_eq_nil_iff (file : File) : check file = [] ↔ Valid file := by
   simp only [imp_and, forall_and, File.otherFns, List.not_mem_nil, false_implies, implies_true,
     and_true, true_and, and_assoc]
   constructor
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h13, h14, h7, h15, h8, h9, h10, h11, h12, h16, h17, h18⟩
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h13, h14, h7, h15, h8, h9, h10, h11, h12, h16, h17, h18⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h13, h14, h7, h15, h8, h9, h10, h11, h12, h16, h17, h18, h19⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h13, h14, h7, h15, h8, h9, h10, h11, h12, h16, h17, h18, h19⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19⟩
 -- #endregion check-eq-nil-iff
 -- #endregion check-correct
 

@@ -61,7 +61,7 @@ def http := "platform Http {\n  in type Request: (body: Body)\n  out type Respon
 -- B2 and the IR follow the type a name finds, the first declared with it: a plain
 -- type of the platform type's name is no platform type.
 #guard (match parseProgram (base ++ "type Request: (body: Body)\nplatform Http {\n  in type Request: (body: Body)\n}") with
-  | .ok file => (IR.lower "e.bm" file).types.map (·.platform) == [none, none, none, none, none]
+  | .ok file => (IR.lower "e.bm" file).types.map (·.platform) == [none, none, none, none]
   | .error _ => false)
 
 #guard (match parseProgram (base ++ http ++ "let r: Request = (body = \"x\")") with
@@ -93,7 +93,7 @@ def http := "platform Http {\n  in type Request: (body: Body)\n  out type Respon
 
 -- The IR says which types are the platform's, and which way they go.
 #guard (match parseProgram (base ++ http ++ echo) with
-  | .ok file => (IR.lower "e.bm" file).types.map (·.platform) == [none, none, some "in", some "out", none]
+  | .ok file => (IR.lower "e.bm" file).types.map (·.platform) == [none, none, some "in", some "out"]
   | .error _ => false)
 
 end ButtermilkTest.Platform
