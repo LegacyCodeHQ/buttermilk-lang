@@ -1,6 +1,79 @@
 # Verification
 
-**Status:** Proposed
+**Status:** Decided for V1
+
+A function can say what its caller must establish and what it promises in
+return. The [Hoare triple](../concepts/hoare-triples) explains why these are
+two different obligations.
+
+## V1
+
+Removing one item from positive stock leaves at least zero items.
+
+```bm unread
+type Stock: int
+op Stock: -
+
+fn removeOne(stock: Stock): Stock
+  requires stock > 0
+  ensures result >= 0
+{
+  return stock - 1
+}
+```
+
+The caller must establish that its argument is positive. Inside the function
+we may assume that fact. Every positive integer is at least one, so subtracting
+one leaves at least zero. Changing the subtraction to `stock - 2` breaks the
+guarantee at one, even if every call in the file passes five.
+
+### Rules
+
+| ID | Rule |
+| --- | --- |
+| P31 | After the result type, write at most one `requires`, then at most one `ensures`. Either can be omitted. Each compares a name with a signed integer literal using `>` or `>=`. |
+| K1 | Only a pure function with one parameter can carry clauses. Its parameter and result must both be backed by `int`. A receiver counts as a parameter. |
+| K2 | The left side of `requires` names that parameter. The left side of `ensures` must be `result`. |
+| K3 | The literal takes the left side's type and must fit its signed 32-bit range. |
+| K4 | Every call must establish the callee's precondition. An unknown argument cannot establish it. |
+| K5 | For every permitted input, the function must establish its postcondition. A result the verifier cannot bound fails this check. |
+| K6 | Each subtraction used to prove a postcondition must stay in range, including intermediate results. |
+
+`requires` and `ensures` are reserved. Only the subject of `ensures` gives
+`result` its special meaning. Comparisons belong to the verifier. They need
+no `op`, produce no runtime Boolean and add nothing to generated code. The
+subtraction in the body still requires `op Stock: -`. Format each clause on
+its own line, indented two spaces, with the opening brace on the next line.
+
+### What counts as a proof
+
+- At a call, accept a literal or a name that resolves through immutable
+  bindings to a literal. With `let available: Stock = 5`, both `removeOne(5)`
+  and `removeOne(available)` meet the requirement. Reject `removeOne(0)`.
+  Also reject `removeOne(stock)` for an unknown parameter, even in a
+  function with no contract. Arithmetic arguments and using the caller's
+  own precondition to discharge a call wait for a later slice.
+- At a definition, start with all signed 32-bit inputs allowed by
+  `requires`, or the full range without it. Track bounds through literals,
+  names, local bindings and subtraction. For a difference, the least
+  possible bound comes from subtracting the greatest right operand from
+  the least left operand. Reverse the choices for the upper bound. Bounds
+  can be conservative. Failure to prove a claim does not make it false.
+- Without `ensures` there is no return claim to discharge. The usual type
+  and usage rules still apply. Check contracts at compile time before
+  emitting IR. A failure stops transpilation. Tests cannot replace a proof.
+
+### Deferred
+
+Revisit whether the two clauses should stay independently optional.
+Composition, arithmetic at call sites, multiple parameters or clauses,
+logical operators, other comparisons and platform contracts are outside V1.
+
+## Earlier proposal
+
+The rest of this page records the wider design for discussion. Examples
+using equality, `<=`, several clauses or parameters, and the separate
+`verify` command are proposals beyond V1.
 
 A withdrawal leaves a smaller balance. Adding the amount back gives the original
 balance. Both `balance - amount` and `balance + amount` have the right type, so
@@ -8,12 +81,8 @@ the type alone cannot tell us which one to return.
 
 Let a [function](./functions) say what it needs from its caller and what it
 guarantees in return. Have a verifier check both, for every permitted input.
-The clauses and the `verify` command below are proposals. Buttermilk does not
-read them yet.
 
 ## A function contract
-
-The [Hoare triple](../concepts/hoare-triples) gives the mathematical meaning of this contract.
 
 The caller must have enough money to withdraw a positive amount. The function
 must leave a nonnegative balance and account for all the money.
@@ -228,7 +297,7 @@ example matched the body recognized by the proof. The experiment covered that
 one form of body. Generating conditions for arbitrary supported bodies and
 proving the generator sound remain open.
 
-### A first implementation
+### Extending the verifier
 
 1. Decide the arithmetic rule and clause syntax here, with rule IDs. Start
    with pure functions, named parts, equality, integer comparisons, `+` and
