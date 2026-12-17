@@ -1,11 +1,12 @@
 import Buttermilk
 import ButtermilkText
+import ButtermilkTest.Rules
 
 /-!
 # What nothing uses
 
-U1–U9: every declaration is used by another declaration or by `main` (notebook:
-reference/effects#unused). Only what nothing uses is reported, one step at a time.
+U1–U13: every declaration is used by another declaration or by an entry point,
+and a program has one (notebook: reference/effects#unused). Only what nothing uses is reported, one step at a time.
 -/
 
 namespace ButtermilkTest.Unused
@@ -14,7 +15,7 @@ open Buttermilk ButtermilkText
 
 /-- Each error's ID and the name it is at. -/
 def unused (text : String) : List (ErrorId × String) :=
-  match parse text with
+  match parse (withProcess text) with
   | .ok file => (check file).map fun e => (e.id, match e.found with | .text t => t | _ => "")
   | .error _ => [(.P1, "not read")]
 
@@ -23,8 +24,8 @@ def printing (body : String) (v : String) : String :=
   s!"entry fn main(): ExitCode needs \{ Console } \{\n{body}  Console.print({v})\n  return 0\n}" ++
     "\nplatform Console {\n  fn print(value: any): unit\n}"
 
--- An empty file uses nothing and declares nothing.
-#guard unused "" == []
+-- An empty file declares nothing, and has no entry point (U13).
+#guard unused "" == [(.U13, "")]
 
 -- U4, then U1 at the next run: `a` is unused, and `Meters` is used by `a`.
 #guard unused "type Meters: int\nlet a: Meters = 1\nentry fn main(): ExitCode { return 0 }" ==
@@ -32,7 +33,7 @@ def printing (body : String) (v : String) : String :=
 #guard unused "type Meters: int\nentry fn main(): ExitCode { return 0 }" == [(.U1, "Meters")]
 
 -- A file without `main`: what nothing uses, and only that.
-#guard unused "type Meters: int\nlet a: Meters = 1" == [(.U4, "a")]
+#guard unused "type Meters: int\nlet a: Meters = 1" == [(.U4, "a"), (.U13, "")]
 
 -- Everything used: a type by a value, a value by `main`.
 #guard unused ("type Meters: int\nlet a: Meters = 1\n" ++ printing "" "a") == []
@@ -53,7 +54,7 @@ def printing (body : String) (v : String) : String :=
 
 -- A type of a part of its own type is not used by itself.
 #guard unused ("type Meters: int\ntype Path: step(rest: Path) | end\n") ==
-  [(.U1, "Meters"), (.U1, "Path"), (.U2, "step"), (.U2, "end"), (.U3, "rest")]
+  [(.U1, "Meters"), (.U1, "Path"), (.U2, "step"), (.U2, "end"), (.U3, "rest"), (.U13, "")]
 
 -- U5: an operation nothing uses; each on an `op` line on its own.
 #guard unused ("type Meters: int\nop Meters: +, -\nlet a: Meters = 1 + 2\n" ++ printing "" "a") ==
@@ -81,13 +82,17 @@ def usePoint := "let p: Point = (x = 1, y = 2) + (x = 3, y = 4)\n" ++ printing "
 
 -- U8: a contract nothing needs; U9: an operation nothing calls. A contract's
 -- parameter types are used by it.
-#guard unused "platform Console {\n  fn print(value: any): unit\n}" == [(.U8, "Console"), (.U9, "print")]
+#guard unused "platform Console {\n  fn print(value: any): unit\n}" ==
+  [(.U8, "Console"), (.U9, "print"), (.U13, "")]
 #guard unused ("type Meters: int\nlet a: Meters = 1\nplatform Log {\n  fn write(size: Meters): unit\n" ++
   "  fn flush(): unit\n}\nentry fn main(): ExitCode needs { Log } { Log.write(a) return 0 }") == [(.U9, "flush")]
 #guard unused "type Meters: int\nplatform Log {\n  fn write(size: Meters): unit\n}" ==
-  [(.U8, "Log"), (.U9, "write")]
+  [(.U8, "Log"), (.U9, "write"), (.U13, "")]
 
 -- A built-in type is never unused.
 #guard unused "entry fn main(): ExitCode { return 0 }" == []
+
+-- A list type uses its item type.
+#guard unused ("type Name: string\ntype Names: list<Name>\nlet n: Names = [\"Ada\"]\n" ++ printing "" "n") == []
 
 end ButtermilkTest.Unused

@@ -15,7 +15,7 @@ open Buttermilk ButtermilkText
 
 /-- Every error's ID and where; or the reading error. -/
 def all (text : String) : List (ErrorId × Nat × Nat) :=
-  match parse text with
+  match parse (withProcess text) with
   | .ok file => (checkAll file).map fun e => (e.id, e.position.line, e.position.column)
   | .error e => [(e.id, e.position.line, e.position.column)]
 
@@ -30,7 +30,7 @@ def base := "type Name: string\ntype Names: list<Name>\ntype Arguments: list<Nam
 def uses := "let a: Arguments = [\"x\"]\nlet n: Count = a.count\nlet f: Name = a.first\nlet ns: Names = []\n"
 
 -- A list, empty or not; one or more, with `first` and `count` granted.
-#guard all (base ++ uses) |>.all (fun e => e.1 == .U4)
+#guard all (base ++ uses) |>.all (fun e => e.1 == .U4 || e.1 == .U13)
 
 -- L1: a list's items are of a declared type.
 #guard all "type Names: list<string>" |>.any (·.1 == .L1)

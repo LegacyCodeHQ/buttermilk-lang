@@ -29,11 +29,12 @@ entry fn hello(): Response {
   the unused rule starts from every `entry` function ([Unused](./effects#unused)).
 - An entry point may have `needs`, and call the contracts it needs. No other
   function may.
-- An entry point may take no parameters, as `main` does: what it works out may
-  depend on its contracts. Its parameters come from outside, such as a request
-  ([Platform types](./platform-types)).
-- `main` is the entry point that returns an `ExitCode`. It must be `entry`, and
-  takes nothing (M14); a file has at most one (M2).
+- An entry point may take no parameters: what it works out may depend on its
+  contracts. Its parameters come from outside, such as a request
+  ([Platform types](./platform-types)). It declares only those it uses.
+- `main` is the entry point that returns the program's exit code. It must be
+  `entry`, and takes at most one parameter (M14); a program has at most one (M2),
+  and need not have one ([`main`](./effects#main)).
 
 ## Functions
 
@@ -91,7 +92,7 @@ let reply: Response = echo(request.body)
 | F5  | A call names a declared function |
 | F6  | A call gives one value for each parameter, each fitting its type |
 | F7  | No two functions, nor a function and a value, have the same name. A second `main` is M2's alone |
-| M14 | `main` is an entry point that takes nothing |
+| M14 | `main` is an entry point that takes at most one parameter |
 | U10 | A function is an entry point, or something calls it |
 | U11 | A function's parameter is read by its body |
 
@@ -106,8 +107,8 @@ once (M11), each need used (M7). A function calling itself is O8's loop.
 | `fn echo(body: Body): Response` | `function echo(body: Body): Response` | `func echo(body Body) Response` | `static Response echo(Body body)`, in `Main` |
 | `echo(request.body)` | `echo(request.body)` | `echo(request.body)` | `echo(…)`, or `Main.echo(…)` in an operation |
 
-Each target writes an entry point other than `main` once its platform's side is
-decided ([Platform types](./platform-types)); until then it refuses one.
+Each target writes every entry point, `main` included, and a placeholder in
+`agent/` where the agent wires it to its platform ([Targets](../targets/)).
 
 ## Not decided yet
 

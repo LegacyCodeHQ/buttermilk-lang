@@ -4,9 +4,8 @@
 # and:
 #
 # 1. `go vet` accepts all three, agent/'s placeholders included;
-# 2. tests/, run, with `exit N` added at the end, is exactly what
-#    buttermilk-reference records: `main`'s calls to contracts, Console.print(3),
-#    then each test's record.
+# 2. tests/, run, prints exactly what buttermilk-reference records, each test's
+#    record, and exits as it does.
 #
 # Usage: check.sh <path to buttermilk> <path to buttermilk-reference>
 set -euo pipefail
@@ -32,7 +31,8 @@ for path in "$examples"/*.bm; do
   "$out/buttermilk-go" "$out/$name.json" "$dir"
   (cd "$dir" && go vet ./... && go build -o program ./tests)
 
-  "$reference" "$path" > "$dir/expected.txt" || true
+  rcode=0; "$reference" "$path" > "$dir/expected.txt" || rcode=$?
+  echo "exit $rcode" >> "$dir/expected.txt"
   code=0; "$dir/program" > "$dir/actual.txt" || code=$?
   echo "exit $code" >> "$dir/actual.txt"
 

@@ -13,6 +13,10 @@ let chain: Meters = 1 + 2 + 3 - 4 + 5
 let below: Meters = -40
 let wide: Meters = 2147483647 - 1 + 1
 
+platform Process {
+  out type ExitCode: int
+}
+
 entry fn main(): ExitCode needs { Console } {
   Console.print(total)
   Console.print(back)
@@ -21,4 +25,8 @@ entry fn main(): ExitCode needs { Console } {
   Console.print(below)
   Console.print(wide)
   return 0
+}
+
+test runs {
+  main()
 }

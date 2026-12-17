@@ -15,7 +15,7 @@ open Buttermilk ButtermilkText
 
 /-- Every error's ID and where, those running tests finds included. -/
 def all (text : String) : List (ErrorId × Nat × Nat) :=
-  match parse text with
+  match parse (withProcess text) with
   | .ok file => (checkAll file).map fun e => (e.id, e.position.line, e.position.column)
   | .error e => [(e.id, e.position.line, e.position.column)]
 
@@ -51,10 +51,11 @@ def answered := "test known {\n  let ada: User = (name = \"Ada\")\n  Users.find(
   "platform Http {\n  in type Request: (name: Name)\n}\n" ++
   "entry fn handle(request: Request): Name needs { Users } {\n  let n: Name = Users.find(request.name)\n  return n\n}")
   |>.any (·.1 == .O9)
--- M15: `main` asks for no value.
+-- `main` asks for a value as any entry point does, and its test answers.
 #guard all ("type Name: string\ntype User: (name: Name)\nplatform Users {\n  fn find(name: Name): User\n}\n" ++
-  "let me: Name = \"a\"\nentry fn main(): ExitCode needs { Users } {\n  let u: User = Users.find(me)\n  return 0\n}")
-  |>.any (·.1 == .M15)
+  "let me: Name = \"a\"\nentry fn main(): ExitCode needs { Users } {\n  let u: User = Users.find(me)\n" ++
+  "  return 0\n}\ntest runs {\n  let ada: User = (name = \"Ada\")\n  Users.find(\"a\") returns ada\n  main()\n}") ==
+  [(.U3, 2, 13), (.U6, 8, 7)]
 
 -- X5: an operation that returns nothing takes no answer.
 #guard all (users ++ "platform Console {\n  fn print(value: any): unit\n}\n" ++

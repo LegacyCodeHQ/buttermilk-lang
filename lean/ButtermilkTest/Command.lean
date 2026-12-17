@@ -12,7 +12,8 @@ open Buttermilk ButtermilkText
 
 -- A valid file: nothing printed, exit 0.
 #guard checkCommand "points.bm" ("type Celsius: int\nentry fn main(): ExitCode needs { Console } {\n" ++
-    "  let t: Celsius = 1\n  Console.print(t)\n  return 0\n}" ++ "\nplatform Console {\n  fn print(value: any): unit\n}") ==
+    "  let t: Celsius = 1\n  Console.print(t)\n  return 0\n}" ++ "\nplatform Console {\n  fn print(value: any): unit\n}" ++
+    "\nplatform Process {\n  out type ExitCode: int\n}") ==
   { stdout := "", stderr := "", exit := 0 }
 
 -- A reading error: only that one, exit 1, even with rule errors before it.
@@ -21,14 +22,17 @@ open Buttermilk ButtermilkText
     stderr := "error[P3]: expected `:` after the type's name\n  at 2:13\n  found: `int`\n  write: type Kelvin: int",
     exit := 1 }
 
--- Rule errors: every one, T1 before T3, then what is unused (U1), a blank line between them, exit 1.
+-- Rule errors: every one, T1 before T3, then what is unused (U1, U13), a blank line between them, exit 1.
 #guard checkCommand "points.bm" "type celsius: Kelvin" ==
   { stdout := "",
     stderr := "error[T1]: a type must be stored as a primitive\n  at 1:15\n  found: `Kelvin`\n  write: int" ++
       "\n\n" ++
       "error[T3]: a type name must start with an uppercase letter\n  at 1:6\n  found: `c` in `celsius`\n  write: a name starting with A–Z" ++
       "\n\n" ++
-      "error[U1]: type `celsius` is never used\n  at 1:6\n  found: `celsius`\n  write: use it, or remove it",
+      "error[U1]: type `celsius` is never used\n  at 1:6\n  found: `celsius`\n  write: use it, or remove it" ++
+      "\n\n" ++
+      "error[U13]: the program has no entry point, so nothing in it is used\n  at 1:1\n  found: end of file\n" ++
+      "  write: mark a function the platform calls `entry`: `entry fn main(): ExitCode`",
     exit := 1 }
 
 -- A file name that is not snake_case: only N1, before the text is read.

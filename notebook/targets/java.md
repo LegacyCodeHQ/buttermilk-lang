@@ -10,18 +10,16 @@ It is a tool of its own, written in Java 21 and built with Gradle, in
 buttermilk ir points.bm > points.json
 cd targets/java && ./gradlew installDist && cd -
 targets/java/build/install/buttermilk-java/bin/buttermilk-java points.json out
-javac -d classes out/generated/*.java out/agent/*.java && java -cp classes agent.Main
+javac -d classes out/generated/*.java out/tests/*.java && java -cp classes tests.TestRunner
 ```
 
-It refuses an IR version other than `"0.0.0"`, and an IR without `main`, which the
-checker never gives: a file without `main` uses nothing it declares
-([Unused](../reference/effects#unused)). It writes `generated/`, a file for each
+It refuses an IR version other than `"0.0.0"`. It writes `generated/`, a file for each
 type, as Java has it, `Program.java`, `Meters.java`, `Console.java`, `Show.java`,
 on every run; `tests/TestRunner.java`, also on every run, a recorder for each
-contract, `ConsoleRecorder`, and a runner for `main` and each test
-([Tests](../reference/tests)); and `agent/`, a file only where none is: `Main.java`, which starts
-the program, and a placeholder for each contract's implementation and each other
-entry point ([Generated and agent code](./#generated-and-agent-code)). Each folder
+contract, `ConsoleRecorder`, and a runner for each test
+([Tests](../reference/tests)); and `agent/`, a file only where none is: a
+placeholder for each contract's implementation and each entry point, `Main.java`
+for `main` ([Generated and agent code](./#generated-and-agent-code)). Each folder
 is a package named after it: `generated/` is `package generated`, its types,
 contracts, `Program`'s entry points and `Show.show` public; `agent/` starts as
 `package agent`, importing `generated.*`.
@@ -76,8 +74,8 @@ sealed interface Shape {
 | 4  | Every operation is a method, `plus` or `minus`, on its left type. A defined one names its left parameter from `this`: `final Point p = this;`. A part named `plus` does not clash: its accessor takes no argument |
 | 5  | Values and functions, entry points included, are in one class, `Program`; each type, contract and `Show` is in a file of its own, named after it, so an implementation can use them. What another package uses, `tests` or `agent`, is `public`: values, functions and operations. A top-level value is a `public static final` field that states its type, in the IR's order. An operation reads one as `Program.one` |
 | 6  | A type made from `int` is a record with one part, `record Meters(int value)`, so a number of that type is `new Meters(3)`. A number of type `int` is bare |
-| 7  | `main` is `static ExitCode main(Console console)`, taking each contract it needs, named in lower case. A contract is an interface, `interface Console { void print(java.lang.Object value); }`: `any` is `java.lang.Object`. `ExitCode` is `record ExitCode(int value)` |
-| 8  | `agent/Main.java` runs it with each contract's implementation, named `ConsoleImpl`, and exits with its code: `System.exit(Program.main(new ConsoleImpl()).value())`. Each implementation starts as a placeholder that throws: `Console.print is not written yet` |
+| 7  | `main` is `static ExitCode main(Console console)`, taking each contract it needs, named in lower case, then its parameter if it has one. A contract is an interface, `interface Console { void print(java.lang.Object value); }`: `any` is `java.lang.Object`. `ExitCode`, the program's own, is `record ExitCode(int value)` |
+| 8  | Each entry point gets a class in `agent/`, `Main.java` for `main`, with a placeholder for each conversion to or from a platform type. The agent calls `Program.main` there with each contract's implementation, named `ConsoleImpl`, and exits with what it returns. Each implementation starts as a placeholder that throws: `Console.print is not written yet` |
 | 9  | A value, parameter or part whose name Java takes, or the program does (a contract's parameter such as `console`, `java`, `args`, `toString`, `hashCode`, …), gets `_` after it until it is free: `new_`, `console_`. Buttermilk names have no `_`, so this clashes with nothing |
 | 10 | A parameter named `_` becomes `_left` or `_right`: Java allows no method parameter named `_`. Buttermilk names never start with `_` |
 | 11 | The program writes Java's own types in full, `java.lang.String`, so a Buttermilk type named `String` hides nothing it needs. A type or contract named `Program` or `Show`, like an entry point's class (`Main`, `Handle`), or like an implementation, `ConsoleImpl`, gets `_` after it: `Main_` |
@@ -94,15 +92,15 @@ name of the runner meets one of the program's.
 
 ## How it is checked
 
-Buttermilk to IR is proved in Lean (`lower_preserves`). IR to Java is tested by
+Buttermilk to IR is proved in Lean (`lower_preserves_test`). IR to Java is tested by
 running it: `make java`, part of `make check`, for every example in
 `targets/conformance/examples`:
 
 1. `buttermilk ir`, then `buttermilk-java`.
 2. `javac -Xlint:all -Werror` compiles `generated/` with `tests/`, and
    `generated/` with `agent/`'s placeholders. A warning fails the check.
-3. `tests.TestRunner`, run, with `exit N` added at the end, is exactly what `buttermilk-reference`
-   records.
+3. `tests.TestRunner`, run, prints exactly what `buttermilk-reference` records, and
+   exits as it does.
 
 ## The tool
 

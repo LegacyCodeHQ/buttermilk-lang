@@ -15,7 +15,7 @@ open Buttermilk Buttermilk.IR ButtermilkText
 
 /-- The IR of text that reads and checks. -/
 def ir (text : String) : Option Program :=
-  match parse text with
+  match parse (withProcess text) with
   | .ok file => if (ruleErrors file).isEmpty then some (lower "points.bm" file) else none
   | .error _ => none
 
@@ -32,7 +32,6 @@ def meters := "type Meters: int\nop Meters: +\n"
 #guard irJson (meters ++ "let a: Meters = 1\nlet b: Meters = a + 2") ==
   "{\"contracts\":[],\"functions\":[],\"operations\":[{\"at\":{\"column\":12,\"line\":2},\"op\":\"+\",\"primitive\":true,\"type\":\"Meters\"}]," ++
   "\"source\":\"points.bm\",\"tests\":[],\"types\":[{\"at\":{\"column\":6,\"line\":1},\"builtin\":false,\"name\":\"Meters\",\"stored\":\"int\"}," ++
-  "{\"at\":null,\"builtin\":true,\"name\":\"ExitCode\",\"stored\":\"int\"}," ++
   "{\"at\":null,\"builtin\":true,\"name\":\"Count\",\"stored\":\"int\"}]," ++
   "\"values\":[{\"at\":{\"column\":5,\"line\":3},\"name\":\"a\",\"type\":\"Meters\",\"value\":{\"number\":1,\"type\":\"Meters\"}}," ++
   "{\"at\":{\"column\":5,\"line\":4},\"name\":\"b\",\"type\":\"Meters\",\"value\":{\"call\":\"+\",\"kind\":\"primitive\"," ++
@@ -53,14 +52,14 @@ def meters := "type Meters: int\nop Meters: +\n"
   ("\"contracts\":[{\"name\":\"Console\",\"operations\":[{\"name\":\"print\"," ++
     "\"params\":[{\"name\":\"value\",\"type\":\"any\"}],\"returns\":\"unit\"}]}]")
 
--- Running the IR records the calls running the source records.
+-- Running the IR's tests records each call, and what the entry point returns.
 def program := meters ++ "type Point: (x: Meters, y: Meters)\nop Point: + (p, q) = (x = p.x + q.x, y = p.y + q.y)\n" ++
   "let o: Point = (x = 1, y = 2) + (x = 3, y = 4)\n" ++
   "entry fn main(): ExitCode needs { Console } {\n  let s: Meters = o.x + o.y\n  Console.print(o)\n  Console.print(s)\n  return 5\n}" ++
   "\nplatform Console {\n  fn print(value: any): unit\n}"
-#guard ((ir program).bind runIR) == some (["Console.print((x = 4, y = 6))", "Console.print(10)"], (5 : Int))
-#guard (match parse program with | .ok f => runMain f | .error _ => none) ==
-  some (["Console.print((x = 4, y = 6))", "Console.print(10)"], (5 : Int))
+  ++ "\ntest runs {\n  main()\n}"
+#guard ((ir program).map fun p => IR.runTestsIR p) ==
+  some [("runs", some ["test runs", "  main()", "  Console.print((x = 4, y = 6))", "  Console.print(10)", "  returns 5"])]
 
 -- `buttermilk ir` refuses a file with errors.
 #guard (irCommand "points.bm" "type Meters: int\nlet a: Meters = 2147483648").exit == 1

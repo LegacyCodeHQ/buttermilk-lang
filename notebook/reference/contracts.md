@@ -32,6 +32,10 @@ platform Console {
 type Meters: int
 let height: Meters = 3
 
+platform Process {
+  out type ExitCode: int
+}
+
 entry fn main(): ExitCode needs { Console } {
   Console.print(height)
   return 0
@@ -58,11 +62,10 @@ order, and each value fits its parameter's type: `Log.write(level, line)`.
 
 | ID | Rule |
 | -- | ---- |
-| C1 | A contract's name is not a type's, another contract's, or `ExitCode` |
+| C1 | A contract's name is not a type's, another contract's, or `Count` |
 | C2 | A contract names each operation once |
 | C3 | An operation names each parameter once |
 | C4 | An operation returns `unit` or a type the file declares |
-| M15 | `main` asks no operation for a value |
 | M16 | A call's answer is taken with `let`, or dropped with `let _` |
 | C5 | A parameter's type is `any`, or a type the file declares |
 
@@ -120,8 +123,8 @@ test known {
   Buttermilk has values not known in advance, this becomes an error of the run.
 - The record shows the call, not its answer: `Users.find(7)`.
 
-`main` asks for no value (M15) while it runs on its own, with no test to answer its
-calls. Once tests run `main` ([Lists](./lists#main-s-arguments)), M15 goes.
+`main` asks for values as any entry point does: it runs only through its tests,
+which answer its calls. M15 is gone.
 
 ## Running and checking
 
@@ -136,13 +139,16 @@ implementations. Neither touches the other's files:
 
 The generated program's entry point passes `ConsoleImpl` to `main`, by that name.
 
-The Lean reference cannot know what an implementation does. It records each call
-instead, in Buttermilk's format, and the exit code last:
+The Lean reference cannot know what an implementation does. It runs each test and
+records each call instead, in Buttermilk's format, and what the entry point
+returns last ([Tests](./tests)):
 
 ```
-Console.print(3)
-Console.print((x = 0, y = 0))
-exit 3
+test runs
+  main()
+  Console.print(3)
+  Console.print((x = 0, y = 0))
+  returns 3
 ```
 
 That recording is a program's observable behaviour. Each target is checked by

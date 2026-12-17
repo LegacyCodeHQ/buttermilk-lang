@@ -65,14 +65,16 @@ def hidden := "type M: int\nlet p: M = 1\nop M: + (p, q) = p"
 -- In `main`: a value declared before, and a value of `main`'s own.
 def steps :=
   "type M: int\nlet t: M = 1\nentry fn main(): ExitCode needs { Console } {\n  let a: M = t + 1\n" ++
-  "  Console.print(a)\n  return 0\n}" ++ "\nplatform Console {\n  fn print(value: any): unit\n}"
+  "  Console.print(a)\n  return 0\n}" ++ "\nplatform Console {\n  fn print(value: any): unit\n}" ++
+  "\nplatform Process {\n  out type ExitCode: int\n}"
 #guard related steps 4 14 == [(2, 5), (4, 14)]
 #guard related steps 5 17 == [(4, 7), (5, 17)]
 #guard related steps 4 10 == [(1, 6), (2, 8), (4, 10)]
 
--- A primitive and a built-in type: every use of each, with no line declaring it.
+-- A primitive: every use, with no line declaring it. A platform's type: its
+-- declaration in the platform, and every use.
 #guard related types 1 14 == [(1, 14)]
-#guard related steps 3 18 == [(3, 18)]
+#guard related steps 3 18 == [(3, 18), (12, 12)]
 -- A contract: its declaration, every need and every call.
 #guard related steps 5 3 == [(3, 35), (5, 3), (8, 10)]
 #guard related steps 3 35 == [(3, 35), (5, 3), (8, 10)]
@@ -136,6 +138,6 @@ def typeDeclAt (text : String) (line column : Nat) : Option (Nat × Nat) :=
 #guard typeDeclAt tags 2 16 == some (1, 6)
 -- A type, and a value of a built-in type: nothing.
 #guard typeDeclAt types 1 6 == none
-#guard typeDeclAt steps 6 10 == none
+#guard typeDeclAt steps 6 10 == some (12, 12)
 
 end ButtermilkTest.Names

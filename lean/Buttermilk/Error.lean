@@ -215,6 +215,8 @@ inductive ErrorId where
   | U11
   /-- A test's answer is given to a call. -/
   | U12
+  /-- A program has an entry point. -/
+  | U13
   /-- A list's items are of a declared type. -/
   | L1
   /-- A one-or-more list is not empty. -/
@@ -349,6 +351,7 @@ def ErrorId.code : ErrorId → String
   | .U10 => "U10"
   | .U11 => "U11"
   | .U12 => "U12"
+  | .U13 => "U13"
 -- #endregion error-id
 
 -- #region found

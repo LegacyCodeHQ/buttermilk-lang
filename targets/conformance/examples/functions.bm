@@ -26,9 +26,17 @@ fn note(title: Body, size: Meters): Note {
 
 let first: Note = note("first", 4)
 
+platform Process {
+  out type ExitCode: int
+}
+
 entry fn main(): ExitCode needs { Console } {
   let second: Note = note("second", twice(3) + 1)
   Console.print(first)
   Console.print(second)
   return 2
+}
+
+test runs {
+  main()
 }

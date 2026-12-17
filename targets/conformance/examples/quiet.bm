@@ -1,5 +1,13 @@
 let code: ExitCode = 7
 
+platform Process {
+  out type ExitCode: int
+}
+
 entry fn main(): ExitCode {
   return code
+}
+
+test runs {
+  main()
 }

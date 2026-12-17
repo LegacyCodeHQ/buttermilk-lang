@@ -165,7 +165,7 @@ test("a function is a function, and a call calls it", () => {
   assert.ok(out.includes("export const a: Meters = twice(2 as Meters);"));
 });
 
-test("tests/run.ts records main's calls, then each test's call, its contracts' calls and what it returns", () => {
+test("tests/run.ts records each test's call, its contracts' calls and what it returns", () => {
   const request = { name: "Request", builtin: false, at, parts: [{ name: "size", type: "Meters" }], platform: "in" };
   const handle = { name: "handle", entry: true, at, params: [{ name: "request", type: "Request" }],
     result: "Meters", needs: ["Console"], steps: [print(ref("request", "param"))],
@@ -178,16 +178,16 @@ test("tests/run.ts records main's calls, then each test's call, its contracts' c
   assert.ok(out.includes('import * as generated from "../generated/buttermilk.ts";'));
   assert.ok(out.includes("class ConsoleRecorder implements generated.Console {\n"));
   assert.ok(out.includes("  print(value: unknown): void {\n    const call = `Console.print(${generated.show(value)})`;\n" +
-    "    console.log(indent + call);\n  }"));
+    "    console.log(`  ${call}`);\n  }"));
   assert.ok(out.includes('  "small"(answers: Map<string, unknown>): [generated.Request] {\n    const r: generated.Request = { size: 2 as generated.Meters };\n' +
     "    return [r];\n  },"));
-  assert.ok(out.includes("const code = generated.main(new ConsoleRecorder(new Map()));"));
+  assert.ok(!out.includes("generated.main("));
   assert.ok(out.includes('record("small", "handle", tests["small"], (answers: Map<string, unknown>, request: generated.Request) => ' +
     "generated.handle(new ConsoleRecorder(answers), request));"));
-  assert.ok(out.endsWith("process.exitCode = code;\n"));
+  assert.ok(!out.includes("process"));
 });
 
-test("agent/ gets main filled in, a placeholder for each contract and each other entry point", () => {
+test("agent/ gets a placeholder for each contract and each entry point, main too", () => {
   const request = { name: "Request", builtin: false, at, parts: [{ name: "size", type: "Meters" }], platform: "in" };
   const reply = { name: "Reply", builtin: false, at, parts: [{ name: "size", type: "Meters" }], platform: "out" };
   const handle = { name: "handle", entry: true, at: { line: 7, column: 10 }, params: [{ name: "request", type: "Request" }],
@@ -195,11 +195,11 @@ test("agent/ gets main filled in, a placeholder for each contract and each other
   const p = program({ types: [meters, request, reply], functions: [handle],
     main: { at, needs: ["Console"], steps: [print(num(1))], exitCode: exitCode(0) } });
   const files = agentFiles(p);
-  assert.deepEqual([...files.keys()], ["main.ts", "console-impl.ts", "handle.ts"]);
+  assert.deepEqual([...files.keys()], ["console-impl.ts", "handle.ts", "main.ts"]);
   const main = files.get("main.ts") ?? "";
   assert.ok(main.startsWith("// Written by buttermilk-ts from points.bm, once: yours from now on.\n"));
-  assert.ok(main.includes('import { ConsoleImpl } from "./console-impl.ts";'));
-  assert.ok(main.includes("process.exitCode = main(new ConsoleImpl());"));
+  assert.ok(main.includes("Call `main`"));
+  assert.ok(main.includes('import { main } from "../generated/buttermilk.ts";'));
   const impl = files.get("console-impl.ts") ?? "";
   assert.ok(impl.includes('import type { Console } from "../generated/buttermilk.ts";'));
   assert.ok(impl.includes('    throw new Error("Console.print is not written yet");'));
@@ -215,6 +215,3 @@ test("an IR version it does not know is refused", () => {
   assert.throws(() => typescript(program({ version: "1" })), /IR version "1" is not one buttermilk-ts reads/);
 });
 
-test("a program without main has nothing to run", () => {
-  assert.throws(() => typescript(program({})), /no `main` to run/);
-});

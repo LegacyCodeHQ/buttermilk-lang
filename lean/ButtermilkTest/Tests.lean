@@ -15,7 +15,7 @@ open Buttermilk ButtermilkText
 
 /-- Every error's ID and where, unused ones included; or the reading error. -/
 def all (text : String) : List (ErrorId × Nat × Nat) :=
-  match parse text with
+  match parse (withProcess text) with
   | .ok file => (check file).map fun e => (e.id, e.position.line, e.position.column)
   | .error e => [(e.id, e.position.line, e.position.column)]
 
@@ -45,8 +45,8 @@ def echo := "type Status: int\ntype Body: string\n\n" ++
 #guard all ("type Body: string\nfn twice(b: Body): Body {\n  return b\n}\n" ++
   "entry fn main(): ExitCode {\n  return 0\n}\ntest a {\n  twice(\"x\")\n}") ==
   [(.X2, 9, 3), (.U10, 2, 4)]
--- X3: a test does not call `main`.
-#guard all (echo ++ "test a {\n  main()\n}") == [(.X3, 17, 3)]
+-- A test calls `main` as any entry point.
+#guard all (echo ++ "test a {\n  main()\n}") == []
 -- F5: a test calls a declared function.
 #guard all (echo ++ "test a {\n  nothing()\n}") == [(.F5, 17, 3)]
 -- F5 and B2 outside a test.
@@ -68,7 +68,7 @@ def echo := "type Status: int\ntype Body: string\n\n" ++
 
 -- The reference runs each test: its call, each call to a contract, what it returns.
 def recorded (text : String) : List (String × Option (List String)) :=
-  match parse text with
+  match parse (withProcess text) with
   | .ok file => IR.runTestsIR (IR.lower "echo.bm" file)
   | .error _ => []
 

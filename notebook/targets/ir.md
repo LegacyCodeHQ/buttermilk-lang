@@ -66,24 +66,26 @@ buttermilk ir meters.bm > meters.json
 | `{ "call", "kind", "type", "left", "right" }` | `+` or `-`: `kind` is `primitive` or `defined` |
 | `{ "apply", "arguments", "type" }` | A call of a function, one value for each parameter |
 
-A step of `main` is `{ "let", "type", "at", "value" }` or
+A step of a function is `{ "let", "type", "at", "value" }` or
 `{ "contract", "operation", "at", "arguments" }`, one value for each parameter.
 
-The reference runner, `buttermilk-reference`, lowers a file and runs its IR with
-the Lean evaluator, `runIR`, which is proved sound against `RunsIR`.
+The reference runner, `buttermilk-reference`, lowers a file and runs each of its
+IR's tests with the Lean evaluator, `runTestsIR`, which is proved sound against
+`RunsTestIR`.
 
 ## In Lean
 
-The IR, `lower`, and `RunsIR` are in
+The IR, `lower`, and `RunsTestIR` are in
 [`lean/Buttermilk/IR.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/IR.lean).
-The theorem: for a valid file, running its `main` and running its IR's `main` print
-the same lines and exit with the same code.
+The theorem: for a valid file, a test that records something records the same
+from the IR, and nothing else.
 
 <<< lean:lean/Buttermilk/IR.lean#lower-preserves
 
 The proof shows that every step of running the source has a matching step in the
-IR (`evaluates_lower`), and that the IR runs only one way (`runsStepsIR_det`); with
-`valid_runs`, the two runs are the same.
+IR (`evaluates_lower`), and that the IR runs only one way (`runsTestIR_det`). With
+`valid_tests_run` ([`main`](../reference/effects#in-lean)), every test of a valid
+file records something, or stops at a call no answer gives (X4).
 
 ## Not decided yet
 

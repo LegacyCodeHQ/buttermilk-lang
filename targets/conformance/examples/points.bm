@@ -17,6 +17,10 @@ let moved: Point = origin + step + step - (x = 1, y = 1)
 let line: Line = (start = origin, end = moved)
 let height: Meters = line.end.y - line.start.y
 
+platform Process {
+  out type ExitCode: int
+}
+
 entry fn main(): ExitCode needs { Console } {
   Console.print(moved)
   Console.print(line)
@@ -26,4 +30,8 @@ entry fn main(): ExitCode needs { Console } {
   Console.print(rise)
   let code: ExitCode = 3
   return code
+}
+
+test runs {
+  main()
 }

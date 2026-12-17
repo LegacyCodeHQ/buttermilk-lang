@@ -15,13 +15,13 @@ open Buttermilk ButtermilkText
 
 /-- The checker's errors, each an ID, a line and column; or the reading error. -/
 def errors (text : String) : List (ErrorId × Nat × Nat) :=
-  match parse text with
+  match parse (withProcess text) with
   | .ok file => (ruleErrors file).map fun e => (e.id, e.position.line, e.position.column)
   | .error e => [(e.id, e.position.line, e.position.column)]
 
 /-- Every error's ID, unused ones included. -/
 def all (text : String) : List ErrorId :=
-  match parse text with
+  match parse (withProcess text) with
   | .ok file => (check file).map (·.id)
   | .error e => [e.id]
 
@@ -46,8 +46,8 @@ def http := "platform Http {\n  in type Request: (body: Body)\n  out type Respon
   "entry fn main(): ExitCode needs { Store } {\n  Store.save(r)\n  return 0\n}\n" ++
   "let r: Record = (body = \"x\")") == []
 
--- B1: a platform type has parts.
-#guard errors (base ++ "platform Http {\n  out type Code: int\n}") == [(.B1, 4, 12)]
+-- B1: a platform type has parts, a list or a primitive, but no choices.
+#guard errors (base ++ "platform Http {\n  out type Code: int\n}") == []
 #guard errors (base ++ "platform Http {\n  out type Reply: ok | missing\n}") == [(.B1, 4, 12)]
 -- B2: Buttermilk does not make a value of an `in` type.
 #guard errors (base ++ http ++ "let r: Request = (body = \"x\")") == [(.B2, 7, 18)]
@@ -61,7 +61,7 @@ def http := "platform Http {\n  in type Request: (body: Body)\n  out type Respon
 -- B2 and the IR follow the type a name finds, the first declared with it: a plain
 -- type of the platform type's name is no platform type.
 #guard (match parse (base ++ "type Request: (body: Body)\nplatform Http {\n  in type Request: (body: Body)\n}") with
-  | .ok file => (IR.lower "e.bm" file).types.map (·.platform) == [none, none, none, none, none, none]
+  | .ok file => (IR.lower "e.bm" file).types.map (·.platform) == [none, none, none, none, none]
   | .error _ => false)
 
 #guard (match parse (base ++ http ++ "let r: Request = (body = \"x\")") with
@@ -93,7 +93,7 @@ def http := "platform Http {\n  in type Request: (body: Body)\n  out type Respon
 
 -- The IR says which types are the platform's, and which way they go.
 #guard (match parse (base ++ http ++ echo) with
-  | .ok file => (IR.lower "e.bm" file).types.map (·.platform) == [none, none, some "in", some "out", none, none]
+  | .ok file => (IR.lower "e.bm" file).types.map (·.platform) == [none, none, some "in", some "out", none]
   | .error _ => false)
 
 end ButtermilkTest.Platform

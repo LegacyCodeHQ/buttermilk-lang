@@ -76,7 +76,7 @@ inductive Writable (file : File) : String → Prop where
 
 /-- The names built into the language (notebook: reference/effects), which no type
 may take (M12). -/
-def builtinNames : List String := ["ExitCode", "Count"]
+def builtinNames : List String := ["Count"]
 
 /-- A type declaration: a valid name (T3) that is not built in (M12), and a valid
 body. -/
@@ -145,77 +145,79 @@ choice of that tag; otherwise it is a name in scope, and with the parts it follo
 it must have the type. A sum or difference fits a type that declares the operation
 when both sides fit it. A call fits a function's result type when it names a
 function that is no entry point (F5), with values that fit its parameters (F6). -/
-inductive Fits (file : File) (env : List (String × String)) : Value → String → Prop where
+inductive Fits (file : File) (test : Bool) (env : List (String × String)) : Value → String → Prop where
   | number {text : String} {position : Position} {name : String} {t : TypeDecl}
       {representation : Name} :
       file.typeNamed? name = some t → t.body = .stored representation →
       representation.text = "int" → IsNumeral text → intMin ≤ text.toInt! →
-      text.toInt! ≤ intMax →
-      Fits file env (.number text position) name
+      text.toInt! ≤ intMax → (test = false → file.platformDir? name ≠ some .in) →
+      Fits file test env (.number text position) name
   | text {text : String} {position : Position} {name : String} {t : TypeDecl}
       {representation : Name} :
       file.typeNamed? name = some t → t.body = .stored representation →
-      representation.text = "string" → Fits file env (.text text position) name
+      representation.text = "string" → (test = false → file.platformDir? name ≠ some .in) →
+      Fits file test env (.text text position) name
   | parts {fields : List (Name × Value)} {position : Position} {name : String} {t : TypeDecl}
       {parts : List PartDecl} :
-      file.typeNamed? name = some t → t.body = .parts parts → file.platformDir? name ≠ some .in →
-      FitsParts file env fields parts →
-      Fits file env (.parts fields position) name
+      file.typeNamed? name = some t → t.body = .parts parts → (test = false → file.platformDir? name ≠ some .in) →
+      FitsParts file test env fields parts →
+      Fits file test env (.parts fields position) name
   | tag {tag : Name} {fields : List (Name × Value)} {name : String} {t : TypeDecl}
       {choices : List ChoiceDecl} {choice : ChoiceDecl} :
       file.typeNamed? name = some t → t.body = .choices choices →
-      choices.find? (·.tag.text == tag.text) = some choice → FitsParts file env fields choice.parts →
-      Fits file env (.tag tag fields) name
+      choices.find? (·.tag.text == tag.text) = some choice → FitsParts file test env fields choice.parts →
+      Fits file test env (.tag tag fields) name
   | tagAlone {tag : Name} {name : String} {choice : ChoiceDecl} :
       choiceOf? file name tag.text = some choice → choice.parts = [] →
-      Fits file env (.path tag []) name
+      Fits file test env (.path tag []) name
   | path {head : Name} {parts : List Name} {name type : String} :
       (parts = [] → choiceOf? file name head.text = none) →
       nameType file env head.text = some type → followParts file type parts = some name →
-      Fits file env (.path head parts) name
+      Fits file test env (.path head parts) name
   | binary {op : OpSym} {left right : Value} {name : String} :
-      Declares file name op.op → op.op.onList = false → Fits file env left name →
-      Fits file env right name →
-      Fits file env (.binary op left right) name
+      Declares file name op.op → op.op.onList = false → Fits file test env left name →
+      Fits file test env right name →
+      Fits file test env (.binary op left right) name
   | call {fn : Name} {arguments : List Value} {name : String} {f : FnDecl} :
       file.fnNamed? fn.text = some f → f.entry = false → f.result.text = name →
-      FitsArgs file env arguments f.params →
-      Fits file env (.call fn arguments) name
+      FitsArgs file test env arguments f.params →
+      Fits file test env (.call fn arguments) name
   | list {items : List Value} {position : Position} {name : String} {t : TypeDecl} {item : Name}
       {nonEmpty : Bool} :
       file.typeNamed? name = some t → t.body = .list item nonEmpty →
-      (nonEmpty = true → items ≠ []) → FitsItems file env items item.text →
-      Fits file env (.list items position) name
+      (nonEmpty = true → items ≠ []) → FitsItems file test env items item.text →
+      (test = false → file.platformDir? name ≠ some .in) →
+      Fits file test env (.list items position) name
 
 /-- A list's items, each fitting the item type. -/
-inductive FitsItems (file : File) (env : List (String × String)) : List Value → String → Prop where
-  | nil {type : String} : FitsItems file env [] type
+inductive FitsItems (file : File) (test : Bool) (env : List (String × String)) : List Value → String → Prop where
+  | nil {type : String} : FitsItems file test env [] type
   | cons {v : Value} {vs : List Value} {type : String} :
-      Fits file env v type → FitsItems file env vs type → FitsItems file env (v :: vs) type
+      Fits file test env v type → FitsItems file test env vs type → FitsItems file test env (v :: vs) type
 
 /-- The parts given are the parts declared, in order, each fitting its type. -/
-inductive FitsParts (file : File) (env : List (String × String)) :
+inductive FitsParts (file : File) (test : Bool) (env : List (String × String)) :
     List (Name × Value) → List PartDecl → Prop where
-  | nil : FitsParts file env [] []
+  | nil : FitsParts file test env [] []
   | cons {name : Name} {value : Value} {fields : List (Name × Value)} {part : PartDecl}
       {parts : List PartDecl} :
-      name.text = part.name.text → Fits file env value part.type.text →
-      FitsParts file env fields parts → FitsParts file env ((name, value) :: fields) (part :: parts)
+      name.text = part.name.text → Fits file test env value part.type.text →
+      FitsParts file test env fields parts → FitsParts file test env ((name, value) :: fields) (part :: parts)
 
 /-- A call's values (F6): one for each parameter, in order, each fitting its type. -/
-inductive FitsArgs (file : File) (env : List (String × String)) :
+inductive FitsArgs (file : File) (test : Bool) (env : List (String × String)) :
     List Value → List ParamDecl → Prop where
-  | nil : FitsArgs file env [] []
+  | nil : FitsArgs file test env [] []
   | cons {value : Value} {values : List Value} {param : ParamDecl} {params : List ParamDecl} :
-      Fits file env value param.type.text → FitsArgs file env values params →
-      FitsArgs file env (value :: values) (param :: params)
+      Fits file test env value param.type.text → FitsArgs file test env values params →
+      FitsArgs file test env (value :: values) (param :: params)
 end
 
 /-- A value declaration: a valid name (V1), a type that is no primitive (T2) and is
 declared (V4), and a value that fits it (V3, V5). -/
 def ValidValueDecl (file : File) (v : ValueDecl) : Prop :=
   ValidLowerName v.name.text ∧ ¬ IsPrimitive v.type.text ∧
-    (file.typeNamed? v.type.text).isSome ∧ Fits file [] v.value v.type.text
+    (file.typeNamed? v.type.text).isSome ∧ Fits file false [] v.value v.type.text
 
 /-- What an `op` line's type allows (O2): the short form on a type stored as `int`,
 the defined form on a type with parts, and no form on a type stored as `string` or
@@ -268,7 +270,7 @@ def ValidOpDecl (file : File) (d : OpDecl) : Prop :=
     | .short _ => True
     | .defined _ left right body =>
       ValidParams left right ∧ (∀ head ∈ body.heads, head.text ≠ "_") ∧
-        Fits file [(left.text, d.type.text), (right.text, d.type.text)] body d.type.text
+        Fits file false [(left.text, d.type.text), (right.text, d.type.text)] body d.type.text
 
 /-- What a value or a defined operation is worked out from. -/
 inductive Node where
@@ -447,7 +449,7 @@ def DropsNothing (file : File) (contract operation : String) : Prop :=
 /-- A value given in a test's answer fits its parameter: as a call's value for an
 `any` parameter (M9), and as any value of its type otherwise. -/
 def AnswerArgFits (file : File) (env : List (String × String)) (type : String) (v : Value) : Prop :=
-  (type = "any" ∧ ArgFits file env type v) ∨ (type ≠ "any" ∧ Fits file.forTest env v type)
+  (type = "any" ∧ ArgFits file env type v) ∨ (type ≠ "any" ∧ Fits file true env v type)
 
 /-- A test's answer names an operation of a platform (M4, M8) that returns a value
 (X5), with a value for each parameter, each fitting it, and a value of what it
@@ -457,7 +459,7 @@ def AnswerFits (file : File) (env : List (String × String)) (contract operation
   ∃ c o, file.contractNamed? contract = some c ∧ c.opNamed? operation = some o ∧
     o.result.text ≠ "unit" ∧ o.params.length = arguments.length ∧
     (∀ pa ∈ o.params.zip arguments, AnswerArgFits file env pa.1.type.text pa.2) ∧
-    Fits file.forTest env value o.result.text
+    Fits file true env value o.result.text
 
 /-- A function's steps, in order, with `needs` its needs, `result` its result type,
 and `env` its parameters and the values it has declared so far. A value's name is
@@ -469,10 +471,10 @@ fit it (M9). After the steps, what the function returns fits its result, seeing
 every value it has declared. -/
 def ValidSteps (file : File) (needs : List String) (result : String) (returnValue : Value) :
     List (String × String) → List Step → Prop
-  | env, [] => Fits file env returnValue result
+  | env, [] => Fits file false env returnValue result
   | env, .bind name type value :: steps =>
     ValidLowerName name.text ∧ name.text ∉ env.map (·.1) ∧ ¬ IsPrimitive type.text ∧
-      (file.typeNamed? type.text).isSome ∧ Fits file env value type.text ∧
+      (file.typeNamed? type.text).isSome ∧ Fits file false env value type.text ∧
       ValidSteps file needs result returnValue ((name.text, type.text) :: env) steps
   | env, .call contract operation arguments :: steps =>
     (file.contractNamed? contract.text).isSome ∧ contract.text ∈ needs ∧
@@ -487,6 +489,12 @@ def ValidSteps (file : File) (needs : List String) (result : String) (returnValu
       AskFits file contract.text operation.text type.text ∧
       ValidSteps file needs result returnValue (askScope env name.text type.text) steps
 
+/-- A program's exit code (M3): an `out` platform type stored as `int` (notebook:
+reference/effects#main). -/
+def ExitCodeType (file : File) (name : String) : Prop :=
+  (file.platformDir? name = some .out ∨ file.platformDir? name = some .inOut) ∧
+    ∃ t r, file.typeNamed? name = some t ∧ t.body = .stored r ∧ r.text = "int"
+
 /-- A function's parameters, each with its type: what is in scope when its body
 starts. -/
 def FnDecl.scope (f : FnDecl) : List (String × String) :=
@@ -500,16 +508,15 @@ only declared contracts (M4), each once (M5) and each used (M7); and valid steps
 with a value of its result to return. -/
 def ValidFn (file : File) (f : FnDecl) : Prop :=
   ValidLowerName f.name.text ∧ f.name.text ∉ file.values.map (·.name.text) ∧
-    (f.name.text = "main" → f.entry = true ∧ f.params = []) ∧
-    (f.name.text = "main" → f.result.text = "ExitCode") ∧
+    (f.name.text = "main" → f.entry = true ∧ f.params.length ≤ 1) ∧
+    (f.name.text = "main" → ExitCodeType file f.result.text) ∧
     (f.entry = false → f.params ≠ []) ∧
     (∀ p ∈ f.params, ValidLowerName p.name.text ∧ (file.typeNamed? p.type.text).isSome) ∧
     (f.params.map (·.name.text)).Nodup ∧ (file.typeNamed? f.result.text).isSome ∧
     (f.entry = false → f.needs = []) ∧
     (∀ n ∈ f.needs, (file.contractNamed? n.text).isSome) ∧ (f.needs.map (·.text)).Nodup ∧
     (∀ n ∈ f.needs, ∃ s ∈ f.steps, s.contract? = some n.text) ∧
-    ValidSteps file (f.needs.map (·.text)) f.result.text f.returnValue f.scope f.steps ∧
-    (f.name.text = "main" → ∀ s ∈ f.steps, s.asks = false)
+    ValidSteps file (f.needs.map (·.text)) f.result.text f.returnValue f.scope f.steps
 
 /-- A test's lines (notebook: reference/tests), with `env` its values so far and `ran`
 whether it has called its entry point: each `let` as in a function, but checked as
@@ -520,11 +527,11 @@ def ValidTestLines (file : File) : List (String × String) → Bool → List Tes
   | _, ran, [] => ran = true
   | env, ran, .bind name type value :: lines =>
     ValidLowerName name.text ∧ name.text ∉ env.map (·.1) ∧ ¬ IsPrimitive type.text ∧
-      (file.typeNamed? type.text).isSome ∧ Fits file.forTest env value type.text ∧
+      (file.typeNamed? type.text).isSome ∧ Fits file true env value type.text ∧
       ValidTestLines file ((name.text, type.text) :: env) ran lines
   | env, ran, .run fn arguments :: lines =>
-    ran = false ∧ (∃ f, file.fnNamed? fn.text = some f ∧ f.entry = true ∧ fn.text ≠ "main" ∧
-      FitsArgs file.forTest env arguments f.params) ∧ ValidTestLines file env true lines
+    ran = false ∧ (∃ f, file.fnNamed? fn.text = some f ∧ f.entry = true ∧
+      FitsArgs file true env arguments f.params) ∧ ValidTestLines file env true lines
   | env, ran, .answer contract operation arguments value :: lines =>
     ran = false ∧ AnswerFits file env contract.text operation.text arguments value ∧
       ValidTestLines file env ran lines
@@ -681,6 +688,14 @@ def TypeDecl.partDecls (t : TypeDecl) : List (Option String × PartDecl) :=
   | .choices cs => cs.flatMap fun c => c.parts.map fun p => (some c.tag.text, p)
   | .list .. => []
 
+/-- The types a type is made of: its parts' types, or its list's item type. Its own
+type among them, a part of its own type, does not count as a use of it. -/
+def TypeDecl.typeUses (t : TypeDecl) : List Use :=
+  ((t.partDecls.map fun (_, p) => Use.type p.type.text) ++
+    match t.body with
+    | .list item _ => [Use.type item.text]
+    | _ => []).filter (· != .type t.name.text)
+
 /-- A type's choices; none for a type without choices. -/
 def TypeDecl.choiceDecls (t : TypeDecl) : List ChoiceDecl :=
   match t.body with
@@ -737,14 +752,12 @@ def testUses (file : File) : List (String × String) → List TestLine → List 
 /-- What a test's lines use. -/
 def TestDecl.bodyUses (file : File) (t : TestDecl) : List Use := testUses file [] t.lines
 
-/-- What one declaration uses. A type's parts may be of its own type, which does
-not count as a use of it. A test's uses do not count: what only tests use is
+/-- What one declaration uses. A type uses the types it is made of. A test's uses do not count: what only tests use is
 unused. -/
 def Decl.uses (file : File) : Decl → List Use
-  | .type t => (t.partDecls.map fun (_, p) => Use.type p.type.text).filter (· != .type t.name.text)
+  | .type t => t.typeUses
   | .platform p =>
-    (p.types.flatMap fun (_, t) =>
-      (t.partDecls.map fun (_, q) => Use.type q.type.text).filter (· != .type t.name.text)) ++
+    p.types.flatMap (fun (_, t) => t.typeUses) ++
     p.ops.flatMap fun o => o.params.map fun q => Use.type q.type.text
   | .value v => .type v.type.text :: Value.uses file [] v.value v.type.text
   | .op d => .type d.type.text :: d.bodyUses file
@@ -791,7 +804,8 @@ def DeclUsed (file : File) (uses : List Use) : Decl → Prop
   | .test t => ∀ n ∈ t.locals, Use.inScope n.text ∈ t.bodyUses file
 
 /-- Every declaration in the file is used (U1–U11). -/
-def AllUsed (file : File) : Prop := ∀ d ∈ file.decls, DeclUsed file file.uses d
+def AllUsed (file : File) : Prop :=
+  (∀ d ∈ file.decls, DeclUsed file file.uses d) ∧ ∃ f ∈ file.fns, f.entry = true
 -- #endregion used
 
 /-- A file is valid when every type declaration is (T1–T3, T5–T8, T10, T11), every
@@ -818,7 +832,7 @@ def Valid (file : File) : Prop :=
     (file.otherFns.map (·.name.text)).Nodup ∧
     (∀ p ∈ file.platforms, ValidContractDecl file p.contract) ∧
     (file.platforms.map (·.name.text)).Nodup ∧
-    (∀ t ∈ file.platformTypes, ∃ ps, t.body = .parts ps) ∧
+    (∀ t ∈ file.platformTypes, ∀ cs, t.body ≠ .choices cs) ∧
     (∀ p ∈ file.platforms, p.items ≠ []) ∧
     (∀ t ∈ file.tests, ValidTest file t) ∧
     (file.tests.map (·.name.text)).Nodup ∧

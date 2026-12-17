@@ -5,9 +5,8 @@
 #
 # 1. `javac -Xlint:all -Werror` compiles generated/ with tests/, and generated/ with
 #    agent/'s placeholders;
-# 2. tests.TestRunner, run, with `exit N` added at the end, is exactly what
-#    buttermilk-reference records: `main`'s calls to contracts, Console.print(3),
-#    then each test's record.
+# 2. tests.TestRunner, run, prints exactly what buttermilk-reference records,
+#    each test's record, and exits as it does.
 #
 # Needs Java 21 or later: JAVA_HOME's, or else the one macOS or Homebrew has.
 #
@@ -53,7 +52,8 @@ for path in "$examples"/*.bm; do
   "$javac" -Xlint:all -Werror -d "$dir/classes" "$dir/generated"/*.java "$dir/tests"/*.java
   "$javac" -Xlint:all -Werror -d "$dir/agent-classes" "$dir/generated"/*.java "$dir/agent"/*.java
 
-  "$reference" "$path" > "$dir/expected.txt" || true
+  rcode=0; "$reference" "$path" > "$dir/expected.txt" || rcode=$?
+  echo "exit $rcode" >> "$dir/expected.txt"
   code=0; "$java" -cp "$dir/classes" tests.TestRunner > "$dir/actual.txt" || code=$?
   echo "exit $code" >> "$dir/actual.txt"
 

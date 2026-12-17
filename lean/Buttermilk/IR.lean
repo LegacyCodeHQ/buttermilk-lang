@@ -10,8 +10,8 @@ top-level values come in dependency order; contracts are declared with their
 operations. The IR keeps Buttermilk's names, and each target renames what
 clashes in its own language.
 
-`lower` turns a valid file into its IR, `RunsIR` says what running the IR's `main`
-does, and `lower_preserves` proves that the two runs agree.
+`lower` turns a valid file into its IR, `RunsTestIR` says what running one of the
+IR's tests does, and `lower_preserves_test` proves that the two runs agree.
 -/
 
 namespace Buttermilk.IR
@@ -182,8 +182,6 @@ structure Program where
   tests : List Test := []
   deriving Repr
 
-/-- The program's `main`, if it has one. -/
-def Program.main? (p : Program) : Option Function := p.functions.find? (·.name == "main")
 -- #endregion ir
 
 -- #region lower
@@ -506,25 +504,6 @@ inductive EvalAllIR (p : Program) (env : List (String × Result)) : List Expr �
   | cons {e : Expr} {es : List Expr} {r : Result} {rs : List Result} :
       EvalIR p env e r → EvalAllIR p env es rs → EvalAllIR p env (e :: es) (r :: rs)
 
-/-- Running IR steps, with `main`'s values so far in `env`, makes the calls `lines`. -/
-inductive RunsStepsIR (p : Program) (exit : Expr) :
-    List (String × Result) → List Step → List Call → Int → Prop where
-  | nil {env : List (String × Result)} {code : Int} :
-      EvalIR p env exit (.number code) → RunsStepsIR p exit env [] [] code
-  | bind {env : List (String × Result)} {name type : String} {at_ : At} {value : Expr}
-      {steps : List Step} {r : Result} {lines : List Call} {code : Int} :
-      EvalIR p env value r → RunsStepsIR p exit ((name, r) :: env) steps lines code →
-      RunsStepsIR p exit env (.bind name type at_ value :: steps) lines code
-  | call {env : List (String × Result)} {contract operation : String} {at_ : At}
-      {arguments : List Expr} {steps : List Step} {rs : List Result} {lines : List Call} {code : Int} :
-      EvalAllIR p env arguments rs → RunsStepsIR p exit env steps lines code →
-      RunsStepsIR p exit env (.call contract operation at_ arguments :: steps)
-        (⟨contract, operation, rs⟩ :: lines) code
-
-/-- Running the program's `main` makes the calls `lines` and exits with `code`. -/
-def RunsIR (p : Program) (lines : List Call) (code : Int) : Prop :=
-  ∃ m, p.main? = some m ∧ RunsStepsIR p m.returnValue [] m.steps lines code
-
 /-- Running an entry point's IR steps, with its parameters and values so far in
 `env`, makes the calls `lines`; then what it returns, `ret`, is `r`. -/
 inductive RunsBodyIR (p : Program) (answers : List Answer) (ret : Expr) :
@@ -651,30 +630,6 @@ def evalAllIR (p : Program) (env : List (String × Result)) : List Expr → Opti
     match evalExpr p evalFuel env e, evalAllIR p env es with
     | some r, some rs => some (r :: rs)
     | _, _ => none
-
-/-- The calls running IR steps makes. -/
-def runStepsIR (p : Program) (exit : Expr) :
-    List (String × Result) → List Step → Option (List Call × Int)
-  | env, [] =>
-    match evalExpr p evalFuel env exit with
-    | some (.number code) => some ([], code)
-    | _ => none
-  | env, .bind name _ _ value :: steps =>
-    match evalExpr p evalFuel env value with
-    | some r => runStepsIR p exit ((name, r) :: env) steps
-    | none => none
-  | env, .call contract operation _ arguments :: steps =>
-    match evalAllIR p env arguments, runStepsIR p exit env steps with
-    | some rs, some (lines, code) => some (⟨contract, operation, rs⟩ :: lines, code)
-    | _, _ => none
-  | _, .ask .. :: _ => none
-
-/-- The calls running the program's `main` makes, each as the reference writes it,
-and its exit code; none for a program without `main`. -/
-def runIR (p : Program) : Option (List String × Int) :=
-  match p.main? with
-  | some m => (runStepsIR p m.returnValue [] m.steps).map fun (lines, code) => (lines.map Call.show, code)
-  | none => none
 
 /-- The calls running an entry point's IR steps makes, each call that asks for a
 value answered from `answers`, and what it returns. -/
@@ -849,34 +804,6 @@ theorem evalAllIR_sound (p : Program) (env : List (String × Result)) :
       subst h
       exact .cons (evalExpr_sound p _ env e r hr) (evalAllIR_sound p env es rs' hrs)
     · cases h
-
-/-- What `runStepsIR` gives is what running the steps does. -/
-theorem runStepsIR_sound (p : Program) (exit : Expr) : ∀ (env : List (String × Result))
-    (steps : List Step) (lines : List Call) (code : Int),
-    runStepsIR p exit env steps = some (lines, code) → RunsStepsIR p exit env steps lines code
-  | env, [], lines, code, h => by
-    simp only [runStepsIR] at h
-    split at h
-    · rename_i c hc
-      simp only [Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl⟩ := h
-      exact .nil (evalExpr_sound p _ env exit _ hc)
-    · cases h
-  | env, .bind name _ _ value :: steps, lines, code, h => by
-    simp only [runStepsIR] at h
-    split at h
-    · rename_i r hr
-      exact .bind (evalExpr_sound p _ env value r hr) (runStepsIR_sound p exit _ steps lines code h)
-    · cases h
-  | env, .call _ _ _ arguments :: steps, lines, code, h => by
-    simp only [runStepsIR] at h
-    split at h
-    · rename_i rs rest c hr hrest
-      simp only [Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl⟩ := h
-      exact .call (evalAllIR_sound p env arguments rs hr) (runStepsIR_sound p exit env steps rest c hrest)
-    · cases h
-  | _, .ask .. :: _, _, _, h => by simp [runStepsIR] at h
 
 /-- A call found among answers is answered by the answer found. -/
 theorem find_answer {answers : List Answer} {c : Call} {ans : Answer}
@@ -1344,35 +1271,6 @@ theorem printsAll_lower (file : File) (hv : Valid file) {env : List (String × R
   | _, _, .cons h hs, kind, hk, names, hsc =>
     .cons (prints_lower file hv h kind hk names hsc) (printsAll_lower file hv hs kind hk names hsc)
 
-/-- Lowering keeps what running `main`'s steps does, and the exit code. -/
-theorem runsSteps_lower (file : File) (hv : Valid file) (returnValue : Value)
-    (kind : String → RefKind) (hk : ∀ n, kind n ≠ .value) :
-    ∀ {env : List (String × Result)} {steps : List Buttermilk.Step} {lines : List Call}
-      {code : Int},
-    RunsSteps file returnValue env steps lines code → ∀ (names : List (String × String)),
-    ScopeOK names env →
-      RunsStepsIR (lower source file) (lowerReturn file kind names steps returnValue "ExitCode") env
-        (lowerSteps file kind names steps) lines code
-  | _, _, _, _, .nil he, names, hs => .nil (evaluates_lower file hv he kind names hk hs)
-  | _, _, _, _, .bind he hrest, names, hs => by
-    simp only [lowerSteps]
-    refine .bind (evaluates_lower file hv he kind names hk hs) ?_
-    have hret : ∀ n t v rest, lowerReturn file kind names (.bind n t v :: rest) returnValue "ExitCode" =
-        lowerReturn file kind ((n.text, t.text) :: names) rest returnValue "ExitCode" := by
-      intros; simp [lowerReturn, finalNames]
-    rw [hret]
-    refine runsSteps_lower file hv returnValue kind hk hrest _ (fun n => ?_)
-    simp only [List.lookup_cons]
-    split <;> simp [hs n]
-  | _, _, _, _, .call hp hrest, names, hs => by
-    simp only [lowerSteps]
-    have hret : ∀ c o args rest, lowerReturn file kind names (.call c o args :: rest) returnValue "ExitCode" =
-        lowerReturn file kind names rest returnValue "ExitCode" := by
-      intros; simp [lowerReturn, finalNames]
-    rw [hret]
-    exact .call (printsAll_lower file hv hp kind hk names hs)
-      (runsSteps_lower file hv returnValue kind hk hrest names hs)
-
 /-- Lowering keeps what running an entry point's steps does. -/
 theorem runsBody_lower (file : File) (hv : Valid file) (answers : List Answer) (returnValue : Value)
     (type : String) (kind : String → RefKind) (hk : ∀ n, kind n ≠ .value) :
@@ -1533,21 +1431,6 @@ theorem evalAllIR_det {p : Program} {env : List (String × Result)} :
   | _, _, _, .nil, .nil => rfl
   | _, _, _, .cons h hs, .cons h' hs' => by rw [evalIR_det h h', evalAllIR_det hs hs']
 
-/-- Running IR steps makes one list of calls, and exits one way. -/
-theorem runsStepsIR_det {p : Program} {exit : Expr} :
-    ∀ {env : List (String × Result)} {steps : List Step} {lines lines' : List Call}
-      {code code' : Int},
-    RunsStepsIR p exit env steps lines code → RunsStepsIR p exit env steps lines' code' →
-      lines = lines' ∧ code = code'
-  | _, _, _, _, _, _, .nil h, .nil h' => by
-    have := evalIR_det h h'; cases this; exact ⟨rfl, rfl⟩
-  | _, _, _, _, _, _, .bind h hs, .bind h' hs' => by
-    have := evalIR_det h h'; subst this; exact runsStepsIR_det hs hs'
-  | _, _, _, _, _, _, .call h hs, .call h' hs' => by
-    rw [evalAllIR_det h h']
-    obtain ⟨rfl, rfl⟩ := runsStepsIR_det hs hs'
-    exact ⟨rfl, rfl⟩
-
 /-- Running an entry point's IR steps makes one list of calls, and returns one thing. -/
 theorem runsBodyIR_det {p : Program} {answers : List Answer} {ret : Expr} :
     ∀ {env : List (String × Result)} {steps : List Step} {lines lines' : List Call} {r r' : Result},
@@ -1585,48 +1468,6 @@ theorem runsTestIR_det {p : Program} :
     rfl
 
 -- #region lower-preserves
-/-- Lowering keeps the meaning: a valid file's `main` and its IR's `main` make the
-same calls and exit with the same code. -/
-theorem lower_preserves (source : String) (file : File) (hv : Valid file) (m : FnDecl) (hm : m ∈ file.mains)
-    (lines : List Call) (code : Int) :
-    Runs file m lines code ↔ RunsIR (lower source file) lines code := by
-  have hone : file.mains = [m] := by
-    have hlen := hv.2.2.2.2.2.2.2.2.2.1
-    match h : file.mains, hm with
-    | [x], hx => simp at hx; rw [hx]
-    | [], hx => cases hx
-    | _ :: _ :: _, _ => rw [h] at hlen; simp at hlen
-  have hmain : (lower source file).main? = some (lowerFn file m) := by
-    simp only [Program.main?, lower, List.find?_map]
-    have hc : ((fun g : Function => g.name == "main") ∘ lowerFn file) =
-        (fun g : FnDecl => g.name.text == "main") := by
-      funext g; simp [lowerFn]
-    rw [hc, ← List.head?_filter]
-    have : file.fns.filter (·.name.text == "main") = [m] := hone
-    rw [this]; rfl
-  have hfm : m ∈ file.fns := (List.mem_filter.mp hm).1
-  have hname : m.name.text = "main" := by simpa using (List.mem_filter.mp hm).2
-  obtain ⟨_, _, hM14, hM3, _⟩ := hv.2.2.2.2.2.2.2.2.1 m hfm
-  have hscope : m.scope = [] := by simp [FnDecl.scope, (hM14 hname).2]
-  have hk : ∀ n, fnKind (m.params.map (·.name.text)) n ≠ .value := fun n => by
-    unfold fnKind; split <;> simp
-  have hsteps : (lowerFn file m).steps = lowerSteps file (fnKind (m.params.map (·.name.text))) [] m.steps := by
-    simp [lowerFn, hscope]
-  have hret : (lowerFn file m).returnValue =
-      lowerReturn file (fnKind (m.params.map (·.name.text))) [] m.steps m.returnValue "ExitCode" := by
-    simp [lowerFn, hscope, hM3 hname]
-  have forward : ∀ lines code, Runs file m lines code → RunsIR (lower source file) lines code :=
-    fun lines code h =>
-      ⟨lowerFn file m, hmain, by
-        rw [hsteps, hret]; exact runsSteps_lower file hv m.returnValue _ hk h [] (fun n => by simp)⟩
-  refine ⟨forward lines code, fun h => ?_⟩
-  obtain ⟨lines0, code0, h0⟩ := valid_runs file hv m hm
-  obtain ⟨m', hm', hsteps'⟩ := h
-  obtain ⟨m0, hm0, hsteps0⟩ := forward lines0 code0 h0
-  rw [hm'] at hm0; cases hm0
-  obtain ⟨rfl, rfl⟩ := runsStepsIR_det hsteps' hsteps0
-  exact h0
-
 /-- Lowering keeps what a test records: when a valid file's test records `out`, its
 IR's test records `out`, and nothing else. -/
 theorem lower_preserves_test (source : String) (file : File) (hv : Valid file) (t : TestDecl)

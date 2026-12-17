@@ -14,10 +14,18 @@ let console: Map = new + one
 let class: Box = (new = new, class = console)
 let delete: Box = class + class
 
+platform Process {
+  out type ExitCode: int
+}
+
 entry fn main(): ExitCode needs { Console } {
   Console.print(console)
   Console.print(delete)
   let process: Box = delete + class
   Console.print(process)
   return 0
+}
+
+test runs {
+  main()
 }

@@ -10,15 +10,15 @@ writes the IR.
 ```
 buttermilk ir meters.bm > meters.json
 node targets/typescript/buttermilk-ts.ts meters.json out
-node out/agent/main.ts
+node out/tests/run.ts
 ```
 
 `buttermilk ir` checks the file first: with errors, it prints them and exits 1.
-`buttermilk-ts` refuses an IR version it does not know, and a program without
-`main`; otherwise it writes `out/generated/buttermilk.ts` and `out/tests/run.ts`,
+`buttermilk-ts` refuses an IR version it does not know; otherwise it writes `out/generated/buttermilk.ts` and `out/tests/run.ts`,
 rewritten on every run, and `out/agent/`, a file only where none is
 ([Generated and agent code](./#generated-and-agent-code)). Recent Node runs a
-`.ts` file directly.
+`.ts` file directly. `tests/run.ts` runs the program's tests; the program itself
+runs once the agent has wired `agent/main.ts`.
 
 ## What the program does
 
@@ -30,6 +30,11 @@ platform Console {
 type Meters: int
 op Meters: +
 let a: Meters = 3
+
+platform Process {
+  out type ExitCode: int
+}
+
 entry fn main(): ExitCode needs { Console } {
   let b: Meters = a + 4
   Console.print(b)
@@ -51,17 +56,7 @@ export function main(Console: Console): ExitCode {
 }
 ```
 
-`agent/main.ts` starts the program, filled in; `agent/console-impl.ts` is a
-placeholder the agent writes:
-
-```ts
-// agent/main.ts
-import { main } from "../generated/buttermilk.ts";
-import { ConsoleImpl } from "./console-impl.ts";
-
-declare const process: { exitCode: number };
-process.exitCode = main(new ConsoleImpl());
-```
+`agent/console-impl.ts` is a placeholder the agent writes:
 
 ```ts
 // agent/console-impl.ts
@@ -74,14 +69,16 @@ export class ConsoleImpl implements Console {
 }
 ```
 
-An entry point other than `main`, such as `handle`, gets `agent/handle.ts`: a
+Each entry point gets a file in `agent/`, `main` too: `agent/handle.ts` holds a
 placeholder for each conversion between a platform type and the platform's own,
 `toRequest` and `fromResponse`, for the agent to write and to call `handle` from
-its platform.
+its platform. `agent/main.ts` is where the agent calls `main` with each contract's
+implementation, `new ConsoleImpl()`, its arguments if it takes any, and turns what
+it returns into the process's exit code.
 
 Types, values, operations and functions are exported, so the agent's code and
 `tests/run.ts` can name them. `tests/run.ts` holds a recorder for each contract,
-`ConsoleRecorder`, and runs `main`, then each test ([Tests](../reference/tests)). `generated/` also exports
+`ConsoleRecorder`, and runs each test ([Tests](../reference/tests)). `generated/` also exports
 `show`, written from the IR's types, which writes a value as Buttermilk does:
 `(x = 3, y = 7)`. Node's own printing gives `{ x: 3, y: 7 }`. A value, function or
 parameter named `show`, or like an operation's function, `plusMeters`, gets `_`
@@ -178,7 +175,8 @@ a number, its parts, or one of its tags. The range of `int` waits for overflow.
 `Evaluates` says what a value is. The evaluator that computes it, `evalValue`, is
 proved sound (`evalValue_sound`): whatever it gives is what `Evaluates` says.
 
-Running `main` is `Runs`, and every valid `main` runs (`valid_runs`, on
+Running a test is `RunsTest`, and every test of a valid program runs, or stops at
+a call no answer gives (`valid_tests_run`, on
 [Dependencies and effects](../reference/effects#in-lean)).
 
 TypeScript is not proved: it is tested by running it. `make typescript`, part of
@@ -189,7 +187,7 @@ TypeScript is not proved: it is tested by running it. `make typescript`, part of
 2. `tsc --strict` accepts `generated/` with `tests/`, and `generated/` with
    `agent/`'s placeholders.
    Each example is a project of ES modules (`"type": "module"`), as Node runs it.
-3. `tests/run.ts`, run with Node, with `exit N` added at the end, is exactly what
-   `buttermilk-reference` records, the Lean evaluator running the IR's `main`, then
-   each test.
+3. `tests/run.ts`, run with Node, prints exactly what `buttermilk-reference`
+   records, the Lean evaluator running each of the IR's tests, and exits as it
+   does.
    That runner is for tests only: users run a program through its target.

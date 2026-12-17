@@ -52,11 +52,12 @@ def Name.isBuiltin (name : Name) : Bool := name.position.line == 0
 
 /-- What the language says a built-in is: a primitive or a built-in type. -/
 def builtinDescription? (text : String) : Option String :=
-  if (Primitive.ofName? text).isSome then
-    some s!"`{text}`: a primitive, a signed 32-bit integer"
-  else if text == "ExitCode" then
-    some "`ExitCode`: built in, stored as `int`, what `main` returns"
-  else none
+  match Primitive.ofName? text with
+  | some .int => some "`int`: a primitive, a signed 32-bit integer"
+  | some .string => some "`string`: a primitive, text"
+  | none =>
+    if text == "Count" then some "`Count`: built in, stored as `int`, what a list's `count` gives"
+    else none
 
 /-- A use of a type: the first one the file declares with its name, or a built-in
 type or primitive. -/

@@ -8,12 +8,10 @@ a tool of its own, written in Go with only the standard library, in `targets/go`
 ```
 buttermilk ir points.bm > points.json
 go run ./targets/go points.json out
-cd out && go run ./agent
+cd out && go run ./tests
 ```
 
-It refuses an IR version other than `"0.0.0"`, and an IR without `main`, which the
-checker never gives: a file without `main` uses nothing it declares
-([Unused](../reference/effects#unused)). It writes `generated/buttermilk.go`,
+It refuses an IR version other than `"0.0.0"`. It writes `generated/buttermilk.go`,
 package `generated`, and `tests/run.go`, package `main`, on every run, and
 `agent/`, package `main`, a file only where none is ([Generated and agent code](./#generated-and-agent-code)). `agent/` imports
 `generated/` from the module `go.mod` names; with no `go.mod`, it writes one, once,
@@ -66,14 +64,14 @@ var s Shape = Shape_Circle{Radius: 5}
 | 5 | A top-level value is a package-level `var`, in the IR's order. Go has no `const` for a struct; values do not change because nothing assigns them again, and the checker accepts nothing that would |
 | 6 | Each `var` states its type, so a number is written bare, `3`, and Go gives it the type its place needs. Before a method it is converted: `Meters(3).Plus(a)`, since a bare number has no methods |
 | 7 | An entry point is exported, `main` as `func Main(console Console) ExitCode`, taking each contract it needs, named in lower case, then its parameters. A contract is an interface, `type Console interface{ Print(value any) }`, its operations exported, and `unit` is no result |
-| 8 | `agent/main.go` runs it with each contract's implementation, named `ConsoleImpl`, and exits with its code: `os.Exit(int(generated.Main(ConsoleImpl{})))`. Each implementation starts as a placeholder that panics: `Console.print is not written yet`. A type named like an implementation, an entry point (`Main`) or `Show` gets `_` after it |
+| 8 | Each entry point gets a file in `agent/`, with a placeholder for each conversion to or from a platform type. `agent/main.go` also holds Go's own `func main()`, a placeholder that panics, `main is not wired yet`, where the agent calls `generated.Main` with each contract's implementation, named `ConsoleImpl`, and exits with what it returns. Each implementation starts as a placeholder that panics: `Console.print is not written yet`. A type named like an implementation, an entry point (`Main`) or `Show` gets `_` after it |
 | 9 | A parameter or a value a function declares whose name Go takes, or the program does (`main`, a contract's parameter such as `console`, `fmt`, `strings`, `show`, …), gets `_` after it until it is free: `new_`, `console_`, `main_`. Buttermilk names have no `_`, so this clashes with nothing |
 | 10 | A parameter named `_` stays `_`, which Go allows twice |
 
 ## Show
 
 `tests/run.go` holds a recorder for each contract, `ConsoleRecorder`, and runs
-`main`, then each test ([Tests](../reference/tests)). It is another package, so
+each test ([Tests](../reference/tests)). It is another package, so
 `generated/` exports each top-level value and each function that is no entry
 point: `one` is `One`, `twice` is `Twice`. One whose exported name a type, a
 contract, an entry point or `Show` already takes gets `_` after it: a value `log`
@@ -88,14 +86,14 @@ the program's.
 
 ## How it is checked
 
-Buttermilk to IR is proved in Lean (`lower_preserves`). IR to Go is tested by
+Buttermilk to IR is proved in Lean (`lower_preserves_test`). IR to Go is tested by
 running it: `make go`, part of `make check`, for every example in
 `targets/conformance/examples`:
 
 1. `buttermilk ir`, then `buttermilk-go`.
 2. `go vet` accepts `generated/`, `tests/` and `agent/`'s placeholders.
-3. `tests/`, run, with `exit N` added at the end, is exactly what `buttermilk-reference`
-   records.
+3. `tests/`, run, prints exactly what `buttermilk-reference` records, and exits as
+   it does.
 
 `buttermilk-go`'s own tests are in `targets/go/main_test.go`, run by `go test`.
 `targets/go/go.mod` gives the Go version, `go 1.27`, and CI installs that one.

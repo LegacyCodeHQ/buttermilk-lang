@@ -181,7 +181,7 @@ func TestAFunctionIsAFuncAndACallCallsIt(t *testing.T) {
 		"var A Meters = Twice(2)")
 }
 
-func TestAgentGetsMainAPlaceholderForEachContractAndEachOtherEntryPoint(t *testing.T) {
+func TestAgentGetsAPlaceholderForEachContractAndEachEntryPoint(t *testing.T) {
 	p := program(func(p *Program) {
 		p.Types = append(p.Types,
 			typeDecl{Name: "Request", Platform: ptr("in"), Parts: []partType{{"size", "Meters"}}},
@@ -199,16 +199,16 @@ func TestAgentGetsMainAPlaceholderForEachContractAndEachOtherEntryPoint(t *testi
 	for _, f := range files {
 		names = append(names, f.Name)
 	}
-	if strings.Join(names, " ") != "main.go console_impl.go handle.go" {
+	if strings.Join(names, " ") != "console_impl.go main.go handle.go" {
 		t.Fatalf("got %v", names)
 	}
 	contains(t, files[0].Text,
-		"// Written by buttermilk-go from points.bm, once: yours from now on.\n",
-		"\t\"points/generated\"",
-		"func main() { os.Exit(int(generated.Main(ConsoleImpl{}))) }")
-	contains(t, files[1].Text,
 		"type ConsoleImpl struct{}",
 		"func (ConsoleImpl) Print(value any) {\n\tpanic(\"Console.print is not written yet\")\n}")
+	contains(t, files[1].Text,
+		"// Written by buttermilk-go from points.bm, once: yours from now on.\n",
+		"Call generated.Main",
+		"func main() {\n\tpanic(\"main is not wired yet\")\n}")
 	contains(t, files[2].Text,
 		"(points.bm, line 7)",
 		"func toRequest(incoming any) generated.Request {",
@@ -222,14 +222,7 @@ func TestAnIRVersionItDoesNotKnowIsRefused(t *testing.T) {
 	}
 }
 
-func TestAProgramWithoutMainIsRefused(t *testing.T) {
-	_, err := Generate(program(func(p *Program) { p.Functions = nil }))
-	if err == nil || !strings.Contains(err.Error(), "no `main` to run") {
-		t.Errorf("got %v", err)
-	}
-}
-
-func TestTestsRunMainThenEachTestThroughGenerated(t *testing.T) {
+func TestTestsRunEachTestThroughGenerated(t *testing.T) {
 	p := program(func(p *Program) {
 		p.Types = append(p.Types, typeDecl{Name: "Request", Platform: ptr("in"), Parts: []partType{{"size", "Meters"}}})
 		p.Contracts = []contract{console}
@@ -244,9 +237,7 @@ func TestTestsRunMainThenEachTestThroughGenerated(t *testing.T) {
 	contains(t, generate(t, p), "var One Meters = 1")
 	contains(t, TestRunner(p, "points"),
 		"\t\"points/generated\"",
-		"func (ConsoleRecorder) Print(value any) {\n\tfmt.Println(indent + \"Console.print(\" + generated.Show(value) + \")\")\n}",
+		"func (ConsoleRecorder) Print(value any) {\n\tfmt.Println(\"  \" + \"Console.print(\" + generated.Show(value) + \")\")\n}",
 		"func (tests) small(answers map[string]any) generated.Request {\n\treturn generated.Request{Size: generated.One}\n}",
-		"\tcode := generated.Main(ConsoleRecorder{map[string]any{}})",
-		"\t\trequest := tests{}.small(answers)\n\t\trecord(\"small\", \"handle\", []any{request}, func() any { return generated.Handle(ConsoleRecorder{answers}, request) })",
-		"\tos.Exit(int(code))")
+		"\t\trequest := tests{}.small(answers)\n\t\trecord(\"small\", \"handle\", []any{request}, func() any { return generated.Handle(ConsoleRecorder{answers}, request) })")
 }

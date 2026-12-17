@@ -40,21 +40,30 @@ starts with one simple example, printing, and adapts as it goes.
 
 ## `main`
 
-- A runnable file has one entry point, `main`, the program's only edge. Effects
-  are not allowed at the top level, which only declares, in any order: Buttermilk
-  is not a scripting language.
-- A file without `main` is still valid; it cannot be run.
-- `main` returns an `ExitCode`, built in as if every file declared
-  `type ExitCode: int`. It returns any value of it: there is no rule of its own
-  for exit codes ([Integers](../primitives/integers#exitcode)).
+- A program has at least one entry point (U13): `main`, or another such as
+  `handle`. A library offers its functions through entry points, which is also how
+  its tests reach them; there is no `export`. Effects are not allowed at the top
+  level, which only declares, in any order: Buttermilk is not a scripting
+  language.
+- `main` is optional, and a program has at most one (M2). It is an entry point,
+  marked `entry` (M14); other functions are on [Functions](./functions).
+- `main` returns the program's exit code: an `out` platform type stored as `int`
+  (M3). Nothing is built in for it; a program declares its own, usually
+  `platform Process { out type ExitCode: int }`, and returns any value of it. What
+  range of codes the platform keeps, 0 to 255 on most, is the implementing
+  application's ([Integers](../primitives/integers#exitcode)).
+- `main` takes at most one parameter (M14), of any type the program declares, and
+  only if it uses it: `entry fn main(arguments: Arguments)`. Turning the
+  platform's real arguments into it is the agent's wiring, as `toRequest` is for
+  `handle`.
 - `main` says what it needs, and an implementation is given to it: an agent's
-  `ConsoleImpl` in each target, a recording of calls for the Lean evaluator.
-  `main` never names an implementation, so a test can run it with a fake, as in
-  Unison, Koka, Haskell and Roc.
-- Its body is steps run in order, ending with the exit code.
+  `ConsoleImpl` in each target, a recording of calls in a test. `main` never names
+  an implementation, so a test can run it with a fake, as in Unison, Koka, Haskell
+  and Roc.
+- Its body is steps run in order, ending with what it returns.
 - A need used but not declared is an error, and so is one declared but not used.
-- `main` is an entry point, marked `entry` (M14); other functions are on
-  [Functions](./functions).
+- `main` runs only through its tests, as every entry point does: `main()`, or
+  `main(["build"])` ([Tests](./tests)).
 
 ## Scope
 
@@ -67,11 +76,11 @@ starts with one simple example, printing, and adapts as it goes.
 
 ## Running
 
-A file with `main` transpiles to a program that runs `main` and exits with its
-exit code; the program that printed every value goes away. Users run a program
-through its target only. The Lean evaluator stays as what a program means, and a
-test-only runner, `buttermilk-reference`, runs `main` with it so the targets can be
-compared against it.
+A program transpiles to a target, and users run it through its target only: the
+agent wires `main` to the platform, and the program exits with what `main`
+returns. The Lean evaluator stays as what a program means, and a test-only
+runner, `buttermilk-reference`, runs each test with it, `main`'s too, so the
+targets can be compared against it.
 
 ## Syntax
 
@@ -85,6 +94,10 @@ op Meters: +
 
 let a: Meters = 3
 
+platform Process {
+  out type ExitCode: int
+}
+
 entry fn main(): ExitCode needs { Console } {
   let total: Meters = a + 1
   Console.print(total)
@@ -95,11 +108,11 @@ entry fn main(): ExitCode needs { Console } {
 | Part | Is |
 | ---- | -- |
 | `entry fn` | `entry` marks an entry point; `fn` starts a function, as in Blood and Rust |
-| `main()` | The function's name; it takes nothing |
-| `: ExitCode` | What it returns: `:` means "has type", as everywhere |
+| `main()` | The function's name; it takes nothing here, or one parameter |
+| `: ExitCode` | What it returns, the program's exit code: `:` means "has type", as everywhere |
 | `needs { Console }` | The contracts it needs, in braces as in Blood; left out when it needs none |
 | `Console.print(total)` | A call, naming the contract every time, as Blood does |
-| `return 0` | The exit code, always the last step |
+| `return 0` | What it returns, always the last step |
 
 `fn`, `needs` and `return` are keywords. Steps are one per line, without `;`.
 
@@ -109,7 +122,7 @@ entry fn main(): ExitCode needs { Console } {
 | --- | ---- |
 | M1  | Gone: other functions exist ([Functions](./functions)) |
 | M2  | A file has at most one `main` |
-| M3  | `main` returns `ExitCode` |
+| M3  | `main` returns an `out` platform type stored as `int`: the program's exit code |
 | M4  | A need, or a call, names a contract the file declares |
 | M5  | A function needs each contract once |
 | M6  | A call uses a contract the function needs |
@@ -118,8 +131,8 @@ entry fn main(): ExitCode needs { Console } {
 | M9  | A call gives one value for each parameter, each a name or a part of one that fits the parameter's type |
 | M10 | A value in `main` is used only after it is declared |
 | M11 | `main` declares each value once |
-| M12 | A type does not take a built-in name: `ExitCode` |
-| M14 | `main` is an entry point: `entry fn main()` |
+| M12 | A type does not take a built-in name: `Count` |
+| M14 | `main` is an entry point that takes at most one parameter |
 
 Within `main`, errors come in order: its name, its result, its needs, its steps in
 order, its exit code, then each need it does not use. A second `main` (M2) is
@@ -133,7 +146,7 @@ that nothing uses.
 
 | What | Is used when |
 | ---- | ------------ |
-| A type | A value, a part, an `op` line or `main` names it |
+| A type | A value, a part, a list, an `op` line or a function names it |
 | A choice | A value is written with its tag |
 | A part | Something reads it, `p.x`, or prints a value that holds it, nested parts too |
 | A value | Another value, an operation's result or `main` names it |
@@ -150,6 +163,10 @@ used, so removing one declaration can leave the next unused, one step at a time:
 type Meters: int
 let a: Meters = 1
 
+platform Process {
+  out type ExitCode: int
+}
+
 entry fn main(): ExitCode {
   return 0
 }
@@ -158,12 +175,12 @@ entry fn main(): ExitCode {
 The first run reports `a` (U4). Once `a` is removed, the next reports `Meters`
 (U1). It always ends, since nothing depends on itself (O8).
 
-The rule is about a program, not a file. A program is one file today, so a file
-without `main` reports everything it declares. Once a file can use another, a file
-without `main` is fine when a program's `main` uses what it declares. M2 stays: a
-file has at most one `main`.
+The rule is about a program, not a file. A program is one file today, and it has
+an entry point (U13): without one, nothing in it is used. Once a file can use
+another, a file without an entry point is fine when a program's entry points use
+what it declares. M2 stays: a file has at most one `main`.
 
-Built-in types, such as `ExitCode`, are never unused.
+Built-in types, such as `Count`, are never unused.
 
 A parameter that the result never uses is named `_`, as in Rust, Go and Kotlin:
 `op Meters: + (a, _) = a`. `_` is never read (O5), and both parameters may be `_`.
@@ -179,6 +196,7 @@ A parameter that the result never uses is named `_`, as in Rust, Go and Kotlin:
 | U7 | A parameter is used by the operation's result | Rename it to `_` |
 | U8 | A contract is needed | Use it, or remove it |
 | U9 | An operation of a contract is called | Use it, or remove it |
+| U13 | A program has an entry point | Mark a function the platform calls `entry` |
 
 ```
 error[U4]: value `a` is never used
@@ -193,54 +211,24 @@ operations, then its parameters; a contract, then its operations.
 
 `AllUsed` in
 [`lean/Buttermilk/Valid.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Valid.lean)
-states U1–U9, and is part of `Valid`:
+states U1–U13, and is part of `Valid`:
 
 <<< lean:lean/Buttermilk/Valid.lean#used
 
 ## In Lean
 
-`ValidMain` in
+`ValidFn` in
 [`lean/Buttermilk/Valid.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Valid.lean)
-states M2–M14, and `check_eq_nil_iff` still proves the checker accepts exactly the
-valid files. `Runs` says what running `main` prints and its exit code, and the
-theorem is that every valid `main` runs:
+states M3 and M14, and `check_eq_nil_iff` still proves the checker accepts exactly
+the valid files. Nothing runs on its own, so what is proven is about tests:
+`RunsTest` says what running a test records, and `StopsTest` that it stops at a
+call that asks for a value no answer gives. Every test of a valid program does one
+or the other, and the checker runs each test and reports the second as X4:
 
-<<< lean:lean/Buttermilk/Eval.lean#valid-runs
-
-## `main`
-
-**Status:** Decided, replacing what this page says of `main` above, while it is
-built.
-
-- **`main` is optional.** A program has at least one entry point (U13), `main` or
-  another: a library offers its functions through entry points, which is also how
-  its tests reach them. There is no `export`.
-- **`main` takes at most one parameter**, of any type the program declares, and
-  only if it uses it. Turning the platform's real arguments into it is the agent's
-  wiring, as `toRequest` is for `handle`. No entry point takes `_`: one declares
-  only the parameters it uses.
-- **`main` returns the program's exit code**: an `out` platform type stored as
-  `int`. `ExitCode` is no longer built in; a program declares its own, usually in
-  a platform:
-
-  ```bm unread
-  platform Process {
-    in type Arguments: list<Argument>
-    out type ExitCode: int
-  }
-
-  entry fn main(arguments: Arguments): ExitCode {
-    return 0
-  }
-  ```
-
-  What range of codes the platform keeps, 0 to 255 on most, is the implementing
-  application's.
-- **`main` runs only through its tests**, as every entry point does: `main()` or
-  `main(["build"])`. X3 and M15 are gone.
+<<< lean:lean/Buttermilk/Eval.lean#valid-tests-run
 
 ## Not decided yet
 
 - Namespaces or aliases, so a file can use a name that is built in, such as
-  `ExitCode`.
+  `Count`.
 - Failures, `fails` in Blood.

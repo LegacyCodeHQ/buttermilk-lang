@@ -10,9 +10,17 @@ let hello: Body = "hello"
 let quoted: Body = "say \"hi\"\tand \\ go\n"
 let note: Note = (title = "café ☕", text = hello)
 
+platform Process {
+  out type ExitCode: int
+}
+
 entry fn main(): ExitCode needs { Console } {
   Console.print(hello)
   Console.print(quoted)
   Console.print(note)
   return 0
+}
+
+test runs {
+  main()
 }

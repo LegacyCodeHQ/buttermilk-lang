@@ -119,20 +119,10 @@ def File.contractNamed? (file : File) (name : String) : Option ContractDecl :=
 def File.tests (file : File) : List TestDecl :=
   file.decls.filterMap fun | .test t => some t | _ => none
 
-/-- The file as a test sees it: a test plays the platform's part, so it may make
-what comes in, and every `in` platform type is `in out` to it (B2). -/
-def File.forTest (file : File) : File :=
-  { decls := file.decls.map fun
-      | .platform p =>
-        .platform { p with items := p.items.map fun | .type .in t => .type .inOut t | i => i }
-      | d => d }
-
-/-- The types built into the language, as if every file declared them:
-`type ExitCode: int` (notebook: reference/effects), and `type Count: int`, what
-a list's `count` gives (notebook: reference/lists). -/
+/-- The types built into the language, as if every file declared them: `type
+Count: int`, what a list's `count` gives (notebook: reference/lists). -/
 def builtinTypes : List TypeDecl :=
-  [{ name := ⟨"ExitCode", ⟨0, 0⟩⟩, body := .stored ⟨"int", ⟨0, 0⟩⟩ },
-   { name := ⟨"Count", ⟨0, 0⟩⟩, body := .stored ⟨"int", ⟨0, 0⟩⟩ }]
+  [{ name := ⟨"Count", ⟨0, 0⟩⟩, body := .stored ⟨"int", ⟨0, 0⟩⟩ }]
 
 /-- The file's types, then the built-in ones. -/
 def File.allTypes (file : File) : List TypeDecl := file.types ++ builtinTypes

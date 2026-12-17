@@ -16,20 +16,26 @@ open Buttermilk ButtermilkText
 
 /-- The checker's errors, each an ID, a line and column; or the reading error. -/
 def errors (text : String) : List (ErrorId × Nat × Nat) :=
-  match parse text with
+  match parse (withProcess text) with
   | .ok file => (ruleErrors file).map fun e => (e.id, e.position.line, e.position.column)
   | .error e => [(e.id, e.position.line, e.position.column)]
 
 /-- Every error's ID, unused ones included. -/
 def all (text : String) : List ErrorId :=
-  match parse text with
+  match parse (withProcess text) with
   | .ok file => (check file).map (·.id)
   | .error e => [e.id]
 
-/-- The calls running a valid file's `main` records, and its exit code. -/
-def runs (text : String) : Option (List String × Int) :=
-  match parse text with
-  | .ok file => if (check file).isEmpty then runMain file else none
+/-- What running `main` in a test records, for a valid file: the calls it makes,
+and what it returns. -/
+def runs (text : String) : Option (List String × String) :=
+  match parse (withProcess (text ++ "\ntest runs {\n  main()\n}\n")) with
+  | .ok file =>
+    if (checkAll file).isEmpty then
+      match IR.runTestsIR (IR.lower "" file) with
+      | [(_, some lines)] => some ((lines.drop 2).dropLast, lines.getLastD "")
+      | _ => none
+    else none
   | .error _ => none
 
 /-- The text formats to exactly this. -/
@@ -47,12 +53,12 @@ def console := "platform Console {\n  fn print(value: any): unit\n}\n"
   "  let b: Meters = twice(a)\n  return 0\n}") == [.U6]
 #guard runs (console ++ meters ++ twice ++ "entry fn main(): ExitCode needs { Console } {\n" ++
   "  let a: Meters = twice(twice(1) + 2)\n  Console.print(a)\n  return 0\n}") ==
-  some (["Console.print(8)"], 0)
+  some (["  Console.print(8)"], "  returns 0")
 -- A function's own values, and one reading a top-level value.
 #guard runs (console ++ meters ++ "let base: Meters = 10\n" ++
   "fn add(length: Meters): Meters {\n  let more: Meters = length + 1\n  return more + base\n}\n" ++
   "entry fn main(): ExitCode needs { Console } {\n  let a: Meters = add(2)\n  Console.print(a)\n  return 0\n}") ==
-  some (["Console.print(13)"], 0)
+  some (["  Console.print(13)"], "  returns 0")
 
 -- F1: a function that is no entry point takes something.
 #guard errors (meters ++ "fn one(): Meters { return 1 }") == [(.F1, 3, 4)]
@@ -77,14 +83,14 @@ def console := "platform Console {\n  fn print(value: any): unit\n}\n"
 #guard errors (meters ++ "let twice: Meters = 1\n" ++ twice) == [(.F7, 4, 4)]
 -- M14: `main` is an entry point that takes nothing.
 #guard errors "fn main(): ExitCode { return 0 }" == [(.M14, 1, 4), (.F1, 1, 4)]
-#guard errors (meters ++ "entry fn main(a: Meters): ExitCode { return 0 }") == [(.M14, 3, 10)]
+#guard errors (meters ++ "entry fn main(a: ExitCode, b: ExitCode): ExitCode { return a }") == [(.M14, 3, 10)]
 -- O8: no function calls itself, directly or through others.
 #guard errors (meters ++ "fn f(a: Meters): Meters { return f(a) }") == [(.O8, 3, 4)]
 #guard errors (meters ++ "fn f(a: Meters): Meters { return g(a) }\nfn g(a: Meters): Meters { return f(a) }") ==
   [(.O8, 3, 4)]
 
 -- U10: a function nothing calls; U11: a parameter its body never reads.
-#guard all (meters ++ twice) == [.U10]
+#guard all (meters ++ twice) == [.U10, .U13]
 #guard all (meters ++ "fn f(a: Meters, b: Meters): Meters { return a + a }\n" ++
   "entry fn main(): ExitCode {\n  let x: Meters = f(1, 2)\n  return 0\n}") == [.U11, .U6]
 #guard (match parse (meters ++ "fn f(a: Meters, b: Meters): Meters { return a + a }") with

@@ -295,11 +295,30 @@ def followErrors (file : File) (head : Name) (whole : List Name) (expected : Str
         found := .text part.text
         fix := s!"`{pathText head (whole.take (whole.length - parts.length - 1))}` alone" }]
 
+/-- B2: a platform type that comes in is made by the platform, so a value of it is
+made only where a test plays the platform's part. -/
+def madeInErrors (file : File) (test : Bool) (name : String) (position : Position) (found : String) :
+    List Error :=
+  if !test && file.platformDir? name == some .in then [{
+    id := .B2
+    message := s!"`{name}` comes from the framework, so Buttermilk can't make one"
+    position
+    found := .text found
+    fix := s!"make it in a `test`, or receive it as an entry point's parameter: `entry fn handle({name.decapitalize}: {name})`" }]
+  else []
+
+theorem madeInErrors_eq_nil_iff (file : File) (test : Bool) (name : String) (position : Position)
+    (found : String) :
+    madeInErrors file test name position found = [] ↔ (test = false → file.platformDir? name ≠ some .in) := by
+  unfold madeInErrors
+  cases test <;> by_cases h : file.platformDir? name = some .in <;> simp [h]
+
 mutual
 /-- The errors in a value given the type of this name and the parameters in scope
 (V3, V5, O4, O6, O7, O9). -/
-def fitErrors (file : File) (env : List (String × String)) : Value → String → List Error
+def fitErrors (file : File) (test : Bool) (env : List (String × String)) : Value → String → List Error
   | .number text position, name =>
+    madeInErrors file test name position text ++
     let doesNotFit : List Error := [{
       id := .V5
       message := s!"`{text}` does not fit `{name}`"
@@ -313,6 +332,7 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
       else doesNotFit
     | _ => doesNotFit
   | .text _ position, name =>
+    madeInErrors file test name position "\"" ++
     match file.typeNamed? name with
     | some { body := .stored representation, .. } =>
       if representation.text == "string" then [] else [{
@@ -328,15 +348,9 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
         found := .text "\""
         fix := s!"a value `{name}` can hold" }]
   | .parts fields position, name =>
+    madeInErrors file test name position "(" ++
     match file.typeNamed? name with
-    | some { body := .parts parts, .. } =>
-      if file.platformDir? name == some .in then [{
-        id := .B2
-        message := s!"`{name}` comes from the framework, so Buttermilk can't make one"
-        position
-        found := .text "("
-        fix := s!"make it in a `test`, or receive it as an entry point's parameter: `entry fn handle({name.decapitalize}: {name})`" }]
-      else fieldsErrors file env fields parts position
+    | some { body := .parts parts, .. } => fieldsErrors file test env fields parts position
     | _ => [{
         id := .V5
         message := s!"`{name}` is not written with parts"
@@ -347,7 +361,7 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
     match file.typeNamed? name with
     | some { body := .choices choices, .. } =>
       match choices.find? (·.tag.text == tag.text) with
-      | some choice => fieldsErrors file env fields choice.parts tag.position
+      | some choice => fieldsErrors file test env fields choice.parts tag.position
       | none => [{
           id := .V5
           message := s!"`{tag.text}` is not a choice of `{name}`"
@@ -405,7 +419,7 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
       position := op.position
       found := .text op.op.symbol
       fix := s!"add `op {name}: {op.op.symbol}`" }]) ++
-      fitErrors file env left name ++ fitErrors file env right name
+      fitErrors file test env left name ++ fitErrors file test env right name
 
   | .call fn arguments, name =>
     match file.fnNamed? fn.text with
@@ -428,9 +442,10 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
         position := fn.position
         found := .text fn.text
         fix := s!"a call that returns `{name}`, or another value of that type" }]
-      else callArgsErrors file env fn arguments f.params
+      else callArgsErrors file test env fn arguments f.params
 
   | .list items position, name =>
+    madeInErrors file test name position "[" ++
     match file.typeNamed? name with
     | some { body := .list item nonEmpty, .. } =>
       (if nonEmpty && items.isEmpty then [{
@@ -438,7 +453,7 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
         message := s!"`{name}` holds one or more items, so it cannot be empty"
         position
         found := .text "["
-        fix := "give it at least one item" }] else []) ++ itemsErrors file env items item.text
+        fix := "give it at least one item" }] else []) ++ itemsErrors file test env items item.text
     | _ => [{
         id := .L3
         message := s!"`{name}` is not a list, so it is not written in brackets"
@@ -447,18 +462,18 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
         fix := s!"a value `{name}` can hold" }]
 
 /-- The errors in a list's items, each at the item type. -/
-def itemsErrors (file : File) (env : List (String × String)) : List Value → String → List Error
+def itemsErrors (file : File) (test : Bool) (env : List (String × String)) : List Value → String → List Error
   | [], _ => []
-  | v :: vs, type => fitErrors file env v type ++ itemsErrors file env vs type
+  | v :: vs, type => fitErrors file test env v type ++ itemsErrors file test env vs type
 
 /-- The errors in parts given for the parts declared: the same names, in order, each
 value fitting its part's type (V3, V5). -/
-def fieldsErrors (file : File) (env : List (String × String)) :
+def fieldsErrors (file : File) (test : Bool) (env : List (String × String)) :
     List (Name × Value) → List PartDecl → Position → List Error
   | [], [], _ => []
   | (given, value) :: fields, part :: parts, position =>
     if given.text == part.name.text then
-      fitErrors file env value part.type.text ++ fieldsErrors file env fields parts position
+      fitErrors file test env value part.type.text ++ fieldsErrors file test env fields parts position
     else [{
       id := .V3
       message := s!"expected the part `{part.name.text}` here"
@@ -480,11 +495,11 @@ def fieldsErrors (file : File) (env : List (String × String)) :
 
 /-- The errors in a call's values (F6): one for each parameter, in order, each
 fitting its type. -/
-def callArgsErrors (file : File) (env : List (String × String)) (fn : Name) :
+def callArgsErrors (file : File) (test : Bool) (env : List (String × String)) (fn : Name) :
     List Value → List ParamDecl → List Error
   | [], [] => []
   | value :: values, param :: params =>
-    fitErrors file env value param.type.text ++ callArgsErrors file env fn values params
+    fitErrors file test env value param.type.text ++ callArgsErrors file test env fn values params
   | [], param :: _ => [{
       id := .F6
       message := s!"`{fn.text}` needs a value for `{param.name.text}`"
@@ -514,7 +529,7 @@ def valueErrors (file : File) (v : ValueDecl) : List Error :=
       position := v.type.position
       found := .text v.type.text
       fix := s!"declare it, `type {v.type.text}: int`, or use a declared type" }]
-    else fitErrors file [] v.value v.type.text) ++
+    else fitErrors file false [] v.value v.type.text) ++
   (lowerNameError? .V1 "a value name" v.name.text v.name.position).toList
 -- #endregion values
 
@@ -569,7 +584,7 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
           position := right.position
           found := .text right.text
           fix := "a different name for each parameter" }] else []) ++
-        underscoreErrors body ++ fitErrors file [(left.text, d.type.text), (right.text, d.type.text)] body d.type.text
+        underscoreErrors body ++ fitErrors file false [(left.text, d.type.text), (right.text, d.type.text)] body d.type.text
     | .stored _, .defined op .. => [{
         id := .O2
         message := s!"`{d.type.text}` is stored as a primitive, so it takes the short form"
@@ -914,7 +929,7 @@ values it has declared so far (V1, M11, T2, V4, the value's own, M4, M6, M8, M9,
 M10). -/
 def stepsErrors (file : File) (needs : List String) (result : String) (returnValue : Value) :
     List (String × String) → List Step → List Error
-  | env, [] => fitErrors file env returnValue result
+  | env, [] => fitErrors file false env returnValue result
   | env, .bind name type value :: steps =>
     (lowerNameError? .V1 "a value name" name.text name.position).toList ++
       (if (env.map (·.1)).contains name.text then [{
@@ -935,7 +950,7 @@ def stepsErrors (file : File) (needs : List String) (result : String) (returnVal
           position := type.position
           found := .text type.text
           fix := s!"declare it, `type {type.text}: int`, or use a declared type" }]
-        else (fitErrors file env value type.text).map (laterError (boundNames steps))) ++
+        else (fitErrors file false env value type.text).map (laterError (boundNames steps))) ++
       stepsErrors file needs result returnValue ((name.text, type.text) :: env) steps
   | env, .call contract operation arguments :: steps =>
     (if !(file.contractNamed? contract.text).isSome then [{
@@ -982,29 +997,23 @@ def fnParamErrors (file : File) (p : ParamDecl) : List Error :=
       found := .text p.type.text
       fix := s!"declare it, `type {p.type.text}: int`, or use a declared type" }])
 
-/-- `main` asks no platform for a value (M15): nothing answers it, since only a
-test gives answers. -/
-def mainAskErrors (f : FnDecl) : List Error :=
-  if f.name.text == "main" then
-    f.steps.filterMap fun
-      | .ask _ _ contract operation _ => some {
-          id := .M15
-          message := s!"`main` cannot ask `{contract.text}.{operation.text}` for a value: nothing answers it"
-          position := contract.position
-          found := .text contract.text
-          fix := "ask in an entry point a test runs, which gives the answer" }
-      | _ => none
-  else []
+/-- Whether a type is a program's exit code (M3). -/
+def exitCodeType (file : File) (name : String) : Bool :=
+  (file.platformDir? name == some .out || file.platformDir? name == some .inOut) &&
+    match file.typeNamed? name with
+    | some { body := .stored r, .. } => r.text == "int"
+    | _ => false
 
-theorem mainAskErrors_eq_nil_iff (f : FnDecl) :
-    mainAskErrors f = [] ↔ (f.name.text = "main" → ∀ s ∈ f.steps, s.asks = false) := by
-  unfold mainAskErrors
-  by_cases h : f.name.text = "main"
-  · simp only [h, beq_self_eq_true, ↓reduceIte, List.filterMap_eq_nil_iff, true_implies]
-    apply forall_congr'; intro s; apply forall_congr'; intro _
-    cases s <;> simp [Step.asks]
-  · have hb : (f.name.text == "main") = false := by simpa using h
-    simp [hb, h]
+theorem exitCodeType_iff (file : File) (name : String) :
+    exitCodeType file name = true ↔ ExitCodeType file name := by
+  unfold exitCodeType ExitCodeType
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq]
+  apply and_congr Iff.rfl
+  cases h : file.typeNamed? name with
+  | none => simp
+  | some t =>
+    obtain ⟨tn, body⟩ := t
+    cases body <;> simp
 
 /-- The errors in a function, in order: its name (V1, F7), `main`'s kind and result
 (M14, M3), its parameters (F1, V1, F3, F2), its result (F3), its needs (F4, M4, M5),
@@ -1017,18 +1026,18 @@ def fnErrors (file : File) (f : FnDecl) : List Error :=
     position := f.name.position
     found := .text f.name.text
     fix := "a different name" }] else []) ++
-  (if f.name.text == "main" && (!f.entry || !f.params.isEmpty) then [{
+  (if f.name.text == "main" && (!f.entry || 1 < f.params.length) then [{
     id := .M14
-    message := "`main` is an entry point that takes nothing"
+    message := "`main` is an entry point that takes at most one parameter"
     position := f.name.position
     found := .text f.name.text
-    fix := "entry fn main()" }] else []) ++
-  (if f.name.text == "main" && f.result.text != "ExitCode" then [{
+    fix := "entry fn main(), or entry fn main(arguments: Arguments)" }] else []) ++
+  (if f.name.text == "main" && !exitCodeType file f.result.text then [{
     id := .M3
-    message := s!"`main` returns `ExitCode`, not `{f.result.text}`"
+    message := s!"`main` returns the program's exit code, an `out` platform type stored as `int`, not `{f.result.text}`"
     position := f.result.position
     found := .text f.result.text
-    fix := "ExitCode" }] else []) ++
+    fix := "declare one, `platform Process { out type ExitCode: int }`, and return it" }] else []) ++
   (if !f.entry && f.params.isEmpty then [{
     id := .F1
     message := s!"`{f.name.text}` takes nothing, so it always gives the same value"
@@ -1055,8 +1064,7 @@ def fnErrors (file : File) (f : FnDecl) : List Error :=
     message := s!"`{f.name.text}` needs `{n.text}` but never uses it"
     position := n.position
     found := .text n.text
-    fix := s!"remove `{n.text}` from `needs`" }) ++
-  mainAskErrors f
+    fix := s!"remove `{n.text}` from `needs`" })
 
 /-- Each `main` after the first (M2). -/
 def mainRepeats (file : File) : List Error :=
@@ -1074,7 +1082,7 @@ def mainRepeats (file : File) : List Error :=
 `any` (M9), and as any value of the type otherwise. -/
 def answerArgErrors (file : File) (env : List (String × String)) (type : String) (v : Value) :
     List Error :=
-  if type == "any" then argErrors file env type v else fitErrors file.forTest env v type
+  if type == "any" then argErrors file env type v else fitErrors file true env v type
 
 /-- The errors in a test's answer: its platform (M4) and operation (M8), which returns
 a value (X5); a value for each parameter (M9); and its answer, of the operation's
@@ -1112,7 +1120,7 @@ def answerErrors (file : File) (env : List (String × String)) (contract operati
           position := operation.position
           found := .text operation.text
           fix := s!"{contract.text}.{operation.text}({", ".intercalate (o.params.map (·.name.text))}) returns …" }]) ++
-        fitErrors file.forTest env value o.result.text
+        fitErrors file true env value o.result.text
 
 -- #region tests
 /-- The errors in a test's lines (notebook: reference/tests), with `env` its values
@@ -1147,7 +1155,7 @@ def testLinesErrors (file : File) (test : Name) :
           position := type.position
           found := .text type.text
           fix := s!"declare it, `type {type.text}: int`, or use a declared type" }]
-        else fitErrors file.forTest env value type.text) ++
+        else fitErrors file true env value type.text) ++
       testLinesErrors file test ((name.text, type.text) :: env) ran lines
   | env, ran, .run fn arguments :: lines =>
     (if ran then [{
@@ -1170,13 +1178,7 @@ def testLinesErrors (file : File) (test : Name) :
             position := fn.position
             found := .text fn.text
             fix := s!"call an entry point: `{fn.text}` is not one" }]
-          else if fn.text == "main" then [{
-            id := .X3
-            message := "a test cannot call `main`, which runs on its own"
-            position := fn.position
-            found := .text fn.text
-            fix := "call another entry point" }]
-          else callArgsErrors file.forTest env fn arguments f.params) ++
+          else callArgsErrors file true env fn arguments f.params) ++
       testLinesErrors file test env true lines
   | env, ran, .answer contract operation arguments value :: lines =>
     (if ran then [{
@@ -1267,13 +1269,13 @@ def typeErrors (file : File) (writableNames : List String) (t : TypeDecl) : List
 /-- A platform type's own error (B1): it has parts. -/
 def platformErrors (t : TypeDecl) : List Error :=
   match t.body with
-  | .parts _ => []
-  | _ => [{
+  | .choices _ => [{
       id := .B1
-      message := s!"`{t.name.text}` is a platform type, so it has parts"
+      message := s!"`{t.name.text}` is a platform type, so it has no choices"
       position := t.name.position
       found := .text t.name.text
-      fix := s!"the parts Buttermilk uses, such as `(body: Body)`, or a declared type: `type {t.name.text}: …`" }]
+      fix := s!"parts, a list or a primitive, or a declared type: `type {t.name.text}: …`" }]
+  | _ => []
 
 /-- The errors in declarations, given the type, value, function and contract names
 declared before them. -/
@@ -1358,7 +1360,14 @@ def declUnused (file : File) (uses : List Use) : Decl → List Error
       (fun n => unusedError .U6 s!"`{n.text}` is never used" n)
 
 /-- The errors for everything nothing uses, declaration by declaration (U1–U9). -/
-def unusedErrors (file : File) : List Error := file.decls.flatMap (declUnused file file.uses)
+def unusedErrors (file : File) : List Error :=
+  file.decls.flatMap (declUnused file file.uses) ++
+    if file.fns.any (·.entry) then [] else [{
+      id := .U13
+      message := "the program has no entry point, so nothing in it is used"
+      position := ⟨1, 1⟩
+      found := .endOfFile
+      fix := "mark a function the platform calls `entry`: `entry fn main(): ExitCode`" }]
 -- #endregion unused
 
 /-- An error about a type that should be declared, told as B3 or B4 when the type is
@@ -1758,13 +1767,14 @@ theorem declares_iff (file : File) (type : String) (op : Op) :
 -- The checker finds no error in a value exactly when it fits its type (V3, V5, O4,
 -- O6, O7, O9).
 mutual
-theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀ (v : Value)
-    (name : String), fitErrors file env v name = [] ↔ Fits file env v name
+theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × String)) : ∀ (v : Value)
+    (name : String), fitErrors file test env v name = [] ↔ Fits file test env v name
   | .number text position, name => by
     unfold fitErrors
+    rw [List.append_eq_nil_iff, madeInErrors_eq_nil_iff]
     cases hn : file.typeNamed? name with
     | none =>
-      simp only [reduceCtorEq, false_iff]
+      simp only [reduceCtorEq, and_false, false_iff]
       intro hf; cases hf; simp_all
     | some t =>
       obtain ⟨tn, body⟩ := t
@@ -1772,34 +1782,36 @@ theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀
       | stored r =>
         simp only
         constructor
-        · intro h
+        · rintro ⟨hd, h⟩
           split at h
           · rename_i hc
             simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
             obtain ⟨⟨⟨hp, hnum⟩, hlo⟩, hhi⟩ := hc
-            exact .number hn rfl (by simpa using hp) ((isNumeral_iff _).mp hnum) hlo hhi
+            exact .number hn rfl (by simpa using hp) ((isNumeral_iff _).mp hnum) hlo hhi hd
           · simp at h
         · intro hf
           cases hf with
-          | number hn' hb hp hnum hlo hhi =>
+          | number hn' hb hp hnum hlo hhi hd =>
             rw [hn] at hn'; cases hn'; cases hb
+            refine ⟨hd, ?_⟩
             rw [ite_eq_left]
             simp only [Bool.and_eq_true, decide_eq_true_eq]
             exact ⟨⟨⟨by simpa using hp, (isNumeral_iff _).mpr hnum⟩, hlo⟩, hhi⟩
       | parts ps =>
-        simp only [reduceCtorEq, false_iff]
+        simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
       | choices cs =>
-        simp only [reduceCtorEq, false_iff]
+        simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
       | list item ne =>
-        simp only [reduceCtorEq, false_iff]
+        simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
   | .text _ position, name => by
     unfold fitErrors
+    rw [List.append_eq_nil_iff, madeInErrors_eq_nil_iff]
     cases hn : file.typeNamed? name with
     | none =>
-      simp only [reduceCtorEq, false_iff]
+      simp only [reduceCtorEq, and_false, false_iff]
       intro hf; cases hf; simp_all
     | some t =>
       obtain ⟨tn, body⟩ := t
@@ -1807,57 +1819,51 @@ theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀
       | stored r =>
         simp only
         constructor
-        · intro h
+        · rintro ⟨hd, h⟩
           split at h
           · rename_i hc
-            exact .text hn rfl (by simpa using hc)
+            exact .text hn rfl (by simpa using hc) hd
           · simp at h
         · intro hf
           cases hf with
-          | text hn' hb hs =>
+          | text hn' hb hs hd =>
             rw [hn] at hn'; cases hn'; cases hb
-            simp [hs]
+            exact ⟨hd, by simp [hs]⟩
       | parts ps =>
-        simp only [reduceCtorEq, false_iff]
+        simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
       | choices cs =>
-        simp only [reduceCtorEq, false_iff]
+        simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
       | list item ne =>
-        simp only [reduceCtorEq, false_iff]
+        simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
   | .parts fields position, name => by
     unfold fitErrors
+    rw [List.append_eq_nil_iff, madeInErrors_eq_nil_iff]
     cases hn : file.typeNamed? name with
     | none =>
-      simp only [reduceCtorEq, false_iff]
+      simp only [reduceCtorEq, and_false, false_iff]
       intro hf; cases hf; simp_all
     | some t =>
       obtain ⟨tn, body⟩ := t
       cases body with
       | parts ps =>
         simp only
-        by_cases hin : file.platformDir? name = some .in
-        · simp only [hin, beq_self_eq_true, ↓reduceIte, reduceCtorEq, false_iff]
-          intro hf
+        rw [fieldsErrors_eq_nil_iff file test env fields ps position]
+        constructor
+        · rintro ⟨hd, h⟩; exact .parts hn rfl hd h
+        · intro hf
           cases hf with
-          | parts _ _ hnot _ => exact hnot hin
-        · have hbq : (file.platformDir? name == some .in) = false := by simpa using hin
-          simp only [hbq, Bool.false_eq_true, ↓reduceIte]
-          rw [fieldsErrors_eq_nil_iff file env fields ps position]
-          constructor
-          · intro h; exact .parts hn rfl hin h
-          · intro hf
-            cases hf with
-            | parts hn' hb _ hfp => rw [hn] at hn'; cases hn'; cases hb; exact hfp
+          | parts hn' hb hd hfp => rw [hn] at hn'; cases hn'; cases hb; exact ⟨hd, hfp⟩
       | stored r =>
-        simp only [reduceCtorEq, false_iff]
+        simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
       | choices cs =>
-        simp only [reduceCtorEq, false_iff]
+        simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
       | list item ne =>
-        simp only [reduceCtorEq, false_iff]
+        simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
   | .tag tag fields, name => by
     unfold fitErrors
@@ -1878,7 +1884,7 @@ theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀
           | tag hn' hb hc' _ => rw [hn] at hn'; cases hn'; cases hb; simp_all
         | some choice =>
           simp only
-          rw [fieldsErrors_eq_nil_iff file env fields choice.parts tag.position]
+          rw [fieldsErrors_eq_nil_iff file test env fields choice.parts tag.position]
           constructor
           · intro h; exact .tag hn rfl hc h
           · intro hf
@@ -1919,7 +1925,7 @@ theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀
                 position := head.position
                 found := .text head.text
                 fix := s!"declare it, `let {head.text}: {name} = …`, or use a declared value" }]
-          : List Error) = [] ↔ Fits file env (.path head parts) name := by
+          : List Error) = [] ↔ Fits file test env (.path head parts) name := by
       intro hnot
       cases ht : nameType file env head.text with
       | some type =>
@@ -1960,8 +1966,8 @@ theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀
       exact named (fun h => by cases h)
   | .binary op left right, name => by
     unfold fitErrors
-    rw [List.append_eq_nil_iff, List.append_eq_nil_iff, fitErrors_eq_nil_iff file env left,
-      fitErrors_eq_nil_iff file env right]
+    rw [List.append_eq_nil_iff, List.append_eq_nil_iff, fitErrors_eq_nil_iff file test env left,
+      fitErrors_eq_nil_iff file test env right]
     constructor
     · rintro ⟨⟨hd, hl⟩, hr⟩
       have : (declares file name op.op && !op.op.onList) = true := by
@@ -1989,7 +1995,7 @@ theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀
       · simp only [he, Bool.false_eq_true, ↓reduceIte]
         by_cases hr : f.result.text = name
         · simp only [hr, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
-            callArgsErrors_eq_nil_iff file env fn arguments f.params]
+            callArgsErrors_eq_nil_iff file test env fn arguments f.params]
           constructor
           · intro ha; exact .call hf (by simpa using he) hr ha
           · intro h
@@ -2003,60 +2009,61 @@ theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀
 
   | .list items position, name => by
     unfold fitErrors
+    rw [List.append_eq_nil_iff, madeInErrors_eq_nil_iff]
     cases hn : file.typeNamed? name with
     | none =>
-      simp only [reduceCtorEq, false_iff]
+      simp only [reduceCtorEq, and_false, false_iff]
       intro hf; cases hf; simp_all
     | some t =>
       obtain ⟨tn, body⟩ := t
       cases body with
       | list item ne =>
-        simp only [List.append_eq_nil_iff, itemsErrors_eq_nil_iff file env items item.text]
+        simp only [List.append_eq_nil_iff, itemsErrors_eq_nil_iff file test env items item.text]
         constructor
-        · rintro ⟨hne, hi⟩
-          refine .list hn rfl (fun h he => ?_) hi
+        · rintro ⟨hd, hne, hi⟩
+          refine .list hn rfl (fun h he => ?_) hi hd
           subst he; simp [h] at hne
         · intro hf
           cases hf with
-          | list hn' hb hne hi =>
+          | list hn' hb hne hi hd =>
             rw [hn] at hn'; cases hn'; cases hb
-            refine ⟨?_, hi⟩
+            refine ⟨hd, ?_, hi⟩
             cases ne
             · simp
             · cases items with
               | nil => exact absurd rfl (hne rfl)
               | cons _ _ => simp
       | stored r =>
-        simp only [reduceCtorEq, false_iff]
+        simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
       | parts ps =>
-        simp only [reduceCtorEq, false_iff]
+        simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
       | choices cs =>
-        simp only [reduceCtorEq, false_iff]
+        simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
 
 /-- The checker finds no error in a list's items exactly when each fits the item type. -/
-theorem itemsErrors_eq_nil_iff (file : File) (env : List (String × String)) :
-    ∀ (vs : List Value) (type : String), itemsErrors file env vs type = [] ↔ FitsItems file env vs type
+theorem itemsErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × String)) :
+    ∀ (vs : List Value) (type : String), itemsErrors file test env vs type = [] ↔ FitsItems file test env vs type
   | [], _ => by simp [itemsErrors]; exact .nil
   | v :: vs, type => by
     unfold itemsErrors
-    simp only [List.append_eq_nil_iff, fitErrors_eq_nil_iff file env v,
-      itemsErrors_eq_nil_iff file env vs type]
+    simp only [List.append_eq_nil_iff, fitErrors_eq_nil_iff file test env v,
+      itemsErrors_eq_nil_iff file test env vs type]
     constructor
     · rintro ⟨h1, h2⟩; exact .cons h1 h2
     · intro h; cases h with | cons h1 h2 => exact ⟨h1, h2⟩
 
-theorem fieldsErrors_eq_nil_iff (file : File) (env : List (String × String)) :
+theorem fieldsErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × String)) :
     ∀ (fields : List (Name × Value)) (parts : List PartDecl) (position : Position),
-    fieldsErrors file env fields parts position = [] ↔ FitsParts file env fields parts
+    fieldsErrors file test env fields parts position = [] ↔ FitsParts file test env fields parts
   | [], [], _ => by simp [fieldsErrors]; exact .nil
   | (given, value) :: fields, part :: parts, position => by
     unfold fieldsErrors
     by_cases hname : (given.text == part.name.text) = true
     · simp only [hname, ↓reduceIte, List.append_eq_nil_iff,
-        fitErrors_eq_nil_iff file env value, fieldsErrors_eq_nil_iff file env fields parts position]
+        fitErrors_eq_nil_iff file test env value, fieldsErrors_eq_nil_iff file test env fields parts position]
       constructor
       · rintro ⟨h1, h2⟩; exact .cons (by simpa using hname) h1 h2
       · intro hf; cases hf with | cons _ h1 h2 => exact ⟨h1, h2⟩
@@ -2065,14 +2072,14 @@ theorem fieldsErrors_eq_nil_iff (file : File) (env : List (String × String)) :
   | [], _ :: _, _ => by simp [fieldsErrors]; intro hf; cases hf
   | _ :: _, [], _ => by simp [fieldsErrors]; intro hf; cases hf
 
-theorem callArgsErrors_eq_nil_iff (file : File) (env : List (String × String)) (fn : Name) :
+theorem callArgsErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × String)) (fn : Name) :
     ∀ (values : List Value) (params : List ParamDecl),
-    callArgsErrors file env fn values params = [] ↔ FitsArgs file env values params
+    callArgsErrors file test env fn values params = [] ↔ FitsArgs file test env values params
   | [], [] => by simp [callArgsErrors]; exact .nil
   | value :: values, param :: params => by
     unfold callArgsErrors
-    simp only [List.append_eq_nil_iff, fitErrors_eq_nil_iff file env value,
-      callArgsErrors_eq_nil_iff file env fn values params]
+    simp only [List.append_eq_nil_iff, fitErrors_eq_nil_iff file test env value,
+      callArgsErrors_eq_nil_iff file test env fn values params]
     constructor
     · rintro ⟨h1, h2⟩; exact .cons h1 h2
     · intro h; cases h with | cons h1 h2 => exact ⟨h1, h2⟩
@@ -2521,7 +2528,7 @@ theorem stepsErrors_eq_nil_iff (file : File) (needs : List String) (result : Str
     (returnValue : Value) : ∀ (env : List (String × String)) (steps : List Step),
     stepsErrors file needs result returnValue env steps = [] ↔
       ValidSteps file needs result returnValue env steps
-  | env, [] => by simp only [stepsErrors, ValidSteps]; exact fitErrors_eq_nil_iff file env _ _
+  | env, [] => by simp only [stepsErrors, ValidSteps]; exact fitErrors_eq_nil_iff file false env _ _
   | env, .bind name type value :: steps => by
     simp only [stepsErrors, ValidSteps, List.append_eq_nil_iff, Option.toList_eq_nil_iff,
       lowerNameError?_eq_none_iff, stepsErrors_eq_nil_iff file needs result returnValue _ steps]
@@ -2597,7 +2604,7 @@ theorem fnErrors_eq_nil_iff (file : File) (f : FnDecl) : fnErrors file f = [] �
   simp only [List.append_eq_nil_iff, Option.toList_eq_nil_iff, lowerNameError?_eq_none_iff,
     walk_eq_nil_iff, fnParamErrors_eq_nil_iff, needErrors_eq_nil_iff, stepsErrors_eq_nil_iff,
     List.map_eq_nil_iff, List.filter_eq_nil_iff, List.not_mem_nil, false_implies, implies_true,
-    and_true, id, ite_single_nil, ite_nil_single, isDeclared_iff, mainAskErrors_eq_nil_iff]
+    and_true, id, ite_single_nil, ite_nil_single, isDeclared_iff]
   have hused : (∀ n ∈ f.needs, ¬ (!f.steps.any (·.contract? == some n.text)) = true) ↔
       ∀ n ∈ f.needs, ∃ s ∈ f.steps, s.contract? = some n.text := by
     simp
@@ -2605,12 +2612,13 @@ theorem fnErrors_eq_nil_iff (file : File) (f : FnDecl) : fnErrors file f = [] �
   have hvalue : (file.values.map (·.name.text)).contains f.name.text = false ↔
       f.name.text ∉ file.values.map (·.name.text) := by
     rw [← Bool.not_eq_true, List.contains_iff_mem]
-  have hmain : (f.name.text == "main" && (!f.entry || !f.params.isEmpty)) = false ↔
-      (f.name.text = "main" → f.entry = true ∧ f.params = []) := by
-    cases f.entry <;> cases f.params <;> by_cases h : f.name.text = "main" <;> simp [h]
-  have hexit : (f.name.text == "main" && f.result.text != "ExitCode") = false ↔
-      (f.name.text = "main" → f.result.text = "ExitCode") := by
-    by_cases h : f.name.text = "main" <;> by_cases h' : f.result.text = "ExitCode" <;> simp [h, h']
+  have hmain : (f.name.text == "main" && (!f.entry || decide (1 < f.params.length))) = false ↔
+      (f.name.text = "main" → f.entry = true ∧ f.params.length ≤ 1) := by
+    cases f.entry <;> by_cases h : f.name.text = "main" <;> simp [h]
+  have hexit : (f.name.text == "main" && !exitCodeType file f.result.text) = false ↔
+      (f.name.text = "main" → ExitCodeType file f.result.text) := by
+    rw [← exitCodeType_iff]
+    by_cases h : f.name.text = "main" <;> simp [h]
   have hparams : (!f.entry && f.params.isEmpty) = false ↔ (f.entry = false → f.params ≠ []) := by
     cases f.entry <;> cases f.params <;> simp
   have hneeds : (!f.entry && !f.needs.isEmpty) = false ↔ (f.entry = false → f.needs = []) := by
@@ -2618,10 +2626,10 @@ theorem fnErrors_eq_nil_iff (file : File) (f : FnDecl) : fnErrors file f = [] �
   rw [hvalue, hmain, hexit, hparams, hneeds]
   simp only [and_assoc]
   constructor
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h13, h12, h14⟩
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h13, h12, h14⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h13, h12⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h13, h12⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
 
 /-- The checker finds no error in a contract's parameter exactly when it is valid. -/
 theorem contractParamErrors_eq_nil_iff (file : File) (p : ParamDecl) :
@@ -2671,9 +2679,9 @@ theorem mainRepeats_eq_nil_iff (file : File) : mainRepeats file = [] ↔ file.ma
   | nil => simp
   | cons first rest => simp
 
-/-- A platform type has no error of its own exactly when it has parts (B1). -/
+/-- A platform type has no error of its own exactly when it has no choices (B1). -/
 theorem platformErrors_eq_nil_iff (t : TypeDecl) :
-    platformErrors t = [] ↔ ∃ ps, t.body = .parts ps := by
+    platformErrors t = [] ↔ ∀ cs, t.body ≠ .choices cs := by
   unfold platformErrors
   split <;> simp_all
 
@@ -2809,10 +2817,7 @@ theorem testLinesErrors_eq_nil_iff (file : File) (test : Name) :
       simp only [Option.some.injEq, exists_eq_left']
       cases he : f.entry
       · simp
-      · by_cases hm : fn.text = "main"
-        · simp [hm]
-        · have hb : (fn.text == "main") = false := by simpa using hm
-          simp [hb, hm, callArgsErrors_eq_nil_iff]
+      · simp [callArgsErrors_eq_nil_iff]
   | env, ran, .answer contract operation arguments value :: lines => by
     simp only [testLinesErrors, ValidTestLines, List.append_eq_nil_iff, answerErrors_eq_nil_iff,
       testLinesErrors_eq_nil_iff file test env ran lines]
@@ -2865,7 +2870,10 @@ theorem declUnused_eq_nil_iff (file : File) (uses : List Use) (d : Decl) :
 
 /-- The checker finds nothing unused exactly when every declaration is used. -/
 theorem unusedErrors_eq_nil_iff (file : File) : unusedErrors file = [] ↔ AllUsed file := by
-  simp only [unusedErrors, AllUsed, List.flatMap_eq_nil_iff, declUnused_eq_nil_iff]
+  simp only [unusedErrors, AllUsed, List.append_eq_nil_iff, List.flatMap_eq_nil_iff,
+    declUnused_eq_nil_iff]
+  apply and_congr Iff.rfl
+  split <;> simp_all [List.any_eq_true]
 
 -- #region check-eq-nil-iff
 /-- The checker accepts a file exactly when it is valid: it reports no error for a

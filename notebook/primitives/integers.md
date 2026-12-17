@@ -38,11 +38,13 @@ TypeScript's `number` holds every `int` exactly; a `long` would need `bigint`.
 
 ## `ExitCode`
 
-`ExitCode` is built in, as if every file declared `type ExitCode: int`. `main`
-returns any value of it: a number, a value declared `ExitCode`, or one of `main`'s
-own. There is no rule of its own for exit codes (M13 is gone); the operating
-system keeps the lowest 8 bits, so `return 256` exits with 0 on Linux and macOS,
-in every target and in the reference.
+`ExitCode` is no longer built in: a program declares its own, an `out` platform
+type stored as `int`, usually `platform Process { out type ExitCode: int }`
+([`main`](../reference/effects#main)). `main` returns any value of it: a number, a
+value of it, or one of `main`'s own. There is no rule of its own for exit codes
+(M13 is gone): the operating system keeps the lowest 8 bits, so `return 256` exits
+with 0 on Linux and macOS, and what range it keeps is the implementing
+application's.
 
 ## Overflow
 

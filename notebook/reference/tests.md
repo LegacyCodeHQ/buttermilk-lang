@@ -59,7 +59,8 @@ every run, next to `generated/` and `agent/`, and owns as it owns `generated/`:
   `Console.print("hi")`, in place of doing it.
 - **A runner:** it runs each test, building the test's values as Buttermilk's own
   types, calling the entry point, and recording what it returns. It prints what
-  the reference prints. `main` is run only by its tests (being built).
+  the reference prints. Nothing else runs: `main`, as every entry point, runs only
+  through its tests.
 
 A test checks the generated code from boundary to boundary: its whole path runs,
 and both edges are replaced, the platform by the test's values and each contract

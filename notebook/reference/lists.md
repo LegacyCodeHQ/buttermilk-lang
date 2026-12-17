@@ -53,7 +53,7 @@ list. Buttermilk follows Dafny: a sequence, which every target has as an array.
   op Arguments: first, count
   ```
 
-- **`count` gives a `Count`**, a built-in type stored as an `int`, as `ExitCode` is.
+- **`count` gives a `Count`**, a built-in type stored as an `int`.
   It has no operations of its own: `op Count: +` grants one.
 
 ## The standard library

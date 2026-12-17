@@ -322,7 +322,7 @@ class GeneratorTest {
   }
 
   @Test
-  void agentGetsMainAPlaceholderForEachContractAndEachOtherEntryPoint() throws Exception {
+  void agentGetsAPlaceholderForEachContractAndEachEntryPointMainToo() throws Exception {
     String json =
         """
         {"version": "0.0.0", "source": "echo.bm", "operations": [], "values": [],
@@ -344,11 +344,11 @@ class GeneratorTest {
         "  public static Reply handle(Request request) {\n    return new Reply(request.size());\n  }\n",
         "record Request(Meters size) {}");
     java.util.Map<String, String> files = Generator.agentFiles(p);
-    assertEquals(List.of("Main.java", "ConsoleImpl.java", "Handle.java"), List.copyOf(files.keySet()));
+    assertEquals(List.of("ConsoleImpl.java", "Handle.java", "Main.java"), List.copyOf(files.keySet()));
     contains(files.get("Main.java"),
         "// Written by buttermilk-java from echo.bm, once: yours from now on.\n",
-        "package agent;\n\nimport generated.*;\n\nfinal class Main {",
-        "    java.lang.System.exit(Program.main(new ConsoleImpl()).value());\n");
+        "Call generated.Program.main (echo.bm, line 9)",
+        "package agent;\n\nimport generated.*;\n\nfinal class Main {");
     contains(files.get("ConsoleImpl.java"),
         "final class ConsoleImpl implements Console {\n",
         "    throw new java.lang.UnsupportedOperationException(\"Console.print is not written yet\");\n");
@@ -359,7 +359,7 @@ class GeneratorTest {
   }
 
   @Test
-  void testsRunMainThenEachTest() throws Exception {
+  void testsRunEachTest() throws Exception {
     String json =
         """
         {"version": "0.0.0", "source": "echo.bm", "operations": [],
@@ -383,24 +383,18 @@ class GeneratorTest {
         "package tests;\n\npublic final class TestRunner {\n",
         "  static final class ConsoleRecorder implements generated.Console {\n",
         "      final java.lang.String call = \"Console.print(\" + generated.Show.show(value) + \")\";\n",
-        "      java.lang.System.out.println(indent + call);\n",
+        "      java.lang.System.out.println(\"  \" + call);\n",
         "    static java.lang.Object[] small(java.util.Map<java.lang.String, java.lang.Object> answers) {\n      return new java.lang.Object[] {new generated.Request(generated.Program.one)};\n    }\n",
-        "    final generated.ExitCode code = generated.Program.main(new ConsoleRecorder(new java.util.HashMap<>()));\n",
         "    record(\"small\", \"handle\", Tests::small, (answers, values) -> generated.Program.handle("
-            + "new ConsoleRecorder(answers), (generated.Request) values[0]));\n",
-        "    java.lang.System.exit(code.value());\n");
+            + "new ConsoleRecorder(answers), (generated.Request) values[0]));\n");
   }
 
   @Test
-  void refusesAnotherVersionAndAProgramWithoutMain() throws Exception {
+  void refusesAnotherVersion() throws Exception {
     String json =
         "{\"version\": \"-50\", \"source\": \"a.bm\", \"types\": [], \"operations\": [], \"values\": []}";
     Ir.Program old = new ObjectMapper().readValue(json, Ir.Program.class);
     Generator.Refused e = assertThrows(Generator.Refused.class, () -> Generator.generate(old));
     assertEquals("IR version \"-50\" is not one buttermilk-java reads: it reads \"0.0.0\"", e.getMessage());
-    Ir.Program noMain =
-        new ObjectMapper().readValue(json.replace("-50", "0.0.0"), Ir.Program.class);
-    e = assertThrows(Generator.Refused.class, () -> Generator.generate(noMain));
-    assertEquals("no `main` to run: add `entry fn main(): ExitCode { return 0 }`", e.getMessage());
   }
 }

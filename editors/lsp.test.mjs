@@ -45,6 +45,10 @@ const text = [
   "  fn print(value: any): unit",
   "}",
   "",
+  "platform Process {",
+  "  out type ExitCode: int",
+  "}",
+  "",
 ].join("\n");
 
 let lsp;
@@ -85,8 +89,10 @@ test("definition goes to the declaration, through a part's name too", async () =
 test("type definition goes to the type of the value", async () => {
   const value = await lsp.request("textDocument/typeDefinition", at(5, 18));
   assert.deepEqual(where(value.result.range), [0, 5, 11]);
-  const builtin = await lsp.request("textDocument/typeDefinition", at(6, 9));
-  assert.equal(builtin.result, null);
+  const number = await lsp.request("textDocument/typeDefinition", at(6, 9));
+  assert.deepEqual(where(number.result.range), [14, 11, 19]);
+  const three = await lsp.request("textDocument/typeDefinition", at(2, 20));
+  assert.deepEqual(where(three.result.range), [0, 5, 11]);
 });
 
 test("references leave out the declaration when asked to", async () => {
@@ -117,9 +123,9 @@ test("hover shows the type a number has where it is written", async () => {
   assert.equal(result.contents.value, "```buttermilk\n0: ExitCode\n```");
 });
 
-test("hover says what a built-in is", async () => {
-  const { result } = await lsp.request("textDocument/hover", at(4, 19));
-  assert.match(result.contents.value, /^`ExitCode`: built in/);
+test("hover says what a primitive is", async () => {
+  const { result } = await lsp.request("textDocument/hover", at(0, 14));
+  assert.match(result.contents.value, /^`int`: a primitive/);
 });
 
 test("hover on a call's operation shows its line in the platform", async () => {
@@ -134,11 +140,16 @@ test("a platform highlights its need, its calls and its declaration", async () =
   assert.deepEqual(where(definition.result.range), [9, 9, 16]);
 });
 
-test("a built-in has no line to go to and is not renamed", async () => {
+test("a primitive has no line to go to and is not renamed", async () => {
   const primitive = await lsp.request("textDocument/definition", at(0, 14));
   assert.equal(primitive.result, null);
-  const rename = await lsp.request("textDocument/rename", { ...at(4, 19), newName: "Code" });
+  const rename = await lsp.request("textDocument/rename", { ...at(0, 14), newName: "whole" });
   assert.equal(rename.result, null);
+});
+
+test("a platform type is the program's own: its uses go to its line", async () => {
+  const definition = await lsp.request("textDocument/definition", at(4, 19));
+  assert.deepEqual(where(definition.result.range), [14, 11, 19]);
 });
 
 test("formatting gives the layout, and a changed document its new errors", async () => {
@@ -148,7 +159,7 @@ test("formatting gives the layout, and a changed document its new errors", async
     contentChanges: [{ text: "type   M :int\nlet a: M = 1" }],
   });
   // Nothing uses `a` (U4).
-  assert.deepEqual((await sent).params.diagnostics.map((d) => [d.code, ...where(d.range)]), [["U4", 1, 4, 5]]);
+  assert.deepEqual((await sent).params.diagnostics.map((d) => [d.code, ...where(d.range)]), [["U4", 1, 4, 5], ["U13", 0, 0, 0]]);
   const { result } = await lsp.request("textDocument/formatting", { textDocument: { uri }, options: {} });
   assert.equal(result[0].newText, "type M: int\n\nlet a: M = 1\n");
 });
@@ -192,11 +203,11 @@ test("a saved file's name is checked too (N1), and an unsaved document's is not"
   const { params } = await named;
   // N1 at the start, covering nothing; the text's own error still shown.
   assert.deepEqual(params.diagnostics.map((d) => [d.code, ...where(d.range)]),
-    [["N1", 0, 0, 0], ["T3", 0, 5, 6], ["U1", 0, 5, 6]]);
+    [["N1", 0, 0, 0], ["T3", 0, 5, 6], ["U1", 0, 5, 6], ["U13", 0, 0, 0]]);
   assert.match(params.diagnostics[0].message, /my_points\.bm/);
   const unsaved = lsp.nextNotification();
   lsp.notify("textDocument/didOpen", {
     textDocument: { uri: "untitled:Untitled-1", languageId: "buttermilk", version: 1, text: "type M: int" },
   });
-  assert.deepEqual((await unsaved).params.diagnostics.map((d) => d.code), ["U1"]);
+  assert.deepEqual((await unsaved).params.diagnostics.map((d) => d.code), ["U1", "U13"]);
 });

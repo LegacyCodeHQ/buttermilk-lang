@@ -3,9 +3,8 @@
 //
 // 1. `tsc --strict` accepts generated/ with tests/, and generated/ with agent/'s
 //    placeholders;
-// 2. tests/run.ts, run with Node, with `exit N` added at the end, is exactly what
-//    `buttermilk-reference` records: `main`'s calls to contracts, Console.print(3),
-//    then each test's record.
+// 2. tests/run.ts, run with Node, prints exactly what `buttermilk-reference`
+//    records, each test's record, and exits as it does.
 //
 // The Lean evaluator is the language, so a difference is the transpiler's to fix.
 //
@@ -84,9 +83,9 @@ try {
     const expected = await outcome(reference, [path]);
     const actual = await outcome(process.execPath, [program]);
     const recorded = `${actual.stdout}exit ${actual.code}\n`;
-    if (recorded !== expected.stdout) {
+    if (recorded !== `${expected.stdout}exit ${expected.code}\n`) {
       console.error(`✗ ${example}: TypeScript differs from buttermilk-reference\n` +
-        `--- buttermilk-reference\n${expected.stdout}--- TypeScript\n${recorded}`);
+        `--- buttermilk-reference\n${expected.stdout}exit ${expected.code}\n--- TypeScript\n${recorded}`);
       failed++;
     } else {
       console.log(`✓ ${example}`);
