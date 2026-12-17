@@ -42,6 +42,28 @@ import std.lists { Count }
 - **An imported name nothing uses is an error,** a new U rule: remove it from the
   import.
 
+## Building it
+
+- **One generated file per `.bm` file**, so generated code traces back to where it
+  came from: TypeScript `generated/shapes.ts`, importing `./lists.ts`; Go
+  `generated/shapes.go`, all one package; Java a class per file, `Shapes`, for its
+  values and functions, types having files of their own already.
+- **One IR for the whole program,** a list of its files, each with its
+  declarations and what it imports: a program is checked as a whole, and the proofs
+  are about programs. The target writes one file per entry.
+- **`std` ships with `buttermilk`,** in a `std/` folder installed beside it, so the
+  language and its library always match, and a project needs no setup. Its files
+  are plain `.bm`, to be read.
+- **Checking a file runs its own tests only.** An imported file's tests run when it
+  is checked itself: they check that file, and need not run again in every program
+  that imports it.
+- **A library is tested through entry points, as a stopgap.** A test calls only an
+  entry point, and a library has none of its own, so it declares entry points that
+  call its functions, for its tests to call. Each also gets a placeholder in a
+  target's `agent/`, clutter that does no harm. Once Buttermilk has a verifier,
+  proving what a function does, they go: existing means fill the gap until then,
+  rather than a new one built for it.
+
 ## The standard library
 
 The standard library is Buttermilk files, read as any other: what it declares can
