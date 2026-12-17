@@ -69,7 +69,7 @@ theorem Decl.mapPositions_comp (g h : Position → Position) (d : Decl) :
     cases form <;> simp [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp,
       Function.comp_def]
   | fn m =>
-    simp only [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp, List.map_map]
+    simp only [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp, List.map_map, Option.map_map]
     congr 2
     apply List.map_congr_left
     intro st _
@@ -306,12 +306,19 @@ theorem lex_toks_good (text : String)
 
 /-- The gap is nothing, a space, a line break, a line break and an indent, or a
 blank line. -/
+theorem ordinaryGap_cases (c : FmtCtx) (p n : Tok) (f : Option Tok) :
+    ordinaryGap c p n f = "" ∨ ordinaryGap c p n f = " " ∨ ordinaryGap c p n f = "\n" ∨ ordinaryGap c p n f = "\n  " ∨
+      ordinaryGap c p n f = "\n\n" := by
+  unfold ordinaryGap
+  repeat' split
+  all_goals simp
+
 theorem gap_cases (c : FmtCtx) (p n : Tok) (f : Option Tok) :
     gap c p n f = "" ∨ gap c p n f = " " ∨ gap c p n f = "\n" ∨ gap c p n f = "\n  " ∨
       gap c p n f = "\n\n" := by
   unfold gap
   repeat' split
-  all_goals simp
+  all_goals first | exact ordinaryGap_cases c p n f | simp
 
 /-- A token as a run. -/
 def tokRun (t : Tok) : LexKind × List Char := (t.1, t.2.toList)
@@ -437,7 +444,7 @@ theorem gap_empty_kind (c : FmtCtx) (prev next : Tok) (f : Option Tok) (hp : pre
     (h : gap c prev next f = "") :
     next.1 ≠ .word := by
   intro hn
-  unfold gap at h
+  unfold gap ordinaryGap at h
   simp [hp, hn] at h
   repeat' split at h
   all_goals simp_all

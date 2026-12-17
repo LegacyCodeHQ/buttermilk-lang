@@ -222,7 +222,9 @@ def Decl.mapPositions (f : Position → Position) : Decl → Decl
               .defined (sym o) (left.mapPosition f) (right.mapPosition f) (body.mapPositions f) }
 
   | .fn m =>
+    let locate := fun (c : Predicate) => { c with subject := c.subject.mapPosition f, position := f c.position }
     .fn { entry := m.entry, name := m.name.mapPosition f,
+            pre := m.pre.map locate, post := m.post.map locate,
             params := m.params.map fun p => { name := p.name.mapPosition f, type := p.type.mapPosition f },
             result := m.result.mapPosition f,
             needs := m.needs.map (Name.mapPosition f),

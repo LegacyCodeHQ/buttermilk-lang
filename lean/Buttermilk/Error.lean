@@ -76,6 +76,21 @@ inductive ErrorId where
   | P32
   /-- An import names a file, then the names it takes in braces. -/
   | P33
+
+  /-- Malformed or repeated function clause. -/
+  | P31
+  /-- A contract needs one integer input and an integer result on a pure function. -/
+  | K1
+  /-- Wrong subject for a predicate. -/
+  | K2
+  /-- The comparison bound is outside the integer range. -/
+  | K3
+  /-- The argument does not establish the precondition. -/
+  | K4
+  /-- The result does not establish the postcondition. -/
+  | K5
+  /-- Subtraction may overflow. -/
+  | K6
   /-- The representation must be a primitive. -/
   | T1
   /-- A type name starts with an uppercase ASCII letter, then has only ASCII letters
@@ -303,6 +318,14 @@ def ErrorId.code : ErrorId → String
   | .P30 => "P30"
   | .P32 => "P32"
   | .P33 => "P33"
+
+  | .P31 => "P31"
+  | .K1 => "K1"
+  | .K2 => "K2"
+  | .K3 => "K3"
+  | .K4 => "K4"
+  | .K5 => "K5"
+  | .K6 => "K6"
   | .T1 => "T1"
   | .T3 => "T3"
   | .T4 => "T4"

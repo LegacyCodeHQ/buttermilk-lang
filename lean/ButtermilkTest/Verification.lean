@@ -1,0 +1,52 @@
+import ButtermilkText
+import Buttermilk
+
+/-! Function contracts, from the reader through compile-time checking. -/
+
+namespace ButtermilkTest.Verification
+
+open Buttermilk ButtermilkText
+
+def errors (s : String) : List Error :=
+  match parseProgram s with
+  | .ok f => checkAll f
+  | .error e => [e]
+
+def ids (s : String) := (errors s).map (·.id.code)
+
+def stock := "type Stock: int\nop Stock: -\n"
+def removal (clauses : String) (body : String := "stock - 1") :=
+  stock ++ "fn removeOne(stock: Stock): Stock " ++ clauses ++ " { return " ++ body ++ " }\n"
+def both := "requires stock > 0 ensures result >= 0"
+def program (clauses : String := both) (arg : String := "5") (body : String := "stock - 1") :=
+  removal clauses body ++ "entry fn run(): Stock { return removeOne(" ++ arg ++ ") }"
+
+-- Neither clause needs the other. The comparison is independent of the type's operations.
+#guard ids (program both) == []
+#guard ids (program "requires stock >= 1") == []
+#guard (parseProgram (program "ensures result > -2")).isOk
+#guard ids "type Stock: int fn id(result: Stock): Stock ensures result >= -2147483648 { return result } entry fn run(): Stock { return id(0) }" == []
+
+-- Clause names are reserved. Only the postcondition gives result special meaning.
+#guard ids "type Stock: int let requires: Stock = 1" == ["P11"]
+#guard ids "type Stock: int let ensures: Stock = 1" == ["P11"]
+#guard ids (program "requires stock > 0 requires stock > 1") == ["P31"]
+#guard ids (program "ensures result > 0 ensures result > 1") == ["P31"]
+#guard ids (program "ensures result > 0 requires stock > 0") == ["P31"]
+#guard ids (program "requires stock < 0") == ["P31"]
+#guard ids (program "requires stock > stock") == ["P31"]
+
+-- Only one integer-backed input and output. Subjects and literal bounds are checked.
+#guard ids "type N: int entry fn f(n: N): N requires n > 1 { return n }" == ["K1"]
+#guard ids "type N: int op N: - fn f(x: N, y: N): N requires x > 0 { return x - y } entry fn run(): N { return f(2, 1) }" == ["K1"]
+#guard ids "type S: string fn f(s: S): S requires s > 1 { return s } entry fn run(): S { return f(\"hi\") }" == ["K1"]
+#guard ids (program "requires other > 1") == ["K2"]
+#guard ids (program "ensures stock >= 0") == ["K2"]
+#guard ids (program "requires stock >= -2147483649") == ["K3"]
+#guard ids (program "ensures result > 2147483648") == ["K3"]
+
+-- Formatting keeps the comparison together, including a negative bound.
+#guard (format "fn f(x:N):N requires x> -2 ensures result>= -3{return x}").toOption ==
+  some "fn f(x: N): N\n  requires x > -2\n  ensures result >= -3\n{\n  return x\n}\n"
+
+end ButtermilkTest.Verification

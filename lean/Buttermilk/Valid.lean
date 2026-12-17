@@ -559,6 +559,27 @@ standard library's, `import std.lists { Count }` (notebook: reference/lists). -/
 def CountOK (file : File) : Prop :=
   ∃ t r, file.typeNamed? "Count" = some t ∧ t.body = .stored r ∧ r.text = "int"
 
+/-- Comparisons apply to any named integer without requiring an operation. -/
+def intBacked (file : File) (type : String) : Bool :=
+  match file.typeNamed? type with
+  | some { body := .stored r, .. } => r.text == "int"
+  | _ => false
+
+/-- A clause must compare the expected subject with a representable bound. -/
+def ValidClause (subject : String) : Option Predicate → Prop
+  | none => True
+  | some c => c.subject.text = subject ∧ IsNumeral c.literal ∧
+      intMin ≤ c.literal.toInt! ∧ c.literal.toInt! ≤ intMax
+
+/-- Only pure unary integer functions may carry clauses (K1–K3). -/
+def ValidClauses (file : File) (f : FnDecl) : Prop :=
+  if f.pre.isSome || f.post.isSome then
+    match f.params with
+    | [p] => f.entry = false ∧ intBacked file p.type.text ∧ intBacked file f.result.text ∧
+        ValidClause p.name.text f.pre ∧ ValidClause "result" f.post
+    | _ => False
+  else True
+
 /-- A function (notebook: reference/functions): a valid name (V1), no value's (F7); `main` an entry
 point taking nothing (M14), returning `ExitCode` (M3); one that is no entry point taking at least
 one parameter (F1) and needing nothing (F4); each parameter a valid name (V1) of a
@@ -575,6 +596,7 @@ def ValidFn (file : File) (f : FnDecl) : Prop :=
     (f.entry = false → f.needs = []) ∧
     (∀ n ∈ f.needs, (file.contractNamed? n.text).isSome) ∧ (f.needs.map (·.text)).Nodup ∧
     (∀ n ∈ f.needs, ∃ s ∈ f.steps, s.contract? = some n.text) ∧
+    ValidClauses file f ∧
     ValidSteps file (f.needs.map (·.text)) f.result.text f.returnValue f.scope f.steps
 
 /-- A test's lines (notebook: reference/tests), with `env` its values so far and `ran`

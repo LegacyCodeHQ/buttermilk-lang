@@ -15,7 +15,7 @@ decl   = "type" name ":" body
        | "let" name ":" name "=" value
        | "op" name ":" opSym { "," opSym }                       -- short form
        | "op" name ":" opSym "(" name "," name ")" "=" value     -- defined form
-       | [ "entry" ] "fn" name "(" [ param { "," param } ] ")" ":" name [ needs ]
+       | [ "entry" ] "fn" name "(" [ param { "," param } ] ")" ":" name [ needs ] [ "requires" predicate ] [ "ensures" predicate ]
          "{" { step } "return" value "}"
        | "test" name "{" { line } "}"
 line   = "let" name ":" name "=" value
@@ -39,13 +39,14 @@ term   = [ "-" ] number                        -- a number, negative after "-"
        | name { "." name }                     -- a name, a tag, or a part of one
        | "(" field { "," field } ")"
 field  = name "=" value
+predicate = name ">" [ "=" ] [ "-" ] number
 needs  = "needs" "{" name { "," name } "}"
 step   = "let" name ":" name "=" ( value | name "." name "(" [ value { "," value } ] ")" )
        | name "." name "(" [ value { "," value } ] ")"   -- a call: Console.print(a)
 ```
 
 `type`, `let`, `op`, `fn`, `needs`, `return`, `entry`, `platform`, `in`, `out`,
-`test` and `returns` are keywords, and no name may be one.
+`test`, `returns`, `requires` and `ensures` are keywords, and no name may be one.
 
 The grammar reads tokens by their kind and text only. Each position it records is
 the index of a token, which `parseTokens` then replaces with where that token
@@ -63,7 +64,8 @@ abbrev Tok := LexKind × String
 def isKeyword (text : String) : Bool :=
   text == "type" || text == "let" || text == "op" || text == "fn" || text == "needs" ||
     text == "return" || text == "entry" || text == "platform" ||
-    text == "in" || text == "out" || text == "test" || text == "returns" || text == "import"
+    text == "in" || text == "out" || text == "test" || text == "returns" || text == "import" ||
+    text == "requires" || text == "ensures"
 
 /-- A token's index, recorded as a position until `parseTokens` resolves it. -/
 def indexPos (i : Nat) : Position := ⟨0, i⟩
@@ -93,7 +95,7 @@ def nameAt (id : ErrorId) (message fix : String) (i : Nat) : Except Error (Name 
   | some (.word, text) =>
     if isKeyword text then
       .error (errorAt ts .P11 s!"`{text}` is a keyword, so it cannot be a name"
-        "a name that is not a keyword: `type`, `let`, `op`, `fn`, `needs`, `return`, `entry`, `platform`, `in`, `out`, `test` or `returns`" i)
+        "a name that is not a keyword: `type`, `let`, `op`, `fn`, `needs`, `return`, `entry`, `platform`, `in`, `out`, `test`, `returns`, `requires` or `ensures`" i)
     else .ok (⟨text, indexPos i⟩, i + 1)
   | _ => .error (errorAt ts id message fix i)
 
@@ -518,6 +520,21 @@ def platformItemsAt (platform : Name) : Nat → Nat → List PlatformItem →
     | _ => .error (errorAt ts .P23 s!"expected `in`, `out`, `fn` or `}` in `{platform.text}`"
         "fn print(value: any): unit" i)
 
+/-- One optional clause. The lexer already separates punctuation such as `>` and `=`. -/
+def clauseAt (keyword : String) (i : Nat) : Except Error (Option Predicate × Nat) := do
+  if ts[i]? != some (.word, keyword) then return (none, i)
+  let fix := if keyword == "requires" then "requires stock > 0" else "ensures result >= 0"
+  let (subject, j) ← nameAt ts .P31 s!"expected a name after `{keyword}`" fix (i + 1)
+  let j ← expectAt ts .greater .P31 "expected `>` or `>=` in a predicate" fix j
+  let inclusive := isAt ts .equals j
+  let j := if inclusive then j + 1 else j
+  let neg := isAt ts .minus j
+  let digits := if neg then j + 1 else j
+  let some (.word, n) := ts[digits]? | throw (errorAt ts .P31 "expected an integer bound" fix digits)
+  if !isNumber n then throw (errorAt ts .P31 "expected an integer bound" fix digits)
+  return (some ⟨subject, if inclusive then .ge else .gt, if neg then "-" ++ n else n, indexPos j⟩,
+    digits + 1)
+
 /-- A function, from `fn`: `fn name(params): Type [needs] { steps return value }`. -/
 def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
   let (receiver, i) ← if isAt ts .openParen (i + 1) then do
@@ -545,13 +562,18 @@ def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
       let i ← expectAt ts .openBrace .P18 "expected `{` after `needs`" "needs { Console }" (i + 1)
       needsAt ts ts.size i []
     | _ => .ok ([], i)
+  let (pre, i) ← clauseAt ts "requires" i
+  let (post, i) ← clauseAt ts "ensures" i
+  if ts[i]? == some (.word, "requires") || ts[i]? == some (.word, "ensures") then
+    throw (errorAt ts .P31 "expected at most one `requires` followed by at most one `ensures`"
+      "requires stock > 0 ensures result >= 0" i)
   let i ← expectAt ts .openBrace .P19 "expected `{` to start the function's body"
     s!"fn {name.text}(): {result.text} \{ return 0 }" i
   let (steps, returnValue, i) ← stepsAt ts ts.size i []
   match receiver with
   | some recv =>
-    .ok (.fn { entry, name, params := recv :: params, result, needs, steps, returnValue, method := true }, i)
-  | none => .ok (.fn { entry, name, params, result, needs, steps, returnValue }, i)
+    .ok (.fn { entry, name, params := recv :: params, result, needs, pre, post, steps, returnValue, method := true }, i)
+  | none => .ok (.fn { entry, name, params, result, needs, pre, post, steps, returnValue }, i)
 
 /-- One declaration, at a keyword. -/
 def declAt (i : Nat) : Except Error (Decl × Nat) :=

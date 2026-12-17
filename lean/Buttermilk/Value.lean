@@ -160,6 +160,20 @@ def Step.contract? : Step → Option String
   | .ask _ _ contract _ _ => some contract.text
   | .bind .. => none
 
+/-- A comparison used only in a function specification. -/
+inductive Comparison where
+  | gt
+  | ge
+  deriving DecidableEq, Repr
+
+/-- A clause keeps its literal spelling and both operand positions for diagnostics. -/
+structure Predicate where
+  subject : Name
+  comparison : Comparison
+  literal : String
+  position : Position
+  deriving Repr
+
 /-- A function, `fn echo(body: Body): Response { steps; return value }`, or an entry
 point, `entry fn main(): ExitCode needs { Console } { … }`, as written (notebook:
 reference/functions). -/
@@ -182,6 +196,8 @@ structure FnDecl where
   /-- Whether it is a type's function, its first parameter the value it is called
   on, written before its name: `fn (money: Money) doubled()`. -/
   method : Bool := false
+  pre : Option Predicate := none
+  post : Option Predicate := none
   deriving Repr
 
 /-- A line of a test (notebook: reference/tests): a value of its own, or its call to

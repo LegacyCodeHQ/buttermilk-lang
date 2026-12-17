@@ -1113,6 +1113,33 @@ def fnNameErrors (file : File) (f : FnDecl) : List Error :=
         fix := "a different name" }] else [])
   else (lowerNameError? .V1 "a function name" f.name.text f.name.position).toList
 
+/-- Check the two operands at their own source positions. -/
+def clauseErrors (subject : String) : Option Predicate → List Error
+  | none => []
+  | some c =>
+    (if c.subject.text == subject then [] else
+      [{ id := .K2, position := c.subject.position, found := .text c.subject.text,
+         message := s!"expected `{subject}` in this clause", fix := subject }]) ++
+    (if isNumeral c.literal && decide (intMin ≤ c.literal.toInt!) && decide (c.literal.toInt! ≤ intMax)
+     then [] else
+      [{ id := .K3, position := c.position, found := .text c.literal,
+         message := "the comparison bound must fit an `int`", fix := "a number from -2147483648 to 2147483647" }])
+
+/-- Reject unsupported signatures before checking the subjects. -/
+def specificationErrors (file : File) (f : FnDecl) : List Error :=
+  let bad : List Error := [{
+    id := .K1, position := f.name.position, found := .text f.name.text,
+    message := "function clauses need a pure function with one integer parameter and an integer result",
+    fix := "use a non-entry function with one parameter and both types stored as `int`" }]
+  if f.pre.isSome || f.post.isSome then
+    match f.params with
+    | [p] =>
+      if !f.entry && intBacked file p.type.text && intBacked file f.result.text then
+        clauseErrors p.name.text f.pre ++ clauseErrors "result" f.post
+      else bad
+    | _ => bad
+  else []
+
 /-- The errors in a function, in order: its name (V1, F7), `main`'s kind and result
 (M14, M3), its parameters (F1, V1, F3, F2), its result (F3), its needs (F4, M4, M5),
 its steps and what it returns, then each need it does not use (M7). -/
@@ -1156,6 +1183,7 @@ def fnErrors (file : File) (f : FnDecl) : List Error :=
     found := .text ((f.needs.head?.map (·.text)).getD "needs")
     fix := s!"remove its needs, or make it an entry point: `entry fn {f.name.text}`" }] else []) ++
   walk id (needErrors file) .M5 "need" [] f.needs ++
+  specificationErrors file f ++
   stepsErrors file (f.needs.map (·.text)) f.result.text f.returnValue f.scope f.steps ++
   ((f.needs.filter fun n => !f.steps.any (·.contract? == some n.text)).map fun n => {
     id := .M7
@@ -2758,6 +2786,22 @@ theorem fnParamErrors_eq_nil_iff (file : File) (p : ParamDecl) :
   · have hs : ¬ (file.typeNamed? p.type.text).isSome := fun h => hd ((isDeclared_iff _ _).mpr h)
     simp [hd, hs]
 
+/-- The operand checks accept exactly well-typed clauses. -/
+theorem clauseErrors_iff (name : String) (c : Option Predicate) :
+    clauseErrors name c = [] ↔ ValidClause name c := by
+  cases c <;> simp [clauseErrors, ValidClause, isNumeral_iff, and_assoc]
+
+/-- Signatures and clause operands meet K1–K3 exactly when the checker accepts. -/
+theorem specificationErrors_iff (file : File) (f : FnDecl) :
+    specificationErrors file f = [] ↔ ValidClauses file f := by
+  unfold specificationErrors ValidClauses
+  dsimp only
+  split
+  · split
+    · split <;> simp_all [clauseErrors_iff, and_assoc]
+    · simp
+  · simp
+
 /-- The checker finds no error in a function exactly when it is valid. -/
 theorem fnNameErrors_eq_nil_iff (file : File) (f : FnDecl) :
     fnNameErrors file f = [] ↔ FnNameOK file f := by
@@ -2774,7 +2818,7 @@ theorem fnNameErrors_eq_nil_iff (file : File) (f : FnDecl) :
 theorem fnErrors_eq_nil_iff (file : File) (f : FnDecl) : fnErrors file f = [] ↔ ValidFn file f := by
   unfold fnErrors ValidFn
   simp only [List.append_eq_nil_iff, Option.toList_eq_nil_iff, lowerNameError?_eq_none_iff,
-    fnNameErrors_eq_nil_iff,
+    fnNameErrors_eq_nil_iff, specificationErrors_iff,
     walk_eq_nil_iff, fnParamErrors_eq_nil_iff, needErrors_eq_nil_iff, stepsErrors_eq_nil_iff,
     List.map_eq_nil_iff, List.filter_eq_nil_iff, List.not_mem_nil, false_implies, implies_true,
     and_true, id, ite_single_nil, ite_nil_single, isDeclared_iff]
@@ -2799,10 +2843,10 @@ theorem fnErrors_eq_nil_iff (file : File) (f : FnDecl) : fnErrors file f = [] �
   rw [hvalue, hmain, hexit, hparams, hneeds]
   simp only [and_assoc]
   constructor
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h13, h12⟩
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h13, h12⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, hc, h12, h13⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h13, hc, h12⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h13, hc, h12⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, hc, h12, h13⟩
 
 /-- The checker finds no error in a contract's parameter exactly when it is valid. -/
 theorem contractParamErrors_eq_nil_iff (file : File) (p : ParamDecl) :

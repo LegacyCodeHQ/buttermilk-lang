@@ -1256,7 +1256,7 @@ theorem valid_nodeOK (file : File) (hv : Valid file) (n : Node) : NodeOK file n 
     | fn name =>
       intro f hf hentry rs hs
       have hfm : f ∈ file.fns := List.mem_of_find?_eq_some hf
-      obtain ⟨_, _, _, _, _, _, _, _, hF4, _, _, _, hsteps⟩ := hv.2.2.2.2.2.2.2.2.1 f hfm
+      obtain ⟨_, _, _, _, _, _, _, _, hF4, _, _, _, _, hsteps⟩ := hv.2.2.2.2.2.2.2.2.1 f hfm
       have hneeds : f.needs = [] := hF4 hentry
       rw [hneeds] at hsteps
       have hdeps : (Node.fn name).deps file =
@@ -1454,7 +1454,7 @@ theorem testLines_run (file : File) (hv : Valid file) :
     obtain ⟨rs, hev, hsh⟩ := fitsArgs_evaluates file hv env envR he hargs
       (fun d _ => valid_nodeOK file hv d)
     have hfm : f ∈ file.fns := List.mem_of_find?_eq_some hf
-    obtain ⟨_, _, _, _, _, hps, _, _, _, _, _, _, hsteps⟩ := hv.2.2.2.2.2.2.2.2.1 f hfm
+    obtain ⟨_, _, _, _, _, hps, _, _, _, _, _, _, _, hsteps⟩ := hv.2.2.2.2.2.2.2.2.1 f hfm
     have hu : f.scope.lookup "_" = none := by
       apply lookup_underscore
       intro e he

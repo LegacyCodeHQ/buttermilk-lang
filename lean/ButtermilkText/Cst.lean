@@ -38,6 +38,8 @@ inductive NodeKind where
   | negative
   /-- A function, `entry fn main(): ExitCode needs { Console } { … }`. -/
   | fnDecl
+  | precondition
+  | postcondition
   /-- What a function needs, `needs { Console }`. -/
   | needs
   /-- A function's body, `{ … }`. -/

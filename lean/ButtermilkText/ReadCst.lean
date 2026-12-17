@@ -112,6 +112,13 @@ def importShape (i : Import) : Shape :=
   .node .importDecl ([.token, .token] ++ (i.path.drop 1).flatMap (fun _ => [.token, .token]) ++ [.token] ++
     sepBy (i.names.map fun _ => .token) ++ [.token])
 
+/-- A comparison has one or two punctuation tokens and a signed literal. -/
+def clauseShape (kind : NodeKind) : Option Predicate → List Shape
+  | none => []
+  | some c => [.node kind ([.token, .token, .token] ++
+      (if c.comparison == .ge then [.token] else []) ++
+      [valueShape (.number c.literal c.position)])]
+
 /-- A declaration's shape. -/
 def declShape : Decl → Shape
   | .type t => .node .typeDecl ([.token, .token, .token] ++ bodyShape t.body)
@@ -134,6 +141,7 @@ def declShape : Decl → Shape
         | _, _ => [.token, .token, paramsShape m.params, .token, .token]) ++
       (if m.needs.isEmpty then []
        else [.node .needs ([.token, .token] ++ sepBy (m.needs.map fun _ => .token) ++ [.token])]) ++
+      clauseShape .precondition m.pre ++ clauseShape .postcondition m.post ++
       [.node .body ([.token] ++ m.steps.map stepShape ++
         [.node .returnStep [.token, valueShape m.returnValue], .token])])
   | .test t =>
