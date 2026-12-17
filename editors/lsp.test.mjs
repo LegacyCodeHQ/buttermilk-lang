@@ -170,6 +170,20 @@ test("an operation goes to its op line, and is not renamed", async () => {
   assert.equal(rename.result, null);
 });
 
+test("in text, highlight and hover show the escape under the cursor", async () => {
+  const sent = lsp.nextNotification();
+  const doc = { uri: "file:///text.bm", languageId: "buttermilk", version: 1, text: 'type B: string\nlet a: B = "é\\n\\"x"' };
+  lsp.notify("textDocument/didOpen", { textDocument: doc });
+  await sent;
+  const on = (character) => ({ textDocument: { uri: doc.uri }, position: { line: 1, character } });
+  const second = await lsp.request("textDocument/documentHighlight", on(16));
+  assert.deepEqual(second.result.map((h) => where(h.range)), [[1, 15, 17]]);
+  const first = await lsp.request("textDocument/hover", on(13));
+  assert.equal(first.result.contents.value, "`\\n`: a line break");
+  const plain = await lsp.request("textDocument/documentHighlight", on(12));
+  assert.deepEqual(plain.result, []);
+});
+
 test("a saved file's name is checked too (N1), and an unsaved document's is not", async () => {
   const named = lsp.nextNotification();
   lsp.notify("textDocument/didOpen", {

@@ -106,6 +106,29 @@ def occurrenceAt? (text : String) (line character : Nat) : Option Occurrence :=
   | .ok file => file.occurrenceAt? (position text line character)
   | .error _ => none
 
+/-- The escapes in text as written, `\n` in `"a\n"`, each with where it is. -/
+def escapes (l : Lexeme) : List Buttermilk.Name :=
+  let rec go : List Char → Nat → List Buttermilk.Name
+    | '\\' :: c :: rest, column =>
+      ⟨String.ofList ['\\', c], ⟨l.position.line, column⟩⟩ :: go rest (column + 2)
+    | _ :: rest, column => go rest (column + 1)
+    | [], _ => []
+  go l.text.toList l.position.column
+
+/-- The escape in text at a protocol position, if there is one. -/
+def escapeAt? (text : String) (line character : Nat) : Option Buttermilk.Name :=
+  let at_ := position text line character
+  let texts := (lex text).1.filter fun l => match l.kind with | .text => true | _ => false
+  (texts.flatMap escapes).find? (·.covers at_)
+
+/-- What an escape stands for, for hover. -/
+def escapeMeaning : String → String
+  | "\\n" => "a line break"
+  | "\\t" => "a tab"
+  | "\\\"" => "a quote"
+  | "\\\\" => "a backslash"
+  | _ => "not an escape Buttermilk reads"
+
 /-- The declaration of the name at a protocol position, if a line of the file
 declares it. -/
 def declarationAt? (text : String) (line character : Nat) : Option Buttermilk.Name :=
@@ -224,8 +247,10 @@ def answer (docs : Documents) (method : String) (params : Json) : IO Json := do
   | "shutdown" => return Json.null
   | "textDocument/formatting" => return formatting text
   | "textDocument/documentHighlight" =>
-    return Json.arr ((related text line character).map fun n =>
-      Json.mkObj [("range", nameRange text n)]).toArray
+    let names := match escapeAt? text line character with
+      | some escape => [escape]
+      | none => related text line character
+    return Json.arr (names.map fun n => Json.mkObj [("range", nameRange text n)]).toArray
   | "textDocument/definition" =>
     return match declarationAt? text line character with
       | some decl => location decl
@@ -253,6 +278,9 @@ def answer (docs : Documents) (method : String) (params : Json) : IO Json := do
     return if edits.isEmpty then Json.null
       else Json.mkObj [("changes", Json.mkObj [(uri, Json.arr edits.toArray)])]
   | "textDocument/hover" =>
+    if let some escape := escapeAt? text line character then
+      return Json.mkObj [("contents", Json.mkObj [("kind", toJson "markdown"),
+        ("value", toJson s!"`{escape.text}`: {escapeMeaning escape.text}")])]
     return match occurrenceAt? text line character with
       | some o => hover text o
       | none => Json.null
