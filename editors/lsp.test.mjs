@@ -206,6 +206,44 @@ test("in text, highlight and hover show the escape under the cursor", async () =
   assert.deepEqual(plain.result, []);
 });
 
+test("a type's function: its name, where declared and called, and its parameters", async () => {
+  const sent = lsp.nextNotification();
+  const doc = {
+    uri: "file:///money.bm",
+    languageId: "buttermilk",
+    version: 1,
+    text: [
+      "type Cents: int",
+      "op Cents: +",
+      "type Money: (amount: Cents)",
+      "",
+      "fn (money: Money) withTip(tip: Cents): Money {",
+      "  return (amount = money.amount + tip)",
+      "}",
+      "",
+      "let price: Money = (amount = 5)",
+      "let total: Money = price.withTip(50)",
+    ].join("\n"),
+  };
+  lsp.notify("textDocument/didOpen", { textDocument: doc });
+  await sent;
+  const on = (line, character) => ({ textDocument: { uri: doc.uri }, position: { line, character } });
+  const highlight = await lsp.request("textDocument/documentHighlight", on(9, 26));
+  assert.deepEqual(highlight.result.map((h) => where(h.range)), [[4, 18, 25], [9, 25, 32]]);
+  const rename = await lsp.request("textDocument/rename", { ...on(4, 20), newName: "plus" });
+  assert.deepEqual(rename.result.changes[doc.uri].map((e) => [...where(e.range), e.newText]), [
+    [4, 18, 25, "plus"],
+    [9, 25, 32, "plus"],
+  ]);
+  const hover = await lsp.request("textDocument/hover", on(9, 26));
+  assert.equal(hover.result.contents.value, "```buttermilk\nfn (money: Money) withTip(tip: Cents): Money {\n```");
+  const hints = await lsp.request("textDocument/inlayHint", {
+    textDocument: { uri: doc.uri },
+    range: { start: { line: 0, character: 0 }, end: { line: 10, character: 0 } },
+  });
+  assert.deepEqual(hints.result.map((h) => [h.position.line, h.position.character, h.label]), [[9, 33, "tip:"]]);
+});
+
 test("a saved file's name is checked too (N1), and an unsaved document's is not", async () => {
   const named = lsp.nextNotification();
   lsp.notify("textDocument/didOpen", {
