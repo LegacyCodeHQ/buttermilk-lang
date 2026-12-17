@@ -91,7 +91,11 @@ and comparing ([Targets](../targets/)).
 
 - An operation returning a declared type: a call would be a value,
   `let t: Time = Clock.now()`, and checks would need the answers each call gives.
-- Whether `any` stays.
+- Whether `any` stays. Kept for now. The problem it leaves: a contract that takes
+  `any` says less than it should. The agent implementing it must handle every type,
+  the checker cannot tell whether a call makes sense, and the contract no longer
+  describes the dependency exactly. Turning values into text was considered and
+  refused: every type would need a conversion, written or given for free.
 - Checking that an implementation behaves as its contract says; a compiler checks
   only its shape, as Kotlin's does an `actual`.
 - Imports, so programs can share a contract.
