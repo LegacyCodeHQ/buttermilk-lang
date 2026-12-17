@@ -110,6 +110,57 @@ once (M11), each need used (M7). A function calling itself is O8's loop.
 Each target writes every entry point, `main` included, and a placeholder in
 `agent/` where the agent wires it to its platform ([Targets](../targets/)).
 
+## A type's functions
+
+**Status:** Decided, being built
+
+A domain type can have functions of its own, declared Go style, with the value
+they belong to named before the function's name:
+
+```bm unread
+type Cents: int
+op Cents: +, -
+
+type Currency: string
+
+type Money: (amount: Cents, currency: Currency)
+op Money: + (a, b) = (amount = a.amount + b.amount, currency = a.currency)
+
+fn (money: Money) doubled(): Money {
+  return money + money
+}
+
+fn (money: Money) withTip(tip: Cents): Money {
+  return (amount = money.amount + tip, currency = money.currency)
+}
+
+let price: Money = (amount = 500, currency = "EUR")
+let total: Money = price.doubled().withTip(50)
+```
+
+- **Called with a dot and `()`:** `price.doubled()`. A dot with no `()` is a part,
+  `price.amount`, and a call with no dot, `twice(a)`, is a plain function. Calling
+  by the value's type instead, `count(names)` for one type and `count(bag)` for
+  another, was refused: with type parameters, which function is meant gets hard to
+  tell, and so do the errors.
+- **Declared in the type's own file only,** as in Go: everything a type can do is
+  in one place. Importing the type brings its functions, as it brings `+`
+  ([Imports](./imports)).
+- **No function shares a name with a part:** `price.amount` and `price.amount()`
+  would mean two things.
+- **Pure:** no `needs`, no platform calls. A type is a domain object; what comes
+  from outside, such as an exchange rate, is passed in by an entry point:
+  `price.inDollars(rate)`.
+- **Never an entry point:** what a platform calls is an entry point, and it
+  reaches a type's functions through it.
+- **Its value is its input:** `money` in `fn (money: Money) doubled()`, as `self`
+  is in Python, written before the name. So `doubled()` takes something, and F1
+  holds.
+- **Only the program's own types,** not platform types: domain logic belongs on
+  domain types, after the agent's conversions.
+- **Used, as any function is (U10),** and not recursive for now: recursion comes
+  with `count` ([Imports and the standard library](./imports)).
+
 ## Not decided yet
 
 - Recursion, once there is a way to stop it.
