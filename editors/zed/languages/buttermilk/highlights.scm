@@ -1,7 +1,7 @@
 ; What each piece of a Buttermilk file is, for coloring. The names follow
 ; tree-sitter's common capture names, so editors color them without setup.
 
-["type" "let" "op" "fn" "needs" "return" "entry" "platform" "in" "out" "test" "returns", "import" "requires" "ensures"] @keyword
+["type" "let" "op" "fn" "needs" "return" "entry" "platform" "in" "out" "test" "returns" "import" "requires" "ensures"] @keyword
 (precondition subject: (name) @variable.parameter.reference)
 ((postcondition subject: (name) @keyword) (#eq? @keyword "result"))
 (precondition [">" "="] @operator)
