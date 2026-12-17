@@ -60,4 +60,5 @@ highlight, go to definition and type definition, references, rename and hover.
 3. Open the `buttermilk-lang` folder, then any `.bm` file.
 
 The `buttermilk.path` setting points it at another `buttermilk`. After the server
-is rebuilt, run **Developer: Reload Window** to start the new one.
+is rebuilt, or the extension reinstalled, run **Developer: Reload Window**: until
+then the window keeps the old one, since the version is the same.
