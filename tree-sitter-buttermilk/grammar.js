@@ -22,7 +22,7 @@ export default grammar({
 
   // No name may be a keyword, wherever it is.
   reserved: {
-    global: () => ["type", "let", "op", "fn", "needs", "return", "contract"],
+    global: () => ["type", "let", "op", "fn", "needs", "return", "contract", "entry"],
   },
 
   rules: {
@@ -65,13 +65,14 @@ export default grammar({
         ),
       ),
 
-    // decl = "fn" name "(" ")" ":" name [ needs ] "{" { step } "return" value "}"
+    // decl = [ "entry" ] "fn" name "(" [ param { "," param } ] ")" ":" name [ needs ]
+    //        "{" { step } "return" value "}"
     fn_decl: ($) =>
       seq(
+        optional(field("entry", "entry")),
         "fn",
         field("name", $.name),
-        "(",
-        ")",
+        field("params", alias($._sig_params, $.params)),
         ":",
         field("result", $.name),
         optional(field("needs", $.needs)),
@@ -138,7 +139,13 @@ export default grammar({
     //      | name { "." name }                   -- a name, a tag, or a part of one
     //      | "(" field { "," field } ")"
     //      | text                                  -- text: "hello"
-    _term: ($) => choice($.number, $.text, $.negative, $.tag_value, $.name, $.path, $.fields),
+    //      | name "(" [ value { "," value } ] ")"  -- a call: echo(request.body)
+    _term: ($) => choice($.number, $.text, $.negative, $.tag_value, $.call, $.name, $.path, $.fields),
+
+    // A call is told from a tag with parts as Lean tells them: after `name(`, a
+    // word then `=` is a part; anything else is a value.
+    call: ($) =>
+      seq(field("function", $.name), "(", optional(commaSep1(field("argument", $._value))), ")"),
 
     // A negative number: `-` where a term starts, then a number. After a term, `-`
     // is subtraction, so `a - -3` is `a` minus negative 3.

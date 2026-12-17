@@ -10,3 +10,4 @@ contract Console {
 }
 
 let greeting: Body = "hello\n"
+let echoed: Body = echo(greeting)

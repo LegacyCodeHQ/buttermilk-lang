@@ -2,7 +2,7 @@
 main with needs, steps and return
 ================================================================================
 
-fn main(): ExitCode needs { Console } {
+entry fn main(): ExitCode needs { Console } {
   let total: Meters = a + 1
   Console.print(total)
   return 0
@@ -13,6 +13,7 @@ fn main(): ExitCode needs { Console } {
 (file
   (fn_decl
     name: (name)
+    params: (params)
     result: (name)
     needs: (needs
       (name))
@@ -34,13 +35,14 @@ fn main(): ExitCode needs { Console } {
 main without needs or steps
 ================================================================================
 
-fn main(): ExitCode { return 0 }
+entry fn main(): ExitCode { return 0 }
 
 --------------------------------------------------------------------------------
 
 (file
   (fn_decl
     name: (name)
+    params: (params)
     result: (name)
     body: (body
       (return_step
@@ -50,13 +52,14 @@ fn main(): ExitCode { return 0 }
 Several needs
 ================================================================================
 
-fn main(): ExitCode needs { Console, Clock } { return 0 }
+entry fn main(): ExitCode needs { Console, Clock } { return 0 }
 
 --------------------------------------------------------------------------------
 
 (file
   (fn_decl
     name: (name)
+    params: (params)
     result: (name)
     needs: (needs
       (name)
@@ -69,13 +72,14 @@ fn main(): ExitCode needs { Console, Clock } { return 0 }
 A call's value may be a part
 ================================================================================
 
-fn main(): ExitCode needs { Console } { Console.print(p.x) return 0 }
+entry fn main(): ExitCode needs { Console } { Console.print(p.x) return 0 }
 
 --------------------------------------------------------------------------------
 
 (file
   (fn_decl
     name: (name)
+    params: (params)
     result: (name)
     needs: (needs
       (name))
@@ -94,7 +98,7 @@ needs is never empty
 :error
 ================================================================================
 
-fn main(): ExitCode needs { } { return 0 }
+entry fn main(): ExitCode needs { } { return 0 }
 
 --------------------------------------------------------------------------------
 
@@ -103,7 +107,7 @@ A body ends with return
 :error
 ================================================================================
 
-fn main(): ExitCode { let a: Meters = 1 }
+entry fn main(): ExitCode { let a: Meters = 1 }
 
 --------------------------------------------------------------------------------
 
@@ -112,7 +116,7 @@ return comes last
 :error
 ================================================================================
 
-fn main(): ExitCode { return 0 let a: Meters = 1 }
+entry fn main(): ExitCode { return 0 let a: Meters = 1 }
 
 --------------------------------------------------------------------------------
 
@@ -121,7 +125,7 @@ A call ends its values with no comma
 :error
 ================================================================================
 
-fn main(): ExitCode { Console.print(a, ) return 0 }
+entry fn main(): ExitCode { Console.print(a, ) return 0 }
 
 --------------------------------------------------------------------------------
 
@@ -143,6 +147,8 @@ type A{: u8
 
 --------------------------------------------------------------------------------
 
+
+
 ==================
 A contract and calls with zero, one and two values
 ==================
@@ -151,7 +157,7 @@ contract Log {
   fn flush(): unit
   fn write(level: any, line: Line): unit
 }
-fn main(): ExitCode needs { Log } {
+entry fn main(): ExitCode needs { Log } {
   Log.flush()
   Log.write(a, b)
   return 0
@@ -179,6 +185,7 @@ fn main(): ExitCode needs { Log } {
         result: (name))))
   (fn_decl
     name: (name)
+    params: (params)
     result: (name)
     needs: (needs
       (name))
@@ -193,3 +200,70 @@ fn main(): ExitCode needs { Log } {
         argument: (name))
       (return_step
         value: (number)))))
+
+================================================================================
+A function with parameters, and calls as values
+================================================================================
+
+fn echo(body: Body, n: Count): Body { return body }
+let a: Body = echo(b, c.n)
+let none: Body = make()
+let t: Shape = circle(radius = 5)
+
+--------------------------------------------------------------------------------
+
+(file
+  (fn_decl
+    name: (name)
+    params: (params
+      (param
+        name: (name)
+        type: (name))
+      (param
+        name: (name)
+        type: (name)))
+    result: (name)
+    body: (body
+      (return_step
+        value: (name))))
+  (value_decl
+    name: (name)
+    type: (name)
+    value: (call
+      function: (name)
+      argument: (name)
+      argument: (path
+        (name)
+        part: (name))))
+  (value_decl
+    name: (name)
+    type: (name)
+    value: (call
+      function: (name)))
+  (value_decl
+    name: (name)
+    type: (name)
+    value: (tag_value
+      tag: (name)
+      fields: (fields
+        (field
+          name: (name)
+          value: (number))))))
+
+================================================================================
+entry is a keyword
+:error
+================================================================================
+
+let entry: Body = 1
+
+--------------------------------------------------------------------------------
+
+================================================================================
+A call ends its values before a part
+:error
+================================================================================
+
+let a: Body = echo(b, c = 1)
+
+--------------------------------------------------------------------------------

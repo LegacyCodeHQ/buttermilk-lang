@@ -40,10 +40,11 @@ test("a value and an operation", () => {
   ]);
 });
 
-test("main, the services it needs, and its steps", () => {
+test("main, the contracts it needs, and its steps", () => {
   assert.deepEqual(
     shown("entry fn main(): ExitCode needs { Console } {\n  let t: Meters = 1\n  Console.print(t)\n  return 0\n}"),
     [
+      "entry keyword",
       "fn keyword",
       "main function declaration",
       "ExitCode type",

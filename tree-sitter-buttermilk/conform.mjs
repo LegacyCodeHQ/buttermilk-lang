@@ -48,20 +48,33 @@ const constructs = [
   (r) => ["op", name(r), ":", ...sep(r, ",", () => [opSym(r)])],
   // decl = "op" name ":" opSym "(" name "," name ")" "=" value
   (r) => ["op", name(r), ":", opSym(r), "(", name(r), ",", name(r), ")", "=", ...value(r, 3)],
-  // decl = "fn" name "(" ")" ":" name [ needs ] "{" { step } "return" value "}"
+  // decl = [ "entry" ] "fn" name "(" [ param { "," param } ] ")" ":" name [ needs ]
+  //        "{" { step } "return" value "}"
   // needs = "needs" "{" name { "," name } "}"
   (r) => [
-    "fn", name(r), "(", ")", ":", name(r),
+    ...(r.int(2) ? ["entry"] : []), "fn", name(r), ...sigParams(r), ":", name(r),
     ...(r.int(2) ? ["needs", "{", ...sep(r, ",", () => [name(r)]), "}"] : []),
     "{", ...Array.from({ length: r.int(4) }, () => step(r)).flat(), "return", ...value(r, 2), "}",
   ],
+  // decl = "contract" name "{" { opSig } "}"
+  // opSig = "fn" name "(" [ param { "," param } ] ")" ":" name
+  (r) => [
+    "contract", name(r), "{",
+    ...Array.from({ length: r.int(3) }, () => ["fn", name(r), ...sigParams(r), ":", name(r)]).flat(), "}",
+  ],
 ];
 
-// step = "let" name ":" name "=" value | name "." name "(" value ")"
+// "(" [ param { "," param } ] ")";  param = name ":" name
+function sigParams(r) {
+  return ["(", ...(r.int(3) ? sep(r, ",", () => [name(r), ":", name(r)]) : []), ")"];
+}
+
+// step = "let" name ":" name "=" value
+//      | name "." name "(" [ value { "," value } ] ")"
 function step(r) {
   return r.int(2)
     ? ["let", name(r), ":", name(r), "=", ...value(r, 2)]
-    : [name(r), ".", name(r), "(", ...value(r, 2), ")"];
+    : [name(r), ".", name(r), "(", ...(r.int(4) ? sep(r, ",", () => value(r, 2)) : []), ")"];
 }
 
 // opSym = "+" | "-"
@@ -72,8 +85,9 @@ function value(r, depth) {
   return sep(r, () => opSym(r), () => term(r, depth));
 }
 
-// term = number | name "(" field { "," field } ")" | name { "." name }
-//      | "(" field { "," field } ")";  field = name "=" value
+// term = number | text | name "(" field { "," field } ")" | name { "." name }
+//      | name "(" [ value { "," value } ] ")" | "(" field { "," field } ")"
+// field = name "=" value
 function term(r, depth) {
   const fields = () => ["(", ...sep(r, ",", () => [name(r), "=", ...value(r, depth - 1)]), ")"];
   const kind = depth > 0 ? r.int(5) : r.int(3);
@@ -84,6 +98,10 @@ function term(r, depth) {
   if (kind === 1) return [name(r)];
   if (kind === 2) return [name(r), ...Array.from({ length: 1 + r.int(2) }, () => [".", name(r)]).flat()];
   if (kind === 3) return [name(r), ...fields()];
+  if (kind === 4 && r.int(2)) {
+    const args = r.int(4) ? sep(r, ",", () => value(r, depth - 1)) : [];
+    return [name(r), "(", ...args, ")"];
+  }
   return fields();
 }
 
@@ -101,7 +119,7 @@ function sep(r, mark, one) {
 }
 
 // Every word and mark the constructs write, and some they never do, for mutations.
-const tokens = ["type", "let", "op", "fn", "needs", "return", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", '"', '"a"', '"\\"', '"\\\\"'];
+const tokens = ["type", "let", "op", "fn", "needs", "return", "contract", "entry", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", '"', '"a"', '"\\"', '"\\\\"'];
 
 // What goes between tokens. An empty one joins two words into one.
 const gaps = [" ", " ", " ", "\n", "\t", "\r\n", "  ", ""];

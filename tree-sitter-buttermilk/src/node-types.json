@@ -12,6 +12,10 @@
             "named": true
           },
           {
+            "type": "call",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -59,6 +63,10 @@
         "multiple": false,
         "required": true,
         "types": [
+          {
+            "type": "call",
+            "named": true
+          },
           {
             "type": "fields",
             "named": true
@@ -115,6 +123,64 @@
     }
   },
   {
+    "type": "call",
+    "named": true,
+    "fields": {
+      "argument": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "binary",
+            "named": true
+          },
+          {
+            "type": "call",
+            "named": true
+          },
+          {
+            "type": "fields",
+            "named": true
+          },
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "path",
+            "named": true
+          },
+          {
+            "type": "tag_value",
+            "named": true
+          },
+          {
+            "type": "text",
+            "named": true
+          }
+        ]
+      },
+      "function": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "call_step",
     "named": true,
     "fields": {
@@ -124,6 +190,10 @@
         "types": [
           {
             "type": "binary",
+            "named": true
+          },
+          {
+            "type": "call",
             "named": true
           },
           {
@@ -283,6 +353,10 @@
             "named": true
           },
           {
+            "type": "call",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -375,6 +449,16 @@
           }
         ]
       },
+      "entry": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "entry",
+            "named": false
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,
@@ -391,6 +475,16 @@
         "types": [
           {
             "type": "needs",
+            "named": true
+          }
+        ]
+      },
+      "params": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "params",
             "named": true
           }
         ]
@@ -437,6 +531,10 @@
         "types": [
           {
             "type": "binary",
+            "named": true
+          },
+          {
+            "type": "call",
             "named": true
           },
           {
@@ -519,6 +617,10 @@
         "types": [
           {
             "type": "binary",
+            "named": true
+          },
+          {
+            "type": "call",
             "named": true
           },
           {
@@ -765,6 +867,10 @@
             "named": true
           },
           {
+            "type": "call",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -889,6 +995,10 @@
             "named": true
           },
           {
+            "type": "call",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -954,6 +1064,10 @@
   },
   {
     "type": "contract",
+    "named": false
+  },
+  {
+    "type": "entry",
     "named": false
   },
   {
