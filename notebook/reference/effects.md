@@ -209,7 +209,6 @@ theorem is that every valid `main` runs:
 
 ## Not decided yet
 
-- Functions other than `main`.
 - Namespaces or aliases, so a file can use a name that is built in, such as
   `ExitCode`.
 - Failures, `fails` in Blood.
