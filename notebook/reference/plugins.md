@@ -56,7 +56,7 @@ highlight, go to definition and type definition, references, rename and hover.
 
 1. Build `buttermilk`: `make lean`.
 2. From the repository root, `npm run vscode:package`, then
-   `code --install-extension editors/vscode/buttermilk.vsix` (or `cursor`).
+   `code --install-extension editors/vscode/dist/buttermilk.vsix` (or `cursor`).
 3. Open the `buttermilk-lang` folder, then any `.bm` file.
 
 The `buttermilk.path` setting points it at another `buttermilk`. After the server

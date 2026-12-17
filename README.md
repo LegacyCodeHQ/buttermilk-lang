@@ -68,7 +68,7 @@ From the root, `npm run <script> -w <project>` runs one project's script, and
 | `make typescript`  | `buttermilk-ts`'s tests, then every example through it with the recording implementations in `targets/typescript/check/`, against the reference |
 | `make go`          | `buttermilk-go`'s tests, then every example through it with the recording implementations in `targets/go/testdata/`, against the reference |
 | `make java`        | `buttermilk-java`'s tests, then every example through it with the recording implementations in `targets/java/check/`, against the reference |
-| `make editors`     | The extension's tests; `npm run vscode:package` builds `editors/vscode/buttermilk.vsix` |
+| `make editors`     | The extension's tests; `npm run vscode:package` builds `editors/vscode/dist/buttermilk.vsix` |
 | `make check`       | All of them                                                 |
 
 ## Changing the language

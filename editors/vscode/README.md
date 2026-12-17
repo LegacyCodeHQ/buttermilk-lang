@@ -17,9 +17,9 @@ of this repository (`make lean` builds it), else the one on your PATH.
 From the repository root:
 
 ```bash
-npm run vscode:package        # editors/vscode/buttermilk.vsix
-code --install-extension editors/vscode/buttermilk.vsix
-cursor --install-extension editors/vscode/buttermilk.vsix
+npm run vscode:package        # editors/vscode/dist/buttermilk.vsix
+code --install-extension editors/vscode/dist/buttermilk.vsix
+cursor --install-extension editors/vscode/dist/buttermilk.vsix
 ```
 
 `make editors` runs its tests: the coloring, and `editors/lsp.test.mjs`, which talks
