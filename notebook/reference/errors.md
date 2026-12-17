@@ -17,6 +17,10 @@ Each error is typed data with four parts:
 | Found    | What is at that position, or the character in it that is wrong | `` `int` ``, end of file, `` `é` in `Célsius` `` |
 | Fix      | What to write instead, or the rule to follow when no single text fits | `type Celsius: int`, a name with only ASCII letters and digits |
 
+A message names a type without an article, `` `x` has type `Meters` ``, never "a
+`Meters`": whether a name takes "a" or "an" depends on how it is said, which its
+letters do not tell.
+
 The ID is the error's name: its message may be reworded, but its ID never
 changes. Each ID links to the rule it comes from in this notebook.
 

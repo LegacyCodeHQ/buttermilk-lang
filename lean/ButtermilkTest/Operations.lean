@@ -112,7 +112,7 @@ def pointPlus := "op Point: + (p, q) = (x = p.x + q.x, y = p.y + q.y)\n"
 #guard firstError "type Meters: int\nlet a: Meters = 1\nlet b: Meters = a + a" ==
   "error[O4]: `Meters` does not declare `+`\n  at 3:19\n  found: `+`\n  write: add `op Meters: +`"
 #guard firstError ("type Celsius: int\n" ++ meters ++ "let c: Celsius = 3\nlet m: Meters = c") ==
-  "error[O9]: `c` is a `Celsius`, not a `Meters`\n  at 5:17\n  found: `c`\n" ++
+  "error[O9]: `c` has type `Celsius`, but `Meters` is expected here\n  at 5:17\n  found: `c`\n" ++
   "  write: a value of type `Meters`"
 
 -- Reading errors.

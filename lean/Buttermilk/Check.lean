@@ -230,7 +230,7 @@ def followErrors (file : File) (head : Name) (whole : List Name) (expected : Str
   | type, [] =>
     if type == expected then [] else [{
       id := .O9
-      message := s!"`{pathText head whole}` is a `{type}`, not a `{expected}`"
+      message := s!"`{pathText head whole}` has type `{type}`, but `{expected}` is expected here"
       position := head.position
       found := .text (pathText head whole)
       fix := s!"a value of type `{expected}`" }]
@@ -241,13 +241,13 @@ def followErrors (file : File) (head : Name) (whole : List Name) (expected : Str
       | some p => followErrors file head whole expected p.type.text parts
       | none => [{
           id := .O7
-          message := s!"a `{type}` has no part `{part.text}`"
+          message := s!"`{type}` has no part `{part.text}`"
           position := part.position
           found := .text part.text
           fix := s!"one of the parts of `{type}`: {", ".intercalate (ps.map (·.name.text))}" }]
     | _ => [{
         id := .O7
-        message := s!"a `{type}` has no parts, so it has no part `{part.text}`"
+        message := s!"`{type}` has no parts, so it has no part `{part.text}`"
         position := part.position
         found := .text part.text
         fix := s!"`{pathText head (whole.take (whole.length - parts.length - 1))}` alone" }]
@@ -259,10 +259,10 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
   | .number text position, name =>
     let doesNotFit : List Error := [{
       id := .V5
-      message := s!"`{text}` is not a `{name}`"
+      message := s!"`{text}` does not fit `{name}`"
       position
       found := .text text
-      fix := s!"a value a `{name}` can hold: an int, from -2147483648 to 2147483647" }]
+      fix := s!"a number `{name}` can hold, from -2147483648 to 2147483647" }]
     match file.typeNamed? name with
     | some { body := .stored representation, .. } =>
       if representation.text == "int" && isNumeral text && decide (intMin ≤ text.toInt!) &&
@@ -274,16 +274,16 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
     | some { body := .stored representation, .. } =>
       if representation.text == "string" then [] else [{
         id := .V5
-        message := s!"text is not a `{name}`: it is stored as `{representation.text}`"
+        message := s!"text does not fit `{name}`, which is stored as `{representation.text}`"
         position
         found := .text "\""
-        fix := s!"a value a `{name}` can hold" }]
+        fix := s!"a value `{name}` can hold" }]
     | _ => [{
         id := .V5
-        message := s!"text is not a `{name}`"
+        message := s!"text does not fit `{name}`"
         position
         found := .text "\""
-        fix := s!"a value a `{name}` can hold" }]
+        fix := s!"a value `{name}` can hold" }]
   | .parts fields position, name =>
     match file.typeNamed? name with
     | some { body := .parts parts, .. } =>
@@ -296,10 +296,10 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
       else fieldsErrors file env fields parts position
     | _ => [{
         id := .V5
-        message := s!"a `{name}` is not written with parts"
+        message := s!"`{name}` is not written with parts"
         position
         found := .text "("
-        fix := s!"a value a `{name}` can hold" }]
+        fix := s!"a value `{name}` can hold" }]
   | .tag tag fields, name =>
     match file.typeNamed? name with
     | some { body := .choices choices, .. } =>
@@ -313,10 +313,10 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
           fix := s!"one of the choices of `{name}`" }]
     | _ => [{
         id := .V5
-        message := s!"a `{name}` has no choices, so `{tag.text}` is not one"
+        message := s!"`{name}` has no choices, so `{tag.text}` is not one of them"
         position := tag.position
         found := .text tag.text
-        fix := s!"a value a `{name}` can hold" }]
+        fix := s!"a value `{name}` can hold" }]
   | .path head parts, name =>
     let named : List Error :=
       match nameType file env head.text with
@@ -381,10 +381,10 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
         fix := "call a function that is no entry point" }]
       else if f.result.text != name then [{
         id := .O9
-        message := s!"`{fn.text}` returns a `{f.result.text}`, not a `{name}`"
+        message := s!"`{fn.text}` returns `{f.result.text}`, but `{name}` is expected here"
         position := fn.position
         found := .text fn.text
-        fix := s!"a value of `{name}`" }]
+        fix := s!"a call that returns `{name}`, or another value of that type" }]
       else callArgsErrors file env fn arguments f.params
 
 /-- The errors in parts given for the parts declared: the same names, in order, each
@@ -636,13 +636,13 @@ def followAnyErrors (file : File) (head : Name) (whole : List Name) :
       | some p => followAnyErrors file head whole p.type.text parts
       | none => [{
           id := .O7
-          message := s!"a `{type}` has no part `{part.text}`"
+          message := s!"`{type}` has no part `{part.text}`"
           position := part.position
           found := .text part.text
           fix := s!"one of the parts of `{type}`: {", ".intercalate (ps.map (·.name.text))}" }]
     | _ => [{
         id := .O7
-        message := s!"a `{type}` has no parts, so it has no part `{part.text}`"
+        message := s!"`{type}` has no parts, so it has no part `{part.text}`"
         position := part.position
         found := .text part.text
         fix := s!"`{pathText head (whole.take (whole.length - parts.length - 1))}` alone" }]
@@ -656,7 +656,7 @@ def argErrors (file : File) (env : List (String × String)) (type : String) : Va
       | some t' =>
         if type == "any" || t' == type then [] else [{
           id := .M9
-          message := s!"`{pathText head parts}` is a `{t'}`, but the parameter takes a `{type}`"
+          message := s!"`{pathText head parts}` has type `{t'}`, but the parameter takes `{type}`"
           position := head.position
           found := .text (pathText head parts)
           fix := s!"a value of `{type}`" }]
