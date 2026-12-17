@@ -11,7 +11,7 @@ editor.
 | ---------------- | -------------------------------------------------------------- |
 | Errors           | Every error `buttermilk check` finds, where it is, with its fix |
 | Formatting       | The text in the [layout](./formatting), as `buttermilk fmt` writes it |
-| Highlight        | Every use of the name under the cursor, and its declaration    |
+| Highlight        | Every use of the name under the cursor, and its declaration; in text, the escape under the cursor, `\n` |
 | Go to definition | The declaration of the name under the cursor                   |
 | Go to type definition | The declaration of the type of what is under the cursor, when the file declares it |
 | References       | Every use of the name under the cursor, and its declaration    |
@@ -57,7 +57,7 @@ applies:
 | An operation, `+`                        | The `op` line that declares it            |
 | A primitive, a built-in type             | What the language says it is: `ExitCode` is built in, stored as `int`, what `main` returns |
 
-A number or text where no type is expected, such as `Console.print(1)`, shows nothing.
+An escape in text, `\n`, shows what it stands for: a line break. A number or text where no type is expected, such as `Console.print(1)`, shows nothing.
 
 A file that cannot be read has no names until it can; its reading error is shown.
 
