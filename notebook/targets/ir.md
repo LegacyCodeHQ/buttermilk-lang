@@ -12,7 +12,7 @@ target is a separate tool that turns the IR into its language.
 | -- | -------- |
 | 1  | Our own IR, defined in Lean, close to Buttermilk: a domain model keeps its nominal types, parts, choices, operations and needs |
 | 2  | Written as JSON, which every language reads |
-| 3  | Everything explicit: every value carries its type, every name says what it refers to (a top-level value, a local of `main`, or a parameter), and every `+` says whose operation it is and whether it is the primitive's own |
+| 3  | Everything explicit: every value carries its type, every name says what it refers to (a top-level value, a value a function declares, or a parameter of a function or an operation), and every `+` says whose operation it is and whether it is the primitive's own |
 | 4  | Versioned: the file says `"version": "0.0.0"`, and a target refuses a version it does not know. It was `"-50"` until the IR recorded its source |
 | 5  | Buttermilk's names, exactly: each target renames what clashes in its own language |
 | 6  | Source positions on every declaration and step, so a target can point back to the `.bm` line |

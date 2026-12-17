@@ -185,12 +185,22 @@ def isStored (file : File) (type : String) : Bool :=
   | some { body := .stored _, .. } => true
   | _ => false
 
-/-- A name in scope, a local or parameter, or else a top-level value, then its
+/-- Every name in scope a local: a value `main` declares. -/
+def allLocal : String → RefKind := fun _ => .local
+
+/-- Every name in scope a parameter, of an operation. -/
+def allParam : String → RefKind := fun _ => .param
+
+/-- A function's scope: its parameters, then the values it declares. -/
+def fnKind (params : List String) : String → RefKind :=
+  fun n => if params.contains n then .param else .local
+
+/-- A name in scope, of the kind `kind` gives it, or else a top-level value, then its
 parts. -/
-def lowerName (file : File) (kind : RefKind) (names : List (String × String)) (head : Name)
+def lowerName (file : File) (kind : String → RefKind) (names : List (String × String)) (head : Name)
     (parts : List Name) : Expr :=
   match names.lookup head.text with
-  | some type => lowerParts file (.ref kind head.text type) type parts
+  | some type => lowerParts file (.ref (kind head.text) head.text type) type parts
   | none =>
     let type := ((file.values.find? (·.name.text == head.text)).map (·.type.text)).getD ""
     lowerParts file (.ref .value head.text type) type parts
@@ -198,7 +208,7 @@ def lowerName (file : File) (kind : RefKind) (names : List (String × String)) (
 mutual
 /-- A value written where a `type` is expected, with `names` the locals or parameters
 in scope, which are of this `kind`. -/
-def lowerValue (file : File) (kind : RefKind) (names : List (String × String)) :
+def lowerValue (file : File) (kind : String → RefKind) (names : List (String × String)) :
     Value → String → Expr
   | .number text _, type => .number text.toInt! type
   | .text s _, type => .text s type
@@ -215,7 +225,7 @@ def lowerValue (file : File) (kind : RefKind) (names : List (String × String)) 
     .apply fn.text (lowerArgs file kind names arguments (file.paramTypes fn.text)) type
 
 /-- Given parts, each at the type of the part in its place. -/
-def lowerFields (file : File) (kind : RefKind) (names : List (String × String)) :
+def lowerFields (file : File) (kind : String → RefKind) (names : List (String × String)) :
     List (Name × Value) → List String → List (String × Expr)
   | [], _ => []
   | (name, value) :: fields, type :: types =>
@@ -224,7 +234,7 @@ def lowerFields (file : File) (kind : RefKind) (names : List (String × String))
     (name.text, lowerValue file kind names value "") :: lowerFields file kind names fields []
 
 /-- A call's values, each at its parameter's type. -/
-def lowerArgs (file : File) (kind : RefKind) (names : List (String × String)) :
+def lowerArgs (file : File) (kind : String → RefKind) (names : List (String × String)) :
     List Value → List String → List Expr
   | [], _ => []
   | value :: values, type :: types =>
@@ -257,7 +267,7 @@ def valueOrder (file : File) : List Buttermilk.ValueDecl :=
 /-- A top-level value in the IR. -/
 def lowerValueDecl (file : File) (v : Buttermilk.ValueDecl) : ValueDecl :=
   { name := v.name.text, type := v.type.text, at_ := atOf v.name.position,
-    value := lowerValue file .local [] v.value v.type.text }
+    value := lowerValue file allLocal [] v.value v.type.text }
 
 /-- A type in the IR: the file's own, with its position, or a built-in one. -/
 def lowerType (builtin : Bool) (t : Buttermilk.TypeDecl) : TypeDecl :=
@@ -276,22 +286,25 @@ def lowerOp (file : File) (d : Buttermilk.OpDecl) : List OpDecl :=
   | .defined o left right body =>
     [{ type, op := o.op, at_ := atOf o.position,
        body := .defined left.text right.text
-         (lowerValue file .param [(left.text, type), (right.text, type)] body type) }]
+         (lowerValue file allParam [(left.text, type), (right.text, type)] body type) }]
 
 /-- A value given to a call: a name in scope, or a part of one. -/
-def lowerPrint (file : File) (names : List (String × String)) : Value → Expr
-  | .path head parts => lowerName file .local names head parts
+def lowerPrint (file : File) (kind : String → RefKind) (names : List (String × String)) :
+    Value → Expr
+  | .path head parts => lowerName file kind names head parts
   | _ => .number 0 ""
 
-/-- `main`'s steps, with `names` its values so far. -/
-def lowerSteps (file : File) : List (String × String) → List Buttermilk.Step → List Step
+/-- A function's steps, with `names` its parameters and values so far, each of the
+kind `kind` gives it. -/
+def lowerSteps (file : File) (kind : String → RefKind) :
+    List (String × String) → List Buttermilk.Step → List Step
   | _, [] => []
   | names, .bind name type value :: steps =>
-    .bind name.text type.text (atOf name.position) (lowerValue file .local names value type.text) ::
-      lowerSteps file ((name.text, type.text) :: names) steps
+    .bind name.text type.text (atOf name.position) (lowerValue file kind names value type.text) ::
+      lowerSteps file kind ((name.text, type.text) :: names) steps
   | names, .call contract operation arguments :: steps =>
-    .call contract.text operation.text (atOf contract.position) (arguments.map (lowerPrint file names)) ::
-      lowerSteps file names steps
+    .call contract.text operation.text (atOf contract.position)
+      (arguments.map (lowerPrint file kind names)) :: lowerSteps file kind names steps
 
 /-- The values in scope after `main`'s steps. -/
 def finalNames : List (String × String) → List Buttermilk.Step → List (String × String)
@@ -300,21 +313,17 @@ def finalNames : List (String × String) → List Buttermilk.Step → List (Stri
   | names, .call .. :: steps => finalNames names steps
 
 /-- What a function returns, of this type, after its steps. -/
-def lowerReturn (file : File) (names : List (String × String)) (steps : List Buttermilk.Step)
-    (returnValue : Value) (type : String) : Expr :=
-  lowerValue file .local (finalNames names steps) returnValue type
-
-/-- What `main` returns, after its steps. -/
-def lowerExit (file : File) (names : List (String × String)) (steps : List Buttermilk.Step)
-    (returnValue : Value) : Expr :=
-  lowerReturn file names steps returnValue "ExitCode"
+def lowerReturn (file : File) (kind : String → RefKind) (names : List (String × String))
+    (steps : List Buttermilk.Step) (returnValue : Value) (type : String) : Expr :=
+  lowerValue file kind (finalNames names steps) returnValue type
 
 /-- A function in the IR: its parameters are what is in scope when its steps start. -/
 def lowerFn (file : File) (f : FnDecl) : Function :=
   { name := f.name.text, entry := f.entry, at_ := atOf f.name.position, params := f.scope,
     result := f.result.text, needs := f.needs.map (·.text),
-    steps := lowerSteps file f.scope f.steps,
-    returnValue := lowerReturn file f.scope f.steps f.returnValue f.result.text }
+    steps := lowerSteps file (fnKind (f.params.map (·.name.text))) f.scope f.steps,
+    returnValue :=
+      lowerReturn file (fnKind (f.params.map (·.name.text))) f.scope f.steps f.returnValue f.result.text }
 
 /-- A valid file's IR. -/
 def lower (source : String) (file : File) : Program :=
@@ -752,7 +761,7 @@ theorem lower_values_find (file : File) (hnd : (file.values.map (·.name.text)).
 /-- The IR finds a type's defined operation as the file does. -/
 theorem lower_definedOp (file : File) (type : String) (op : Op) :
     (lower source file).definedOp? type op = (file.definedOp? type op).map fun x =>
-      (x.1.text, x.2.1.text, lowerValue file .param [(x.1.text, type), (x.2.1.text, type)] x.2.2 type) := by
+      (x.1.text, x.2.1.text, lowerValue file allParam [(x.1.text, type), (x.2.1.text, type)] x.2.2 type) := by
   simp only [Program.definedOp?, lower, File.definedOp?]
   induction file.ops with
   | nil => simp
@@ -864,8 +873,8 @@ mutual
 /-- Lowering keeps what a value is. -/
 theorem evaluates_lower (file : File) (hv : Valid file) :
     ∀ {env : List (String × Result)} {v : Value} {type : String} {r : Result},
-    Evaluates file env v type r → ∀ (kind : RefKind) (names : List (String × String)),
-    kind ≠ .value → ScopeOK names env → EvalIR (lower source file) env (lowerValue file kind names v type) r
+    Evaluates file env v type r → ∀ (kind : String → RefKind) (names : List (String × String)),
+    (∀ n, kind n ≠ .value) → ScopeOK names env → EvalIR (lower source file) env (lowerValue file kind names v type) r
   | _, _, _, _, .number, kind, names, _, _ => by simp only [lowerValue]; exact .number
   | _, _, _, _, .text, kind, names, _, _ => by simp only [lowerValue]; exact .text
   | _, _, _, _, .parts hf, kind, names, hk, hs => by
@@ -887,7 +896,7 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
     | none => rw [hn] at hsome; cases hsome
     | some ty =>
       simp only
-      exact lowerParts_eval file _ env parts _ ty _ r (.scoped hk hl) hp
+      exact lowerParts_eval file _ env parts _ ty _ r (.scoped (hk _) hl) hp
   | env, .path head parts, type, r, .value (v := w) (r := rw) hcond hl hw hev hp, kind, names, hk, hs => by
     have hnot : (parts.isEmpty && (choiceOf? file type head.text).isSome) = false := by
       cases parts with
@@ -902,7 +911,7 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
       simp only [hw, Option.map_some, Option.getD_some]
       have hfind := lower_values_find (source := source) file hv.2.2.2.2.1 head.text
       rw [hw, Option.map_some] at hfind
-      have hinner := evaluates_lower file hv hev .local [] (by simp) (fun n => by simp)
+      have hinner := evaluates_lower file hv hev allLocal [] (fun _ => by simp [allLocal]) (fun n => by simp)
       exact lowerParts_eval file _ env parts _ _ _ r (.value hfind hinner) hp
   | _, .binary sym left right, type, _, .primitive (t := t) ht hb hl hr, kind, names, hk, hs => by
     have hstored : isStored file type = true := by
@@ -918,7 +927,7 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
     rw [hdef, Option.map_some] at hd
     refine .defined hd (evaluates_lower file hv hl kind names hk hs)
       (evaluates_lower file hv hr kind names hk hs) ?_
-    refine evaluates_lower file hv hbody .param _ (by simp) (fun n => ?_)
+    refine evaluates_lower file hv hbody allParam _ (fun _ => by simp [allParam]) (fun n => ?_)
     simp only [List.lookup_cons, List.lookup_nil]
     split <;> (try split) <;> rfl
   | _, .call fn arguments, type, r, .call (f := f) (rs := rs) hf hargs hbody, kind, names, hk, hs => by
@@ -938,14 +947,15 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
     have hlen := evaluatesArgs_length hargs
     simp only [lowerFn, FnDecl.scope]
     rw [bindNames_scope]
-    exact evaluatesBody_lower file hv hbody _ (scopeOK_bind f.params rs (by simpa using hlen.symm))
+    exact evaluatesBody_lower file hv hbody _ _ (fun n => by unfold fnKind; split <;> simp)
+      (scopeOK_bind f.params rs (by simpa using hlen.symm))
 
 /-- Lowering keeps what given parts are. -/
 theorem evaluatesFields_lower (file : File) (hv : Valid file) :
     ∀ {env : List (String × Result)} {fields : List (Name × Value)} {types : List String}
       {results : List (String × Result)},
-    EvaluatesFields file env fields types results → ∀ (kind : RefKind) (names : List (String × String)),
-    kind ≠ .value → ScopeOK names env →
+    EvaluatesFields file env fields types results → ∀ (kind : String → RefKind) (names : List (String × String)),
+    (∀ n, kind n ≠ .value) → ScopeOK names env →
       EvalFieldsIR (lower source file) env (lowerFields file kind names fields types) results
   | _, _, _, _, .nil, _, _, _, _ => by simp only [lowerFields]; exact .nil
   | _, _, _, _, .cons he hrest, kind, names, hk, hs => by
@@ -957,8 +967,8 @@ theorem evaluatesFields_lower (file : File) (hv : Valid file) :
 theorem evaluatesArgs_lower (file : File) (hv : Valid file) :
     ∀ {env : List (String × Result)} {values : List Value} {types : List String}
       {rs : List Result},
-    EvaluatesArgs file env values types rs → ∀ (kind : RefKind) (names : List (String × String)),
-    kind ≠ .value → ScopeOK names env →
+    EvaluatesArgs file env values types rs → ∀ (kind : String → RefKind) (names : List (String × String)),
+    (∀ n, kind n ≠ .value) → ScopeOK names env →
       EvalArgsIR (lower source file) env (lowerArgs file kind names values types) rs
   | _, _, _, _, .nil, _, _, _, _ => by simp only [lowerArgs]; exact .nil
   | _, _, _, _, .cons he hrest, kind, names, hk, hs => by
@@ -970,27 +980,28 @@ theorem evaluatesArgs_lower (file : File) (hv : Valid file) :
 theorem evaluatesBody_lower (file : File) (hv : Valid file) :
     ∀ {env : List (String × Result)} {steps : List Buttermilk.Step} {returnValue : Value}
       {type : String} {r : Result},
-    EvaluatesBody file env steps returnValue type r → ∀ (names : List (String × String)),
-    ScopeOK names env →
-      EvalBodyIR (lower source file) env (lowerSteps file names steps)
-        (lowerReturn file names steps returnValue type) r
-  | _, _, _, _, _, .ret he, names, hs => by
+    EvaluatesBody file env steps returnValue type r → ∀ (kind : String → RefKind)
+      (names : List (String × String)), (∀ n, kind n ≠ .value) → ScopeOK names env →
+      EvalBodyIR (lower source file) env (lowerSteps file kind names steps)
+        (lowerReturn file kind names steps returnValue type) r
+  | _, _, _, _, _, .ret he, kind, names, hk, hs => by
     simp only [lowerSteps, lowerReturn, finalNames]
-    exact .ret (evaluates_lower file hv he .local names (by simp) hs)
-  | _, .bind n t v :: rest, rv, ty, _, .bind (a := a) he hrest, names, hs => by
+    exact .ret (evaluates_lower file hv he kind names hk hs)
+  | _, .bind n t v :: rest, rv, ty, _, .bind (a := a) he hrest, kind, names, hk, hs => by
     simp only [lowerSteps]
-    have hret : lowerReturn file names (.bind n t v :: rest) rv ty =
-        lowerReturn file ((n.text, t.text) :: names) rest rv ty := by
+    have hret : lowerReturn file kind names (.bind n t v :: rest) rv ty =
+        lowerReturn file kind ((n.text, t.text) :: names) rest rv ty := by
       simp [lowerReturn, finalNames]
     rw [hret]
-    exact .bind (evaluates_lower file hv he .local names (by simp) hs)
-      (evaluatesBody_lower file hv hrest _ (scopeOK_cons hs n.text t.text a))
+    exact .bind (evaluates_lower file hv he kind names hk hs)
+      (evaluatesBody_lower file hv hrest kind _ hk (scopeOK_cons hs n.text t.text a))
 end
 
 /-- Lowering keeps what a value given to a call is. -/
 theorem prints_lower (file : File) (hv : Valid file) {env : List (String × Result)} {v : Value}
-    {r : Result} (h : Prints file env v r) (names : List (String × String)) (hs : ScopeOK names env) :
-    EvalIR (lower source file) env (lowerPrint file names v) r := by
+    {r : Result} (h : Prints file env v r) (kind : String → RefKind) (hk : ∀ n, kind n ≠ .value)
+    (names : List (String × String)) (hs : ScopeOK names env) :
+    EvalIR (lower source file) env (lowerPrint file kind names v) r := by
   cases h with
   | @«local» head _ _ _ hl hp =>
     simp only [lowerPrint, lowerName]
@@ -998,7 +1009,7 @@ theorem prints_lower (file : File) (hv : Valid file) {env : List (String × Resu
     rw [hl] at hsome
     cases hn : names.lookup _ with
     | none => rw [hn] at hsome; cases hsome
-    | some ty => exact lowerParts_eval file _ env _ _ ty _ r (.scoped (by simp) hl) hp
+    | some ty => exact lowerParts_eval file _ env _ _ ty _ r (.scoped (hk _) hl) hp
   | @value head _ _ _ _ hl hw hev hp =>
     simp only [lowerPrint, lowerName]
     have hsome := hs head.text
@@ -1010,34 +1021,45 @@ theorem prints_lower (file : File) (hv : Valid file) {env : List (String × Resu
       have hfind := lower_values_find (source := source) file hv.2.2.2.2.1 head.text
       rw [hw, Option.map_some] at hfind
       exact lowerParts_eval file _ env _ _ _ _ r
-        (.value hfind (evaluates_lower file hv hev .local [] (by simp) (fun n => by simp))) hp
+        (.value hfind (evaluates_lower file hv hev allLocal [] (fun _ => by simp [allLocal]) (fun n => by simp))) hp
 
 /-- Lowering keeps what the values given to a call are. -/
 theorem printsAll_lower (file : File) (hv : Valid file) {env : List (String × Result)} :
     ∀ {vs : List Value} {rs : List Result}, PrintsAll file env vs rs →
-      ∀ (names : List (String × String)), ScopeOK names env →
-      EvalAllIR (lower source file) env (vs.map (lowerPrint file names)) rs
-  | _, _, .nil, _, _ => .nil
-  | _, _, .cons h hs, names, hsc => .cons (prints_lower file hv h names hsc) (printsAll_lower file hv hs names hsc)
+      ∀ (kind : String → RefKind), (∀ n, kind n ≠ .value) → ∀ (names : List (String × String)),
+      ScopeOK names env → EvalAllIR (lower source file) env (vs.map (lowerPrint file kind names)) rs
+  | _, _, .nil, _, _, _, _ => .nil
+  | _, _, .cons h hs, kind, hk, names, hsc =>
+    .cons (prints_lower file hv h kind hk names hsc) (printsAll_lower file hv hs kind hk names hsc)
 
 /-- Lowering keeps what running `main`'s steps does, and the exit code. -/
-theorem runsSteps_lower (file : File) (hv : Valid file) (returnValue : Value) :
+theorem runsSteps_lower (file : File) (hv : Valid file) (returnValue : Value)
+    (kind : String → RefKind) (hk : ∀ n, kind n ≠ .value) :
     ∀ {env : List (String × Result)} {steps : List Buttermilk.Step} {lines : List Call}
       {code : Int},
     RunsSteps file returnValue env steps lines code → ∀ (names : List (String × String)),
     ScopeOK names env →
-      RunsStepsIR (lower source file) (lowerExit file names steps returnValue) env
-        (lowerSteps file names steps) lines code
-  | _, _, _, _, .nil he, names, hs => .nil (evaluates_lower file hv he .local names (by simp) hs)
+      RunsStepsIR (lower source file) (lowerReturn file kind names steps returnValue "ExitCode") env
+        (lowerSteps file kind names steps) lines code
+  | _, _, _, _, .nil he, names, hs => .nil (evaluates_lower file hv he kind names hk hs)
   | _, _, _, _, .bind he hrest, names, hs => by
     simp only [lowerSteps]
-    refine .bind (evaluates_lower file hv he .local names (by simp) hs) ?_
-    refine runsSteps_lower file hv returnValue hrest _ (fun n => ?_)
+    refine .bind (evaluates_lower file hv he kind names hk hs) ?_
+    have hret : ∀ n t v rest, lowerReturn file kind names (.bind n t v :: rest) returnValue "ExitCode" =
+        lowerReturn file kind ((n.text, t.text) :: names) rest returnValue "ExitCode" := by
+      intros; simp [lowerReturn, finalNames]
+    rw [hret]
+    refine runsSteps_lower file hv returnValue kind hk hrest _ (fun n => ?_)
     simp only [List.lookup_cons]
     split <;> simp [hs n]
   | _, _, _, _, .call hp hrest, names, hs => by
     simp only [lowerSteps]
-    exact .call (printsAll_lower file hv hp names hs) (runsSteps_lower file hv returnValue hrest names hs)
+    have hret : ∀ c o args rest, lowerReturn file kind names (.call c o args :: rest) returnValue "ExitCode" =
+        lowerReturn file kind names rest returnValue "ExitCode" := by
+      intros; simp [lowerReturn, finalNames]
+    rw [hret]
+    exact .call (printsAll_lower file hv hp kind hk names hs)
+      (runsSteps_lower file hv returnValue kind hk hrest names hs)
 
 mutual
 /-- An IR value is one thing. -/
@@ -1139,14 +1161,17 @@ theorem lower_preserves (source : String) (file : File) (hv : Valid file) (m : F
   have hname : m.name.text = "main" := by simpa using (List.mem_filter.mp hm).2
   obtain ⟨_, _, hM14, hM3, _⟩ := hv.2.2.2.2.2.2.2.2.1 m hfm
   have hscope : m.scope = [] := by simp [FnDecl.scope, (hM14 hname).2]
-  have hsteps : (lowerFn file m).steps = lowerSteps file [] m.steps := by
+  have hk : ∀ n, fnKind (m.params.map (·.name.text)) n ≠ .value := fun n => by
+    unfold fnKind; split <;> simp
+  have hsteps : (lowerFn file m).steps = lowerSteps file (fnKind (m.params.map (·.name.text))) [] m.steps := by
     simp [lowerFn, hscope]
-  have hret : (lowerFn file m).returnValue = lowerExit file [] m.steps m.returnValue := by
-    simp [lowerFn, hscope, hM3 hname, lowerExit]
+  have hret : (lowerFn file m).returnValue =
+      lowerReturn file (fnKind (m.params.map (·.name.text))) [] m.steps m.returnValue "ExitCode" := by
+    simp [lowerFn, hscope, hM3 hname]
   have forward : ∀ lines code, Runs file m lines code → RunsIR (lower source file) lines code :=
     fun lines code h =>
       ⟨lowerFn file m, hmain, by
-        rw [hsteps, hret]; exact runsSteps_lower file hv m.returnValue h [] (fun n => by simp)⟩
+        rw [hsteps, hret]; exact runsSteps_lower file hv m.returnValue _ hk h [] (fun n => by simp)⟩
   refine ⟨forward lines code, fun h => ?_⟩
   obtain ⟨lines0, code0, h0⟩ := valid_runs file hv m hm
   obtain ⟨m', hm', hsteps'⟩ := h
