@@ -74,7 +74,10 @@ export default defineConfig({
       { text: "Start here", link: "/" },
       {
         text: "Concepts",
-        items: [page("Primitives and representations", "/concepts/primitives-and-representations")],
+        items: [
+          page("Primitives and representations", "/concepts/primitives-and-representations"),
+          page("Hoare triples", "/concepts/hoare-triples"),
+        ],
       },
       {
         text: "Language reference",

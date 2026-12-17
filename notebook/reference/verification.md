@@ -13,6 +13,8 @@ read them yet.
 
 ## A function contract
 
+The [Hoare triple](../concepts/hoare-triples) gives the mathematical meaning of this contract.
+
 The caller must have enough money to withdraw a positive amount. The function
 must leave a nonnegative balance and account for all the money.
 
