@@ -244,6 +244,48 @@ test("a type's function: its name, where declared and called, and its parameters
   assert.deepEqual(hints.result.map((h) => [h.position.line, h.position.character, h.label]), [[9, 33, "tip:"]]);
 });
 
+test("a function's contract: hover shows it, and renaming a parameter renames its clause", async () => {
+  const sent = lsp.nextNotification();
+  const doc = {
+    uri: "file:///contract.bm",
+    languageId: "buttermilk",
+    version: 1,
+    text: [
+      "type Stock: int",
+      "op Stock: -",
+      "",
+      "fn removeOne(stock: Stock): Stock",
+      "  requires stock > 0",
+      "  ensures result >= 0",
+      "{",
+      "  return stock - 1",
+      "}",
+      "",
+      "let left: Stock = removeOne(5)",
+    ].join("\n"),
+  };
+  lsp.notify("textDocument/didOpen", { textDocument: doc });
+  await sent;
+  const on = (line, character) => ({ textDocument: { uri: doc.uri }, position: { line, character } });
+  const hover = await lsp.request("textDocument/hover", on(10, 20));
+  assert.equal(
+    hover.result.contents.value,
+    "```buttermilk\nfn removeOne(stock: Stock): Stock\nrequires stock > 0\nensures result >= 0\n```",
+  );
+  const rename = await lsp.request("textDocument/rename", { ...on(3, 14), newName: "count" });
+  assert.deepEqual(rename.result.changes[doc.uri].map((e) => where(e.range)), [[3, 13, 18], [4, 11, 16], [7, 9, 14]]);
+  const result = await lsp.request("textDocument/hover", on(5, 11));
+  assert.equal(result.result.contents.value, "```buttermilk\nresult: Stock\n```");
+  const messy = { uri: "file:///messy.bm", languageId: "buttermilk", version: 1,
+    text: "type Stock: int\nfn keep(stock: Stock): Stock requires stock>0 ensures result >=  -1 { return stock }" };
+  const opened = lsp.nextNotification();
+  lsp.notify("textDocument/didOpen", { textDocument: messy });
+  await opened;
+  const formatted = await lsp.request("textDocument/formatting", { textDocument: { uri: messy.uri }, options: {} });
+  assert.equal(formatted.result[0].newText,
+    "type Stock: int\n\nfn keep(stock: Stock): Stock\n  requires stock > 0\n  ensures result >= -1\n{\n  return stock\n}\n");
+});
+
 test("a saved file's name is checked too (N1), and an unsaved document's is not", async () => {
   const named = lsp.nextNotification();
   lsp.notify("textDocument/didOpen", {

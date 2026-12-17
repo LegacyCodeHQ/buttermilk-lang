@@ -210,7 +210,10 @@ def hoverText (text : String) (o : Occurrence) : String :=
     if decl.isBuiltin then (builtinDescription? decl.text).getD ""
     else
       let line := strip ((lines text)[decl.position.line - 1]?.getD "")
-      let shown := if typed == [line] then [line] else typed ++ [line]
+      -- A function's contract, on the lines after its name: what a caller must know.
+      let clauses := ((lines text).toList.drop decl.position.line).map strip
+        |>.takeWhile (fun l => l.startsWith "requires " || l.startsWith "ensures ")
+      let shown := (if typed == [line] then [line] else typed ++ [line]) ++ clauses
       s!"```buttermilk\n{"\n".intercalate (shown.eraseDups)}\n```"
   | none => s!"```buttermilk\n{"\n".intercalate typed}\n```"
 

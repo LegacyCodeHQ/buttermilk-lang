@@ -33,6 +33,7 @@ never finds a declaration the checker would not:
 | An operation, `+` in `a + b` | The first `op` line that declares that operation for the type expected there |
 | A platform, `Console` in a need or a call | The first `platform` declared with that name |
 | A call's operation, `print` in `Console.print` | That platform's operation of that name |
+| The subject of `requires`, `stock` in `requires stock > 0` | The function's parameter of that name |
 
 A declaration refers to itself. A primitive (`int`) is declared by no line in the
 file: it refers to the language's own declaration of it, so every use of `int`
@@ -55,6 +56,8 @@ applies:
 | A type or platform the file declares     | The line that declares it                 |
 | A call's operation, `print`              | Its line in the platform: `fn print(value: any): unit` |
 | An operation, `+`                        | The `op` line that declares it            |
+| A function, where called                 | Its line, and its contract on the lines after: `requires stock > 0`, `ensures result >= 0` |
+| `result` in `ensures`, a clause's bound   | Its type: the function's result type, or the parameter's |
 | A primitive                              | What the language says it is: `int` is a primitive, a signed 32-bit integer |
 
 An escape in text, `\n`, shows what it stands for: a line break. A number or text where no type is expected, such as `Console.print(1)`, shows nothing.
