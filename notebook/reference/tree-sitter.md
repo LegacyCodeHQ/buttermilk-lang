@@ -68,10 +68,10 @@ tests only the constructs the grammar has so far.
 
 `queries/highlights.scm` says what each piece of a file is, in tree-sitter's
 common names, so editors color it without setup: `type`, `let`, `op`, `fn`,
-`needs`, `return` and `contract` are keywords; a type's name, what it is stored
+`needs`, `return`, `contract` and `entry` are keywords; a type's name, what it is stored
 as, a part's type, the type an operation is on, what a function returns, a
-contract's name and the contracts a function needs are types; a function's name
-is a function, and a contract's operation, where declared and where called, is a
+contract's name and the contracts a function needs are types; a function's name,
+where declared and where called, is a function, and a contract's operation, where declared and where called, is a
 method; a choice and the tag that picks it are constructors; a part's name is a
 property; a value's name is a variable; an operation's parameters and a contract
 operation's parameters are parameters; `+` and `-` are operators; a number is a number; and text is a string. A
