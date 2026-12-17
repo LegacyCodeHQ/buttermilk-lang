@@ -18,7 +18,12 @@ final class Ir {
       List<Operation> operations,
       List<Contract> contracts,
       List<ValueDecl> values,
-      List<Function> functions) {}
+      List<Function> functions,
+      List<Test> tests) {}
+
+  /** A test: its values, then its call to an entry point. */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  record Test(String name, List<Step> steps, Expr call) {}
 
   /** A function: an entry point, or one with parameters and a body of values. */
   @JsonIgnoreProperties(ignoreUnknown = true)

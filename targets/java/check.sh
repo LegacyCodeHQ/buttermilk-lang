@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # The Java target (notebook: targets/java): for every example in
-# targets/conformance/examples, buttermilk-java writes generated/ and agent/, and:
+# targets/conformance/examples, buttermilk-java writes generated/, tests/ and
+# agent/, and:
 #
-# 1. `javac -Xlint:all -Werror` compiles them, with the check's own implementation
-#    of each contract the example declares, check/<Contract>Impl.java, in place of
-#    agent's placeholder: it records each call, Console.print(3);
-# 2. run, with `exit N` added at the end, it is exactly what buttermilk-reference
-#    records.
+# 1. `javac -Xlint:all -Werror` compiles generated/ with tests/, and generated/ with
+#    agent/'s placeholders;
+# 2. tests.Run_tests, run, with `exit N` added at the end, is exactly what
+#    buttermilk-reference records: `main`'s calls to contracts, Console.print(3),
+#    then each test's record.
 #
 # Needs Java 21 or later: JAVA_HOME's, or else the one macOS or Homebrew has.
 #
@@ -46,16 +47,14 @@ failed=0
 for path in "$examples"/*.bm; do
   name=$(basename "$path" .bm)
   dir="$out/$name"
-  mkdir -p "$dir/classes"
+  mkdir -p "$dir/classes" "$dir/agent-classes"
   "$buttermilk" ir "$path" > "$out/$name.json"
   "$tool" "$out/$name.json" "$dir"
-  for contract in $(node -e 'for (const c of JSON.parse(require("fs").readFileSync(0, "utf8")).contracts) console.log(c.name)' < "$out/$name.json"); do
-    cp "$here/check/${contract}Impl.java" "$dir/agent/"
-  done
-  "$javac" -Xlint:all -Werror -d "$dir/classes" "$dir/generated"/*.java "$dir/agent"/*.java
+  "$javac" -Xlint:all -Werror -d "$dir/classes" "$dir/generated"/*.java "$dir/tests"/*.java
+  "$javac" -Xlint:all -Werror -d "$dir/agent-classes" "$dir/generated"/*.java "$dir/agent"/*.java
 
   "$reference" "$path" > "$dir/expected.txt" || true
-  code=0; "$java" -cp "$dir/classes" agent.Main > "$dir/actual.txt" || code=$?
+  code=0; "$java" -cp "$dir/classes" tests.Run_tests > "$dir/actual.txt" || code=$?
   echo "exit $code" >> "$dir/actual.txt"
 
   if cmp -s "$dir/expected.txt" "$dir/actual.txt"; then

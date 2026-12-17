@@ -17,7 +17,9 @@ It refuses an IR version other than `"0.0.0"`, and an IR without `main`, which t
 checker never gives: a file without `main` uses nothing it declares
 ([Unused](../reference/effects#unused)). It writes `generated/`, a file for each
 type, as Java has it, `Program.java`, `Meters.java`, `Console.java`, `Show.java`,
-on every run; and `agent/`, a file only where none is: `Main.java`, which starts
+on every run; `tests/Run_tests.java`, also on every run, a recorder for each
+contract, `Console_recorder`, and a runner for `main` and each test
+([Tests](../reference/tests)); and `agent/`, a file only where none is: `Main.java`, which starts
 the program, and a placeholder for each contract's implementation and each other
 entry point ([Generated and agent code](./#generated-and-agent-code)). Each folder
 is a package named after it: `generated/` is `package generated`, its types,
@@ -72,7 +74,7 @@ sealed interface Shape {
 | 2  | A type with parts is a `record`; a part is read with its accessor, `p.x()` |
 | 3  | A type with choices is a `sealed interface`, with a record for each choice nested in it: `Shape.Circle`, `Shape.Dot`. A choice whose record would take the name of a type gets `_` after it, `Length.Meters_`: inside the interface, the nested record would hide that type |
 | 4  | Every operation is a method, `plus` or `minus`, on its left type. A defined one names its left parameter from `this`: `final Point p = this;`. A part named `plus` does not clash: its accessor takes no argument |
-| 5  | Values and functions, entry points included, are in one class, `Program`; each type, contract and `Show` is in a file of its own, named after it, so an implementation can use them. A top-level value is a `static final` field that states its type, in the IR's order. An operation reads one as `Program.one` |
+| 5  | Values and functions, entry points included, are in one class, `Program`; each type, contract and `Show` is in a file of its own, named after it, so an implementation can use them. What another package uses, `tests` or `agent`, is `public`: values, functions and operations. A top-level value is a `public static final` field that states its type, in the IR's order. An operation reads one as `Program.one` |
 | 6  | A type made from `int` is a record with one part, `record Meters(int value)`, so a number of that type is `new Meters(3)`. A number of type `int` is bare |
 | 7  | `main` is `static ExitCode main(Console console)`, taking each contract it needs, named in lower case. A contract is an interface, `interface Console { void print(java.lang.Object value); }`: `any` is `java.lang.Object`. `ExitCode` is `record ExitCode(int value)` |
 | 8  | `agent/Main.java` runs it with each contract's implementation, named `ConsoleImpl`, and exits with its code: `System.exit(Program.main(new ConsoleImpl()).value())`. Each implementation starts as a placeholder that throws: `Console.print is not written yet` |
@@ -93,11 +95,9 @@ running it: `make java`, part of `make check`, for every example in
 `targets/conformance/examples`:
 
 1. `buttermilk ir`, then `buttermilk-java`.
-2. `javac -Xlint:all -Werror` compiles `generated/` and `agent/`, with the
-   check's own implementations, in `targets/java/check/`, in place of the
-   placeholders: they record each call,
-   `Console.print(3)`. A warning fails the check.
-3. Run, with `exit N` added at the end, it is exactly what `buttermilk-reference`
+2. `javac -Xlint:all -Werror` compiles `generated/` with `tests/`, and
+   `generated/` with `agent/`'s placeholders. A warning fails the check.
+3. `tests.Run_tests`, run, with `exit N` added at the end, is exactly what `buttermilk-reference`
    records.
 
 ## The tool

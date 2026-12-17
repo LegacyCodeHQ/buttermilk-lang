@@ -45,6 +45,7 @@ public final class ButtermilkJava {
     }
     Map<String, String> generated = Generator.generate(program);
     Map<String, String> agent = Generator.agentFiles(program);
+    String tests = Generator.testRunner(program);
     Path dir = Path.of(args.get(1));
     delete(dir.resolve("generated"));
     Files.createDirectories(dir.resolve("generated"));
@@ -52,6 +53,9 @@ public final class ButtermilkJava {
     for (Map.Entry<String, String> file : generated.entrySet()) {
       Files.writeString(dir.resolve("generated").resolve(file.getKey()), file.getValue());
     }
+    delete(dir.resolve("tests"));
+    Files.createDirectories(dir.resolve("tests"));
+    Files.writeString(dir.resolve("tests").resolve("Run_tests.java"), tests);
     for (Map.Entry<String, String> file : agent.entrySet()) {
       Path path = dir.resolve("agent").resolve(file.getKey());
       if (!Files.exists(path)) {
