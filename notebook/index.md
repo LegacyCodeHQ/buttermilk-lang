@@ -10,19 +10,37 @@ decision that changes is updated in place.
 
 ## Why it exists
 
-Some design choices hurt a codebase in the long run, and Buttermilk aims to make
-them impossible rather than discouraged:
+Buttermilk is designed for people and agents working on the same codebase.
+Both need to read the domain decisions and use the compiler's feedback. The
+language makes those decisions explicit so they can be understood and checked
+as the program changes.
 
-- **Primitive obsession:** a bare `int` never stands for a meaning; every value has
-  a named type.
-- **Cyclic dependencies:** nothing may depend on itself.
-- **Large classes and types:** data and behaviour stay apart, and types stay
-  small.
-- **Mixing side effects with logic:** effects are declared, and happen only at the
-  edges.
+- **Give domain values their own types and operations.** Age and weight can
+  both use integers as their representation. That gives them no reason to
+  support addition with each other. The domain names its types and declares the
+  operations it needs. A platform can still represent its exit code as an
+  integer.
+- **Make the dependency direction visible.** Cyclic dependencies make it hard
+  to follow where data and control go. Small types describe data, and separate
+  functions describe behaviour.
+- **Keep effects at the edges.** Entry points declare the platform contracts
+  they need. The language enforces the boundary so the core can be checked
+  and tested independently of a framework or service.
+- **Reject unused declarations.** An unused declaration is a checker error.
+  Removing it can expose another declaration that now has no consumer. This
+  keeps unused domain code from accumulating.
+- **Record domain decisions in the code.** Buttermilk source has no comments.
+  People and agents express meaning through names, types, operations and
+  contracts, where the rules that matter to the program can be checked.
 
-It is a domain modelling language as much as a programming language: a program
-reads as a model of its domain.
+The compiler generates the domain code deterministically. An agent can use the
+target language's compiler and tools to implement the platform contracts and
+wire the generated code into the application's chosen libraries and framework.
+That concentrates review of agent-generated code at the boundary. Target
+conformance tests exercise the generated code against the Lean reference.
+[Function verification](./reference/verification) checks what supported
+contracts state. Integration and end-to-end tests still check the assembled
+application and its effects.
 
 ## Paradigm
 
