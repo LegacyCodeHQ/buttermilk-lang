@@ -11,7 +11,8 @@
 
 Install it from Zed: **zed: install dev extension**, then choose this folder. Zed
 builds `src/lib.rs` with Rust (rustup, and the `wasm32-wasip2` target), and fetches
-the pinned commit from GitHub over SSH, since the repository is private.
+the pinned commit from GitHub over SSH, since the repository is private. Settings
+that suit Buttermilk are in the notebook: reference/plugins.
 
 `make editors` checks it: the copied queries must match the grammar's, a grammar
 changed since the pinned commit is reported as drift, and `editors/lsp.test.mjs`
