@@ -61,4 +61,3 @@ in `agent/` ([Generated and agent code](../targets/#generated-and-agent-code)).
 ## Not decided yet
 
 - Platform types stored as a primitive, or with choices.
-- Test inputs, so the check can run an entry point other than `main`.

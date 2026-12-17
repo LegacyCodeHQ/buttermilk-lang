@@ -80,8 +80,7 @@ the program in `agent/`.
 `make check` compiles `generated/` with the check's own files in place of
 `agent/`: implementations that record each call, and a `main` that passes them
 in. It runs `main` and compares with the reference. An entry point other than
-`main` is compiled, not yet run: running one needs test inputs, which are not
-decided.
+`main` runs once for each of its tests ([Tests](../reference/tests)).
 
 The architecture, current and desired, is drawn in Strata (project Buttermilk,
 group Transpiler toolchain).
