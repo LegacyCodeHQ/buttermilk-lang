@@ -626,6 +626,35 @@ final class Generator {
     return t == null || t.platform() == null ? "" : t.platform();
   }
 
+  /**
+   * agent/Main.java: the program's start, filled in. It calls {@code Program.main} with
+   * each contract's implementation and the process's arguments, and exits with what it
+   * returns; the agent writes only the two conversions, from the arguments to main's
+   * parameter and from its exit code to the process's.
+   */
+  private String mainFile(Function f) {
+    List<String> conversions = new ArrayList<>();
+    List<String> given = new ArrayList<>();
+    for (String n : f.needs()) {
+      given.add("new " + implName(n) + "()");
+    }
+    if (!f.params().isEmpty()) {
+      String t = f.params().get(0).type();
+      conversions.add("  static " + javaType(t) + " to" + t + "(java.lang.String[] incoming) {\n"
+          + "    throw new java.lang.UnsupportedOperationException(\"to" + t + " is not written yet\");\n  }\n");
+      given.add("to" + t + "(args)");
+    }
+    conversions.add("  static int from" + f.result() + "(" + javaType(f.result()) + " " + name(needName(f.result())) + ") {\n"
+        + "    throw new java.lang.UnsupportedOperationException(\"from" + f.result() + " is not written yet\");\n  }\n");
+    String cls = className(f.name());
+    return owned("It starts the program: Program.main (" + program.source() + ", line " + f.at().line()
+            + ") gets each contract's implementation and the process's arguments, and its exit code is the process's."
+            + " Write the conversions.")
+        + "final class " + cls + " {\n  private " + cls + "() {}\n\n" + String.join("\n", conversions)
+        + "\n  public static void main(java.lang.String[] args) {\n"
+        + "    java.lang.System.exit(from" + f.result() + "(Program.main(" + String.join(", ", given) + ")));\n  }\n}\n";
+  }
+
   private Map<String, String> writeAgent() {
     Map<String, String> files = new LinkedHashMap<>();
     for (Contract c : program.contracts()) {
@@ -646,6 +675,10 @@ final class Generator {
     }
     for (Function f : program.functions()) {
       if (!f.entry()) {
+        continue;
+      }
+      if (f.name().equals("main")) {
+        files.put(className(f.name()) + ".java", mainFile(f));
         continue;
       }
       List<String> conversions = new ArrayList<>();

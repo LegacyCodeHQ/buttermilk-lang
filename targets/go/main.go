@@ -677,6 +677,29 @@ func implFile(contract string) string {
 	return strings.ToLower(regexp.MustCompile(`([a-z0-9])([A-Z])`).ReplaceAllString(contract, "${1}_${2}")) + "_impl.go"
 }
 
+// mainFile is agent/main.go: Go's own main, filled in. It calls generated.Main
+// with each contract's implementation and the process's arguments, and exits with
+// what it returns; the agent writes only the two conversions, from the arguments
+// to main's parameter and from its exit code to the process's.
+func mainFile(p Program, f function, w writer, module string) string {
+	gen := func(name string) string { return "generated." + w.typ(name) }
+	var conversions, given []string
+	for _, n := range f.Needs {
+		given = append(given, w.typ(n)+"Impl{}")
+	}
+	if len(f.Params) > 0 {
+		t := f.Params[0].Type
+		conversions = append(conversions, "func to"+t+"(incoming []string) "+gen(t)+" {\n\tpanic(\"to"+t+" is not written yet\")\n}")
+		given = append(given, "to"+t+"(os.Args[1:])")
+	}
+	conversions = append(conversions, "func from"+f.Result+"("+needName(f.Result)+" "+gen(f.Result)+") int {\n\tpanic(\"from"+f.Result+" is not written yet\")\n}")
+	return owned(p, fmt.Sprintf("It starts the program: generated.Main (%s, line %d) gets each contract's implementation and "+
+		"the process's arguments, and its exit code is the process's. Write the conversions.", p.Source, f.At.Line)) +
+		"package main\n\nimport (\n\t\"os\"\n\n\t\"" + module + "/generated\"\n)\n\n" +
+		strings.Join(conversions, "\n\n") + "\n\n" +
+		"func main() {\n\tos.Exit(from" + f.Result + "(generated.Main(" + strings.Join(given, ", ") + ")))\n}\n"
+}
+
 // AgentFiles is agent/, package main, each file a placeholder where the agent
 // writes; module is the Go module that holds generated/.
 func AgentFiles(p Program, module string) []File {
@@ -734,6 +757,10 @@ func AgentFiles(p Program, module string) []File {
 		if !f.Entry {
 			continue
 		}
+		if f.Name == "main" {
+			files = append(files, File{"main.go", mainFile(p, f, w, module)})
+			continue
+		}
 		var conversions []string
 		for _, q := range f.Params {
 			if d := platform(q.Type); d == "in" || d == "in out" {
@@ -747,10 +774,6 @@ func AgentFiles(p Program, module string) []File {
 			"and what it returns into what goes out.", exported(f.Name), p.Source, f.At.Line)) + "package main\n"
 		if len(conversions) > 0 {
 			text += "\n" + imports + "\n" + strings.Join(conversions, "\n\n") + "\n"
-		}
-		if f.Name == "main" {
-			// Go starts a program at its own main: the agent's, which calls generated.Main.
-			text += "\nfunc main() {\n\tpanic(\"main is not wired yet\")\n}\n"
 		}
 		files = append(files, File{f.Name + ".go", text})
 	}

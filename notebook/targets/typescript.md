@@ -18,7 +18,7 @@ node out/tests/run.ts
 rewritten on every run, and `out/agent/`, a file only where none is
 ([Generated and agent code](./#generated-and-agent-code)). Recent Node runs a
 `.ts` file directly. `tests/run.ts` runs the program's tests; the program itself
-runs once the agent has wired `agent/main.ts`.
+runs once the agent has written the conversions in `agent/main.ts`.
 
 ## What the program does
 
@@ -72,9 +72,21 @@ export class ConsoleImpl implements Console {
 Each entry point gets a file in `agent/`, `main` too: `agent/handle.ts` holds a
 placeholder for each conversion between a platform type and the platform's own,
 `toRequest` and `fromResponse`, for the agent to write and to call `handle` from
-its platform. `agent/main.ts` is where the agent calls `main` with each contract's
-implementation, `new ConsoleImpl()`, its arguments if it takes any, and turns what
-it returns into the process's exit code.
+its platform. `agent/main.ts` is filled in: it calls `main` with each contract's
+implementation and the process's arguments, and exits with what it returns. The
+agent writes only its conversions:
+
+```ts
+export function toArguments(incoming: readonly string[]): Arguments {
+  throw new Error("toArguments is not written yet");
+}
+
+export function fromExitCode(exitCode: ExitCode): number {
+  throw new Error("fromExitCode is not written yet");
+}
+
+process.exitCode = fromExitCode(main(new ConsoleImpl(), toArguments(process.argv.slice(2))));
+```
 
 Types, values, operations and functions are exported, so the agent's code and
 `tests/run.ts` can name them. `tests/run.ts` holds a recorder for each contract,

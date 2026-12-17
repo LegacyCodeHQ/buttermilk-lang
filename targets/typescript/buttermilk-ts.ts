@@ -310,6 +310,32 @@ export function testRunner(p: Program): string {
 const owned = (p: Program, what: string): string =>
   `// Written by buttermilk-ts from ${p.source}, once: yours from now on.\n// ${what}\n`;
 
+/**
+ * agent/main.ts: the program's start, filled in. It calls `main` with each
+ * contract's implementation and the process's arguments, and exits with what it
+ * returns; the agent writes only the two conversions, from the arguments to
+ * `main`'s parameter and from its exit code to the process's.
+ */
+function mainFile(p: Program, f: Fn): string {
+  const param = f.params[0];
+  const types = [...(param === undefined ? [] : [param.type]), f.result];
+  const conversions = [
+    ...(param === undefined ? [] : [`export function to${param.type}(incoming: readonly string[]): ${ty(param.type)} {\n` +
+      `  throw new Error("to${param.type} is not written yet");\n}`]),
+    `export function from${f.result}(${tsName(f.result.charAt(0).toLowerCase() + f.result.slice(1))}: ${ty(f.result)}): number {\n` +
+      `  throw new Error("from${f.result} is not written yet");\n}`,
+  ];
+  const given = [...f.needs.map((n) => `new ${implName(n)}()`),
+    ...(param === undefined ? [] : [`to${param.type}(process.argv.slice(2))`])];
+  return owned(p, `It starts the program: \`main\` (${p.source}, line ${f.at.line}) gets each contract's implementation ` +
+      `and the process's arguments, and its exit code is the process's. Write the conversions.`) +
+    `import { ${[tsName(f.name), ...[...new Set(types)].map((t) => `type ${ty(t)}`)].join(", ")} } from "../generated/buttermilk.ts";\n` +
+    f.needs.map((n) => `import { ${implName(n)} } from "./${implFile(n)}";\n`).join("") +
+    `\ndeclare const process: { argv: string[]; exitCode: number };\n\n` +
+    `${conversions.join("\n\n")}\n\n` +
+    `process.exitCode = from${f.result}(${tsName(f.name)}(${given.join(", ")}));\n`;
+}
+
 /** agent/: each file's name and its first text, a placeholder where the agent writes. */
 export function agentFiles(p: Program): Map<string, string> {
   takeNames(p);
@@ -326,6 +352,10 @@ export function agentFiles(p: Program): Map<string, string> {
   }
   const platform = (name: string) => p.types.find((t) => t.name === name)?.platform;
   for (const f of p.functions.filter((f) => f.entry)) {
+    if (f.name === "main") {
+      files.set("main.ts", mainFile(p, f));
+      continue;
+    }
     const ins = f.params.filter((q) => platform(q.type) === "in" || platform(q.type) === "in out").map((q) => q.type);
     const out = platform(f.result) === "out" || platform(f.result) === "in out" ? [f.result] : [];
     const conversions = [

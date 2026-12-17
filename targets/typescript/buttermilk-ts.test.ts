@@ -187,7 +187,7 @@ test("tests/run.ts records each test's call, its contracts' calls and what it re
   assert.ok(!out.includes("process"));
 });
 
-test("agent/ gets a placeholder for each contract and each entry point, main too", () => {
+test("agent/ gets main filled in but for its conversions, and a placeholder for each contract and other entry point", () => {
   const request = { name: "Request", builtin: false, at, parts: [{ name: "size", type: "Meters" }], platform: "in" };
   const reply = { name: "Reply", builtin: false, at, parts: [{ name: "size", type: "Meters" }], platform: "out" };
   const handle = { name: "handle", entry: true, at: { line: 7, column: 10 }, params: [{ name: "request", type: "Request" }],
@@ -198,8 +198,10 @@ test("agent/ gets a placeholder for each contract and each entry point, main too
   assert.deepEqual([...files.keys()], ["console-impl.ts", "handle.ts", "main.ts"]);
   const main = files.get("main.ts") ?? "";
   assert.ok(main.startsWith("// Written by buttermilk-ts from points.bm, once: yours from now on.\n"));
-  assert.ok(main.includes("Call `main`"));
-  assert.ok(main.includes('import { main } from "../generated/buttermilk.ts";'));
+  assert.ok(main.includes('import { main, type ExitCode } from "../generated/buttermilk.ts";'));
+  assert.ok(main.includes('import { ConsoleImpl } from "./console-impl.ts";'));
+  assert.ok(main.includes("export function fromExitCode(exitCode: ExitCode): number {"));
+  assert.ok(main.endsWith("process.exitCode = fromExitCode(main(new ConsoleImpl()));\n"));
   const impl = files.get("console-impl.ts") ?? "";
   assert.ok(impl.includes('import type { Console } from "../generated/buttermilk.ts";'));
   assert.ok(impl.includes('    throw new Error("Console.print is not written yet");'));

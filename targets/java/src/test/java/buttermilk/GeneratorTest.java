@@ -322,7 +322,7 @@ class GeneratorTest {
   }
 
   @Test
-  void agentGetsAPlaceholderForEachContractAndEachEntryPointMainToo() throws Exception {
+  void agentGetsMainFilledInButItsConversionsAndAPlaceholderForEachContractAndEntryPoint() throws Exception {
     String json =
         """
         {"version": "0.0.0", "source": "echo.bm", "operations": [], "values": [],
@@ -347,8 +347,10 @@ class GeneratorTest {
     assertEquals(List.of("ConsoleImpl.java", "Handle.java", "Main.java"), List.copyOf(files.keySet()));
     contains(files.get("Main.java"),
         "// Written by buttermilk-java from echo.bm, once: yours from now on.\n",
-        "Call generated.Program.main (echo.bm, line 9)",
-        "package agent;\n\nimport generated.*;\n\nfinal class Main {");
+        "Program.main (echo.bm, line 9)",
+        "package agent;\n\nimport generated.*;\n\nfinal class Main {",
+        "  static int fromExitCode(ExitCode exitCode) {\n",
+        "    java.lang.System.exit(fromExitCode(Program.main(new ConsoleImpl())));\n");
     contains(files.get("ConsoleImpl.java"),
         "final class ConsoleImpl implements Console {\n",
         "    throw new java.lang.UnsupportedOperationException(\"Console.print is not written yet\");\n");

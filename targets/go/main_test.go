@@ -207,8 +207,9 @@ func TestAgentGetsAPlaceholderForEachContractAndEachEntryPoint(t *testing.T) {
 		"func (ConsoleImpl) Print(value any) {\n\tpanic(\"Console.print is not written yet\")\n}")
 	contains(t, files[1].Text,
 		"// Written by buttermilk-go from points.bm, once: yours from now on.\n",
-		"Call generated.Main",
-		"func main() {\n\tpanic(\"main is not wired yet\")\n}")
+		"\t\"os\"",
+		"func fromExitCode(exitCode generated.ExitCode) int {",
+		"func main() {\n\tos.Exit(fromExitCode(generated.Main(ConsoleImpl{})))\n}")
 	contains(t, files[2].Text,
 		"(points.bm, line 7)",
 		"func toRequest(incoming any) generated.Request {",
