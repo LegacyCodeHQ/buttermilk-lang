@@ -203,8 +203,6 @@ inductive ErrorId where
   | F6
   /-- No two functions, nor a function and a value, have the same name. -/
   | F7
-  /-- Only an entry point's parameter is `_`. -/
-  | F8
   /-- `main` is an entry point. -/
   | M14
   /-- `main` asks no platform for a value. -/
@@ -335,7 +333,6 @@ def ErrorId.code : ErrorId → String
   | .F5 => "F5"
   | .F6 => "F6"
   | .F7 => "F7"
-  | .F8 => "F8"
   | .M14 => "M14"
   | .M15 => "M15"
   | .M16 => "M16"

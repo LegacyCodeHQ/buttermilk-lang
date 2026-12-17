@@ -973,15 +973,8 @@ def needErrors (file : File) (need : Name) : List Error :=
       else s!"declare it, `platform {need.text} \{ fn print(value: any): unit }`" }]
 
 /-- A function's parameter's errors: its name (V1), then its type (F3). -/
-def fnParamErrors (file : File) (entry : Bool) (p : ParamDecl) : List Error :=
-  (if p.name.text == "_" then
-    if entry then [] else [{
-      id := .F8
-      message := "only an entry point's parameter is `_`: Buttermilk calls this function"
-      position := p.name.position
-      found := .text "_"
-      fix := "remove the parameter, or name it and use it" }]
-   else (lowerNameError? .V1 "a parameter name" p.name.text p.name.position).toList) ++
+def fnParamErrors (file : File) (p : ParamDecl) : List Error :=
+  (lowerNameError? .V1 "a parameter name" p.name.text p.name.position).toList ++
     (if isDeclared file p.type.text then [] else [{
       id := .F3
       message := s!"`{p.type.text}` is not a declared type"
@@ -1042,8 +1035,7 @@ def fnErrors (file : File) (f : FnDecl) : List Error :=
     position := f.name.position
     found := .text f.name.text
     fix := s!"declare it as a value, `let {f.name.text}: {f.result.text} = …`" }] else []) ++
-  f.params.flatMap (fnParamErrors file f.entry) ++
-  walk (·.name) (fun _ => []) .F2 "parameter" [] (f.params.filter (·.name.text != "_")) ++
+  walk (·.name) (fnParamErrors file) .F2 "parameter" [] f.params ++
   (if isDeclared file f.result.text then [] else [{
     id := .F3
     message := s!"`{f.result.text}` is not a declared type"
@@ -1357,15 +1349,8 @@ def declUnused (file : File) (uses : List Use) : Decl → List Error
   | .fn f =>
     (if f.entry || uses.contains (.fn f.name.text) then []
       else [unusedError .U10 s!"function `{f.name.text}` is never called" f.name]) ++
-    (f.params.filter fun p => p.name.text != "_" && !(f.bodyUses file).contains (.inScope p.name.text)).map
+    (f.params.filter fun p => !(f.bodyUses file).contains (.inScope p.name.text)).map
       (fun p => unusedError .U11 s!"parameter `{p.name.text}` is never used" p.name "remove it") ++
-    (f.params.filter fun p => p.name.text == "_" && (f.bodyUses file).contains (.inScope "_")).map
-      (fun p => {
-        id := .O5
-        message := "`_` is a parameter that is never read"
-        position := p.name.position
-        found := .text "_"
-        fix := "give the parameter a name, and read it by that name" }) ++
     (f.locals.filter fun n => !(f.bodyUses file).contains (.inScope n.text)).map
       (fun n => unusedError .U6 s!"`{n.text}` is never used" n)
   | .test t =>
@@ -2595,20 +2580,12 @@ theorem ite_nil_single (b : Bool) (e : Error) : ((if b = true then [] else [e]) 
   cases b <;> simp
 
 /-- The checker finds no error in a function's parameter exactly when it is valid. -/
-theorem fnParamErrors_eq_nil_iff (file : File) (entry : Bool) (p : ParamDecl) :
-    fnParamErrors file entry p = [] ↔
-      ((p.name.text = "_" ∧ entry = true) ∨ ValidLowerName p.name.text) ∧
-        (file.typeNamed? p.type.text).isSome := by
+theorem fnParamErrors_eq_nil_iff (file : File) (p : ParamDecl) :
+    fnParamErrors file p = [] ↔
+      ValidLowerName p.name.text ∧ (file.typeNamed? p.type.text).isSome := by
   unfold fnParamErrors
-  simp only [List.append_eq_nil_iff]
-  apply and_congr
-  · by_cases hu : p.name.text = "_"
-    · have hv : ¬ ValidLowerName "_" := by
-        rw [← lowerNameError?_eq_none_iff .V1 "a parameter name" "_" p.name.position]
-        simp [lowerNameError?]
-      cases entry <;> simp [hu, hv]
-    · have hb : (p.name.text == "_") = false := by simpa using hu
-      simp [hb, hu, Option.toList_eq_nil_iff, lowerNameError?_eq_none_iff]
+  simp only [List.append_eq_nil_iff, Option.toList_eq_nil_iff, lowerNameError?_eq_none_iff]
+  apply and_congr Iff.rfl
   by_cases hd : isDeclared file p.type.text = true
   · simp [hd, (isDeclared_iff _ _).mp hd]
   · have hs : ¬ (file.typeNamed? p.type.text).isSome := fun h => hd ((isDeclared_iff _ _).mpr h)
@@ -2619,7 +2596,6 @@ theorem fnErrors_eq_nil_iff (file : File) (f : FnDecl) : fnErrors file f = [] �
   unfold fnErrors ValidFn
   simp only [List.append_eq_nil_iff, Option.toList_eq_nil_iff, lowerNameError?_eq_none_iff,
     walk_eq_nil_iff, fnParamErrors_eq_nil_iff, needErrors_eq_nil_iff, stepsErrors_eq_nil_iff,
-    List.flatMap_eq_nil_iff, true_and,
     List.map_eq_nil_iff, List.filter_eq_nil_iff, List.not_mem_nil, false_implies, implies_true,
     and_true, id, ite_single_nil, ite_nil_single, isDeclared_iff, mainAskErrors_eq_nil_iff]
   have hused : (∀ n ∈ f.needs, ¬ (!f.steps.any (·.contract? == some n.text)) = true) ↔
