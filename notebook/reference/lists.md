@@ -27,8 +27,8 @@ list. Buttermilk follows Dafny: a sequence, which every target has as an array.
   something in the domain, so it has a name.
 
   ```bm
-  type Names: list<Name>          // zero or more
-  type Arguments: list<Text>+     // one or more
+  type Names: list<Name>
+  type Arguments: list<Text>+
   ```
 
   `list` is lowercase, as `int` and `string` are. `+` after the type means one or

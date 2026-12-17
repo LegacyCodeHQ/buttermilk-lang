@@ -16,7 +16,7 @@ node out/tests/run.ts
 `buttermilk ir` checks the file first: with errors, it prints them and exits 1.
 `buttermilk-ts` refuses an IR version it does not know; otherwise it writes `out/generated/`, a module for each `.bm` file of the
 program, `points.ts` for `points.bm`, each importing what the files before it
-export, `builtin.ts` for the built-in types and `show`, and `buttermilk.ts`, which
+export, `builtin.ts` for the built-in types and `show`, and `index.ts`, its entry point, which
 exports them all for `tests/` and `agent/` to import; and `out/tests/run.ts`,
 rewritten on every run, and `out/agent/`, a file only where none is
 ([Generated and agent code](./#generated-and-agent-code)). Recent Node runs a
@@ -63,7 +63,7 @@ export function main(Console: Console): ExitCode {
 
 ```ts
 // agent/console-impl.ts
-import type { Console } from "../generated/buttermilk.ts";
+import type { Console } from "../generated/index.ts";
 
 export class ConsoleImpl implements Console {
   print(value: unknown): void {

@@ -175,7 +175,7 @@ test("tests/run.ts records each test's call, its contracts' calls and what it re
     tests: [{ name: "small", at, steps: [{ let: "r", type: "Request", at, value: { parts: [{ name: "size", value: num(2) }], type: "Request" } }],
       call: { apply: "handle", arguments: [ref("r", "local", "Request")], type: "Meters" } }] };
   const out = testRunner(p);
-  assert.ok(out.includes('import * as generated from "../generated/buttermilk.ts";'));
+  assert.ok(out.includes('import * as generated from "../generated/index.ts";'));
   assert.ok(out.includes("class ConsoleRecorder implements generated.Console {\n"));
   assert.ok(out.includes("  print(value: unknown): void {\n    const call = `Console.print(${generated.show(value)})`;\n" +
     "    console.log(`  ${call}`);\n  }"));
@@ -198,16 +198,16 @@ test("agent/ gets main filled in but for its conversions, and a placeholder for 
   assert.deepEqual([...files.keys()], ["console-impl.ts", "handle.ts", "main.ts"]);
   const main = files.get("main.ts") ?? "";
   assert.ok(main.startsWith("// Written by buttermilk-ts from points.bm, once: yours from now on.\n"));
-  assert.ok(main.includes('import { main, type ExitCode } from "../generated/buttermilk.ts";'));
+  assert.ok(main.includes('import { main, type ExitCode } from "../generated/index.ts";'));
   assert.ok(main.includes('import { ConsoleImpl } from "./console-impl.ts";'));
   assert.ok(main.includes("export function fromExitCode(exitCode: ExitCode): number {"));
   assert.ok(main.endsWith("process.exitCode = fromExitCode(main(new ConsoleImpl()));\n"));
   const impl = files.get("console-impl.ts") ?? "";
-  assert.ok(impl.includes('import type { Console } from "../generated/buttermilk.ts";'));
+  assert.ok(impl.includes('import type { Console } from "../generated/index.ts";'));
   assert.ok(impl.includes('    throw new Error("Console.print is not written yet");'));
   const entry = files.get("handle.ts") ?? "";
   assert.ok(entry.includes("(points.bm, line 7)"));
-  assert.ok(entry.includes('import { handle, type Request, type Reply } from "../generated/buttermilk.ts";'));
+  assert.ok(entry.includes('import { handle, type Request, type Reply } from "../generated/index.ts";'));
   assert.ok(entry.includes("export function toRequest(incoming: unknown): Request {"));
   assert.ok(entry.includes("export function fromReply(reply: Reply): unknown {"));
   assert.ok(typescript(p).includes("export function handle(request: Request): Reply {"));
