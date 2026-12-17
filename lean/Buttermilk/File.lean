@@ -41,11 +41,14 @@ def File.types (file : File) : List TypeDecl :=
 def File.platformTypes (file : File) : List TypeDecl :=
   file.decls.filterMap fun | .platform _ t => some t | _ => none
 
-/-- The direction of the first platform type of this name, if any. -/
+/-- The direction of the type of this name, when it is a platform type: of the first
+type declared with the name, the one every rule finds by it (`typeNamed?`). A plain
+type of the name has none, even when a platform type of the name follows it. -/
 def File.platformDir? (file : File) (name : String) : Option Direction :=
-  file.decls.findSome? fun
-    | .platform d t => if t.name.text == name then some d else none
-    | _ => none
+  (file.decls.findSome? fun
+    | .type t => if t.name.text == name then some none else none
+    | .platform d t => if t.name.text == name then some (some d) else none
+    | _ => none).bind id
 
 /-- The file's value declarations, in order. -/
 def File.values (file : File) : List ValueDecl :=

@@ -51,6 +51,14 @@ def echo := "entry fn echo(request: Request): Response {\n  return (status = 200
 -- so a plain type of the same name is not one.
 #guard errors (base ++ "type Request: int\nplatform in type Request: (body: Body)") == [(.T4, 4, 18)]
 
+-- B2 and the IR follow the type a name finds, the first declared with it: a plain
+-- type of the platform type's name is no platform type.
+#guard errors (base ++ "type Request: (body: Body)\nplatform in type Request: (body: Body)\n" ++
+  "let r: Request = (body = \"x\")") == [(.T4, 4, 18)]
+#guard (match parse (base ++ "type Request: (body: Body)\nplatform in type Request: (body: Body)") with
+  | .ok file => (IR.lower "e.bm" file).types.map (·.platform) == [none, none, none, none, none]
+  | .error _ => false)
+
 -- U3 for a part of an `in` type that nothing reads; an `out` type's parts are read by
 -- its framework.
 #guard all (base ++ "platform in type Request: (body: Body, path: Body)\n" ++
