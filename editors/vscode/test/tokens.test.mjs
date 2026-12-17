@@ -80,3 +80,13 @@ test("offsets count characters, so a name after é starts where VS Code puts it"
 test("a file it cannot read still gets the tokens it can", () => {
   assert.ok(shown("type A: u8\ntype").includes("A type declaration"));
 });
+
+test("a list type: list and its item are types", () => {
+  assert.deepEqual(shown("type Names: list<Name>+"), [
+    "type keyword",
+    "Names type declaration",
+    "list type",
+    "Name type",
+    "+ operator",
+  ]);
+});

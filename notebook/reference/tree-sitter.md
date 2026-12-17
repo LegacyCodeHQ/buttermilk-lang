@@ -75,7 +75,7 @@ platform's name, a platform type's name, the platforms a function needs and the 
 where declared and where called, and the entry point a test calls, is a function; a type's function, where called on a value (`price.doubled()`), is a method; a receiver, `(money: Money)`, is a parameter; and a platform's operation, where declared and where called, is a
 method; a choice and the tag that picks it are constructors; a part's name is a
 property; a value's name is a variable; an operation's parameters and a platform
-operation's parameters are parameters; `list` in `list<Name>` is a built-in type and its item a type; `first` and `count` on an `op` line are methods; `+` and `-` are operators; a number is a number; text is a string, and an escape in it (`\n`) is an escape. A
+operation's parameters are parameters; `list` in `list<Name>` and its item are types, as `int` is; `first` and `count` on an `op` line are methods; `+` and `-` are operators; a number is a number; text is a string, and an escape in it (`\n`) is an escape. A
 name alone in a value, such as `on`, may be a tag or a value, and the grammar
 cannot tell which, so it is left uncolored. `make check` runs the queries on a sample,
 so a node they name that the grammar no longer has fails it.

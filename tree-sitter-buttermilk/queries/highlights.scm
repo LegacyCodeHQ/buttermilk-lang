@@ -12,7 +12,7 @@
 (part type: (name) @type)
 (value_decl type: (name) @type)
 (op_decl type: (name) @type)
-(list_type "list" @type.builtin)
+(list_type "list" @type)
 (list_type item: (name) @type)
 (op_decl ["first" "count"] @function.method)
 (fn_decl result: (name) @type)
