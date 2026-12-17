@@ -50,7 +50,12 @@ final class Ir {
   /** Exactly one of stored, parts or choices. */
   @JsonIgnoreProperties(ignoreUnknown = true)
   record TypeDecl(
-      String name, boolean builtin, String stored, List<PartType> parts, List<Choice> choices) {}
+      String name,
+      boolean builtin,
+      String stored,
+      List<PartType> parts,
+      List<Choice> choices,
+      String platform) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Field(String name, Expr value) {}

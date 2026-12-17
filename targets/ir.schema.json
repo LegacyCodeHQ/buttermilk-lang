@@ -167,6 +167,14 @@
         "builtin": {
           "description": "Built into the language, as `ExitCode`, rather than declared in the file.",
           "type": "boolean"
+        },
+        "platform": {
+          "description": "For a platform type, which way it goes (notebook: reference/platform-types).",
+          "enum": [
+            "in",
+            "out",
+            "in out"
+          ]
         }
       },
       "additionalProperties": false,

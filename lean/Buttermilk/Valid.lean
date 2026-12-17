@@ -77,7 +77,8 @@ def builtinNames : List String := ["ExitCode"]
 /-- A type declaration: a valid name (T3) that is not built in (M12), and a valid
 body. -/
 def ValidTypeDecl (file : File) (t : TypeDecl) : Prop :=
-  ValidTypeName t.name.text ∧ t.name.text ∉ builtinNames ∧ ValidBody file t.body
+  ValidTypeName t.name.text ∧ t.name.text ∉ builtinNames ∧ ValidBody file t.body ∧
+    ((file.platformDir? t.name.text).isSome → ∃ ps, t.body = .parts ps)
 
 /-- An ASCII digit, `0` to `9`. -/
 def IsDigit (c : Char) : Prop := '0' ≤ c ∧ c ≤ '9'
@@ -144,7 +145,8 @@ inductive Fits (file : File) (env : List (String × String)) : Value → String 
       representation.text = "string" → Fits file env (.text text position) name
   | parts {fields : List (Name × Value)} {position : Position} {name : String} {t : TypeDecl}
       {parts : List PartDecl} :
-      file.typeNamed? name = some t → t.body = .parts parts → FitsParts file env fields parts →
+      file.typeNamed? name = some t → t.body = .parts parts → file.platformDir? name ≠ some .in →
+      FitsParts file env fields parts →
       Fits file env (.parts fields position) name
   | tag {tag : Name} {fields : List (Name × Value)} {name : String} {t : TypeDecl}
       {choices : List ChoiceDecl} {choice : ChoiceDecl} :
@@ -590,6 +592,8 @@ def FnDecl.bodyUses (file : File) (f : FnDecl) : List Use :=
 not count as a use of it. -/
 def Decl.uses (file : File) : Decl → List Use
   | .type t => (t.partDecls.map fun (_, p) => Use.type p.type.text).filter (· != .type t.name.text)
+  | .platform _ t =>
+    (t.partDecls.map fun (_, p) => Use.type p.type.text).filter (· != .type t.name.text)
   | .value v => .type v.type.text :: Value.uses file [] v.value v.type.text
   | .op d => .type d.type.text :: d.bodyUses file
   | .fn f =>
@@ -612,6 +616,10 @@ def DeclUsed (file : File) (uses : List Use) : Decl → Prop
     Use.type t.name.text ∈ uses ∧
       (∀ c ∈ t.choiceDecls, Use.choice t.name.text c.tag.text ∈ uses) ∧
       ∀ tp ∈ t.partDecls, Use.part t.name.text tp.1 tp.2.name.text ∈ uses
+  | .platform d t =>
+    Use.type t.name.text ∈ uses ∧
+      (∀ c ∈ t.choiceDecls, Use.choice t.name.text c.tag.text ∈ uses) ∧
+      ∀ tp ∈ t.partDecls, d = .in → Use.part t.name.text tp.1 tp.2.name.text ∈ uses
   | .value v => Use.value v.name.text ∈ uses
   | .op d =>
     (∀ o ∈ d.symbols, Use.op d.type.text o.op ∈ uses) ∧

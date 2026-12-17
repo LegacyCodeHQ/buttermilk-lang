@@ -72,6 +72,8 @@ inductive NodeKind where
   | param
   /-- A call of a function in a value, `echo(request.body)`. -/
   | call
+  /-- A platform type, `platform in type Request: (body: Body)`. -/
+  | platformDecl
   deriving DecidableEq, Repr
 
 /-- A concrete syntax tree: tokens hold the text exactly as written, and nodes group

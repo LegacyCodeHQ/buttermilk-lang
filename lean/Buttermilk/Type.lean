@@ -51,6 +51,20 @@ inductive TypeBody where
   | choices (choices : List ChoiceDecl)
   deriving DecidableEq, Repr
 
+/-- Which way a platform type goes (notebook: reference/platform-types): in, made
+by the framework; out, made by Buttermilk; or both. -/
+inductive Direction where
+  | «in»
+  | out
+  | inOut
+  deriving DecidableEq, Repr
+
+/-- How a direction is written: `in`, `out`, `in out`. -/
+def Direction.name : Direction → String
+  | .in => "in"
+  | .out => "out"
+  | .inOut => "in out"
+
 /-- A type declaration, `type Name: body`, as written. -/
 structure TypeDecl where
   name : Name

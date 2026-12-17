@@ -88,6 +88,11 @@ final class Generator {
     if (program.main() == null) {
       throw new Refused("no `main` to run: add `entry fn main(): ExitCode { return 0 }`");
     }
+    for (TypeDecl t : program.types()) {
+      if (t.platform() != null) {
+        throw new Refused("`" + t.name() + "` is a platform type, which buttermilk-java does not write yet");
+      }
+    }
     for (Function f : program.functions()) {
       if (f.entry() && !f.name().equals("main")) {
         throw new Refused(

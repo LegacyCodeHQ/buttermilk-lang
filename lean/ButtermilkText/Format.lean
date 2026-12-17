@@ -41,7 +41,12 @@ outside a body. -/
 def FmtCtx.starts (c : FmtCtx) (t : Tok) : Bool :=
   !c.body && t.1 == .word &&
     (t.2 == "type" || t.2 == "let" || t.2 == "op" || t.2 == "fn" || t.2 == "contract" ||
-      t.2 == "entry")
+      t.2 == "entry" || t.2 == "platform")
+
+/-- Whether a keyword leads the keywords after it on the same line: `entry fn`,
+`platform in out type`. -/
+def leadsKeyword (t : Tok) : Bool :=
+  t.1 == .word && (t.2 == "entry" || t.2 == "platform" || t.2 == "in" || t.2 == "out")
 
 /-- Whether a `-` after `prev` makes a number negative, rather than subtracting:
 it starts a value, after `=`, `(`, `,`, `+`, `-` or `return`. -/
@@ -55,7 +60,8 @@ def FmtCtx.place (c : FmtCtx) (prev next : Tok) : FmtCtx :=
     if prev.1 == .word && prev.2 == "needs" then { c with needs := true } else { c with body := true }
   else if next.1 == .closeBrace then
     if c.needs then { c with needs := false } else { c with body := false }
-  else if c.starts next && !(prev.1 == .word && prev.2 == "entry") then { c with decl := next.2, name := "" }
+  else if c.starts next && !leadsKeyword prev then { c with decl := next.2, name := "" }
+  else if leadsKeyword prev && next.1 == .word && isKeyword next.2 then c
   else if c.name == "" && next.1 == .word then { c with name := next.2 }
   else c
 
@@ -74,8 +80,7 @@ def FmtCtx.blankBefore (c : FmtCtx) (next : Tok) (following : Option Tok) : Bool
 the token after `next`, if any. -/
 def gap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : String :=
   if c.sign && prev.1 == .minus && next.1 == .word && isNumber next.2 then ""
-  else if next.1 == .word && isKeyword next.2 && next.2 != "needs" &&
-      !(prev.1 == .word && prev.2 == "entry") then
+  else if next.1 == .word && isKeyword next.2 && next.2 != "needs" && !leadsKeyword prev then
     if c.body then "\n  " else if c.blankBefore next following then "\n\n" else "\n"
   else if next.1 == .closeBrace then
     if c.needs then " " else "\n"

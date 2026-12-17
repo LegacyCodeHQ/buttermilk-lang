@@ -11,6 +11,7 @@ into its declarations (notebook: reference/types and reference/values):
 ```
 file   = { decl }
 decl   = "type" name ":" body
+       | "platform" ( "in" [ "out" ] | "out" ) "type" name ":" body
        | "let" name ":" name "=" value
        | "op" name ":" opSym { "," opSym }                       -- short form
        | "op" name ":" opSym "(" name "," name ")" "=" value     -- defined form
@@ -56,7 +57,8 @@ abbrev Tok := LexKind × String
 /-- The keywords, which no name may be. -/
 def isKeyword (text : String) : Bool :=
   text == "type" || text == "let" || text == "op" || text == "fn" || text == "needs" ||
-    text == "return" || text == "contract" || text == "entry"
+    text == "return" || text == "contract" || text == "entry" || text == "platform" ||
+    text == "in" || text == "out"
 
 /-- A token's index, recorded as a position until `parseTokens` resolves it. -/
 def indexPos (i : Nat) : Position := ⟨0, i⟩
@@ -86,7 +88,7 @@ def nameAt (id : ErrorId) (message fix : String) (i : Nat) : Except Error (Name 
   | some (.word, text) =>
     if isKeyword text then
       .error (errorAt ts .P11 s!"`{text}` is a keyword, so it cannot be a name"
-        "a name that is not a keyword: `type`, `let`, `op`, `fn`, `needs`, `return`, `contract` or `entry`" i)
+        "a name that is not a keyword: `type`, `let`, `op`, `fn`, `needs`, `return`, `contract`, `entry`, `platform`, `in` or `out`" i)
     else .ok (⟨text, indexPos i⟩, i + 1)
   | _ => .error (errorAt ts id message fix i)
 
@@ -382,6 +384,14 @@ def stepsAt : Nat → Nat → List Step → Except Error (List Step × Value × 
       let (step, i) ← callStepAt ts i
       stepsAt fuel i (step :: acc)
 
+/-- A type, from `type`: `type Name: body`. -/
+def typeDeclAt (i : Nat) : Except Error (TypeDecl × Nat) := do
+  let (name, i) ← nameAt ts .P2 "expected the type's name after `type`" "type Celsius: int" (i + 1)
+  let i ← expectAt ts .colon .P3 "expected `:` after the type's name"
+    s!"type {name.text}: {match ts[i]? with | some (.word, w) => w | _ => "int"}" i
+  let (body, i) ← bodyAt ts i
+  .ok ({ name, body }, i)
+
 /-- A function, from `fn`: `fn name(params): Type [needs] { steps return value }`. -/
 def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
   let (name, i) ← nameAt ts .P2 "expected the function's name after `fn`"
@@ -406,11 +416,20 @@ def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
 def declAt (i : Nat) : Except Error (Decl × Nat) :=
   match ts[i]? with
   | some (.word, "type") => do
-    let (name, i) ← nameAt ts .P2 "expected the type's name after `type`" "type Celsius: int" (i + 1)
-    let i ← expectAt ts .colon .P3 "expected `:` after the type's name"
-      s!"type {name.text}: {match ts[i]? with | some (.word, w) => w | _ => "int"}" i
-    let (body, i) ← bodyAt ts i
-    .ok (.type { name, body }, i)
+    let (t, i) ← typeDeclAt ts i
+    .ok (.type t, i)
+  | some (.word, "platform") => do
+    let (direction, i) ← match ts[i + 1]?, ts[i + 2]? with
+      | some (.word, "in"), some (.word, "out") => .ok (Direction.inOut, i + 3)
+      | some (.word, "in"), _ => .ok (Direction.in, i + 2)
+      | some (.word, "out"), _ => .ok (Direction.out, i + 2)
+      | _, _ => .error (errorAt ts .P26 "expected `in`, `out` or `in out` after `platform`"
+          "platform in type Request: (body: Body)" (i + 1))
+    if ts[i]? == some (.word, "type") then do
+      let (t, i) ← typeDeclAt ts i
+      .ok (.platform direction t, i)
+    else .error (errorAt ts .P26 s!"expected `type` after `platform {direction.name}`"
+      s!"platform {direction.name} type Request: (body: Body)" i)
   | some (.word, "let") => do
     let (name, i) ← nameAt ts .P2 "expected the value's name after `let`" "let room: Celsius = 25" (i + 1)
     let i ← expectAt ts .colon .P3 "expected `:` after the value's name"
@@ -451,7 +470,8 @@ def declAt (i : Nat) : Except Error (Decl × Nat) :=
       s!"contract {name.text} \{ fn print(value: any): unit }" i
     let (ops, i) ← contractOpsAt ts name ts.size i []
     .ok (.contract { name, ops }, i)
-  | _ => .error (errorAt ts .P1 "expected `type`, `let`, `op`, `fn` or `contract`" "type Celsius: int" i)
+  | _ => .error (errorAt ts .P1 "expected `type`, `let`, `op`, `fn`, `entry`, `contract` or `platform`"
+      "type Celsius: int" i)
 
 /-- Declarations from this index to the end. `fuel` bounds them. -/
 def declsAt : Nat → Nat → List Decl → Except Error (List Decl)

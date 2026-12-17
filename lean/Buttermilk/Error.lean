@@ -62,6 +62,8 @@ inductive ErrorId where
   | P24
   /-- A text literal with no closing `"` on its line. -/
   | P25
+  /-- Expected `in`, `out` or `in out`, then `type`, after `platform`. -/
+  | P26
   /-- Expected `,` or `)` after a value in a call. -/
   | P27
   /-- The representation must be a primitive. -/
@@ -175,6 +177,10 @@ inductive ErrorId where
   | B3
   /-- `unit` is only a contract operation's result. -/
   | B4
+  /-- A platform type has parts. -/
+  | B1
+  /-- Buttermilk does not make a value of an `in` type. -/
+  | B2
   /-- A function other than an entry point takes at least one parameter. -/
   | F1
   /-- A function names each parameter once. -/
@@ -224,6 +230,7 @@ def ErrorId.code : ErrorId → String
   | .P23 => "P23"
   | .P24 => "P24"
   | .P25 => "P25"
+  | .P26 => "P26"
   | .P27 => "P27"
   | .T1 => "T1"
   | .T3 => "T3"
@@ -279,6 +286,8 @@ def ErrorId.code : ErrorId → String
   | .C5 => "C5"
   | .B3 => "B3"
   | .B4 => "B4"
+  | .B1 => "B1"
+  | .B2 => "B2"
   | .F1 => "F1"
   | .F2 => "F2"
   | .F3 => "F3"

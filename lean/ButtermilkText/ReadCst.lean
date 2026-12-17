@@ -85,6 +85,9 @@ def opSigShape (o : ContractOpDecl) : Shape :=
 /-- A declaration's shape. -/
 def declShape : Decl → Shape
   | .type t => .node .typeDecl ([.token, .token, .token] ++ bodyShape t.body)
+  | .platform d t =>
+    .node .platformDecl ([.token] ++ (if d == .inOut then [.token, .token] else [.token]) ++
+      [.token, .token, .token] ++ bodyShape t.body)
   | .value v => .node .valueDecl [.token, .token, .token, .token, .token, valueShape v.value]
   | .op d =>
     .node .opDecl ([.token, .token, .token] ++

@@ -68,6 +68,7 @@ end
 def typeJson (t : TypeDecl) : Json :=
   Json.mkObj ([("name", Json.str t.name), ("builtin", Json.bool t.builtin),
     ("at", match t.at_ with | some a => atJson a | none => Json.null)] ++
+    (match t.platform with | some d => [("platform", Json.str d)] | none => []) ++
     match t.body with
     | .stored primitive => [("stored", Json.str primitive)]
     | .parts parts => [("parts", partsJson parts)]

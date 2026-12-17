@@ -286,7 +286,14 @@ def fitErrors (file : File) (env : List (String × String)) : Value → String �
         fix := s!"a value a `{name}` can hold" }]
   | .parts fields position, name =>
     match file.typeNamed? name with
-    | some { body := .parts parts, .. } => fieldsErrors file env fields parts position
+    | some { body := .parts parts, .. } =>
+      if file.platformDir? name == some .in then [{
+        id := .B2
+        message := s!"`{name}` is a platform type that comes in: only its framework makes one"
+        position
+        found := .text "("
+        fix := s!"take a `{name}` as an entry point's parameter" }]
+      else fieldsErrors file env fields parts position
     | _ => [{
         id := .V5
         message := s!"a `{name}` is not written with parts"
@@ -887,6 +894,14 @@ def typeErrors (file : File) (writableNames : List String) (t : TypeDecl) : List
       position := t.name.position
       found := .text t.name.text
       fix := "a different name" }] else []) ++
+    (if (file.platformDir? t.name.text).isSome && !(match t.body with | .parts _ => true | _ => false)
+      then [{
+        id := .B1
+        message := s!"`{t.name.text}` is a platform type, so it has parts"
+        position := t.name.position
+        found := .text t.name.text
+        fix := s!"the parts Buttermilk uses, such as `(body: Body)`, or a declared type: `type {t.name.text}: …`" }]
+      else []) ++
     (if body.isEmpty && !writableNames.contains t.name.text then [{
       id := .T9
       message := s!"no value of `{t.name.text}` can be written: it always needs another"
@@ -901,6 +916,9 @@ def checkDecls (file : File) (writableNames : List String) :
       List (String × Position) → List Decl → List Error
   | _, _, _, _, [] => []
   | types, values, fns, contracts, .type t :: decls =>
+    typeErrors file writableNames t ++ repeatError .T4 "declaration" types t.name ++
+      checkDecls file writableNames (addSeen types t.name) values fns contracts decls
+  | types, values, fns, contracts, .platform _ t :: decls =>
     typeErrors file writableNames t ++ repeatError .T4 "declaration" types t.name ++
       checkDecls file writableNames (addSeen types t.name) values fns contracts decls
   | types, values, fns, contracts, .value v :: decls =>
@@ -932,6 +950,13 @@ def declUnused (file : File) (uses : List Use) : Decl → List Error
     (t.choiceDecls.filter fun c => !uses.contains (.choice t.name.text c.tag.text)).map
       (fun c => unusedError .U2 s!"choice `{c.tag.text}` of `{t.name.text}` is never used" c.tag) ++
     (t.partDecls.filter fun tp => !uses.contains (.part t.name.text tp.1 tp.2.name.text)).map
+      (fun tp => unusedError .U3 s!"part `{tp.2.name.text}` of `{t.name.text}` is never read" tp.2.name)
+  | .platform d t =>
+    (if uses.contains (.type t.name.text) then []
+      else [unusedError .U1 s!"type `{t.name.text}` is never used" t.name]) ++
+    (t.choiceDecls.filter fun c => !uses.contains (.choice t.name.text c.tag.text)).map
+      (fun c => unusedError .U2 s!"choice `{c.tag.text}` of `{t.name.text}` is never used" c.tag) ++
+    (t.partDecls.filter fun tp => d == .in && !uses.contains (.part t.name.text tp.1 tp.2.name.text)).map
       (fun tp => unusedError .U3 s!"part `{tp.2.name.text}` of `{t.name.text}` is never read" tp.2.name)
   | .value v =>
     if uses.contains (.value v.name.text) then []
@@ -1388,12 +1413,19 @@ theorem fitErrors_eq_nil_iff (file : File) (env : List (String × String)) : ∀
       cases body with
       | parts ps =>
         simp only
-        rw [fieldsErrors_eq_nil_iff file env fields ps position]
-        constructor
-        · intro h; exact .parts hn rfl h
-        · intro hf
+        by_cases hin : file.platformDir? name = some .in
+        · simp only [hin, beq_self_eq_true, ↓reduceIte, reduceCtorEq, false_iff]
+          intro hf
           cases hf with
-          | parts hn' hb hfp => rw [hn] at hn'; cases hn'; cases hb; exact hfp
+          | parts _ _ hnot _ => exact hnot hin
+        · have hbq : (file.platformDir? name == some .in) = false := by simpa using hin
+          simp only [hbq, Bool.false_eq_true, ↓reduceIte]
+          rw [fieldsErrors_eq_nil_iff file env fields ps position]
+          constructor
+          · intro h; exact .parts hn rfl hin h
+          · intro hf
+            cases hf with
+            | parts hn' hb _ hfp => rw [hn] at hn'; cases hn'; cases hb; exact hfp
       | stored r =>
         simp only [reduceCtorEq, false_iff]
         intro hf; cases hf; simp_all
@@ -1805,7 +1837,9 @@ theorem typeErrors_eq_nil_iff (file : File) (w : List String) (t : TypeDecl) :
       exact fun hm => h (List.contains_iff_mem.mpr hm)
   rw [hb']
   cases hb : bodyErrors file t with
-  | nil => simp [and_assoc]
+  | nil =>
+    by_cases hd : (file.platformDir? t.name.text).isSome = true <;>
+      cases hbd : t.body <;> simp [hd, and_assoc]
   | cons e es => simp
 
 /-- Following parts gives no error exactly when it reaches some type. -/
@@ -2038,7 +2072,7 @@ theorem checkDecls_eq_nil_iff (file : File) (w : List String) :
     ∀ (types values fns contracts : List (String × Position)) (decls : List Decl),
       checkDecls file w types values fns contracts decls = [] ↔
         walk (·.name) (typeErrors file w) .T4 "declaration" types
-            (decls.filterMap fun | .type t => some t | _ => none) = [] ∧
+            (decls.filterMap Decl.typeDecl?) = [] ∧
           walk (·.name) (valueErrors file) .V2 "declaration" values
             (decls.filterMap fun | .value v => some v | _ => none) = [] ∧
           (∀ d ∈ decls.filterMap (fun | .op d => some d | _ => none), opErrors file d = []) ∧
@@ -2048,25 +2082,28 @@ theorem checkDecls_eq_nil_iff (file : File) (w : List String) :
             (decls.filterMap fun | .contract c => some c | _ => none) = []
   | _, _, _, _, [] => by simp [checkDecls, walk]
   | types, values, fns, contracts, .type t :: decls => by
-    simp only [checkDecls, List.filterMap_cons, walk, List.append_eq_nil_iff,
+    simp only [checkDecls, List.filterMap_cons, Decl.typeDecl?, walk, List.append_eq_nil_iff,
+      checkDecls_eq_nil_iff file w _ values fns contracts decls, and_assoc]
+  | types, values, fns, contracts, .platform d t :: decls => by
+    simp only [checkDecls, List.filterMap_cons, Decl.typeDecl?, walk, List.append_eq_nil_iff,
       checkDecls_eq_nil_iff file w _ values fns contracts decls, and_assoc]
   | types, values, fns, contracts, .value v :: decls => by
-    simp only [checkDecls, List.filterMap_cons, walk, List.append_eq_nil_iff,
+    simp only [checkDecls, List.filterMap_cons, Decl.typeDecl?, walk, List.append_eq_nil_iff,
       checkDecls_eq_nil_iff file w types _ fns contracts decls, and_assoc, and_left_comm]
   | types, values, fns, contracts, .op d :: decls => by
-    simp only [checkDecls, List.filterMap_cons, List.append_eq_nil_iff,
+    simp only [checkDecls, List.filterMap_cons, Decl.typeDecl?, List.append_eq_nil_iff,
       checkDecls_eq_nil_iff file w types values fns contracts decls, List.forall_mem_cons]
     constructor
     · rintro ⟨h1, h2, h3, h4, h5, h6⟩; exact ⟨h2, h3, ⟨h1, h4⟩, h5, h6⟩
     · rintro ⟨h2, h3, ⟨h1, h4⟩, h5, h6⟩; exact ⟨h1, h2, h3, h4, h5, h6⟩
   | types, values, fns, contracts, .fn f :: decls => by
-    simp only [checkDecls, List.filterMap_cons, walk, List.append_eq_nil_iff,
+    simp only [checkDecls, List.filterMap_cons, Decl.typeDecl?, walk, List.append_eq_nil_iff,
       checkDecls_eq_nil_iff file w types values _ contracts decls]
     constructor
     · rintro ⟨⟨h1, h2⟩, h3, h4, h5, h6, h7⟩; exact ⟨h3, h4, h5, ⟨⟨h1, h2⟩, h6⟩, h7⟩
     · rintro ⟨h3, h4, h5, ⟨⟨h1, h2⟩, h6⟩, h7⟩; exact ⟨⟨h1, h2⟩, h3, h4, h5, h6, h7⟩
   | types, values, fns, contracts, .contract c :: decls => by
-    simp only [checkDecls, List.filterMap_cons, walk, List.append_eq_nil_iff,
+    simp only [checkDecls, List.filterMap_cons, Decl.typeDecl?, walk, List.append_eq_nil_iff,
       checkDecls_eq_nil_iff file w types values fns _ decls]
     constructor
     · rintro ⟨⟨h1, h2⟩, h3, h4, h5, h6, h7⟩; exact ⟨h3, h4, h5, h6, ⟨h1, h2⟩, h7⟩
@@ -2097,6 +2134,7 @@ theorem declUnused_eq_nil_iff (file : File) (uses : List Use) (d : Decl) :
     · cases he : f.entry <;> simp
     · simp
   | contract c => simp [declUnused, DeclUsed, List.filter_eq_nil_iff]
+  | platform d t => cases d <;> simp [declUnused, DeclUsed, List.filter_eq_nil_iff]
 
 /-- The checker finds nothing unused exactly when every declaration is used. -/
 theorem unusedErrors_eq_nil_iff (file : File) : unusedErrors file = [] ↔ AllUsed file := by

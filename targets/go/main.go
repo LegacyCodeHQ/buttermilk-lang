@@ -34,11 +34,12 @@ type choice struct {
 }
 
 type typeDecl struct {
-	Name    string     `json:"name"`
-	Builtin bool       `json:"builtin"`
-	Stored  *string    `json:"stored"`
-	Parts   []partType `json:"parts"`
-	Choices []choice   `json:"choices"`
+	Name     string     `json:"name"`
+	Platform *string    `json:"platform"`
+	Builtin  bool       `json:"builtin"`
+	Stored   *string    `json:"stored"`
+	Parts    []partType `json:"parts"`
+	Choices  []choice   `json:"choices"`
 }
 
 type field struct {
@@ -367,6 +368,11 @@ func Generate(p Program) (string, error) {
 	}
 	if p.Main == nil {
 		return "", fmt.Errorf("no `main` to run: add `entry fn main(): ExitCode { return 0 }`")
+	}
+	for _, t := range p.Types {
+		if t.Platform != nil {
+			return "", fmt.Errorf("`%s` is a platform type, which buttermilk-go does not write yet", t.Name)
+		}
 	}
 	for _, f := range p.Functions {
 		if f.Entry && f.Name != "main" {

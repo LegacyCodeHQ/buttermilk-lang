@@ -17,16 +17,31 @@ inductive Decl where
   | op (decl : OpDecl)
   | fn (decl : FnDecl)
   | contract (decl : ContractDecl)
+  /-- A platform type, `platform in type Request: (body: Body)`: the framework's, with
+  the parts Buttermilk uses. -/
+  | platform (direction : Direction) (decl : TypeDecl)
   deriving Repr
+
+/-- The type a declaration declares, a platform type's included. -/
+def Decl.typeDecl? : Decl → Option TypeDecl
+  | .type t => some t
+  | .platform _ t => some t
+  | _ => none
 
 /-- A Buttermilk file: its declarations, in order. -/
 structure File where
   decls : List Decl
   deriving Repr
 
-/-- The file's type declarations, in order. -/
+/-- The file's type declarations, platform types included, in order. -/
 def File.types (file : File) : List TypeDecl :=
-  file.decls.filterMap fun | .type t => some t | _ => none
+  file.decls.filterMap Decl.typeDecl?
+
+/-- The direction of the first platform type of this name, if any. -/
+def File.platformDir? (file : File) (name : String) : Option Direction :=
+  file.decls.findSome? fun
+    | .platform d t => if t.name.text == name then some d else none
+    | _ => none
 
 /-- The file's value declarations, in order. -/
 def File.values (file : File) : List ValueDecl :=
@@ -111,6 +126,14 @@ def Decl.mapPositions (f : Position → Position) : Decl → Decl
               | .stored r => .stored (r.mapPosition f)
               | .parts ps => .parts (ps.map part)
               | .choices cs => .choices (cs.map fun c => { tag := c.tag.mapPosition f, parts := c.parts.map part }) }
+  | .platform d t =>
+    let part := fun (p : PartDecl) => ({ name := p.name.mapPosition f, type := p.type.mapPosition f } : PartDecl)
+    .platform d
+      { name := t.name.mapPosition f,
+        body := match t.body with
+          | .stored r => .stored (r.mapPosition f)
+          | .parts ps => .parts (ps.map part)
+          | .choices cs => .choices (cs.map fun c => { tag := c.tag.mapPosition f, parts := c.parts.map part }) }
   | .value v => .value { name := v.name.mapPosition f, type := v.type.mapPosition f,
                          value := v.value.mapPositions f }
   | .op d =>

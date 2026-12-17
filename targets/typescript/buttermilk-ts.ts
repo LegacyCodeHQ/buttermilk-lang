@@ -28,10 +28,10 @@ type Expr =
   | { part: string; of: Expr; type: string }
   | { call: Op; kind: "primitive" | "defined"; type: string; left: Expr; right: Expr }
   | { apply: string; arguments: Expr[]; type: string };
-type TypeDecl =
+type TypeDecl = { platform?: string } & (
   | { name: string; builtin: boolean; at: At | null; stored: string }
   | { name: string; builtin: boolean; at: At | null; parts: PartType[] }
-  | { name: string; builtin: boolean; at: At | null; choices: { tag: string; parts: PartType[] }[] };
+  | { name: string; builtin: boolean; at: At | null; choices: { tag: string; parts: PartType[] }[] });
 type Operation =
   | { type: string; op: Op; at: At; primitive: true }
   | { type: string; op: Op; at: At; left: string; right: string; body: Expr };
@@ -169,6 +169,10 @@ export function typescript(p: Program): string {
   }
   const main = p.main;
   if (main === null) throw new Error("no `main` to run: add `entry fn main(): ExitCode { return 0 }`");
+  const platform = p.types.find((t) => t.platform !== undefined);
+  if (platform !== undefined) {
+    throw new Error(`\`${platform.name}\` is a platform type, which buttermilk-ts does not write yet`);
+  }
   const other = p.functions.find((f) => f.entry && f.name !== "main");
   if (other !== undefined) {
     throw new Error(`\`${other.name}\` is an entry point other than \`main\`, which buttermilk-ts does not write yet`);

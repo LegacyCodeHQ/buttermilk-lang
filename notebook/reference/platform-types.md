@@ -20,7 +20,7 @@ There are three kinds of thing a program declares:
 
 A platform type comes in, goes out, or both, and the declaration says which:
 
-```bm unread
+```bm
 type Status: int
 type Body: string
 
@@ -53,6 +53,9 @@ writing its parts, `(status = 200, body = "hello")`, and read by naming them,
 
 A platform type's name follows a type's (T3, T4), and so do its parts (T5, T6,
 T10). A platform type nothing uses is unused (U1).
+
+Until each target's side is decided, TypeScript, Go and Java refuse a program with a
+platform type.
 
 ## Not decided yet
 

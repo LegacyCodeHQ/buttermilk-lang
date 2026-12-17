@@ -77,6 +77,8 @@ structure TypeDecl where
   builtin : Bool
   at_ : Option At
   body : TypeBody
+  /-- For a platform type, its direction: `in`, `out` or `in out`. -/
+  platform : Option String := none
   deriving Repr
 
 /-- What an operation does: the primitive's own, or a result from two parameters. -/
@@ -331,7 +333,9 @@ def lowerFn (file : File) (f : FnDecl) : Function :=
 def lower (source : String) (file : File) : Program :=
   let main := file.mains.head?.map (lowerMain file)
   { source,
-    types := file.types.map (lowerType false) ++ builtinTypes.map (lowerType true),
+    types := file.types.map (fun t =>
+        { lowerType false t with platform := (file.platformDir? t.name.text).map Direction.name }) ++
+      builtinTypes.map (lowerType true),
     operations := file.ops.flatMap (lowerOp file),
     contracts := file.contracts.map lowerContract,
     values := (valueOrder file).map (lowerValueDecl file),

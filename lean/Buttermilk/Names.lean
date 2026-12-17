@@ -192,6 +192,12 @@ def declNames (file : File) : Decl → List Occurrence
       | .parts ps => ps.flatMap (partDeclNames file)
       | .choices cs =>
         cs.flatMap fun c => ⟨c.tag, some c.tag, t.name.text⟩ :: c.parts.flatMap (partDeclNames file)
+  | .platform _ t =>
+    ⟨t.name, some t.name, ""⟩ :: match t.body with
+      | .stored r => typeUse file r
+      | .parts ps => ps.flatMap (partDeclNames file)
+      | .choices cs =>
+        cs.flatMap fun c => ⟨c.tag, some c.tag, t.name.text⟩ :: c.parts.flatMap (partDeclNames file)
   | .value v =>
     ⟨v.name, some v.name, v.type.text⟩ :: typeUse file v.type ++ valueUses file [] v.value v.type.text
   | .op d =>

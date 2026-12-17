@@ -687,7 +687,7 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
       ∃ r, Evaluates file envR v type r ∧ HasShape file r type
   | _, _, .number hn hb _ _ _ _, _ => ⟨_, .number, .number hn hb⟩
   | _, _, .text hn hb hs, _ => ⟨_, .text, .text hn hb hs⟩
-  | .parts fields _, type, .parts (t := t) (parts := ps) hn hb hfp, hdeps => by
+  | .parts fields _, type, .parts (t := t) (parts := ps) hn hb _ hfp, hdeps => by
     have htypes : file.partTypes type = ps.map (·.type.text) := by
       obtain ⟨tn, tb⟩ := t; simp only at hb; subst hb; simp [File.partTypes, hn]
     simp only [Value.deps, htypes] at hdeps
