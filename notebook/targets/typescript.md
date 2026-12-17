@@ -9,19 +9,18 @@ writes the IR.
 
 ```
 buttermilk ir meters.bm > meters.json
-node targets/typescript/buttermilk-ts.ts meters.json > buttermilk.ts
-node buttermilk.ts
+node targets/typescript/buttermilk-ts.ts meters.json out
+node out/agent/main.ts
 ```
 
 `buttermilk ir` checks the file first: with errors, it prints them and exits 1.
 `buttermilk-ts` refuses an IR version it does not know, and a program without
-`main`, which has nothing to run; otherwise it writes the TypeScript to standard
-output. Recent Node runs a `.ts` file directly.
+`main`; otherwise it writes `out/generated/buttermilk.ts`, rewritten on every run,
+and `out/agent/`, a file only where none is
+([Generated and agent code](./#generated-and-agent-code)). Recent Node runs a
+`.ts` file directly.
 
 ## What the program does
-
-The program runs `main` ([Dependencies and effects](../reference/effects)), gives
-it each contract's implementation, and exits with `main`'s exit code:
 
 ```bm
 contract Console {
@@ -38,43 +37,53 @@ entry fn main(): ExitCode needs { Console } {
 }
 ```
 
-A contract is an interface, with `any` as `unknown`. `main` becomes a function,
-`$main`, that takes each contract it needs; the last lines give it the
-implementations, named `ConsoleImpl`, from `console-impl.ts`:
+`generated/buttermilk.ts` imports nothing. A contract is an exported interface,
+with `any` as `unknown`; each entry point is an exported function that takes the
+contracts it needs, then its parameters:
 
 ```ts
-import { ConsoleImpl } from "./console-impl.ts";
-
 export interface Console { print(value: unknown): void }
 
-function $main(Console: Console): number {
+export function main(Console: Console): ExitCode {
   const b: Meters = Meters_plus(a, 4 as Meters);
   Console.print(b);
-  return 0;
+  return 0 as ExitCode;
 }
-
-declare const process: { exitCode: number };
-process.exitCode = $main(new ConsoleImpl());
 ```
 
-An agent writes `console-impl.ts` ([Contracts](../reference/contracts)):
+`agent/main.ts` starts the program, filled in; `agent/console-impl.ts` is a
+placeholder the agent writes:
 
 ```ts
-import type { Console } from "./buttermilk.ts";
+// agent/main.ts
+import { main } from "../generated/buttermilk.ts";
+import { ConsoleImpl } from "./console-impl.ts";
+
+declare const process: { exitCode: number };
+process.exitCode = main(new ConsoleImpl());
+```
+
+```ts
+// agent/console-impl.ts
+import type { Console } from "../generated/buttermilk.ts";
 
 export class ConsoleImpl implements Console {
   print(value: unknown): void {
-    console.log(value);
+    throw new Error("Console.print is not written yet");
   }
 }
 ```
 
-Types are exported, so an implementation can name them. The generated file also
-exports `$show`, written from the IR's types, which writes
-a value as Buttermilk does: `(x = 3, y = 7)`. Node's own printing gives
-`{ x: 3, y: 7 }`. `$` cannot appear in a Buttermilk name, so `$main` and `$show`
-clash with nothing. A type or contract named like an implementation,
-`ConsoleImpl`, gets `_` after it.
+An entry point other than `main`, such as `handle`, gets `agent/handle.ts`: a
+placeholder for each conversion between a platform type and the platform's own,
+`toRequest` and `fromResponse`, for the agent to write and to call `handle` from
+its platform.
+
+Types are exported, so the agent's code can name them. `generated/` also exports
+`$show`, written from the IR's types, which writes a value as Buttermilk does:
+`(x = 3, y = 7)`. Node's own printing gives `{ x: 3, y: 7 }`. `$` cannot appear in
+a Buttermilk name, so `$show` clashes with nothing. A type or contract named like
+an implementation, `ConsoleImpl`, gets `_` after it.
 
 ## What it becomes
 
@@ -171,8 +180,9 @@ TypeScript is not proved: it is tested by running it. `make typescript`, part of
 `targets/conformance/examples`:
 
 1. `buttermilk ir`, then `buttermilk-ts`.
-2. `tsc --strict` accepts `buttermilk.ts` with the check's own implementations, in
-   `targets/typescript/check/`, which record each call: `Console.print(3)`.
+2. `tsc --strict` accepts `generated/` and `agent/`, with the check's own
+   implementations, in `targets/typescript/check/`, in place of the placeholders:
+   they record each call, `Console.print(3)`.
    Each example is a project of ES modules (`"type": "module"`), as Node runs it.
 3. Run with Node, with `exit N` added at the end, it is exactly what
    `buttermilk-reference` records, the Lean evaluator running the IR's `main`.

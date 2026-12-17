@@ -1,9 +1,9 @@
 // The TypeScript target (notebook: targets/typescript): for every example,
-// buttermilk-ts writes buttermilk.ts, and:
+// buttermilk-ts writes generated/ and agent/, and:
 //
-// 1. `tsc --strict` accepts it with the check's own implementation of each contract
-//    the example declares, check/<contract>-impl.ts, which records each call:
-//    Console.print(3);
+// 1. `tsc --strict` accepts them, with the check's own implementation of each
+//    contract the example declares, check/<contract>-impl.ts, in place of agent's
+//    placeholder: it records each call, Console.print(3);
 // 2. run with Node, with `exit N` added at the end, it is exactly what
 //    `buttermilk-reference` records, the Lean evaluator running `main`.
 //
@@ -57,15 +57,14 @@ try {
     // A project of ES modules, as Node runs `.ts` files.
     writeFileSync(join(dir, "package.json"), '{ "type": "module" }\n');
     const ir = (await run(buttermilk, ["ir", path])).stdout;
-    const program = join(dir, "buttermilk.ts");
-    writeFileSync(join(dir, "ir.json"), ir);
-    writeFileSync(program, (await run(process.execPath, [join(here, "buttermilk-ts.ts"), join(dir, "ir.json")])).stdout);
-    const impls = JSON.parse(ir).contracts.map((c) => {
-      const file = join(dir, implFile(c.name));
-      copyFileSync(join(here, "check", implFile(c.name)), file);
-      return file;
-    });
-    programs.push({ example, path, program, files: [program, ...impls] });
+    writeFileSync(join(out, `${name}.json`), ir);
+    await run(process.execPath, [join(here, "buttermilk-ts.ts"), join(out, `${name}.json`), dir]);
+    for (const c of JSON.parse(ir).contracts) {
+      copyFileSync(join(here, "check", implFile(c.name)), join(dir, "agent", implFile(c.name)));
+    }
+    const files = ["generated", "agent"].flatMap((folder) =>
+      readdirSync(join(dir, folder)).map((f) => join(dir, folder, f)));
+    programs.push({ example, path, program: join(dir, "agent", "main.ts"), files });
   }
 
   // Every program, with its implementations, type-checks with the strictest settings,
