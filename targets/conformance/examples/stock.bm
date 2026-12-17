@@ -8,11 +8,17 @@ fn removeOne(stock: Stock): Stock
   return stock - 1
 }
 
-entry fn sell(): Stock {
+fn sell(stock: Stock): Stock
+  requires stock > 0
+{
+  return removeOne(stock)
+}
+
+entry fn run(): Stock {
   let available: Stock = 5
-  return removeOne(available)
+  return sell(available)
 }
 
 test sale {
-  sell()
+  run()
 }

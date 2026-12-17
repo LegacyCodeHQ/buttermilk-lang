@@ -96,18 +96,6 @@ theorem bodyBounds_sound {file : File} {s : Scope} {env : Env} {ret : Value}
         cases hj
         exact estimate_sound hs _ hi hv)) hb hbody
 
-/-- The domain is the intersection of the requirement and the signed int range. -/
-def input (pre : Option Predicate) : Bounds :=
-  ⟨match pre with | none => intMin | some c => max intMin (lower c), intMax⟩
-
-/-- No precondition means every representable integer is admitted. -/
-def Admitted (pre : Option Predicate) (x : Int) : Prop :=
-  intMin ≤ x ∧ x ≤ intMax ∧ ∀ c, pre = some c → Holds c x
-
-theorem input_contains {pre : Option Predicate} {x : Int} (h : Admitted pre x) :
-    (input pre).contains (.number x) := by
-  cases pre <;> simp [Admitted, Bounds.contains, input, holds_iff] at h ⊢ <;> omega
-
 def postErrors (file : File) (f : FnDecl) : List Error :=
   match f.post, f.params with
   | some c, [p] =>

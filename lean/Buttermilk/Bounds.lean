@@ -30,6 +30,18 @@ structure Bounds where
 def Bounds.contains (b : Bounds) (r : Result) : Prop :=
   ∃ x, r = .number x ∧ b.lo ≤ x ∧ x ≤ b.hi
 
+/-- The domain is the intersection of the requirement and the signed int range. -/
+def input (pre : Option Predicate) : Bounds :=
+  ⟨match pre with | none => intMin | some c => max intMin (lower c), intMax⟩
+
+/-- No precondition means every representable integer is admitted. -/
+def Admitted (pre : Option Predicate) (x : Int) : Prop :=
+  intMin ≤ x ∧ x ≤ intMax ∧ ∀ c, pre = some c → Holds c x
+
+theorem input_contains {pre : Option Predicate} {x : Int} (h : Admitted pre x) :
+    (input pre).contains (.number x) := by
+  cases pre <;> simp [Admitted, Bounds.contains, input, holds_iff] at h ⊢ <;> omega
+
 abbrev Scope := List (String × Option Bounds)
 abbrev Env := List (String × Result)
 

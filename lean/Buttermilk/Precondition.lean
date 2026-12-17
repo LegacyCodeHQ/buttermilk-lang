@@ -1,7 +1,7 @@
 import Buttermilk.Bounds
 
-/-! Check each call in its own lexical scope. A function's parameters and
-platform answers shadow globals, but supply no proof about their values. -/
+/-! Check each call in its own lexical scope. A function's own requirement bounds its parameter. Other parameters and platform
+answers still hide globals of the same name. -/
 
 namespace Buttermilk.Verification
 
@@ -64,11 +64,25 @@ def testCalls (file : File) : Scope → List TestLine → List Obligation
   | s, .answer _ _ args v :: rest =>
     argCalls file s args ++ calls file s v ++ testCalls file s rest
 
+/-- Only a declared requirement supplies bounds for a parameter. -/
+def callerScope (f : FnDecl) : Scope :=
+  match f.pre, f.params with
+  | some c, [p] => [(p.name.text, some (input (some c)))]
+  | _, _ => f.params.map fun p => (p.name.text, none)
+
+/-- Every admitted argument represents the bounds assumed inside its caller. -/
+theorem callerScope_sound {f : FnDecl} {p : ParamDecl} {c : Predicate}
+    (hp : f.params = [p]) (hc : f.pre = some c) {x : Int} (hx : Admitted f.pre x) :
+    Models (callerScope f) (bindParams f.params [.number x]) := by
+  rw [hc] at hx
+  simp only [callerScope, hp, hc, bindParams]
+  exact empty_models.bind _ (by intro i hi; cases hi; exact input_contains hx)
+
 /-- Visit every syntactic context in which a pure function can be called. -/
 def obligations (file : File) : List Obligation :=
   file.decls.flatMap fun
     | .value v => calls file [] v.value
-    | .fn f => bodyCalls file f.returnValue (f.params.map fun p => (p.name.text, none)) f.steps
+    | .fn f => bodyCalls file f.returnValue (callerScope f) f.steps
     | .op { form := .defined _ a b body, .. } => calls file [(a.text, none), (b.text, none)] body
     | .test t => testCalls file [] t.lines
     | _ => []
@@ -88,10 +102,10 @@ def argumentErrors (file : File) (o : Obligation) : List Error :=
   let bad := fun (why : String) => [{
     id := ErrorId.K4, position := o.arg.position, found := Found.text (firstToken o.arg)
     message := s!"cannot establish `{describe o.pre}` for `{o.fn}`: {why}"
-    fix := "pass a literal or a name bound to a literal that meets the requirement" : Error }]
+    fix := "pass a value known to meet the requirement or strengthen the caller’s requirement" : Error }]
   match atom file o.scope file.values.length o.arg o.type with
-  | none => bad "the argument is not a known literal"
-  | some b => if lower o.pre ≤ b.lo then [] else bad s!"the argument is {b.lo}"
+  | none => bad "the argument has no known lower bound"
+  | some b => if lower o.pre ≤ b.lo then [] else bad s!"the known lower bound is {b.lo}, need at least {lower o.pre}"
 
 def preErrors (file : File) : List Error :=
   (obligations file).flatMap (argumentErrors file)

@@ -51,8 +51,11 @@ its own line, indented two spaces, with the opening brace on the next line.
   bindings to a literal. With `let available: Stock = 5`, both `removeOne(5)`
   and `removeOne(available)` meet the requirement. Reject `removeOne(0)`.
   Also reject `removeOne(stock)` for an unknown parameter, even in a
-  function with no contract. Arithmetic arguments and using the caller's
-  own precondition to discharge a call wait for a later slice.
+  function with no contract. A caller can use its own requirement when it passes its parameter or a name
+  bound to that parameter. For example, `sell` with `requires stock > 0` can
+  call `removeOne(stock)`. The same call fails if `sell` only requires
+  `stock >= 0`. Whoever calls `sell` must still establish its requirement.
+  Arithmetic arguments wait for a later slice.
 - At a definition, start with all signed 32-bit inputs allowed by
   `requires`, or the full range without it. Track bounds through literals,
   names, local bindings and subtraction. For a difference, the least
@@ -83,7 +86,7 @@ The conformance example tests the generated programs against the reference.
 ### Deferred
 
 Revisit whether the two clauses should stay independently optional.
-Composition, arithmetic at call sites, multiple parameters or clauses,
+Using a callee’s postcondition, arithmetic at call sites, multiple parameters or clauses,
 logical operators, other comparisons and platform contracts are outside V1.
 
 ## Earlier proposal

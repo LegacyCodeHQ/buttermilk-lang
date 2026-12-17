@@ -91,4 +91,17 @@ def program (clauses : String := both) (arg : String := "5") (body : String := "
 #guard (irCommand "stock.bm" (program both "5" "stock - 2")).exit == 1
 #guard (irCommand "stock.bm" (program both)).stdout == (irCommand "stock.bm" (program "")).stdout
 
+-- A caller's requirement can establish a callee's requirement.
+def sale (clause : String) (arg : String := "5") (body : String := "return removeOne(n)") :=
+  removal both ++ "fn sell(n: Stock): Stock " ++ clause ++ " { " ++ body ++
+  " } entry fn run(): Stock { return sell(" ++ arg ++ ") }"
+
+#guard ids (sale "requires n > 0") == []
+#guard ids (sale "requires n >= 1") == []
+#guard ids (sale "requires n >= 2" "2" "let available: Stock = n return removeOne(available)") == []
+#guard ids (sale "") == ["K4"]
+#guard ids (sale "requires n >= 0") == ["K4"]
+#guard ids (sale "requires n > 0" "0") == ["K4"]
+#guard ids (sale "requires n > 0" "5" "return removeOne(n - 1)") == ["K4"]
+
 end ButtermilkTest.Verification
