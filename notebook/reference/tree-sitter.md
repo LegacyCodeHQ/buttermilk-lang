@@ -80,6 +80,11 @@ name alone in a value, such as `on`, may be a tag or a value, and the grammar
 cannot tell which, so it is left uncolored. `make check` runs the queries on a sample,
 so a node they name that the grammar no longer has fails it.
 
+`queries/outline.scm` gives an editor's outline: each declaration, listed by its
+name with the keyword before it (`type Point`, `entry fn main`), and inside a type
+its parts and choices, inside a contract its operations. `make check` runs it on
+the sample too.
+
 ## In editors
 
 Editors that read tree-sitter, such as Zed, Neovim and Helix, use the grammar

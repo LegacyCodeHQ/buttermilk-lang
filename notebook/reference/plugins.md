@@ -10,7 +10,8 @@ How to set up each editor for Buttermilk. What the editors are told comes from
 
 The extension is in `editors/zed/`. It colors `.bm` files with the grammar and starts
 `buttermilk lsp` for errors, formatting, highlight, go to definition, references,
-rename and hover.
+rename and hover. Its outline (**outline: toggle**, cmd-shift-O) lists the file's
+declarations.
 
 ### Install
 
