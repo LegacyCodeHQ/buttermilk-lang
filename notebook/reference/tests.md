@@ -26,7 +26,8 @@ test hello {
 
 - **`test name { … }`** is a declaration in the program's own file, anywhere a
   top-level declaration can be. Its name follows the rules for values' and
-  functions' names, and is declared once.
+  functions' names. Two tests do not share a name; a test may share one with a
+  function or value, since nothing refers to a test: `test handle` is fine.
 - **Its body:** any number of `let`s, each used, then exactly one call to an entry
   point other than `main`, which ends it. A test returns nothing.
 - **What only a test can do:** call an entry point, and make an `in` platform
@@ -53,6 +54,25 @@ test hello
 Each target runs the same test, with the check's own wiring in place of
 `agent/handle`, and its recorders in place of each contract's implementation; it
 must record exactly the same lines.
+
+## Errors
+
+| ID | When | Message | Fix |
+| --- | --- | --- | --- |
+| X1 | Two tests share a name | `hello` is already a test | rename one |
+| X2 | A test calls no entry point | a test must call an entry point | end the test with a call, such as `handle(…)` |
+| X2 | A test calls two | a test can have only one call to an entry point | move this call into a test of its own |
+| X3 | A test calls `main` | a test cannot call `main`, which runs on its own | call another entry point |
+
+A `let` after the call is used by nothing, so the unused rules report it. F5's fix
+says only a `test` calls an entry point; B2's, to make the value in a `test` or
+receive it as an entry point's parameter.
+
+## In the IR
+
+`tests` is a list next to `functions`: each test's `name`, its `steps`, shaped as
+a function's, and its `call`, shaped as any call. Targets write nothing for it;
+the check reads it.
 
 ## Not decided yet
 
