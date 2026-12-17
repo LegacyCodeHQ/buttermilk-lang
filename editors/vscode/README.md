@@ -3,12 +3,14 @@
 - **Coloring** from Buttermilk's tree-sitter grammar and its highlighting queries
   (`tree-sitter-buttermilk/`), through semantic tokens, so there is no second
   grammar to keep in step with the language.
-- **Errors** from `buttermilk check`, shortly after each change, each with the
-  fix it suggests.
-- **Formatting** from `buttermilk fmt`, the default formatter for `.bm` files, so
-  Format Document and format on save give the canonical layout.
+- **Errors, formatting, highlight, go to definition and type definition,
+  references, rename and hover** from `buttermilk lsp`, the language server built
+  into the `buttermilk` command (notebook: reference/editors). `src/lsp.cjs` talks to
+  it; `src/extension.cjs` passes VS Code's questions on and shows the answers.
+  Formatting is the default for `.bm` files, so Format Document and format on save
+  give the canonical layout.
 
-Errors and formatting run the `buttermilk` command, which is the language: the
+The server is the `buttermilk` command, which is the language: the
 `buttermilk.path` setting, else `lean/.lake/build/bin/buttermilk` in an open folder
 of this repository (`make lean` builds it), else the one on your PATH.
 
@@ -20,4 +22,5 @@ code --install-extension editors/vscode/buttermilk.vsix
 cursor --install-extension editors/vscode/buttermilk.vsix
 ```
 
-`make editors` runs its tests, against the real `buttermilk` command.
+`make editors` runs its tests: the coloring, and `editors/lsp.test.mjs`, which talks
+to the real server through `src/lsp.cjs`.

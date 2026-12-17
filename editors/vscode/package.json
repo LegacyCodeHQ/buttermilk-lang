@@ -1,7 +1,7 @@
 {
   "name": "buttermilk",
   "displayName": "Buttermilk",
-  "description": "Buttermilk language support: coloring from the tree-sitter grammar, and errors and formatting from the buttermilk command.",
+  "description": "Buttermilk language support: coloring from the tree-sitter grammar, and errors, formatting, navigation, rename and hover from buttermilk lsp.",
   "version": "0.0.1",
   "publisher": "legacycodehq",
   "license": "UNLICENSED",

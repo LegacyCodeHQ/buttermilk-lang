@@ -1,12 +1,13 @@
 // Buttermilk in Cursor and VS Code: coloring from the tree-sitter grammar, through
-// semantic tokens; and errors and formatting from the `buttermilk` command, which
-// is the language, so the editor never decides anything about it.
+// semantic tokens; and everything else from `buttermilk lsp`, the language server
+// built into the `buttermilk` command, which is the language, so the editor never
+// decides anything about it.
 
 const { existsSync } = require("node:fs");
 const { join } = require("node:path");
 const vscode = require("vscode");
 const { legend, load } = require("./tokens.cjs");
-const buttermilk = require("./buttermilk.cjs");
+const lsp = require("./lsp.cjs");
 
 /** The `buttermilk` executable: the setting, else the one built in a workspace
  * folder that is this repository, else the one on the PATH. */
@@ -19,6 +20,15 @@ function executable() {
   }
   return "buttermilk";
 }
+
+// The protocol's positions are VS Code's: lines from 0, columns in UTF-16 units.
+const position = (p) => new vscode.Position(p.line, p.character);
+const range = (r) => new vscode.Range(position(r.start), position(r.end));
+const location = (l) => new vscode.Location(vscode.Uri.parse(l.uri), range(l.range));
+const at = (document, p) => ({
+  textDocument: { uri: document.uri.toString() },
+  position: { line: p.line, character: p.character },
+});
 
 async function activate(context) {
   const { tokens } = await load();
@@ -43,65 +53,123 @@ async function activate(context) {
     ),
   );
 
-  // Errors: `buttermilk check` on the text as it is, shortly after each change.
+  // The server: errors arrive as it reads each change; the rest it answers.
   const diagnostics = vscode.languages.createDiagnosticCollection("buttermilk");
   context.subscriptions.push(diagnostics);
-  let warned = false;
-  const pending = new Map();
-
-  async function checkDocument(document) {
-    if (document.languageId !== "buttermilk") return;
-    try {
-      const errors = await buttermilk.check(executable(), document.getText());
+  const server = lsp.start(executable(), {
+    onNotification(method, params) {
+      if (method !== "textDocument/publishDiagnostics") return;
       diagnostics.set(
-        document.uri,
-        errors.map((e) => {
-          const start = new vscode.Position(e.line - 1, e.column - 1);
-          const range =
-            e.length > 0
-              ? new vscode.Range(start, start.translate(0, e.length))
-              : document.getWordRangeAtPosition(start) ?? new vscode.Range(start, start);
-          const diagnostic = new vscode.Diagnostic(
-            range,
-            `${e.message}\nwrite: ${e.fix}`,
-            vscode.DiagnosticSeverity.Error,
-          );
-          diagnostic.code = e.code;
-          diagnostic.source = "buttermilk";
+        vscode.Uri.parse(params.uri),
+        params.diagnostics.map((d) => {
+          const diagnostic = new vscode.Diagnostic(range(d.range), d.message, vscode.DiagnosticSeverity.Error);
+          diagnostic.code = d.code;
+          diagnostic.source = d.source;
           return diagnostic;
         }),
       );
-    } catch (error) {
-      if (!warned) {
-        warned = true;
-        vscode.window.showWarningMessage(
-          `Buttermilk: cannot run \`${executable()}\` (${error.message}). Build it with \`make lean\`, or set buttermilk.path.`,
-        );
-      }
-    }
-  }
+    },
+    onExit(reason) {
+      vscode.window.showWarningMessage(
+        `Buttermilk: \`${executable()} lsp\` stopped (${reason}). Build it with \`make lean\`, or set buttermilk.path, then reload the window.`,
+      );
+    },
+  });
+  context.subscriptions.push({ dispose: () => server.stop() });
+  const ready = server.request("initialize", { processId: process.pid, capabilities: {} }).then(() => {
+    server.notify("initialized", {});
+  });
 
-  function later(document) {
-    clearTimeout(pending.get(document.uri.toString()));
-    pending.set(document.uri.toString(), setTimeout(() => checkDocument(document), 250));
+  // Each Buttermilk document, in full, as it is opened, changed and closed.
+  const open = new Map();
+  async function opened(document) {
+    if (document.languageId !== "buttermilk") return;
+    await ready;
+    open.set(document.uri.toString(), document.version);
+    server.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: document.uri.toString(),
+        languageId: "buttermilk",
+        version: document.version,
+        text: document.getText(),
+      },
+    });
   }
-
   context.subscriptions.push(
-    vscode.workspace.onDidOpenTextDocument(checkDocument),
-    vscode.workspace.onDidChangeTextDocument((e) => later(e.document)),
-    vscode.workspace.onDidCloseTextDocument((document) => diagnostics.delete(document.uri)),
+    vscode.workspace.onDidOpenTextDocument(opened),
+    vscode.workspace.onDidChangeTextDocument(async ({ document }) => {
+      if (!open.has(document.uri.toString())) return;
+      await ready;
+      server.notify("textDocument/didChange", {
+        textDocument: { uri: document.uri.toString(), version: document.version },
+        contentChanges: [{ text: document.getText() }],
+      });
+    }),
+    vscode.workspace.onDidCloseTextDocument(async (document) => {
+      if (!open.delete(document.uri.toString())) return;
+      await ready;
+      server.notify("textDocument/didClose", { textDocument: { uri: document.uri.toString() } });
+      diagnostics.delete(document.uri);
+    }),
   );
-  vscode.workspace.textDocuments.forEach(checkDocument);
+  vscode.workspace.textDocuments.forEach(opened);
 
-  // Formatting: `buttermilk fmt`, the whole document at once.
+  /** The server's result for a request, or undefined if it has none. */
+  async function ask(method, params) {
+    await ready;
+    const answer = await server.request(method, params);
+    return answer.result ?? undefined;
+  }
+
   context.subscriptions.push(
+    vscode.languages.registerDocumentHighlightProvider(selector, {
+      async provideDocumentHighlights(document, p) {
+        const result = await ask("textDocument/documentHighlight", at(document, p));
+        return result?.map((h) => new vscode.DocumentHighlight(range(h.range)));
+      },
+    }),
+    vscode.languages.registerDefinitionProvider(selector, {
+      async provideDefinition(document, p) {
+        const result = await ask("textDocument/definition", at(document, p));
+        return result && location(result);
+      },
+    }),
+    vscode.languages.registerTypeDefinitionProvider(selector, {
+      async provideTypeDefinition(document, p) {
+        const result = await ask("textDocument/typeDefinition", at(document, p));
+        return result && location(result);
+      },
+    }),
+    vscode.languages.registerReferenceProvider(selector, {
+      async provideReferences(document, p, context) {
+        const result = await ask("textDocument/references", {
+          ...at(document, p),
+          context: { includeDeclaration: context.includeDeclaration },
+        });
+        return result?.map(location);
+      },
+    }),
+    vscode.languages.registerRenameProvider(selector, {
+      async provideRenameEdits(document, p, newName) {
+        const result = await ask("textDocument/rename", { ...at(document, p), newName });
+        if (!result) throw new Error("This cannot be renamed.");
+        const edit = new vscode.WorkspaceEdit();
+        for (const [uri, edits] of Object.entries(result.changes)) {
+          for (const e of edits) edit.replace(vscode.Uri.parse(uri), range(e.range), e.newText);
+        }
+        return edit;
+      },
+    }),
+    vscode.languages.registerHoverProvider(selector, {
+      async provideHover(document, p) {
+        const result = await ask("textDocument/hover", at(document, p));
+        return result && new vscode.Hover(new vscode.MarkdownString(result.contents.value));
+      },
+    }),
     vscode.languages.registerDocumentFormattingEditProvider(selector, {
       async provideDocumentFormattingEdits(document) {
-        const text = document.getText();
-        const formatted = await buttermilk.format(executable(), text);
-        if (formatted === undefined || formatted === text) return [];
-        const whole = new vscode.Range(document.positionAt(0), document.positionAt(text.length));
-        return [vscode.TextEdit.replace(whole, formatted)];
+        const result = await ask("textDocument/formatting", { textDocument: { uri: document.uri.toString() }, options: {} });
+        return result?.map((e) => vscode.TextEdit.replace(range(e.range), e.newText));
       },
     }),
   );

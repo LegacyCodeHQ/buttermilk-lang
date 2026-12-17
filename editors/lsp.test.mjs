@@ -1,55 +1,33 @@
-// `buttermilk lsp` as an editor sees it: the Language Server Protocol over standard
-// input and output (notebook: reference/editors). Each feature is asked about one
-// document and its answer compared, positions as the protocol counts them: lines
-// from 0, columns in UTF-16 code units.
+// `buttermilk lsp` as an editor sees it, through the VS Code extension's client:
+// the Language Server Protocol over standard input and output (notebook:
+// reference/editors). Each feature is asked about one document and its answer
+// compared, positions as the protocol counts them: lines from 0, columns in UTF-16
+// code units.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+
+const { start } = createRequire(import.meta.url)("./vscode/src/lsp.cjs");
 
 const executable = join(import.meta.dirname, "..", "lean", ".lake", "build", "bin", "buttermilk");
 const uri = "file:///example.bm";
 
-/** A client for one server: requests with answers, and the notifications sent. */
+/** A client for one server, the extension's own (editors/vscode/src/lsp.cjs):
+ * requests with answers, and the notifications sent. */
 function client() {
-  const server = spawn(executable, ["lsp"]);
-  let buffer = Buffer.alloc(0);
-  let next = 1;
-  const waiting = new Map();
-  const notifications = [];
   const listeners = [];
-  server.stdout.on("data", (chunk) => {
-    buffer = Buffer.concat([buffer, chunk]);
-    for (;;) {
-      const end = buffer.indexOf("\r\n\r\n");
-      if (end < 0) return;
-      const length = Number(buffer.subarray(0, end).toString().match(/Content-Length: (\d+)/i)[1]);
-      if (buffer.length < end + 4 + length) return;
-      const message = JSON.parse(buffer.subarray(end + 4, end + 4 + length).toString());
-      buffer = buffer.subarray(end + 4 + length);
-      if (message.id !== undefined) waiting.get(message.id)?.(message);
-      else {
-        notifications.push(message);
-        for (const listen of listeners.splice(0)) listen(message);
-      }
-    }
-  });
-  const send = (message) => {
-    const body = JSON.stringify({ jsonrpc: "2.0", ...message });
-    server.stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
-  };
-  return {
-    request(method, params) {
-      const id = next++;
-      return new Promise((resolve) => {
-        waiting.set(id, resolve);
-        send({ id, method, params });
-      });
+  const server = start(executable, {
+    onNotification: (method, params) => {
+      for (const listen of listeners.splice(0)) listen({ method, params });
     },
-    notify: (method, params) => send({ method, params }),
+  });
+  return {
+    request: server.request,
+    notify: server.notify,
     nextNotification: () => new Promise((resolve) => listeners.push(resolve)),
-    stop: () => server.kill(),
+    stop: server.stop,
   };
 }
 
