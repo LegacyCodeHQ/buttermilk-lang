@@ -656,7 +656,7 @@ def Valid (file : File) : Prop :=
     (∀ n ∈ file.nodes, Acc (DependsOn file) n) ∧
     (∀ f ∈ file.fns, ValidFn file f) ∧
     file.mains.length ≤ 1 ∧
-    (file.fns.map (·.name.text)).Nodup ∧
+    (file.otherFns.map (·.name.text)).Nodup ∧
     (∀ c ∈ file.contracts, ValidContractDecl file c) ∧
     (file.contracts.map (·.name.text)).Nodup ∧
     AllUsed file

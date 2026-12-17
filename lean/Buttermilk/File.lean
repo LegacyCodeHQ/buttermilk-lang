@@ -55,6 +55,11 @@ def File.ops (file : File) : List OpDecl :=
 def File.fns (file : File) : List FnDecl :=
   file.decls.filterMap fun | .fn f => some f | _ => none
 
+/-- The file's functions not named `main`, whose names F7 keeps apart; M2 keeps
+`main` to one. -/
+def File.otherFns (file : File) : List FnDecl :=
+  file.decls.filterMap fun | .fn f => if f.name.text == "main" then none else some f | _ => none
+
 /-- The file's functions named `main`: at most one in a valid file (M2). -/
 def File.mains (file : File) : List FnDecl :=
   file.fns.filter (·.name.text == "main")

@@ -90,7 +90,7 @@ let reply: Response = echo(request.body)
 | F4  | Only an entry point has `needs` |
 | F5  | A call names a declared function |
 | F6  | A call gives one value for each parameter, each fitting its type |
-| F7  | No two functions, nor a function and a value, have the same name |
+| F7  | No two functions, nor a function and a value, have the same name. A second `main` is M2's alone |
 | M14 | `main` is an entry point that takes nothing |
 | U10 | A function is an entry point, or something calls it |
 | U11 | A function's parameter is read by its body |

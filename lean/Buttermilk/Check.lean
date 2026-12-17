@@ -927,8 +927,10 @@ def checkDecls (file : File) (writableNames : List String) :
   | types, values, fns, contracts, .op d :: decls =>
     opErrors file d ++ checkDecls file writableNames types values fns contracts decls
   | types, values, fns, contracts, .fn f :: decls =>
-    fnErrors file f ++ repeatError .F7 "function" fns f.name ++
-      checkDecls file writableNames types values (addSeen fns f.name) contracts decls
+    fnErrors file f ++
+      if f.name.text == "main" then checkDecls file writableNames types values fns contracts decls
+      else repeatError .F7 "function" fns f.name ++
+        checkDecls file writableNames types values (addSeen fns f.name) contracts decls
   | types, values, fns, contracts, .contract c :: decls =>
     contractErrors file c ++ repeatError .C1 "contract" contracts c.name ++
       checkDecls file writableNames types values fns (addSeen contracts c.name) decls
@@ -2076,8 +2078,9 @@ theorem checkDecls_eq_nil_iff (file : File) (w : List String) :
           walk (·.name) (valueErrors file) .V2 "declaration" values
             (decls.filterMap fun | .value v => some v | _ => none) = [] ∧
           (∀ d ∈ decls.filterMap (fun | .op d => some d | _ => none), opErrors file d = []) ∧
-          walk (·.name) (fnErrors file) .F7 "function" fns
-            (decls.filterMap fun | .fn f => some f | _ => none) = [] ∧
+          (∀ f ∈ decls.filterMap (fun | .fn f => some f | _ => none), fnErrors file f = []) ∧
+          walk (·.name) (fun _ => []) .F7 "function" fns
+            (decls.filterMap fun | .fn f => if f.name.text == "main" then none else some f | _ => none) = [] ∧
           walk (·.name) (contractErrors file) .C1 "contract" contracts
             (decls.filterMap fun | .contract c => some c | _ => none) = []
   | _, _, _, _, [] => by simp [checkDecls, walk]
@@ -2097,17 +2100,26 @@ theorem checkDecls_eq_nil_iff (file : File) (w : List String) :
     · rintro ⟨h1, h2, h3, h4, h5, h6⟩; exact ⟨h2, h3, ⟨h1, h4⟩, h5, h6⟩
     · rintro ⟨h2, h3, ⟨h1, h4⟩, h5, h6⟩; exact ⟨h1, h2, h3, h4, h5, h6⟩
   | types, values, fns, contracts, .fn f :: decls => by
-    simp only [checkDecls, List.filterMap_cons, Decl.typeDecl?, walk, List.append_eq_nil_iff,
-      checkDecls_eq_nil_iff file w types values _ contracts decls]
-    constructor
-    · rintro ⟨⟨h1, h2⟩, h3, h4, h5, h6, h7⟩; exact ⟨h3, h4, h5, ⟨⟨h1, h2⟩, h6⟩, h7⟩
-    · rintro ⟨h3, h4, h5, ⟨⟨h1, h2⟩, h6⟩, h7⟩; exact ⟨⟨h1, h2⟩, h3, h4, h5, h6, h7⟩
+    by_cases hm : f.name.text = "main"
+    · simp only [checkDecls, List.filterMap_cons, Decl.typeDecl?, hm, beq_self_eq_true, ↓reduceIte,
+        List.append_eq_nil_iff, checkDecls_eq_nil_iff file w types values fns contracts decls,
+        List.forall_mem_cons]
+      constructor
+      · rintro ⟨h1, h2, h3, h4, h5, h6, h7⟩; exact ⟨h2, h3, h4, ⟨h1, h5⟩, h6, h7⟩
+      · rintro ⟨h2, h3, h4, ⟨h1, h5⟩, h6, h7⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7⟩
+    · have hb : (f.name.text == "main") = false := by simpa using hm
+      simp only [checkDecls, List.filterMap_cons, Decl.typeDecl?, hb, Bool.false_eq_true, ↓reduceIte,
+        walk, List.append_eq_nil_iff, checkDecls_eq_nil_iff file w types values _ contracts decls,
+        List.forall_mem_cons, List.nil_append]
+      constructor
+      · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩; exact ⟨h3, h4, h5, ⟨h1, h6⟩, ⟨h2, h7⟩, h8⟩
+      · rintro ⟨h3, h4, h5, ⟨h1, h6⟩, ⟨h2, h7⟩, h8⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
   | types, values, fns, contracts, .contract c :: decls => by
     simp only [checkDecls, List.filterMap_cons, Decl.typeDecl?, walk, List.append_eq_nil_iff,
       checkDecls_eq_nil_iff file w types values fns _ decls]
     constructor
-    · rintro ⟨⟨h1, h2⟩, h3, h4, h5, h6, h7⟩; exact ⟨h3, h4, h5, h6, ⟨h1, h2⟩, h7⟩
-    · rintro ⟨h3, h4, h5, h6, ⟨h1, h2⟩, h7⟩; exact ⟨⟨h1, h2⟩, h3, h4, h5, h6, h7⟩
+    · rintro ⟨⟨h1, h2⟩, h3, h4, h5, h6, h7, h8⟩; exact ⟨h3, h4, h5, h6, h7, ⟨h1, h2⟩, h8⟩
+    · rintro ⟨h3, h4, h5, h6, h7, ⟨h1, h2⟩, h8⟩; exact ⟨⟨h1, h2⟩, h3, h4, h5, h6, h7, h8⟩
 
 /-- Each operation as declared, without where it is written, is what the file
 declares. -/
@@ -2160,7 +2172,8 @@ theorem check_eq_nil_iff (file : File) : check file = [] ↔ Valid file := by
     ⟨fun h n hn => (mem_resolved_iff file n hn).mp (h n hn),
       fun h n hn => (mem_resolved_iff file n hn).mpr (h n hn)⟩
   rw [hnodes]
-  simp only [imp_and, forall_and, and_assoc]
+  simp only [imp_and, forall_and, File.otherFns, List.not_mem_nil, false_implies, implies_true,
+    and_true, true_and, and_assoc]
   constructor
   · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14⟩
     exact ⟨h1, h2, h3, h4, h5, h6, h11, h12, h7, h13, h8, h9, h10, h14⟩

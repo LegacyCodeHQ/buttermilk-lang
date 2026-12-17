@@ -72,7 +72,7 @@ def log := "type Meters: int\nlet a: Meters = 3\ncontract Log {\n  fn write(size
 #guard errors "fn start(): ExitCode { return 0 }" == [(.F1, 1, 4, .text "start")]
 -- M2: a second `main`, at its name.
 #guard errors "entry fn main(): ExitCode { return 0 }\nentry fn main(): ExitCode { return 0 }" ==
-  [(.F7, 2, 10, .text "main"), (.M2, 2, 10, .text "main")]
+  [(.M2, 2, 10, .text "main")]
 -- M3: a result other than `ExitCode`.
 #guard errors (meters ++ "entry fn main(): Meters { return 0 }") == [(.M3, 4, 18, .text "Meters")]
 -- M4: a need, or a call, that names no declared contract; `Console` is not built in.
