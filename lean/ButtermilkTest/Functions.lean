@@ -93,6 +93,10 @@ def console := "contract Console {\n  fn print(value: any): unit\n}\n"
 -- An entry point is used because it is one.
 #guard all (meters ++ "entry fn start(a: Meters): Meters { return a + a }") == []
 
+-- F7: a blank line between functions.
+#guard formatsAs (meters ++ "fn f(a: Meters): Meters { return a }\nfn g(a: Meters): Meters { return a }")
+  (meters ++ "\nfn f(a: Meters): Meters {\n  return a\n}\n\nfn g(a: Meters): Meters {\n  return a\n}\n")
+
 -- The layout: `entry fn` on one line, a call with no space before `(`, and a space
 -- after `return`.
 #guard formatsAs (meters ++ "fn twice(length:Meters):Meters{return length+length}\nentry  fn main():ExitCode{let a:Meters=twice (1) return 0}")
