@@ -30,16 +30,58 @@ that turns the IR into its language.
   language: Go prints a `Point` as `{3 7}`, TypeScript as `{ x: 3, y: 7 }`. Where
   a platform has to differ, the difference is information about the language, not
   something to hide.
-- **Logic is generated; contracts are implemented.** A target writes everything
-  written in Buttermilk, rewritten on every run. An agent writes each contract's
-  implementation, `ConsoleImpl`, in its own file, which the generator never
-  touches ([Contracts](../reference/contracts)).
+- **Logic is generated; the boundary is the agent's.** A target writes into two
+  folders ([Generated and agent code](#generated-and-agent-code)).
 - **One recording underneath.** Each target also writes `show`, which writes a
   value in Buttermilk's format. The check compiles each target with
   implementations that record every call, `Console.print((x = 3, y = 7))`, and
   compares the recording with the Lean reference's.
 - **Order:** design the IR ([The IR](./ir)); move TypeScript onto it with the same
   output; then add Go, then Java ([Java](./java)).
+
+## Generated and agent code
+
+A target writes a program into two folders, each owned by one writer:
+
+| Folder | Holds | Written by |
+| ------ | ----- | ---------- |
+| `generated/` | Everything written in Buttermilk: types, values, functions, entry points, contracts as interfaces, `show` | The target, rewritten on every run; never edited |
+| `agent/` | Each contract's implementation, each platform type's conversion, and each entry point's wiring to its platform | A placeholder from the target, once; then the agent's |
+
+- **`generated/` stands alone.** It compiles without `agent/`, and never imports
+  from it. Rewriting it removes what no longer exists, a type that was removed
+  included.
+- **`agent/` is never overwritten.** The target adds a file only when it does not
+  exist, and never changes or deletes one.
+- **A placeholder marks a gap.** It compiles, so the rest builds, and fails
+  loudly when run before it is written: `Console.print is not written yet`. Its
+  header says who owns it, what to write, and where in the `.bm` file it comes
+  from.
+- **The wiring is the agent's.** `agent/main` starts the program and gives `main`
+  its contracts' implementations; the target writes it filled in, since `main`
+  needs nothing else. Each other entry point, such as `handle`, gets a
+  placeholder that calls it from its platform.
+- **A platform type is Buttermilk's view.** `generated/` writes it as plain data,
+  the parts the declaration lists. The platform's real type, its framework's,
+  lives in `agent/` only, with the conversions to and from Buttermilk's:
+  framework request to `Request`, `Response` to framework response. That
+  boundary is where values become Buttermilk's, with its types' guarantees; past
+  it, the generated code relies on them.
+
+| | TypeScript | Go | Java |
+| --- | --- | --- | --- |
+| Contract `Console` | `console-impl.ts`, `ConsoleImpl` | `console_impl.go`, `ConsoleImpl` | `ConsoleImpl.java`, `ConsoleImpl` |
+| Entry point `handle` | `handle.ts` | `handle.go` | `Handle.java` |
+| Entry point `main` | `main.ts` | `main.go` | `Main.java` |
+
+Java's generated class for values and functions is `Program`, since `Main` starts
+the program in `agent/`.
+
+`make check` compiles `generated/` with the check's own files in place of
+`agent/`: implementations that record each call, and a `main` that passes them
+in. It runs `main` and compares with the reference. An entry point other than
+`main` is compiled, not yet run: running one needs test inputs, which are not
+decided.
 
 The architecture, current and desired, is drawn in Strata (project Buttermilk,
 group Transpiler toolchain).

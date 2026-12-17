@@ -54,10 +54,11 @@ writing its parts, `(status = 200, body = "hello")`, and read by naming them,
 A platform type's name follows a type's (T3, T4), and so do its parts (T5, T6,
 T10). A platform type nothing uses is unused (U1).
 
-Until each target's side is decided, TypeScript, Go and Java refuse a program with a
-platform type.
+In each target, `generated/` writes a platform type as plain data, Buttermilk's
+view of it; the agent writes the conversions between it and the framework's type
+in `agent/` ([Generated and agent code](../targets/#generated-and-agent-code)).
 
 ## Not decided yet
 
 - Platform types stored as a primitive, or with choices.
-- How each target hands a platform type to the agent.
+- Test inputs, so the check can run an entry point other than `main`.
