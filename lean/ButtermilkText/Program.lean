@@ -59,8 +59,8 @@ def Use.owner : Use → Option String
   | .type n | .value n | .contract n => some n
   | .fn n => some ((n.splitOn ".").headD n)
   | .contractOp c _ => some c
-  | .part t _ _ | .choice t _ | .op t _ => some t
-  | .inScope _ => none
+  | .part t _ _ | .choice t _ | .handles t _ | .op t _ => some t
+  | .inScope _ | .input _ => none
 
 /-- The files a file's imports reach, directly or not, each once, the program's
 order kept. -/

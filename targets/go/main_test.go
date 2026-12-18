@@ -49,6 +49,28 @@ func contains(t *testing.T, src string, wants ...string) {
 	}
 }
 
+func TestMatchStepNarrowsTheSubjectInItsArm(t *testing.T) {
+	src := generate(t, program(func(p *Program) {
+		p.Types = append(p.Types, typeDecl{Name: "Mode", Choices: []choice{
+			{Tag: "enabled", Parts: []partType{{"amount", "Meters"}}}, {Tag: "disabled"},
+		}})
+		p.Contracts = []contract{console}
+		mode := expr{Ref: ptr("mode"), Kind: "param", Type: "Mode"}
+		amount := expr{Part: ptr("amount"), Of: &mode, Type: "Meters"}
+		p.Functions = []function{{
+			Name: "amount", Entry: true, Params: []partType{{"mode", "Mode"}}, Needs: []string{"Console"}, Result: "Meters",
+			Steps: []step{{Let: ptr("selected"), Type: "Meters", Match: &mode, Arms: []arm{
+				{Tag: "enabled", Steps: []step{{Contract: "Console", Operation: "print", Arguments: []expr{amount}}}, Result: amount},
+				{Tag: "disabled", Result: num(0, "Meters")},
+			}}},
+			ReturnValue: expr{Ref: ptr("selected"), Kind: "local", Type: "Meters"},
+		}}
+	}))
+	contains(t, src, "switch _matched_selected := any(mode).(type)",
+		"case Mode_Enabled:", "console.Print(_matched_selected.Amount)", "return _matched_selected.Amount",
+		"case Mode_Disabled:", "return selected")
+}
+
 func TestTypesOperationsValuesAndMain(t *testing.T) {
 	src := generate(t, program(func(p *Program) {
 		p.Values = []valueDecl{

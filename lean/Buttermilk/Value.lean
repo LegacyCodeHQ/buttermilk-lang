@@ -48,6 +48,23 @@ structure OpSym where
   position : Position
   deriving DecidableEq, Repr
 
+/-- A step in a function body or a match arm. -/
+inductive StepOf (α : Type) where
+  /-- Declare a local value. -/
+  | bind (name : Name) (type : Name) (value : α)
+  /-- Call a platform operation. -/
+  | call (contract : Name) (operation : Name) (arguments : List α)
+  /-- Bind the answer to a platform call. -/
+  | ask (name : Name) (type : Name) (contract : Name) (operation : Name) (arguments : List α)
+  deriving Repr
+
+/-- A tag and the expression it selects. A block keeps its steps, even if empty. -/
+structure MatchArm (α : Type) where
+  tag : Name
+  steps : Option (List (StepOf α))
+  result : α
+  deriving Repr
+
 /-- A value, as written. -/
 inductive Value where
   /-- A number: `25`. -/
@@ -72,6 +89,7 @@ inductive Value where
   and the value's type, which the reader leaves empty and `File.resolve` fills
   (notebook: reference/functions#a-type-s-functions). -/
   | method (target : Value) (fn : Name) (arguments : List Value) (receiver : String)
+  | matchValue (subject : Name) (arms : List (MatchArm Value)) (position : Position)
   deriving Repr
 
 /-- Where a value starts. -/
@@ -85,6 +103,7 @@ def Value.position : Value → Position
   | .call fn _ => fn.position
   | .list _ position => position
   | .method target _ _ _ => target.position
+  | .matchValue _ _ position => position
 
 /-- A value declaration, `let name: Type = value`, as written. -/
 structure ValueDecl where
@@ -138,16 +157,8 @@ structure ContractDecl where
 def ContractDecl.opNamed? (c : ContractDecl) (name : String) : Option ContractOpDecl :=
   c.ops.find? (·.name.text == name)
 
-/-- One step of a function's body, run in order. -/
-inductive Step where
-  /-- `let name: Type = value`: a value of the function's own. -/
-  | bind (name : Name) (type : Name) (value : Value)
-  /-- `Contract.operation(values)`: a call, such as `Console.print(a)`. -/
-  | call (contract : Name) (operation : Name) (arguments : List Value)
-  /-- `let name: Type = Contract.operation(values)`: a call whose answer is a value of
-  the function's own, such as `let user: User = Users.find(id)`. -/
-  | ask (name : Name) (type : Name) (contract : Name) (operation : Name) (arguments : List Value)
-  deriving Repr
+/-- One step of a function body or match arm, run in order. -/
+abbrev Step := StepOf Value
 
 /-- Whether a step asks a platform for a value. -/
 def Step.asks : Step → Bool

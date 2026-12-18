@@ -147,7 +147,7 @@ that nothing uses.
 | What | Is used when |
 | ---- | ------------ |
 | A type | A value, a part, a list, an `op` line or a function names it |
-| A choice | A value is written with its tag |
+| A choice | A value is written with its tag, or that choice can arrive from outside the program |
 | A part | Something reads it, `p.x`, or prints a value that holds it, nested parts too |
 | A value | Another value, an operation's result or `main` names it |
 | An operation | `+` or `-` is used on a value of its type |
@@ -188,7 +188,7 @@ A parameter that the result never uses is named `_`, as in Rust, Go and Kotlin:
 | ID | Rule | Write instead |
 | -- | ---- | ------------- |
 | U1 | A type is used | Use it, or remove it |
-| U2 | A type's choice is used: some value is written with its tag | Use it, or remove it |
+| U2 | A type's choice has a source: the program constructs it, an entry point receives it, or a platform call returns it | Supply it, or remove it |
 | U3 | A part is read | Read it, or remove it |
 | U4 | A value is used | Use it, or remove it |
 | U5 | An operation is used | Use it, or remove it |

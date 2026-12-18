@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/format"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -90,8 +91,16 @@ type step struct {
 	Contract  string  `json:"contract"`
 	Operation string  `json:"operation"`
 	Arguments []expr  `json:"arguments"`
+	Match     *expr   `json:"match"`
+	Arms      []arm   `json:"arms"`
 	// Returns is what a test's answer gives its call.
 	Returns *expr `json:"returns"`
+}
+
+type arm struct {
+	Tag    string `json:"tag"`
+	Steps  []step `json:"steps"`
+	Result expr   `json:"result"`
 }
 
 type param struct {
@@ -247,7 +256,13 @@ type writer struct {
 	// pkg is what names from generated/ start with: empty inside it, `generated.` in tests/.
 	pkg string
 	// contracts are the contracts' names, which an exported value or function must not take.
-	contracts map[string]bool
+	contracts   map[string]bool
+	refinements map[reference]string
+}
+
+type reference struct {
+	kind string
+	name string
 }
 
 // choiceStruct is the struct for a choice: `Shape_Circle`. A Buttermilk type name
@@ -279,6 +294,9 @@ func (w writer) expr(e expr) string {
 	case e.Parts != nil:
 		return w.fields(w.pkg+w.typ(e.Type), *e.Parts)
 	case e.Ref != nil:
+		if refined, ok := w.refinements[reference{e.Kind, *e.Ref}]; ok {
+			return refined
+		}
 		if e.Kind == "value" {
 			return w.pkg + w.exportName(*e.Ref)
 		}
@@ -364,9 +382,7 @@ func (w writer) fn(f function) string {
 	}
 	lines := []string{head + w.typ(f.Result) + " {"}
 	for _, s := range f.Steps {
-		if s.Let != nil {
-			lines = append(lines, "\tvar "+w.goName(*s.Let)+" "+w.typ(s.Type)+" = "+w.expr(*s.Value))
-		}
+		lines = append(lines, w.stepLines(s, "\t")...)
 	}
 	return strings.Join(append(lines, "\treturn "+w.expr(f.ReturnValue), "}"), "\n")
 }
@@ -568,6 +584,42 @@ func GenerateFiles(p Program) ([]File, error) {
 	return append(files, File{"builtin.go", src}), nil
 }
 
+// stepLines writes a step inside a function or the selected arm of a match.
+func (w writer) stepLines(s step, indent string) []string {
+	if s.Match != nil {
+		resultType := w.typ(s.Type)
+		matched := "_matched_" + w.goName(*s.Let)
+		lines := []string{indent + "var " + w.goName(*s.Let) + " " + resultType + " = func() " + resultType + " {",
+			indent + "\tswitch " + matched + " := any(" + w.expr(*s.Match) + ").(type) {"}
+		child := w
+		if s.Match.Ref != nil {
+			child.refinements = make(map[reference]string, len(w.refinements)+1)
+			maps.Copy(child.refinements, w.refinements)
+			child.refinements[reference{s.Match.Kind, *s.Match.Ref}] = matched
+		}
+		for _, arm := range s.Arms {
+			lines = append(lines, indent+"\tcase "+w.choiceStruct(s.Match.Type, arm.Tag)+":", indent+"\t\t_ = "+matched)
+			for _, inner := range arm.Steps {
+				lines = append(lines, child.stepLines(inner, indent+"\t\t")...)
+			}
+			lines = append(lines, indent+"\t\treturn "+child.expr(arm.Result))
+		}
+		return append(lines, indent+"\t}", indent+"\tpanic(\"No arm for the matched tag\")", indent+"}()")
+	}
+	if s.Value != nil {
+		return []string{indent + "var " + w.goName(*s.Let) + " " + w.typ(s.Type) + " = " + w.expr(*s.Value)}
+	}
+	args := make([]string, len(s.Arguments))
+	for i, argument := range s.Arguments {
+		args[i] = w.expr(argument)
+	}
+	call := needName(s.Contract) + "." + exported(s.Operation) + "(" + strings.Join(args, ", ") + ")"
+	if s.Let != nil && *s.Let != "_" {
+		return []string{indent + "var " + w.goName(*s.Let) + " " + w.typ(s.Type) + " = " + call}
+	}
+	return []string{indent + call}
+}
+
 // entry is an entry point, exported: Main, Handle. It takes its contracts, then
 // its parameters.
 func (w writer) entry(f function) string {
@@ -580,20 +632,7 @@ func (w writer) entry(f function) string {
 	}
 	lines := []string{"func " + exported(f.Name) + "(" + strings.Join(params, ", ") + ") " + w.typ(f.Result) + " {"}
 	for _, s := range f.Steps {
-		if s.Value != nil {
-			lines = append(lines, "\tvar "+w.goName(*s.Let)+" "+w.typ(s.Type)+" = "+w.expr(*s.Value))
-		} else {
-			args := make([]string, len(s.Arguments))
-			for i, a := range s.Arguments {
-				args[i] = w.expr(a)
-			}
-			call := needName(s.Contract) + "." + exported(s.Operation) + "(" + strings.Join(args, ", ") + ")"
-			if s.Let != nil && *s.Let != "_" {
-				lines = append(lines, "\tvar "+w.goName(*s.Let)+" "+w.typ(s.Type)+" = "+call)
-			} else {
-				lines = append(lines, "\t"+call)
-			}
-		}
+		lines = append(lines, w.stepLines(s, "\t")...)
 	}
 	return strings.Join(append(lines, "\treturn "+w.expr(f.ReturnValue), "}"), "\n")
 }

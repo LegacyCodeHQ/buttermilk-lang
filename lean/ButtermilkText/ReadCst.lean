@@ -57,6 +57,19 @@ def valueShape : Value → Shape
   | .list items _ => .node .listValue ([.token] ++ sepBy (argShapes items) ++ [.token])
   | .method target _ arguments _ =>
     .node .methodCall ([valueShape target, .token, .token, .token] ++ sepBy (argShapes arguments) ++ [.token])
+  | .matchValue _ arms _ => .node .matchValue ([.token, .token, .token] ++ armShapes arms ++ [.token])
+
+def armShapes : List (MatchArm Value) → List Shape
+  | [] => []
+  | ⟨_, none, value⟩ :: arms =>
+    .node .matchArm [.token, .token, .token, valueShape value] :: armShapes arms
+  | ⟨_, some steps, value⟩ :: arms =>
+    .node .matchArm [.token, .token, .token,
+      .node .matchBlock ([.token] ++ stepShapes steps ++ [valueShape value, .token])] :: armShapes arms
+
+def stepShapes : List Step → List Shape
+  | [] => []
+  | step :: steps => stepShape step :: stepShapes steps
 
 /-- Each value a call gives. -/
 def argShapes : List Value → List Shape
@@ -71,16 +84,15 @@ def fieldsShape (fields : List (Name × Value)) : Shape :=
 def fieldShapes : List (Name × Value) → List Shape
   | [] => []
   | (_, value) :: fields => .node .field [.token, .token, valueShape value] :: fieldShapes fields
-end
-
 /-- A step's shape. -/
 def stepShape : Step → Shape
   | .bind _ _ value => .node .letStep [.token, .token, .token, .token, .token, valueShape value]
   | .call _ _ arguments =>
-    .node .callStep ([.token, .token, .token, .token] ++ sepBy (arguments.map valueShape) ++ [.token])
+    .node .callStep ([.token, .token, .token, .token] ++ sepBy (argShapes arguments) ++ [.token])
   | .ask _ _ _ _ arguments =>
     .node .askStep ([.token, .token, .token, .token, .token, .token, .token, .token, .token] ++
-      sepBy (arguments.map valueShape) ++ [.token])
+      sepBy (argShapes arguments) ++ [.token])
+end
 
 /-- A test's line's shape. -/
 def testLineShape : TestLine → Shape

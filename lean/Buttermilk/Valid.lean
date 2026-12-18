@@ -1,4 +1,5 @@
 import Buttermilk.File
+import Buttermilk.Match
 
 /-!
 # Valid files
@@ -128,8 +129,37 @@ def followParts (file : File) : String → List Name → Option String
 /-- The choice of this tag, when the type of this name has choices. -/
 def choiceOf? (file : File) (type tag : String) : Option ChoiceDecl :=
   match file.typeNamed? type with
-  | some { body := .choices choices, .. } => choices.find? (·.tag.text == tag)
+  | some { body := .choices choices, .. } => Match.choiceFor choices tag
   | _ => none
+
+/-- The names in scope and the choice known for each matched name. -/
+structure ValueScope where
+  values : List (String × String)
+  choices : List (String × ChoiceDecl) := []
+
+/-- A new binding hides an earlier binding and its choice. -/
+def ValueScope.bind (scope : ValueScope) (name type : String) : ValueScope :=
+  { values := (name, type) :: scope.values, choices := scope.choices.filter (·.1 != name) }
+
+/-- An arm makes one choice known for its subject. -/
+def ValueScope.select (scope : ValueScope) (file : File) (subject tag : Name) : ValueScope :=
+  match (nameType file scope.values subject.text).bind (choiceOf? file · tag.text) with
+  | some choice => { scope with choices := (subject.text, choice) :: scope.choices }
+  | none => { scope with choices := scope.choices.filter (·.1 != subject.text) }
+
+/-- The type of a path through a name, starting with the active choice's parts
+when the name is matched. The name on its own still has its declared type. -/
+def ValueScope.follow (scope : ValueScope) (file : File) (head : Name) (parts : List Name) :
+    Option String :=
+  match parts, scope.choices.lookup head.text with
+  | part :: rest, some choice =>
+    (choice.parts.find? (·.name.text == part.text)).bind (fun field => followParts file field.type.text rest)
+  | _, _ => (nameType file scope.values head.text).bind (followParts file · parts)
+
+theorem ValueScope.follow_empty (file : File) (env : List (String × String)) (head : Name)
+    (parts : List Name) : (ValueScope.mk env []).follow file head parts =
+      (nameType file env head.text).bind (followParts file · parts) := by
+  cases parts <;> rfl
 
 /-- O4: the type declares this operation, on some `op` line. -/
 def Declares (file : File) (type : String) (op : Op) : Prop :=
@@ -144,6 +174,17 @@ def Value.typeOf? (file : File) (env : List (String × String)) : Value → Opti
   | .call fn _ => (file.fnNamed? fn.text).map (·.result.text)
   | .method _ fn _ receiver => (file.fnNamed? (methodKey receiver fn.text)).map (·.result.text)
   | _ => none
+
+/-- A receiver's type, taking the parts of an active match arm into account. -/
+def ValueScope.typeOf? (scope : ValueScope) (file : File) : Value → Option String
+  | .path subject parts => scope.follow file subject parts
+  | value => Value.typeOf? file scope.values value
+
+theorem ValueScope.typeOf_empty (file : File) (env : List (String × String)) (value : Value) :
+    (ValueScope.mk env []).typeOf? file value = Value.typeOf? file env value := by
+  cases value with
+  | path head parts => cases parts <;> rfl
+  | _ => rfl
 
 mutual
 /-- V3, V5, O4, O6, O7 and O9: the value fits the type of this name, with `env` the
@@ -267,6 +308,7 @@ def Value.heads : Value → List Name
   | .call _ arguments => Value.argHeads arguments
   | .list items _ => Value.argHeads items
   | .method target _ arguments _ => Value.heads target ++ Value.argHeads arguments
+  | .matchValue subject _ _ => [subject]
 
 /-- The names the given parts' values start paths with. -/
 def Value.fieldHeads : List (Name × Value) → List Name
@@ -354,6 +396,7 @@ def Value.deps (file : File) (params : List String) : Value → String → List 
   | .method target fn arguments receiver, _ =>
     .fn (methodKey receiver fn.text) :: (Value.deps file params target receiver ++
       Value.argDeps file params arguments ((file.paramTypes (methodKey receiver fn.text)).drop 1))
+  | .matchValue subject _ _, _ => if params.contains subject.text then [] else [.value subject.text]
 
 /-- What given parts depend on, each at the type of the part in its place. -/
 def Value.fieldDeps (file : File) (params : List String) :
@@ -414,8 +457,14 @@ def File.nodes (file : File) : List Node :=
 /-- `a` is one of what `b` depends on. -/
 def DependsOn (file : File) (a b : Node) : Prop := a ∈ b.deps file
 
-/-- A value given to a parameter of this type (M9): a name in scope, or a part of
-one, whose type is the parameter's; any type, for `any`. -/
+/-- A platform argument is a name or part in scope with the parameter's type.
+The active match arm determines which parts the matched name exposes. -/
+def ScopedArgFits (file : File) (scope : ValueScope) (type : String) : Value → Prop
+  | .path head parts => ∃ t, nameType file scope.values head.text = some t ∧
+      ∃ t', scope.follow file head parts = some t' ∧ (type = "any" ∨ t' = type)
+  | _ => False
+
+/-- The unrefined form of platform argument checking in an ordinary function step. -/
 def ArgFits (file : File) (env : List (String × String)) (type : String) : Value → Prop
   | .path head parts => ∃ t, nameType file env head.text = some t ∧
       ∃ t', followParts file t parts = some t' ∧ (type = "any" ∨ t' = type)
@@ -587,25 +636,6 @@ def ValidClauses (file : File) (f : FnDecl) : Prop :=
     | _ => False
   else True
 
-/-- A function (notebook: reference/functions): a valid name (V1), no value's (F7); `main` an entry
-point taking nothing (M14), returning `ExitCode` (M3); one that is no entry point taking at least
-one parameter (F1) and needing nothing (F4); each parameter a valid name (V1) of a
-declared type (F3), each named once (F2); its result a declared type (F3); needing
-only declared contracts (M4), each once (M5) and each used (M7); and valid steps,
-with a value of its result to return. -/
-def ValidFn (file : File) (f : FnDecl) : Prop :=
-  FnNameOK file f ∧ f.name.text ∉ file.values.map (·.name.text) ∧
-    (f.name.text = "main" → f.entry = true ∧ f.params.length ≤ 1) ∧
-    (f.name.text = "main" → ExitCodeType file f.result.text) ∧
-    (f.entry = false → f.params ≠ []) ∧
-    (∀ p ∈ f.params, ValidLowerName p.name.text ∧ (file.typeNamed? p.type.text).isSome) ∧
-    (f.params.map (·.name.text)).Nodup ∧ (file.typeNamed? f.result.text).isSome ∧
-    (f.entry = false → f.needs = []) ∧
-    (∀ n ∈ f.needs, (file.contractNamed? n.text).isSome) ∧ (f.needs.map (·.text)).Nodup ∧
-    (∀ n ∈ f.needs, ∃ s ∈ f.steps, s.contract? = some n.text) ∧
-    ValidClauses file f ∧
-    ValidSteps file (f.needs.map (·.text)) f.result.text f.returnValue f.scope f.steps
-
 /-- A test's lines (notebook: reference/tests), with `env` its values so far and `ran`
 whether it has called its entry point: each `let` as in a function, but checked as
 the platform sees the file, so it may make what comes in (B2); then one call (X2),
@@ -652,8 +682,12 @@ def ValidContractDecl (file : File) (c : ContractDecl) : Prop :=
 inductive Use where
   /-- A type, by its name. -/
   | type (name : String)
-  /-- A type's choice, by writing its tag. -/
+  /-- A tag a value can carry, by construction or from an input boundary. -/
   | choice (type tag : String)
+  /-- A choice inspected by an arm. Handling a tag does not supply it. -/
+  | handles (type tag : String)
+  /-- A value supplied by an external caller or a platform operation. -/
+  | input (type : String)
   /-- A part, by reading it: of a type with parts, or of the choice with this tag. -/
   | part (type : String) (tag : Option String) (part : String)
   /-- A top-level value, by its name. -/
@@ -704,7 +738,7 @@ mutual
 /-- What a value uses, given the type it must have and the names in scope, each
 with its type: as `Fits` reads it, a name alone is a tag when the type has a
 choice of that tag, and otherwise a name in scope or a top-level value. -/
-def Value.uses (file : File) (scope : List (String × String)) : Value → String → List Use
+def Value.uses (file : File) (scope : ValueScope) : Value → String → List Use
   | .number .., _ => []
   | .text .., _ => []
   | .parts fields _, type => Value.fieldUses file scope fields (file.partTypes type)
@@ -713,10 +747,16 @@ def Value.uses (file : File) (scope : List (String × String)) : Value → Strin
   | .path head names, type =>
     if names.isEmpty && (choiceOf? file type head.text).isSome then [.choice type head.text]
     else
-      let reads := match nameType file scope head.text with
-        | some t => partReads file t names
+      let reads := match nameType file scope.values head.text with
         | none => []
-      (if (scope.lookup head.text).isSome then .inScope head.text else .value head.text) :: reads
+        | some t =>
+          match names, scope.choices.lookup head.text with
+          | first :: rest, some choice =>
+            match choice.parts.find? (·.name.text == first.text) with
+            | some field => .part t (some choice.tag.text) first.text :: partReads file field.type.text rest
+            | none => []
+          | _, _ => partReads file t names
+      (if (scope.values.lookup head.text).isSome then .inScope head.text else .value head.text) :: reads
   | .binary sym left right, type =>
     .op type sym.op :: (Value.uses file scope left type ++ Value.uses file scope right type)
   | .call fn arguments, _ =>
@@ -726,50 +766,87 @@ def Value.uses (file : File) (scope : List (String × String)) : Value → Strin
   | .method target fn arguments receiver, _ =>
     .fn (methodKey receiver fn.text) :: (Value.uses file scope target receiver ++
       Value.argUses file scope arguments ((file.paramTypes (methodKey receiver fn.text)).drop 1))
+  | .matchValue subject arms _, type =>
+    let subjectUse := if (scope.values.lookup subject.text).isSome then
+      Use.inScope subject.text else Use.value subject.text
+    let tagUses := match nameType file scope.values subject.text with
+      | some type => arms.map (fun arm => Use.handles type arm.tag.text)
+      | none => []
+    subjectUse :: tagUses ++ Value.armUses file scope subject type arms
+termination_by value _ => (sizeOf value, 0)
+
+/-- Each arm uses its steps and result, in a scope local to that arm. -/
+def Value.armUses (file : File) (scope : ValueScope) (subject : Name) (type : String) :
+    List (MatchArm Value) → List Use
+  | [] => []
+  | ⟨armTag, none, result⟩ :: arms =>
+    Value.uses file (scope.select file subject armTag) result type ++
+      Value.armUses file scope subject type arms
+  | ⟨armTag, some steps, result⟩ :: arms =>
+    let (uses, resultScope) := stepsUses file (scope.select file subject armTag) steps
+    uses ++ Value.uses file resultScope result type ++ Value.armUses file scope subject type arms
+termination_by arms => (sizeOf arms, 0)
 
 /-- What given parts use, each at the type of the part in its place. -/
-def Value.fieldUses (file : File) (scope : List (String × String)) :
+def Value.fieldUses (file : File) (scope : ValueScope) :
     List (Name × Value) → List String → List Use
   | [], _ => []
   | (_, value) :: fields, type :: types =>
     Value.uses file scope value type ++ Value.fieldUses file scope fields types
   | (_, value) :: fields, [] =>
     Value.uses file scope value "" ++ Value.fieldUses file scope fields []
+termination_by fields _ => (sizeOf fields, 0)
 
 /-- What a call's values use, each at its parameter's type. -/
-def Value.argUses (file : File) (scope : List (String × String)) :
+def Value.argUses (file : File) (scope : ValueScope) :
     List Value → List String → List Use
   | [], _ => []
   | value :: values, type :: types =>
     Value.uses file scope value type ++ Value.argUses file scope values types
   | value :: values, [] => Value.uses file scope value "" ++ Value.argUses file scope values []
-end
-
+termination_by arguments _ => (sizeOf arguments, 0)
 /-- What giving a value to a contract uses: the value, and every part of it, since
 an implementation may read any of them. -/
-def printUses (file : File) (scope : List (String × String)) (argument : Value) : List Use :=
+def printUses (file : File) (scope : ValueScope) (argument : Value) : List Use :=
   Value.uses file scope argument "" ++
     match argument with
     | .path head names =>
-      match (nameType file scope head.text).bind (followParts file · names) with
+      match scope.follow file head names with
       | some type => shows file file.types.length type
       | none => []
     | _ => []
+termination_by (sizeOf argument, 1)
 
-/-- What a function's steps and its `return` use, with `scope` its parameters and
-the values declared so far. -/
-def stepUses (file : File) (result : String) (returnValue : Value) :
-    List (String × String) → List Step → List Use
-  | scope, [] => Value.uses file scope returnValue result
-  | scope, .bind name type value :: steps =>
-    .type type.text :: Value.uses file scope value type.text ++
-      stepUses file result returnValue ((name.text, type.text) :: scope) steps
-  | scope, .call contract operation arguments :: steps =>
-    .contractOp contract.text operation.text :: arguments.flatMap (printUses file scope) ++
-      stepUses file result returnValue scope steps
-  | scope, .ask name type contract operation arguments :: steps =>
-    .type type.text :: .contractOp contract.text operation.text :: arguments.flatMap (printUses file scope) ++
-      stepUses file result returnValue ((name.text, type.text) :: scope) steps
+def printArgsUses (file : File) (scope : ValueScope) : List Value → List Use
+  | [] => []
+  | argument :: arguments => printUses file scope argument ++ printArgsUses file scope arguments
+termination_by arguments => (sizeOf arguments, 0)
+
+/-- What the steps use and the scope they leave for the result. -/
+def stepsUses (file : File) (scope : ValueScope) :
+    List Step → List Use × ValueScope
+  | [] => ([], scope)
+  | .bind name type value :: steps =>
+    let (uses, out) := stepsUses file (scope.bind name.text type.text) steps
+    (.type type.text :: Value.uses file scope value type.text ++ uses, out)
+  | .call contract operation arguments :: steps =>
+    let (uses, out) := stepsUses file scope steps
+    (.contractOp contract.text operation.text :: printArgsUses file scope arguments ++ uses, out)
+  | .ask name type contract operation arguments :: steps =>
+    let inputs := match (file.contractNamed? contract.text).bind (·.opNamed? operation.text) with
+      | some op => [Use.input op.result.text]
+      | none => []
+    let (uses, out) := stepsUses file (if name.text == "_" then scope else scope.bind name.text type.text) steps
+    (.type type.text :: .contractOp contract.text operation.text :: inputs ++
+      printArgsUses file scope arguments ++ uses, out)
+termination_by steps => (sizeOf steps, 0)
+end
+
+/-- What a function's steps and return value use. -/
+def stepUses (file : File) (result : String) (returnValue : Value)
+    (scope : List (String × String)) (steps : List Step) : List Use :=
+  let (uses, out) := stepsUses file ⟨scope, []⟩ steps
+  uses ++ Value.uses file out returnValue result
 
 /-- A type's parts, each with the tag of its choice, if it is in one. -/
 def TypeDecl.partDecls (t : TypeDecl) : List (Option String × PartDecl) :=
@@ -803,7 +880,7 @@ def OpDecl.params (d : OpDecl) : List Name :=
 def OpDecl.bodyUses (file : File) (d : OpDecl) : List Use :=
   match d.form with
   | .defined _ left right body =>
-    Value.uses file [(left.text, d.type.text), (right.text, d.type.text)] body d.type.text
+    Value.uses file ⟨[(left.text, d.type.text), (right.text, d.type.text)], []⟩ body d.type.text
   | .short _ => []
 
 /-- The values a function declares. -/
@@ -817,6 +894,31 @@ def FnDecl.locals (f : FnDecl) : List Name :=
 def FnDecl.bodyUses (file : File) (f : FnDecl) : List Use :=
   stepUses file f.result.text f.returnValue f.scope f.steps
 
+/-- Platforms called by a function, including calls in match arms. -/
+def FnDecl.calledPlatforms (f : FnDecl) (file : File) : List String :=
+  (f.bodyUses file).filterMap fun
+    | .contractOp platform _ => some platform
+    | _ => none
+
+/-- A function (notebook: reference/functions): a valid name (V1), no value's (F7); `main` an entry
+point taking nothing (M14), returning `ExitCode` (M3); one that is no entry point taking at least
+one parameter (F1) and needing nothing (F4); each parameter a valid name (V1) of a
+declared type (F3), each named once (F2); its result a declared type (F3); needing
+only declared contracts (M4), each once (M5) and each used (M7); and valid steps,
+with a value of its result to return. -/
+def ValidFn (file : File) (f : FnDecl) : Prop :=
+  FnNameOK file f ∧ f.name.text ∉ file.values.map (·.name.text) ∧
+    (f.name.text = "main" → f.entry = true ∧ f.params.length ≤ 1) ∧
+    (f.name.text = "main" → ExitCodeType file f.result.text) ∧
+    (f.entry = false → f.params ≠ []) ∧
+    (∀ p ∈ f.params, ValidLowerName p.name.text ∧ (file.typeNamed? p.type.text).isSome) ∧
+    (f.params.map (·.name.text)).Nodup ∧ (file.typeNamed? f.result.text).isSome ∧
+    (f.entry = false → f.needs = []) ∧
+    (∀ n ∈ f.needs, (file.contractNamed? n.text).isSome) ∧ (f.needs.map (·.text)).Nodup ∧
+    (∀ n ∈ f.needs, n.text ∈ f.calledPlatforms file) ∧
+    ValidClauses file f ∧
+    ValidSteps file (f.needs.map (·.text)) f.result.text f.returnValue f.scope f.steps
+
 /-- The values a test declares. -/
 def TestDecl.locals (t : TestDecl) : List Name :=
   t.lines.filterMap fun | .bind name .. => some name | _ => none
@@ -825,18 +927,18 @@ def TestDecl.locals (t : TestDecl) : List Name :=
 def testUses (file : File) : List (String × String) → List TestLine → List Use
   | _, [] => []
   | scope, .bind name type value :: lines =>
-    Value.uses file scope value type.text ++ testUses file ((name.text, type.text) :: scope) lines
+    Value.uses file ⟨scope, []⟩ value type.text ++ testUses file ((name.text, type.text) :: scope) lines
   | scope, .run fn arguments :: lines =>
     (match file.fnNamed? fn.text with
-      | some f => (arguments.zip f.params).flatMap fun (a, p) => Value.uses file scope a p.type.text
+      | some f => (arguments.zip f.params).flatMap fun (a, p) => Value.uses file ⟨scope, []⟩ a p.type.text
       | none => []) ++ testUses file scope lines
   | scope, .answer contract operation arguments value :: lines =>
     (match file.contractNamed? contract.text with
       | some c =>
         match c.opNamed? operation.text with
         | some o =>
-          ((arguments.zip o.params).flatMap fun (a, p) => Value.uses file scope a p.type.text) ++
-            Value.uses file scope value o.result.text
+          ((arguments.zip o.params).flatMap fun (a, p) => Value.uses file ⟨scope, []⟩ a p.type.text) ++
+            Value.uses file ⟨scope, []⟩ value o.result.text
         | none => []
       | none => []) ++ testUses file scope lines
 
@@ -850,15 +952,39 @@ def Decl.uses (file : File) : Decl → List Use
   | .platform p =>
     p.types.flatMap (fun (_, t) => t.typeUses) ++
     p.ops.flatMap fun o => o.params.map fun q => Use.type q.type.text
-  | .value v => .type v.type.text :: Value.uses file [] v.value v.type.text
+  | .value v => .type v.type.text :: Value.uses file ⟨[], []⟩ v.value v.type.text
   | .op d => .type d.type.text :: d.bodyUses file
   | .fn f =>
     .type f.result.text :: f.params.map (fun p => Use.type p.type.text) ++
+      (if f.entry then f.params.map (fun p => Use.input p.type.text) else []) ++
       f.needs.map (fun n => Use.contract n.text) ++ f.bodyUses file
   | .test _ => []
 
+/-- Every choice reachable inside an input type can arrive from the boundary.
+Follow each declared type once, including recursive types. -/
+private def inputChoices (file : File) : Nat → List String → List String → List Use
+  | 0, _, _ => []
+  | _, _, [] => []
+  | fuel + 1, seen, type :: pending =>
+    if seen.contains type then inputChoices file (fuel + 1) seen pending
+    else
+      match file.typeNamed? type with
+      | none => inputChoices file (fuel + 1) seen pending
+      | some t =>
+        let children := match t.body with
+          | .list item _ => [item.text]
+          | _ => t.partDecls.map (fun (_, part) => part.type.text)
+        t.choiceDecls.map (fun choice => Use.choice type choice.tag.text) ++
+          inputChoices file fuel (type :: seen) (children ++ pending)
+termination_by fuel _ pending => (fuel, pending.length)
+
 /-- What the whole file uses. -/
-def File.uses (file : File) : List Use := file.decls.flatMap (Decl.uses file)
+def File.uses (file : File) : List Use :=
+  let uses := file.decls.flatMap (Decl.uses file)
+  let inputs := uses.filterMap fun
+    | .input type => some type
+    | _ => none
+  uses ++ inputChoices file file.allTypes.length [] inputs
 
 /-- A platform's type is used: by its name (U1), each choice by its tag (U2), and,
 for one that comes in, each part by being read (U3); Buttermilk makes what goes
@@ -869,7 +995,7 @@ def PlatformTypeUsed (uses : List Use) (d : Direction) (t : TypeDecl) : Prop :=
     ∀ tp ∈ t.partDecls, d = .in → Use.part t.name.text tp.1 tp.2.name.text ∈ uses
 
 /-- U1–U9: a declaration is used by another declaration, or by `main`. A type by
-its name (U1), each of its choices by its tag (U2), and each of its parts by being
+its name (U1), each of its choices by a source that can supply its tag (U2), and each of its parts by being
 read (U3); a value by its name (U4); each operation by `+` or `-` (U5); each value
 `main` declares by a later step or its `return` (U6); and each parameter by the
 result, unless it is `_` (U7); each contract by a function needing it (U8), and each

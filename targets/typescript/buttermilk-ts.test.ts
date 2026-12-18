@@ -3,6 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { stripTypeScriptTypes } from "node:module";
 import { agentFiles, implFile, testRunner, typescript } from "./buttermilk-ts.ts";
 
 const at = { line: 1, column: 1 };
@@ -23,6 +24,36 @@ const program = (over: { main?: MainOver; functions?: object[] } & Record<string
 const console = { name: "Console", operations: [{ name: "print", params: [{ name: "value", type: "any" }], returns: "unit" }] };
 const print = (argument: object) => ({ contract: "Console", operation: "print", at, arguments: [argument] });
 const lines = (text: string) => text.split("\n");
+
+test("a match step runs only the selected arm and binds its result", async () => {
+  const mode = ref("mode", "param", "Mode");
+  const text = { part: "text", of: mode, type: "Message" };
+  const out = typescript(program({
+    types: [
+      { name: "Message", builtin: false, at, stored: "string" },
+      { name: "Mode", builtin: false, at, choices: [
+        { tag: "enabled", parts: [{ name: "text", type: "Message" }] }, { tag: "disabled", parts: [] },
+      ] },
+    ],
+    operations: [],
+    functions: [{
+      name: "message", entry: true, at, params: [{ name: "mode", type: "Mode" }],
+      result: "Message", needs: ["Console"],
+      steps: [{ let: "message", type: "Message", at, match: mode, arms: [
+        { tag: "enabled", steps: [print(text)], result: text },
+        { tag: "disabled", steps: [], result: { text: "skipped", type: "Message" } },
+      ] }],
+      returnValue: ref("message", "local", "Message"),
+    }],
+  }));
+  const generated = await import(`data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(out))}`);
+  const calls: unknown[] = [];
+  const recorder = { print: (value: unknown) => calls.push(value) };
+  assert.equal(generated.message(recorder, { $tag: "disabled" }), "skipped");
+  assert.deepEqual(calls, []);
+  assert.equal(generated.message(recorder, { $tag: "enabled", text: "ready" }), "ready");
+  assert.deepEqual(calls, ["ready"]);
+});
 
 test("a whole program: its type, operation, values and main", () => {
   const out = typescript(program({

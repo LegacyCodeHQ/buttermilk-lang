@@ -69,6 +69,13 @@ buttermilk ir meters.bm > meters.json
 A step of a function is `{ "let", "type", "at", "value" }` or
 `{ "contract", "operation", "at", "arguments" }`, one value for each parameter.
 
+A match step has `{ "let", "type", "at", "match", "arms" }`. Each arm holds
+`{ "tag", "steps", "result" }`. The runner reads the subject's tag, runs the
+selected arm's steps in a local scope, and binds its result for the following
+steps. Calls from the selected arm precede calls in the following steps. The
+Lean runner and the TypeScript, Go, and Java targets support this IR form.
+Lowering source matches to it is in progress.
+
 The reference runner, `buttermilk-reference`, lowers a file and runs each of its
 IR's tests with the Lean evaluator, `runTestsIR`, which is proved sound against
 `RunsTestIR`.

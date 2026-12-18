@@ -42,6 +42,7 @@ type Operation = InFile & (
 type Step =
   | { let: string; type: string; at: At; value: Expr }
   | { let: string; type: string; at: At; contract: string; operation: string; arguments: Expr[] }
+  | { let: string; type: string; at: At; match: Expr; arms: { tag: string; steps: Step[]; result: Expr }[] }
   | { contract: string; operation: string; at: At; arguments: Expr[] };
 type TestStep =
   | { let: string; type: string; at: At; value: Expr }
@@ -190,10 +191,37 @@ function operation(o: Operation): string {
   return `export function ${name}(${left}: ${t}, ${right}: ${t}): ${t} {\n  return ${expr(o.body)};\n}`;
 }
 
+/** An IR step, with a separate block for each selected arm. */
+function stepLines(step: Step, indent: string): string[] {
+  if ("value" in step) {
+    return [`${indent}const ${tsName(step.let)}: ${ty(step.type)} = ${expr(step.value)};`];
+  }
+  if ("match" in step) {
+    const armIndent = indent + "    ";
+    return [
+      `${indent}const ${tsName(step.let)}: ${ty(step.type)} = ((): ${ty(step.type)} => {`,
+      `${indent}  switch ((${expr(step.match)}).$tag) {`,
+      ...step.arms.flatMap((arm) => [
+        `${armIndent}case ${JSON.stringify(arm.tag)}: {`,
+        ...arm.steps.flatMap((inner) => stepLines(inner, armIndent + "  ")),
+        `${armIndent}  return ${expr(arm.result)};`,
+        `${armIndent}}`,
+      ]),
+      `${indent}  }`,
+      `${indent}  throw new Error("No arm for the matched tag");`,
+      `${indent}})();`,
+    ];
+  }
+  const call = `${ty(step.contract)}.${step.operation}(${step.arguments.map(expr).join(", ")})`;
+  return ["let" in step && step.let !== "_"
+    ? `${indent}const ${tsName(step.let)}: ${ty(step.type)} = ${call};`
+    : `${indent}${call};`];
+}
+
 /** A function that is no entry point: its values, then what it returns. */
 function fn(f: Fn): string {
   const params = f.params.map((p) => `${tsName(p.name)}: ${ty(p.type)}`).join(", ");
-  const steps = f.steps.map((s) => ("value" in s ? `  const ${tsName(s.let)}: ${ty(s.type)} = ${expr(s.value)};` : ""));
+  const steps = f.steps.flatMap((s) => stepLines(s, "  "));
   return `export function ${tsName(f.name)}(${params}): ${ty(f.result)} {\n${[...steps, `  return ${expr(f.returnValue)};`].join("\n")}\n}`;
 }
 
@@ -205,7 +233,7 @@ function fn(f: Fn): string {
 function companion(type: string, methods: Fn[]): string {
   const members = methods.map((f) => {
     const params = f.params.map((q) => `${tsName(q.name)}: ${ty(q.type)}`).join(", ");
-    const steps = f.steps.flatMap((s) => ("value" in s ? [`    const ${tsName(s.let)}: ${ty(s.type)} = ${expr(s.value)};`] : []));
+    const steps = f.steps.flatMap((s) => stepLines(s, "    "));
     return `  ${f.name.slice(f.name.indexOf(".") + 1)}(${params}): ${ty(f.result)} {\n` +
       `${[...steps, `    return ${expr(f.returnValue)};`].join("\n")}\n  },`;
   });
@@ -228,13 +256,7 @@ const SHOW = [
 /** An entry point: its contracts, then its parameters; its steps, then what it returns. */
 function entry(f: Fn): string {
   const params = [...f.needs.map((n) => `${ty(n)}: ${ty(n)}`), ...f.params.map((p) => `${tsName(p.name)}: ${ty(p.type)}`)];
-  const steps = f.steps.map((s) =>
-    "value" in s
-      ? `  const ${tsName(s.let)}: ${ty(s.type)} = ${expr(s.value)};`
-      : "let" in s && s.let !== "_"
-        ? `  const ${tsName(s.let)}: ${ty(s.type)} = ${ty(s.contract)}.${s.operation}(${s.arguments.map(expr).join(", ")});`
-        : `  ${ty(s.contract)}.${s.operation}(${s.arguments.map(expr).join(", ")});`,
-  );
+  const steps = f.steps.flatMap((s) => stepLines(s, "  "));
   return `export function ${tsName(f.name)}(${params.join(", ")}): ${ty(f.result)} {\n${[...steps, `  return ${expr(f.returnValue)};`].join("\n")}\n}`;
 }
 

@@ -59,6 +59,30 @@ class GeneratorTest {
   }
 
   @Test
+  void matchNarrowsTheSubjectInItsArm() throws Exception {
+    String json = """
+        {"version":"0.0.0","source":"match.bm",
+         "types":[{"name":"Amount","stored":"int"},{"name":"Mode","choices":[
+           {"tag":"enabled","parts":[{"name":"amount","type":"Amount"}]},{"tag":"disabled","parts":[]}]}],
+         "operations":[],"values":[],
+         "contracts":[{"name":"Console","operations":[
+             {"name":"print","params":[{"name":"value","type":"any"}],"returns":"unit"}]}],
+         "functions":[{"name":"amount","entry":true,"params":[{"name":"mode","type":"Mode"}],
+           "result":"Amount","needs":["Console"],
+           "steps":[{"let":"selected","type":"Amount","match":{"ref":"mode","kind":"param","type":"Mode"},
+             "arms":[{"tag":"enabled","steps":[{"contract":"Console","operation":"print","arguments":[
+                       {"part":"amount","of":{"ref":"mode","kind":"param","type":"Mode"},"type":"Amount"}]}],
+                     "result":{"part":"amount","of":{"ref":"mode","kind":"param","type":"Mode"},"type":"Amount"}},
+                     {"tag":"disabled","steps":[],"result":{"number":0,"type":"Amount"}}]}],
+           "returnValue":{"ref":"selected","kind":"local","type":"Amount"}}]}
+        """;
+    String source = all(Generator.generate(new ObjectMapper().readValue(json, Ir.Program.class)));
+    contains(source, "final Mode _subject_selected = mode;", "switch (_subject_selected)",
+        "case Mode.Enabled _matched_selected ->", "console.print(_matched_selected.amount());",
+        "yield _matched_selected.amount();", "case Mode.Disabled _matched_selected ->", "return selected;");
+  }
+
+  @Test
   void typesOperationsValuesAndMain() throws Exception {
     String src =
         all(Generator.generate(

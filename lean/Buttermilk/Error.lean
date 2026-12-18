@@ -76,6 +76,14 @@ inductive ErrorId where
   | P32
   /-- An import names a file, then the names it takes in braces. -/
   | P33
+  /-- Expected the name, braces, tag, or arrow of a match. -/
+  | P34
+  /-- A match is readable while its checker is under development. -/
+  | MA0
+  /-- The matched name must have a type with choices. -/
+  | MA1
+  /-- The arms must cover each choice exactly once. -/
+  | MA2
 
   /-- Malformed or repeated function clause. -/
   | P31
@@ -318,6 +326,10 @@ def ErrorId.code : ErrorId → String
   | .P30 => "P30"
   | .P32 => "P32"
   | .P33 => "P33"
+  | .P34 => "P34"
+  | .MA0 => "MA0"
+  | .MA1 => "MA1"
+  | .MA2 => "MA2"
 
   | .P31 => "P31"
   | .K1 => "K1"

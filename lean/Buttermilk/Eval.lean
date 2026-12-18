@@ -95,7 +95,8 @@ instance : DecidableEq Result := Result.decEq
 /-- The result reached by following parts: `p` then `x`. -/
 def Result.project : Result → List Name → Option Result
   | r, [] => some r
-  | .parts fields, part :: rest =>
+  | .parts fields, part :: rest
+  | .tag _ fields, part :: rest =>
     match fields.lookup part.text with
     | some r => r.project rest
     | none => none
@@ -283,18 +284,17 @@ def evalValue (file : File) : Nat → List (String × Result) → Value → Stri
         match file.values.find? (·.name.text == head.text) with
         | some w => (evalValue file fuel [] w.value w.type.text).bind (·.project names)
         | none => none
-  | fuel + 1, env, .binary sym left right, type =>
-    match evalValue file fuel env left type, evalValue file fuel env right type with
-    | some a, some b =>
-      match file.typeNamed? type, a, b with
-      | some { body := .stored _, .. }, .number x, .number y =>
-        some (.number (match sym.op with | .plus => x + y | .minus => x - y | _ => x))
-      | some { body := .stored _, .. }, _, _ => none
-      | _, _, _ =>
-        match file.definedOp? type sym.op with
-        | some (p, q, body) => evalValue file fuel [(p.text, a), (q.text, b)] body type
-        | none => none
-    | _, _ => none
+  | fuel + 1, env, .binary sym left right, type => do
+    let a ← evalValue file fuel env left type
+    let b ← evalValue file fuel env right type
+    match file.typeNamed? type, a, b with
+    | some { body := .stored _, .. }, .number x, .number y =>
+      some (.number (match sym.op with | .plus => x + y | .minus => x - y | _ => x))
+    | some { body := .stored _, .. }, _, _ => none
+    | _, _, _ =>
+      match file.definedOp? type sym.op with
+      | some (p, q, body) => evalValue file fuel [(p.text, a), (q.text, b)] body type
+      | none => none
   | fuel + 1, env, .list items _, type =>
     (evalItems file fuel env items ((file.listItem? type).getD "")).map .list
   | fuel + 1, env, .call fn arguments, _ =>
@@ -307,22 +307,22 @@ def evalValue (file : File) : Nat → List (String × Result) → Value → Stri
   | fuel + 1, env, .method target fn arguments receiver, _ =>
     match file.fnNamed? (methodKey receiver fn.text) with
     | some f =>
-      if f.params.isEmpty then none else
-      match evalValue file fuel env target receiver,
-          evalArgs file fuel env arguments ((f.params.drop 1).map (·.type.text)) with
-      | some a, some rs => evalBody file fuel (bindParams f.params (a :: rs)) f.steps f.returnValue f.result.text
-      | _, _ => none
+      if f.params.isEmpty then none else do
+        let a ← evalValue file fuel env target receiver
+        let rs ← evalArgs file fuel env arguments ((f.params.drop 1).map (·.type.text))
+        evalBody file fuel (bindParams f.params (a :: rs)) f.steps f.returnValue f.result.text
     | none => none
+  | _ + 1, _, .matchValue .., _ => none
 termination_by fuel => (fuel, 0, 0)
 
 /-- What given parts are, each at the type of the part in its place. -/
 def evalFields (file : File) (fuel : Nat) (env : List (String × Result)) :
     List (Name × Value) → List String → Option (List (String × Result))
   | [], _ => some []
-  | (name, value) :: fields, type :: types =>
-    match evalValue file fuel env value type, evalFields file fuel env fields types with
-    | some r, some rs => some ((name.text, r) :: rs)
-    | _, _ => none
+  | (name, value) :: fields, type :: types => do
+    let r ← evalValue file fuel env value type
+    let rs ← evalFields file fuel env fields types
+    some ((name.text, r) :: rs)
   | _ :: _, [] => none
 termination_by fields => (fuel, 1, fields.length)
 
@@ -331,10 +331,10 @@ def evalArgs (file : File) (fuel : Nat) (env : List (String × Result)) :
     List Value → List String → Option (List Result)
   | [], [] => some []
   | [], _ :: _ => none
-  | value :: values, type :: types =>
-    match evalValue file fuel env value type, evalArgs file fuel env values types with
-    | some r, some rs => some (r :: rs)
-    | _, _ => none
+  | value :: values, type :: types => do
+    let r ← evalValue file fuel env value type
+    let rs ← evalArgs file fuel env values types
+    some (r :: rs)
   | _ :: _, [] => none
 termination_by values => (fuel, 1, values.length)
 
@@ -342,10 +342,10 @@ termination_by values => (fuel, 1, values.length)
 def evalItems (file : File) (fuel : Nat) (env : List (String × Result)) :
     List Value → String → Option (List Result)
   | [], _ => some []
-  | v :: vs, type =>
-    match evalValue file fuel env v type, evalItems file fuel env vs type with
-    | some r, some rs => some (r :: rs)
-    | _, _ => none
+  | v :: vs, type => do
+    let r ← evalValue file fuel env v type
+    let rs ← evalItems file fuel env vs type
+    some (r :: rs)
 termination_by vs => (fuel, 1, vs.length)
 
 /-- What a function's body gives: its values in order, then what it returns. -/
@@ -444,26 +444,24 @@ theorem evalValue_sound (file : File) : ∀ (fuel : Nat) (env : List (String × 
       · rename_i hl
         split at h
         · rename_i w hw
-          simp only [Option.bind_eq_some_iff] at h
+          simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
           obtain ⟨rw, hrw, hp⟩ := h
           exact .value hcond hl hw (evalValue_sound file fuel [] w.value w.type.text rw hrw) hp
         · cases h
   | fuel + 1, env, .binary sym left right, type, r, h => by
-    simp only [evalValue] at h
+    simp only [evalValue, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+    obtain ⟨a, ha, b, hb, h⟩ := h
+    have hea := evalValue_sound file fuel env left type a ha
+    have heb := evalValue_sound file fuel env right type b hb
     split at h
-    · rename_i a b ha hb
-      have hea := evalValue_sound file fuel env left type a ha
-      have heb := evalValue_sound file fuel env right type b hb
-      split at h
-      · rename_i t rep x y ht
-        simp only [Option.some.injEq] at h; subst h
-        exact .primitive (t := { name := t, body := .stored rep }) ht rfl hea heb
-      · cases h
-      · split at h
-        · rename_i p q body hdef
-          exact .defined hdef hea heb (evalValue_sound file fuel _ body type r h)
-        · cases h
+    · rename_i t rep x y ht
+      simp only [Option.some.injEq] at h; subst h
+      exact .primitive (t := { name := t, body := .stored rep }) ht rfl hea heb
     · cases h
+    · split at h
+      · rename_i p q body hdef
+        exact .defined hdef hea heb (evalValue_sound file fuel _ body type r h)
+      · cases h
   | fuel + 1, env, .list items _, type, r, h => by
     simp only [evalValue, Option.map_eq_some_iff] at h
     obtain ⟨rs, hrs, rfl⟩ := h
@@ -485,13 +483,13 @@ theorem evalValue_sound (file : File) : ∀ (fuel : Nat) (env : List (String × 
       split at h
       · cases h
       rename_i hne
-      split at h
-      · rename_i a rs ha hrs
-        exact .method hf (by simpa using hne) (evalValue_sound file fuel env target receiver a ha)
-          (evalArgs_sound file fuel env arguments _ rs hrs)
-          (evalBody_sound file fuel _ f.steps f.returnValue f.result.text r h)
-      · cases h
+      simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      obtain ⟨a, ha, rs, hrs, h⟩ := h
+      exact .method hf (by simpa using hne) (evalValue_sound file fuel env target receiver a ha)
+        (evalArgs_sound file fuel env arguments _ rs hrs)
+        (evalBody_sound file fuel _ f.steps f.returnValue f.result.text r h)
     · cases h
+  | _ + 1, _, .matchValue .., _, _, h => by simp [evalValue] at h
 termination_by fuel => (fuel, 0, 0)
 
 /-- What `evalItems` gives is what a list's items are. -/
@@ -500,12 +498,9 @@ theorem evalItems_sound (file : File) (fuel : Nat) (env : List (String × Result
       EvaluatesItems file env vs type rs
   | [], _, rs, h => by simp only [evalItems, Option.some.injEq] at h; subst h; exact .nil
   | v :: vs, type, rs, h => by
-    simp only [evalItems] at h
-    split at h
-    · rename_i r rs' hr hrs
-      simp only [Option.some.injEq] at h; subst h
-      exact .cons (evalValue_sound file fuel env v type r hr) (evalItems_sound file fuel env vs type rs' hrs)
-    · cases h
+    simp only [evalItems, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨r, hr, rs', hrs, rfl⟩ := h
+    exact .cons (evalValue_sound file fuel env v type r hr) (evalItems_sound file fuel env vs type rs' hrs)
 termination_by vs => (fuel, 1, vs.length)
 
 /-- What the evaluator gives parts is what they are. -/
@@ -514,13 +509,10 @@ theorem evalFields_sound (file : File) (fuel : Nat) (env : List (String × Resul
     evalFields file fuel env fields types = some rs → EvaluatesFields file env fields types rs
   | [], _, rs, h => by simp only [evalFields, Option.some.injEq] at h; subst h; exact .nil
   | (name, value) :: fields, type :: types, rs, h => by
-    simp only [evalFields] at h
-    split at h
-    · rename_i r rs' hr hrs
-      simp only [Option.some.injEq] at h; subst h
-      exact .cons (evalValue_sound file fuel env value type r hr)
-        (evalFields_sound file fuel env fields types rs' hrs)
-    · cases h
+    simp only [evalFields, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨r, hr, rs', hrs, rfl⟩ := h
+    exact .cons (evalValue_sound file fuel env value type r hr)
+      (evalFields_sound file fuel env fields types rs' hrs)
   | _ :: _, [], _, h => by simp [evalFields] at h
 termination_by fields => (fuel, 1, fields.length)
 
@@ -531,13 +523,10 @@ theorem evalArgs_sound (file : File) (fuel : Nat) (env : List (String × Result)
   | [], [], rs, h => by simp only [evalArgs, Option.some.injEq] at h; subst h; exact .nil
   | [], _ :: _, _, h => by simp [evalArgs] at h
   | value :: values, type :: types, rs, h => by
-    simp only [evalArgs] at h
-    split at h
-    · rename_i r rs' hr hrs
-      simp only [Option.some.injEq] at h; subst h
-      exact .cons (evalValue_sound file fuel env value type r hr)
-        (evalArgs_sound file fuel env values types rs' hrs)
-    · cases h
+    simp only [evalArgs, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨r, hr, rs', hrs, rfl⟩ := h
+    exact .cons (evalValue_sound file fuel env value type r hr)
+      (evalArgs_sound file fuel env values types rs' hrs)
   | _ :: _, [], _, h => by simp [evalArgs] at h
 termination_by values => (fuel, 1, values.length)
 

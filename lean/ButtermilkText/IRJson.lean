@@ -99,7 +99,8 @@ def contractJson (c : Contract) : Json :=
 def valueJson (v : ValueDecl) : Json :=
   Json.mkObj [("name", v.name), ("type", v.type), ("at", atJson v.at_), ("value", exprJson v.value)]
 
-/-- One of `main`'s steps. -/
+mutual
+/-- One of a function's or arm's steps. -/
 def stepJson : Step → Json
   | .bind name type at_ value =>
     Json.mkObj [("let", name), ("type", type), ("at", atJson at_), ("value", exprJson value)]
@@ -109,6 +110,20 @@ def stepJson : Step → Json
   | .ask name type at_ contract operation arguments =>
     Json.mkObj [("let", name), ("type", type), ("at", atJson at_), ("contract", contract),
       ("operation", operation), ("arguments", Json.arr (arguments.map exprJson).toArray)]
+  | .select name type at_ subject arms =>
+    Json.mkObj [("let", name), ("type", type), ("at", atJson at_),
+      ("match", exprJson subject), ("arms", Json.arr (armsList arms).toArray)]
+
+def stepsList : List Step → List Json
+  | [] => []
+  | step :: steps => stepJson step :: stepsList steps
+
+def armsList : List (String × (List Step × Expr)) → List Json
+  | [] => []
+  | (tag, steps, result) :: arms =>
+    Json.mkObj [("tag", tag), ("steps", Json.arr (stepsList steps).toArray),
+      ("result", exprJson result)] :: armsList arms
+end
 
 /-- One of a test's lines before its call: a value of its own, or an answer. -/
 def testStepJson : TestStep → Json

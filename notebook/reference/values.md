@@ -39,6 +39,13 @@ rather than being worked out from it. No inference is needed.
 
 A literal with no context to give it a type is an error.
 
+## Evaluation order
+
+When an expression has several pieces to evaluate, each piece finishes before
+the next begins, from left to right as written. This applies to function
+arguments, list items, named parts, and operator operands. A
+[match](./match) evaluates only the selected arm.
+
 ## Value names
 
 A value name starts with a lowercase ASCII letter and continues with ASCII letters

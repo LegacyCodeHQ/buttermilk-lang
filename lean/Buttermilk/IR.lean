@@ -135,6 +135,10 @@ inductive Step where
   /-- A value the function declares, what a call to an operation answers. -/
   | ask (name : String) (type : String) (at_ : At) (contract : String) (operation : String)
       (arguments : List Expr)
+  /-- Bind the value from the arm selected by the subject's tag. Each arm has
+  its own steps followed by its result expression. -/
+  | select (name : String) (type : String) (at_ : At) (subject : Expr)
+      (arms : List (String × (List Step × Expr)))
   deriving Repr
 
 /-- One of a test's lines before its call: a value of its own, or the answer to a
@@ -257,6 +261,7 @@ def lowerValue (file : File) (kind : String → RefKind) (names : List (String �
     .apply (methodKey receiver fn.text)
       (lowerValue file kind names target receiver ::
         lowerArgs file kind names arguments ((file.paramTypes (methodKey receiver fn.text)).drop 1)) type
+  | .matchValue .., type => .ref .value "" type
 
 /-- Given parts, each at the type of the part in its place. -/
 def lowerFields (file : File) (kind : String → RefKind) (names : List (String × String)) :
@@ -435,6 +440,15 @@ def bindNames : List (String × String) → List Result → List (String × Resu
   | (name, _) :: ps, r :: rs => (name, r) :: bindNames ps rs
   | _, _ => []
 
+/-- A selected arm's body is smaller than the list of arms containing it. -/
+theorem selectedSteps_smaller {arms : List (String × (List Step × Expr))}
+    {tag : String} {arm : String × (List Step × Expr)}
+    (selected : arms.find? (·.1 == tag) = some arm) : sizeOf arm.2.1 < sizeOf arms := by
+  have smaller := List.sizeOf_lt_of_mem (List.mem_of_find?_eq_some selected)
+  rcases arm with ⟨_, steps, value⟩
+  simp at smaller ⊢
+  omega
+
 mutual
 /-- `EvalIR p env e r`: in the program `p`, with the locals or parameters in `env`,
 the IR value `e` is `r`. -/
@@ -457,6 +471,10 @@ inductive EvalIR (p : Program) : List (String × Result) → Expr → Result →
   | part {env : List (String × Result)} {base : Expr} {name type : String}
       {fields : List (String × Result)} {r : Result} :
       EvalIR p env base (.parts fields) → fields.lookup name = some r →
+      EvalIR p env (.part base name type) r
+  | choicePart {env : List (String × Result)} {base : Expr} {name type tag : String}
+      {fields : List (String × Result)} {r : Result} :
+      EvalIR p env base (.tag tag fields) → fields.lookup name = some r →
       EvalIR p env (.part base name type) r
   | count {env : List (String × Result)} {base : Expr} {name type : String} {rs : List Result} :
       (name == "count") = true → EvalIR p env base (.list rs) →
@@ -505,6 +523,13 @@ inductive EvalBodyIR (p : Program) : List (String × Result) → List Step → E
       {steps : List Step} {returnValue : Expr} {a r : Result} :
       EvalIR p env value a → EvalBodyIR p ((name, a) :: env) steps returnValue r →
       EvalBodyIR p env (.bind name type at_ value :: steps) returnValue r
+  | select {env : List (String × Result)} {name type tag : String} {at_ : At} {subject : Expr}
+      {arms : List (String × (List Step × Expr))} {arm : String × (List Step × Expr)}
+      {fields : List (String × Result)} {steps : List Step} {returnValue : Expr} {a r : Result} :
+      EvalIR p env subject (.tag tag fields) → arms.find? (·.1 == tag) = some arm →
+      EvalBodyIR p env arm.2.1 arm.2.2 a →
+      EvalBodyIR p ((name, a) :: env) steps returnValue r →
+      EvalBodyIR p env (.select name type at_ subject arms :: steps) returnValue r
 end
 
 /-- IR values given to a call, each in turn. -/
@@ -515,20 +540,20 @@ inductive EvalAllIR (p : Program) (env : List (String × Result)) : List Expr �
 
 /-- Running an entry point's IR steps, with its parameters and values so far in
 `env`, makes the calls `lines`; then what it returns, `ret`, is `r`. -/
-inductive RunsBodyIR (p : Program) (answers : List Answer) (ret : Expr) :
-    List (String × Result) → List Step → List Call → Result → Prop where
-  | nil {env : List (String × Result)} {r : Result} :
+inductive RunsBodyIR (p : Program) (answers : List Answer) :
+    Expr → List (String × Result) → List Step → List Call → Result → Prop where
+  | nil {ret : Expr} {env : List (String × Result)} {r : Result} :
       EvalIR p env ret r → RunsBodyIR p answers ret env [] [] r
-  | bind {env : List (String × Result)} {name type : String} {at_ : At} {value : Expr}
+  | bind {ret : Expr} {env : List (String × Result)} {name type : String} {at_ : At} {value : Expr}
       {steps : List Step} {a : Result} {lines : List Call} {r : Result} :
       EvalIR p env value a → RunsBodyIR p answers ret ((name, a) :: env) steps lines r →
       RunsBodyIR p answers ret env (.bind name type at_ value :: steps) lines r
-  | call {env : List (String × Result)} {contract operation : String} {at_ : At}
+  | call {ret : Expr} {env : List (String × Result)} {contract operation : String} {at_ : At}
       {arguments : List Expr} {steps : List Step} {rs : List Result} {lines : List Call} {r : Result} :
       EvalAllIR p env arguments rs → RunsBodyIR p answers ret env steps lines r →
       RunsBodyIR p answers ret env (.call contract operation at_ arguments :: steps)
         (⟨contract, operation, rs⟩ :: lines) r
-  | ask {env : List (String × Result)} {name type contract operation : String} {at_ : At}
+  | ask {ret : Expr} {env : List (String × Result)} {name type contract operation : String} {at_ : At}
       {arguments : List Expr} {steps : List Step} {rs : List Result} {a : Result} {lines : List Call}
       {r : Result} :
       EvalAllIR p env arguments rs →
@@ -536,6 +561,14 @@ inductive RunsBodyIR (p : Program) (answers : List Answer) (ret : Expr) :
       RunsBodyIR p answers ret ((name, a) :: env) steps lines r →
       RunsBodyIR p answers ret env (.ask name type at_ contract operation arguments :: steps)
         (⟨contract, operation, rs⟩ :: lines) r
+  | select {ret subject : Expr} {env : List (String × Result)} {name type tag : String} {at_ : At}
+      {arms : List (String × (List Step × Expr))} {arm : String × (List Step × Expr)}
+      {fields : List (String × Result)} {steps : List Step} {armCalls restCalls : List Call}
+      {a r : Result} :
+      EvalIR p env subject (.tag tag fields) → arms.find? (·.1 == tag) = some arm →
+      RunsBodyIR p answers arm.2.2 env arm.2.1 armCalls a →
+      RunsBodyIR p answers ret ((name, a) :: env) steps restCalls r →
+      RunsBodyIR p answers ret env (.select name type at_ subject arms :: steps) (armCalls ++ restCalls) r
 
 /-- Running a test's IR, with its answers and values so far, records `out`. -/
 inductive RunsTestIR (p : Program) :
@@ -575,20 +608,24 @@ def evalExpr (p : Program) : Nat → List (String × Result) → Expr → Option
   | fuel + 1, env, .part base name _ =>
     match evalExpr p fuel env base with
     | some (.parts fields) => fields.lookup name
+    | some (.tag _ fields) => fields.lookup name
     | some (.list rs) =>
       if name = "count" then some (.number rs.length)
       else if name = "first" then rs.head?
       else none
     | _ => none
-  | fuel + 1, env, .call _ op .primitive left right =>
-    match evalExpr p fuel env left, evalExpr p fuel env right with
-    | some (.number a), some (.number b) =>
+  | fuel + 1, env, .call _ op .primitive left right => do
+    let a ← evalExpr p fuel env left
+    let b ← evalExpr p fuel env right
+    match a, b with
+    | .number a, .number b =>
       some (.number (match op with | .plus => a + b | .minus => a - b | _ => a))
     | _, _ => none
-  | fuel + 1, env, .call type op .defined left right =>
-    match evalExpr p fuel env left, evalExpr p fuel env right, p.definedOp? type op with
-    | some a, some b, some (l, r, body) => evalExpr p fuel [(l, a), (r, b)] body
-    | _, _, _ => none
+  | fuel + 1, env, .call type op .defined left right => do
+    let a ← evalExpr p fuel env left
+    let b ← evalExpr p fuel env right
+    let (l, r, body) ← p.definedOp? type op
+    evalExpr p fuel [(l, a), (r, b)] body
   | fuel + 1, env, .list _ items => (evalArgsIR p fuel env items).map .list
   | fuel + 1, env, .apply fn arguments _ =>
     match p.functions.find? (·.name == fn) with
@@ -603,20 +640,20 @@ termination_by fuel => (fuel, 0, 0)
 def evalFieldsIR (p : Program) (fuel : Nat) (env : List (String × Result)) :
     List (String × Expr) → Option (List (String × Result))
   | [] => some []
-  | (name, e) :: fields =>
-    match evalExpr p fuel env e, evalFieldsIR p fuel env fields with
-    | some r, some rs => some ((name, r) :: rs)
-    | _, _ => none
+  | (name, e) :: fields => do
+    let r ← evalExpr p fuel env e
+    let rs ← evalFieldsIR p fuel env fields
+    some ((name, r) :: rs)
 termination_by fields => (fuel, 1, fields.length)
 
 /-- What a call's IR values are. -/
 def evalArgsIR (p : Program) (fuel : Nat) (env : List (String × Result)) :
     List Expr → Option (List Result)
   | [] => some []
-  | e :: es =>
-    match evalExpr p fuel env e, evalArgsIR p fuel env es with
-    | some r, some rs => some (r :: rs)
-    | _, _ => none
+  | e :: es => do
+    let r ← evalExpr p fuel env e
+    let rs ← evalArgsIR p fuel env es
+    some (r :: rs)
 termination_by es => (fuel, 1, es.length)
 
 /-- What a function's IR body gives. -/
@@ -629,31 +666,41 @@ def evalBodyIR (p : Program) (fuel : Nat) (env : List (String × Result)) :
     | none => none
   | .call .. :: _, _ => none
   | .ask .. :: _, _ => none
-termination_by steps => (fuel, 2, steps.length)
+  | .select name _ _ subject arms :: steps, returnValue =>
+    match evalExpr p fuel env subject with
+    | some (.tag tag _) =>
+      match selected : arms.find? (·.1 == tag) with
+      | some arm => do
+        have smaller := selectedSteps_smaller selected
+        let a ← evalBodyIR p fuel env arm.2.1 arm.2.2
+        evalBodyIR p fuel ((name, a) :: env) steps returnValue
+      | none => none
+    | _ => none
+termination_by steps => (fuel, 2, sizeOf steps)
 end
 
 /-- IR values given to a call, worked out. -/
 def evalAllIR (p : Program) (env : List (String × Result)) : List Expr → Option (List Result)
   | [] => some []
-  | e :: es =>
-    match evalExpr p evalFuel env e, evalAllIR p env es with
-    | some r, some rs => some (r :: rs)
-    | _, _ => none
+  | e :: es => do
+    let r ← evalExpr p evalFuel env e
+    let rs ← evalAllIR p env es
+    some (r :: rs)
 
 /-- The calls running an entry point's IR steps makes, each call that asks for a
 value answered from `answers`, and what it returns. -/
-def runBodyIR (p : Program) (answers : List Answer) (ret : Expr) :
-    List (String × Result) → List Step → Option (List Call × Result)
-  | env, [] => (evalExpr p evalFuel env ret).map fun r => ([], r)
-  | env, .bind name _ _ value :: steps =>
+def runBodyIR (p : Program) (answers : List Answer) :
+    Expr → List (String × Result) → List Step → Option (List Call × Result)
+  | ret, env, [] => (evalExpr p evalFuel env ret).map fun r => ([], r)
+  | ret, env, .bind name _ _ value :: steps =>
     match evalExpr p evalFuel env value with
     | some a => runBodyIR p answers ret ((name, a) :: env) steps
     | none => none
-  | env, .call contract operation _ arguments :: steps =>
+  | ret, env, .call contract operation _ arguments :: steps =>
     match evalAllIR p env arguments, runBodyIR p answers ret env steps with
     | some rs, some (lines, r) => some (⟨contract, operation, rs⟩ :: lines, r)
     | _, _ => none
-  | env, .ask name _ _ contract operation arguments :: steps =>
+  | ret, env, .ask name _ _ contract operation arguments :: steps =>
     match evalAllIR p env arguments with
     | some rs =>
       match answers.find? (·.call == ⟨contract, operation, rs⟩) with
@@ -663,6 +710,18 @@ def runBodyIR (p : Program) (answers : List Answer) (ret : Expr) :
         | none => none
       | none => none
     | none => none
+  | ret, env, .select name _ _ subject arms :: steps =>
+    match evalExpr p evalFuel env subject with
+    | some (.tag tag _) =>
+      match selected : arms.find? (·.1 == tag) with
+      | some arm => do
+        have smaller := selectedSteps_smaller selected
+        let (armCalls, a) ← runBodyIR p answers arm.2.2 env arm.2.1
+        let (restCalls, r) ← runBodyIR p answers ret ((name, a) :: env) steps
+        some (armCalls ++ restCalls, r)
+      | none => none
+    | _ => none
+termination_by _ _ steps => sizeOf steps
 
 /-- What running a test's IR records. -/
 def runTestIR (p : Program) :
@@ -715,6 +774,7 @@ theorem evalExpr_sound (p : Program) : ∀ (fuel : Nat) (env : List (String × R
     simp only [evalExpr] at h
     split at h
     · rename_i fields hb; exact .part (evalExpr_sound p fuel env base _ hb) h
+    · rename_i tag fields hb; exact .choicePart (evalExpr_sound p fuel env base _ hb) h
     · rename_i rs hb
       have hb' := evalExpr_sound p fuel env base _ hb
       by_cases hc : name = "count"
@@ -731,19 +791,17 @@ theorem evalExpr_sound (p : Program) : ∀ (fuel : Nat) (env : List (String × R
     obtain ⟨rs, hrs, rfl⟩ := h
     exact .list (evalArgsIR_sound p fuel env items rs hrs)
   | fuel + 1, env, .call _ op .primitive left right, r, h => by
-    simp only [evalExpr] at h
+    simp only [evalExpr, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+    obtain ⟨a, ha, b, hb, h⟩ := h
     split at h
-    · rename_i a b ha hb
-      simp only [Option.some.injEq] at h; subst h
+    · simp only [Option.some.injEq] at h; subst h
       exact .primitive (evalExpr_sound p fuel env left _ ha) (evalExpr_sound p fuel env right _ hb)
     · cases h
   | fuel + 1, env, .call type op .defined left right, r, h => by
-    simp only [evalExpr] at h
-    split at h
-    · rename_i a b l rr body ha hb hd
-      exact .defined hd (evalExpr_sound p fuel env left a ha) (evalExpr_sound p fuel env right b hb)
-        (evalExpr_sound p fuel _ body r h)
-    · cases h
+    simp only [evalExpr, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+    obtain ⟨a, ha, b, hb, ⟨l, rr, body⟩, hd, h⟩ := h
+    exact .defined hd (evalExpr_sound p fuel env left a ha) (evalExpr_sound p fuel env right b hb)
+      (evalExpr_sound p fuel _ body r h)
   | fuel + 1, env, .apply fn arguments _, r, h => by
     simp only [evalExpr] at h
     split at h
@@ -762,12 +820,9 @@ theorem evalFieldsIR_sound (p : Program) (fuel : Nat) (env : List (String × Res
     evalFieldsIR p fuel env fields = some rs → EvalFieldsIR p env fields rs
   | [], rs, h => by simp only [evalFieldsIR, Option.some.injEq] at h; subst h; exact .nil
   | (name, e) :: fields, rs, h => by
-    simp only [evalFieldsIR] at h
-    split at h
-    · rename_i r rs' hr hrs
-      simp only [Option.some.injEq] at h; subst h
-      exact .cons (evalExpr_sound p fuel env e r hr) (evalFieldsIR_sound p fuel env fields rs' hrs)
-    · cases h
+    simp only [evalFieldsIR, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨r, hr, rs', hrs, rfl⟩ := h
+    exact .cons (evalExpr_sound p fuel env e r hr) (evalFieldsIR_sound p fuel env fields rs' hrs)
 termination_by fields => (fuel, 1, fields.length)
 
 /-- What `evalArgsIR` gives is what a call's IR values are. -/
@@ -775,12 +830,9 @@ theorem evalArgsIR_sound (p : Program) (fuel : Nat) (env : List (String × Resul
     ∀ (es : List Expr) (rs : List Result), evalArgsIR p fuel env es = some rs → EvalArgsIR p env es rs
   | [], rs, h => by simp only [evalArgsIR, Option.some.injEq] at h; subst h; exact .nil
   | e :: es, rs, h => by
-    simp only [evalArgsIR] at h
-    split at h
-    · rename_i r rs' hr hrs
-      simp only [Option.some.injEq] at h; subst h
-      exact .cons (evalExpr_sound p fuel env e r hr) (evalArgsIR_sound p fuel env es rs' hrs)
-    · cases h
+    simp only [evalArgsIR, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨r, hr, rs', hrs, rfl⟩ := h
+    exact .cons (evalExpr_sound p fuel env e r hr) (evalArgsIR_sound p fuel env es rs' hrs)
 termination_by es => (fuel, 1, es.length)
 
 /-- What `evalBodyIR` gives is what a function's IR body gives. -/
@@ -798,7 +850,21 @@ theorem evalBodyIR_sound (p : Program) (fuel : Nat) : ∀ (env : List (String ×
     · cases h
   | env, .call .. :: _, _, _, h => by simp [evalBodyIR] at h
   | env, .ask .. :: _, _, _, h => by simp [evalBodyIR] at h
-termination_by _ steps => (fuel, 2, steps.length)
+  | env, .select name _ _ subject _ :: steps, ret, r, h => by
+    simp only [evalBodyIR] at h
+    split at h
+    · rename_i tag fields subjectValue
+      split at h
+      · rename_i arm selected
+        have smaller := selectedSteps_smaller selected
+        simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+        obtain ⟨a, armResult, restResult⟩ := h
+        exact .select (evalExpr_sound p fuel env subject _ subjectValue) selected
+          (evalBodyIR_sound p fuel env arm.2.1 arm.2.2 a armResult)
+          (evalBodyIR_sound p fuel ((name, a) :: env) steps ret r restResult)
+      · cases h
+    · cases h
+termination_by _ steps => (fuel, 2, sizeOf steps)
 end
 
 /-- What `evalAllIR` gives is what the IR values are. -/
@@ -806,13 +872,9 @@ theorem evalAllIR_sound (p : Program) (env : List (String × Result)) :
     ∀ (es : List Expr) (rs : List Result), evalAllIR p env es = some rs → EvalAllIR p env es rs
   | [], rs, h => by simp [evalAllIR] at h; subst h; exact .nil
   | e :: es, rs, h => by
-    simp only [evalAllIR] at h
-    split at h
-    · rename_i r rs' hr hrs
-      simp only [Option.some.injEq] at h
-      subst h
-      exact .cons (evalExpr_sound p _ env e r hr) (evalAllIR_sound p env es rs' hrs)
-    · cases h
+    simp only [evalAllIR, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨r, hr, rs', hrs, rfl⟩ := h
+    exact .cons (evalExpr_sound p _ env e r hr) (evalAllIR_sound p env es rs' hrs)
 
 /-- A call found among answers is answered by the answer found. -/
 theorem find_answer {answers : List Answer} {c : Call} {ans : Answer}
@@ -821,20 +883,20 @@ theorem find_answer {answers : List Answer} {c : Call} {ans : Answer}
   rw [h]; obtain ⟨call, r⟩ := ans; simp only at hc; subst hc; rfl
 
 /-- What `runBodyIR` gives is what running the steps does. -/
-theorem runBodyIR_sound (p : Program) (answers : List Answer) (ret : Expr) : ∀ (env : List (String × Result))
+theorem runBodyIR_sound (p : Program) (answers : List Answer) : ∀ (ret : Expr) (env : List (String × Result))
     (steps : List Step) (lines : List Call) (r : Result),
     runBodyIR p answers ret env steps = some (lines, r) → RunsBodyIR p answers ret env steps lines r
-  | env, [], lines, r, h => by
+  | ret, env, [], lines, r, h => by
     simp only [runBodyIR, Option.map_eq_some_iff, Prod.mk.injEq] at h
     obtain ⟨r', hr, rfl, rfl⟩ := h
     exact .nil (evalExpr_sound p _ env ret _ hr)
-  | env, .bind name _ _ value :: steps, lines, r, h => by
+  | ret, env, .bind name _ _ value :: steps, lines, r, h => by
     simp only [runBodyIR] at h
     split at h
     · rename_i a ha
       exact .bind (evalExpr_sound p _ env value a ha) (runBodyIR_sound p answers ret _ steps lines r h)
     · cases h
-  | env, .call _ _ _ arguments :: steps, lines, r, h => by
+  | ret, env, .call _ _ _ arguments :: steps, lines, r, h => by
     simp only [runBodyIR] at h
     split at h
     · rename_i rs rest r' hr hrest
@@ -843,7 +905,7 @@ theorem runBodyIR_sound (p : Program) (answers : List Answer) (ret : Expr) : ∀
       exact .call (evalAllIR_sound p env arguments rs hr)
         (runBodyIR_sound p answers ret env steps rest r' hrest)
     · cases h
-  | env, .ask name _ _ contract operation arguments :: steps, lines, r, h => by
+  | ret, env, .ask name _ _ contract operation arguments :: steps, lines, r, h => by
     simp only [runBodyIR] at h
     split at h
     · rename_i rs hrs
@@ -858,6 +920,22 @@ theorem runBodyIR_sound (p : Program) (answers : List Answer) (ret : Expr) : ∀
         · cases h
       · cases h
     · cases h
+  | ret, env, .select name _ _ subject _ :: steps, lines, r, h => by
+    simp only [runBodyIR] at h
+    split at h
+    · rename_i tag fields subjectValue
+      split at h
+      · rename_i arm selected
+        have smaller := selectedSteps_smaller selected
+        simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+        obtain ⟨⟨armCalls, a⟩, armResult, ⟨restCalls, result⟩, restResult, hresult⟩ := h
+        cases hresult
+        exact .select (evalExpr_sound p _ env subject _ subjectValue) selected
+          (runBodyIR_sound p answers arm.2.2 env arm.2.1 armCalls a armResult)
+          (runBodyIR_sound p answers ret ((name, a) :: env) steps restCalls result restResult)
+      · cases h
+    · cases h
+termination_by _ _ steps => sizeOf steps
 
 /-- What `runTestIR` gives is what running the test records. -/
 theorem runTestIR_sound (p : Program) : ∀ (answers : List Answer) (env : List (String × Result))
@@ -1041,7 +1119,12 @@ theorem lowerParts_eval (file : File) (p : Program) (env : List (String × Resul
       · cases hp
     | number => simp [Result.project] at hp
     | text => simp [Result.project] at hp
-    | tag => simp [Result.project] at hp
+    | tag tag fields =>
+      simp only [Result.project] at hp
+      split at hp
+      · rename_i f hf
+        exact lowerParts_eval file p env parts _ _ f r (.choicePart he hf) hp
+      · cases hp
     | list rs =>
       simp only [Result.project] at hp
       by_cases hc : part.text = "count"
@@ -1412,6 +1495,14 @@ theorem evalIR_det {p : Program} :
     rw [hv] at hv'; cases hv'; exact evalIR_det he he'
   | _, _, _, _, .part hb hl, .part hb' hl' => by
     have := evalIR_det hb hb'; cases this; rw [hl] at hl'; cases hl'; rfl
+  | _, _, _, _, .choicePart hb hl, .choicePart hb' hl' => by
+    have := evalIR_det hb hb'; cases this; rw [hl] at hl'; cases hl'; rfl
+  | _, _, _, _, .part hb _, .choicePart hb' _ => by have := evalIR_det hb hb'; cases this
+  | _, _, _, _, .choicePart hb _, .part hb' _ => by have := evalIR_det hb hb'; cases this
+  | _, _, _, _, .choicePart hb _, .count _ hb' => by have := evalIR_det hb hb'; cases this
+  | _, _, _, _, .count _ hb, .choicePart hb' _ => by have := evalIR_det hb hb'; cases this
+  | _, _, _, _, .choicePart hb _, .first _ hb' => by have := evalIR_det hb hb'; cases this
+  | _, _, _, _, .first _ hb, .choicePart hb' _ => by have := evalIR_det hb hb'; cases this
   | _, _, _, _, .part hb _, .count _ hb' => by have := evalIR_det hb hb'; cases this
   | _, _, _, _, .count _ hb, .part hb' _ => by have := evalIR_det hb hb'; cases this
   | _, _, _, _, .part hb _, .first _ hb' => by have := evalIR_det hb hb'; cases this
@@ -1457,6 +1548,14 @@ theorem evalBodyIR_det {p : Program} :
   | _, _, _, _, _, .ret h, .ret h' => evalIR_det h h'
   | _, _, _, _, _, .bind h hs, .bind h' hs' => by
     have := evalIR_det h h'; subst this; exact evalBodyIR_det hs hs'
+  | _, _, _, _, _, .select hs ha hb hr, .select hs' ha' hb' hr' => by
+    have same := evalIR_det hs hs'
+    cases same
+    rw [ha] at ha'
+    cases ha'
+    have sameBody := evalBodyIR_det hb hb'
+    cases sameBody
+    exact evalBodyIR_det hr hr'
 termination_by structural _ _ _ _ _ h _ => h
 end
 
@@ -1467,23 +1566,32 @@ theorem evalAllIR_det {p : Program} {env : List (String × Result)} :
   | _, _, _, .cons h hs, .cons h' hs' => by rw [evalIR_det h h', evalAllIR_det hs hs']
 
 /-- Running an entry point's IR steps makes one list of calls, and returns one thing. -/
-theorem runsBodyIR_det {p : Program} {answers : List Answer} {ret : Expr} :
-    ∀ {env : List (String × Result)} {steps : List Step} {lines lines' : List Call} {r r' : Result},
+theorem runsBodyIR_det {p : Program} {answers : List Answer} :
+    ∀ {ret : Expr} {env : List (String × Result)} {steps : List Step} {lines lines' : List Call} {r r' : Result},
     RunsBodyIR p answers ret env steps lines r → RunsBodyIR p answers ret env steps lines' r' →
       lines = lines' ∧ r = r'
-  | _, _, _, _, _, _, .nil h, .nil h' => by
+  | _, _, _, _, _, _, _, .nil h, .nil h' => by
     have := evalIR_det h h'; cases this; exact ⟨rfl, rfl⟩
-  | _, _, _, _, _, _, .bind h hs, .bind h' hs' => by
+  | _, _, _, _, _, _, _, .bind h hs, .bind h' hs' => by
     have := evalIR_det h h'; subst this; exact runsBodyIR_det hs hs'
-  | _, _, _, _, _, _, .call h hs, .call h' hs' => by
+  | _, _, _, _, _, _, _, .call h hs, .call h' hs' => by
     rw [evalAllIR_det h h']
     obtain ⟨rfl, rfl⟩ := runsBodyIR_det hs hs'
     exact ⟨rfl, rfl⟩
-  | _, _, _, _, _, _, .ask h ha hs, .ask h' ha' hs' => by
+  | _, _, _, _, _, _, _, .ask h ha hs, .ask h' ha' hs' => by
     have := evalAllIR_det h h'; subst this
     rw [ha] at ha'; cases ha'
     obtain ⟨rfl, rfl⟩ := runsBodyIR_det hs hs'
     exact ⟨rfl, rfl⟩
+  | _, _, _, _, _, _, _, .select hs ha hb hr, .select hs' ha' hb' hr' => by
+    have same := evalIR_det hs hs'
+    cases same
+    rw [ha] at ha'
+    cases ha'
+    obtain ⟨rfl, rfl⟩ := runsBodyIR_det hb hb'
+    obtain ⟨rfl, rfl⟩ := runsBodyIR_det hr hr'
+    exact ⟨rfl, rfl⟩
+termination_by structural _ _ _ _ _ _ _ h _ => h
 
 /-- Running a test's IR records one thing. -/
 theorem runsTestIR_det {p : Program} :

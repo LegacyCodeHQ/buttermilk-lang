@@ -295,6 +295,21 @@ def followErrors (file : File) (head : Name) (whole : List Name) (expected : Str
         found := .text part.text
         fix := s!"`{pathText head (whole.take (whole.length - parts.length - 1))}` alone" }]
 
+/-- The active arm determines the first part of a matched name's path. -/
+def followScopedErrors (file : File) (scope : ValueScope) (head : Name) (parts : List Name)
+    (expected type : String) : List Error :=
+  match parts, scope.choices.lookup head.text with
+  | part :: rest, some choice =>
+    match choice.parts.find? (·.name.text == part.text) with
+    | some field => followErrors file head parts expected field.type.text rest
+    | none => [{
+      id := .O7
+      message := s!"the `{choice.tag.text}` choice of `{type}` has no part `{part.text}`"
+      position := part.position
+      found := .text part.text
+      fix := "read a part in an arm for a choice that declares it" }]
+  | _, _ => followErrors file head parts expected type parts
+
 /-- B2: a platform type that comes in is made by the platform, so a value of it is
 made only where a test plays the platform's part. -/
 def madeInErrors (file : File) (test : Bool) (name : String) (position : Position) (found : String) :
@@ -313,10 +328,228 @@ theorem madeInErrors_eq_nil_iff (file : File) (test : Bool) (name : String) (pos
   unfold madeInErrors
   cases test <;> by_cases h : file.platformDir? name = some .in <;> simp [h]
 
+/-- Check the subject and tags before checking the arm bodies. -/
+def matchFormError (file : File) (env : List (String × String)) (subject : Name)
+    (arms : List (MatchArm Value)) (position : Position) : Error :=
+  let subjectError := fun message => {
+    id := .MA1, message, position := subject.position, found := .text subject.text,
+    fix := "a name whose type has choices" }
+  match nameType file env subject.text with
+  | none => subjectError s!"`{subject.text}` is not a declared value"
+  | some type =>
+    match file.typeNamed? type with
+    | some { body := .choices choices, .. } =>
+      let tags := arms.map (·.tag)
+      if Match.Exhaustive choices tags then {
+        id := .MA0
+        message := "match expressions are not available for execution yet"
+        position
+        found := .text "match"
+        fix := "use a value from this version of Buttermilk" }
+      else
+        let unknown := tags.find? (fun armTag => (Match.choiceFor choices armTag.text).isNone)
+        match unknown with
+        | some armTag => {
+          id := .MA2, message := s!"`{armTag.text}` is not a choice of `{type}`",
+          position := armTag.position, found := .text armTag.text,
+          fix := "use a tag declared by the matched type" }
+        | none =>
+          let repeats := walk id (fun _ => []) .MA2 "arm" [] tags
+          match repeats with
+          | error :: _ => error
+          | [] =>
+            let missing := choices.filter (fun choice => !tags.any (·.text == choice.tag.text))
+            let names := ", ".intercalate (missing.map (fun choice => s!"`{choice.tag.text}`"))
+            { id := .MA2, message := s!"missing match arms for {names}", position, found := .text "match",
+              fix := "add one arm for each missing tag" }
+    | _ => subjectError s!"`{type}` has no choices to match"
+
+local instance : Coe (List (String × String)) ValueScope where
+  coe values := ⟨values, []⟩
+
+/-- Following parts from a type, to any type (O7). -/
+def followAnyErrors (file : File) (head : Name) (whole : List Name) :
+    String → List Name → List Error
+  | _, [] => []
+  | type, part :: parts =>
+    match file.typeNamed? type with
+    | some { body := .parts ps, .. } =>
+      match ps.find? (·.name.text == part.text) with
+      | some p => followAnyErrors file head whole p.type.text parts
+      | none => [{
+          id := .O7
+          message := s!"`{type}` has no part `{part.text}`"
+          position := part.position
+          found := .text part.text
+          fix := s!"one of the parts of `{type}`: {", ".intercalate (ps.map (·.name.text))}" }]
+    | some { body := .list item _, .. } =>
+      if part.text == "count" then
+        if file.declaredOps.contains (type, .count) then followAnyErrors file head whole "Count" parts
+        else [{
+          id := .O4
+          message := s!"`{type}` does not declare `count`"
+          position := part.position
+          found := .text part.text
+          fix := s!"add `op {type}: count`" }]
+      else if part.text == "first" then
+        if file.declaredOps.contains (type, .first) then followAnyErrors file head whole item.text parts
+        else [{
+          id := .O4
+          message := s!"`{type}` does not declare `first`"
+          position := part.position
+          found := .text part.text
+          fix := s!"add `op {type}: first`" }]
+      else [{
+        id := .O7
+        message := s!"`{type}` is a list, so it has no part `{part.text}`"
+        position := part.position
+        found := .text part.text
+        fix := "`count`, or `first`, granted on its `op` line" }]
+    | _ => [{
+        id := .O7
+        message := s!"`{type}` has no parts, so it has no part `{part.text}`"
+        position := part.position
+        found := .text part.text
+        fix := s!"`{pathText head (whole.take (whole.length - parts.length - 1))}` alone" }]
+
+/-- The errors in a value given to a parameter of this type (M9, O6, O7). -/
+def argErrors (file : File) (env : ValueScope) (type : String) : Value → List Error
+  | .path head parts =>
+    match nameType file env.values head.text with
+    | some t =>
+      match env.follow file head parts with
+      | some t' =>
+        if type == "any" || t' == type then [] else [{
+          id := .M9
+          message := s!"`{pathText head parts}` has type `{t'}`, but the parameter takes `{type}`"
+          position := head.position
+          found := .text (pathText head parts)
+          fix := s!"a value of `{type}`" }]
+      | none =>
+        if (env.choices.lookup head.text).isSome then followScopedErrors file env head parts t t
+        else followAnyErrors file head parts t parts
+    | none => [{
+        id := .O6
+        message := s!"`{head.text}` is not a declared value"
+        position := head.position
+        found := .text head.text
+        fix := s!"declare it first, `let {head.text}: Type = …`, or use a declared value" }]
+  | v => [{
+      id := .M9
+      message := "a call takes names, or parts of them"
+      position := v.position
+      found := .text (match v with | .number digits _ => digits | .text .. => "\"" | .list .. => "[" | _ => "(")
+      fix := "name the value first, `let name: Type = …`, then pass `name`" }]
+
+/-- The errors in a call's values (M9): one for each parameter, each fitting it. -/
+def argsErrors (file : File) (env : ValueScope) (contract operation : Name)
+    (params : List ParamDecl) (arguments : List Value) : List Error :=
+  if params.length == arguments.length then
+    (params.zip arguments).flatMap fun pa => argErrors file env pa.1.type.text pa.2
+  else [{
+    id := .M9
+    message := s!"`{contract.text}.{operation.text}` takes {params.length} values, not {arguments.length}"
+    position := operation.position
+    found := .text operation.text
+    fix := s!"{contract.text}.{operation.text}({", ".intercalate (params.map (·.name.text))})" }]
+
+/-- The errors in a call's operation and values (M8, M9), when its contract is
+declared. -/
+def callErrors (file : File) (env : ValueScope) (contract operation : Name)
+    (arguments : List Value) : List Error :=
+  match file.contractNamed? contract.text with
+  | some c =>
+    match c.opNamed? operation.text with
+    | some o => argsErrors file env contract operation o.params arguments
+    | none => [{
+        id := .M8
+        message := s!"`{contract.text}` has no operation `{operation.text}`"
+        position := operation.position
+        found := .text operation.text
+        fix := s!"one of the operations of `{contract.text}`: {", ".intercalate (c.ops.map (·.name.text))}" }]
+  | none => []
+
+/-- A name declared twice among the values so far (M11). -/
+def dupErrors (env : List (String × String)) (name : Name) : List Error :=
+  if (env.map (·.1)).contains name.text then [{
+    id := .M11
+    message := s!"`{name.text}` is already declared in `main`"
+    position := name.position
+    found := .text name.text
+    fix := "a different name" }] else []
+
+/-- A value's type is a declared type: not a primitive (T2), and declared (V4). -/
+def letTypeErrors (file : File) (type : Name) : List Error :=
+  if isPrimitive type.text then [{
+    id := .T2
+    message := "a value's type must be a declared type, not a primitive"
+    position := type.position
+    found := .text type.text
+    fix := "a declared type, such as `Celsius` for `type Celsius: int`" }]
+  else if !isDeclared file type.text then [{
+    id := .V4
+    message := s!"`{type.text}` is not a declared type"
+    position := type.position
+    found := .text type.text
+    fix := s!"declare it, `type {type.text}: int`, or use a declared type" }]
+  else []
+
+/-- A call's platform is one with operations (M4), and the function needs it (M6). -/
+def needCallErrors (file : File) (needs : List String) (contract operation : Name) : List Error :=
+  if !(file.contractNamed? contract.text).isSome then [{
+    id := .M4
+    message := s!"`{contract.text}` is not a platform with operations to call"
+    position := contract.position
+    found := .text contract.text
+    fix := s!"declare it, `platform {contract.text} \{ fn {operation.text}(value: any): unit }`" }]
+  else if !needs.contains contract.text then [{
+    id := .M6
+    message := s!"this function calls `{contract.text}` without declaring it in `needs`"
+    position := contract.position
+    found := .text contract.text
+    fix := s!"add it: `needs \{ {contract.text} }`" }]
+  else []
+
+/-- A call's answer is named for a value of the function's own (V1, M11), or `_`. -/
+def askNameErrors (env : List (String × String)) (name : Name) : List Error :=
+  if name.text == "_" then []
+  else (lowerNameError? .V1 "a value name" name.text name.position).toList ++ dupErrors env name
+
+/-- A call whose answer nothing takes returns nothing (M16). -/
+def dropErrors (file : File) (contract operation : Name) : List Error :=
+  match file.contractNamed? contract.text with
+  | some c =>
+    match c.opNamed? operation.text with
+    | some o =>
+      if o.result.text == "unit" then [] else [{
+        id := .M16
+        message := s!"`{contract.text}.{operation.text}` returns `{o.result.text}`, which nothing takes"
+        position := contract.position
+        found := .text contract.text
+        fix := s!"take it, `let name: {o.result.text} = {contract.text}.{operation.text}(…)`, or drop it, " ++
+          s!"`let _: {o.result.text} = {contract.text}.{operation.text}(…)`" }]
+    | none => []
+  | none => []
+
+/-- What a call answers is a value of the `let`'s type (O9). -/
+def askErrors (file : File) (contract operation type : Name) : List Error :=
+  match file.contractNamed? contract.text with
+  | some c =>
+    match c.opNamed? operation.text with
+    | some o =>
+      if o.result.text == type.text then [] else [{
+        id := .O9
+        message := s!"`{contract.text}.{operation.text}` returns `{o.result.text}`, but `{type.text}` is expected here"
+        position := operation.position
+        found := .text operation.text
+        fix := s!"let {"{"}name{"}"}: {o.result.text} = {contract.text}.{operation.text}(…)" }]
+    | none => []
+  | none => []
+
 mutual
 /-- The errors in a value given the type of this name and the parameters in scope
 (V3, V5, O4, O6, O7, O9). -/
-def fitErrors (file : File) (test : Bool) (env : List (String × String)) : Value → String → List Error
+def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List String) : Value → String → List Error
   | .number text position, name =>
     madeInErrors file test name position text ++
     let doesNotFit : List Error := [{
@@ -350,7 +583,7 @@ def fitErrors (file : File) (test : Bool) (env : List (String × String)) : Valu
   | .parts fields position, name =>
     madeInErrors file test name position "(" ++
     match file.typeNamed? name with
-    | some { body := .parts parts, .. } => fieldsErrors file test env fields parts position
+    | some { body := .parts parts, .. } => fieldsErrors file test env needs fields parts position
     | _ => [{
         id := .V5
         message := s!"`{name}` is not written with parts"
@@ -361,7 +594,7 @@ def fitErrors (file : File) (test : Bool) (env : List (String × String)) : Valu
     match file.typeNamed? name with
     | some { body := .choices choices, .. } =>
       match choices.find? (·.tag.text == tag.text) with
-      | some choice => fieldsErrors file test env fields choice.parts tag.position
+      | some choice => fieldsErrors file test env needs fields choice.parts tag.position
       | none => [{
           id := .V5
           message := s!"`{tag.text}` is not a choice of `{name}`"
@@ -376,8 +609,8 @@ def fitErrors (file : File) (test : Bool) (env : List (String × String)) : Valu
         fix := s!"a value `{name}` can hold" }]
   | .path head parts, name =>
     let named : List Error :=
-      match nameType file env head.text with
-      | some type => followErrors file head parts name type parts
+      match nameType file env.values head.text with
+      | some type => followScopedErrors file env head parts name type
       | none =>
         match file.typeNamed? name with
         | some { body := .choices _, .. } =>
@@ -419,7 +652,7 @@ def fitErrors (file : File) (test : Bool) (env : List (String × String)) : Valu
       position := op.position
       found := .text op.op.symbol
       fix := s!"add `op {name}: {op.op.symbol}`" }]) ++
-      fitErrors file test env left name ++ fitErrors file test env right name
+      fitErrors file test env needs left name ++ fitErrors file test env needs right name
 
   | .call fn arguments, name =>
     match file.fnNamed? fn.text with
@@ -442,7 +675,7 @@ def fitErrors (file : File) (test : Bool) (env : List (String × String)) : Valu
         position := fn.position
         found := .text fn.text
         fix := s!"a call that returns `{name}`, or another value of that type" }]
-      else callArgsErrors file test env fn arguments f.params
+      else callArgsErrors file test env needs fn arguments f.params
 
   | .method target fn arguments receiver, name =>
     let unknown : List Error := [{
@@ -457,7 +690,7 @@ def fitErrors (file : File) (test : Bool) (env : List (String × String)) : Valu
       position := fn.position
       found := .text fn.text
       fix := s!"declare it, `fn (value: {receiver}) {fn.text}(…): {name} \{ … }`, or call one `{receiver}` has" }]
-    match Value.typeOf? file env target with
+    match env.typeOf? file target with
     | none => unknown
     | some t =>
       if t != receiver then unknown
@@ -475,8 +708,12 @@ def fitErrors (file : File) (test : Bool) (env : List (String × String)) : Valu
             | [] => noSuch
             | recv :: params =>
               if recv.type.text != receiver then noSuch
-              else fitErrors file test env target receiver ++ callArgsErrors file test env fn arguments params
+              else fitErrors file test env needs target receiver ++ callArgsErrors file test env needs fn arguments params
 
+  | .matchValue subject arms position, type =>
+    let formError := matchFormError file env.values subject arms position
+    if formError.id == .MA0 then matchArmErrors file test env needs subject type arms ++ [formError]
+    else [formError]
   | .list items position, name =>
     madeInErrors file test name position "[" ++
     match file.typeNamed? name with
@@ -486,27 +723,63 @@ def fitErrors (file : File) (test : Bool) (env : List (String × String)) : Valu
         message := s!"`{name}` holds one or more items, so it cannot be empty"
         position
         found := .text "["
-        fix := "give it at least one item" }] else []) ++ itemsErrors file test env items item.text
+        fix := "give it at least one item" }] else []) ++ itemsErrors file test env needs items item.text
     | _ => [{
         id := .L3
         message := s!"`{name}` is not a list, so it is not written in brackets"
         position
         found := .text "["
         fix := s!"a value `{name}` can hold" }]
+termination_by value _ => sizeOf value
+
+/-- Check each arm with just its tag's parts in scope and the match's expected type. -/
+def matchArmErrors (file : File) (test : Bool) (env : ValueScope) (needs : List String) (subject : Name) (type : String) :
+    List (MatchArm Value) → List Error
+  | [] => []
+  | ⟨armTag, none, value⟩ :: arms =>
+    fitErrors file test (env.select file subject armTag) needs value type ++
+      matchArmErrors file test env needs subject type arms
+  | ⟨armTag, some steps, value⟩ :: arms =>
+    let (errors, bodyScope) := matchStepErrors file test (env.select file subject armTag) needs steps
+    errors ++ fitErrors file test bodyScope needs value type ++ matchArmErrors file test env needs subject type arms
+termination_by arms => sizeOf arms
+
+/-- Check an arm's steps under the enclosing function's needs and return the
+scope of the arm's final expression. -/
+def matchStepErrors (file : File) (test : Bool) (env : ValueScope) (needs : List String) : List Step → List Error × ValueScope
+  | [] => ([], env)
+  | .bind name type value :: steps =>
+    let (errors, out) := matchStepErrors file test (env.bind name.text type.text) needs steps
+    let typeErrors := letTypeErrors file type
+    ((lowerNameError? .V1 "a value name" name.text name.position).toList ++
+      dupErrors env.values name ++ typeErrors ++
+      (if typeErrors.isEmpty then fitErrors file test env needs value type.text else []) ++ errors, out)
+  | .ask name type platform operation arguments :: steps =>
+    let scope := if name.text == "_" then env else env.bind name.text type.text
+    let (errors, out) := matchStepErrors file test scope needs steps
+    (askNameErrors env.values name ++ letTypeErrors file type ++
+      needCallErrors file needs platform operation ++ callErrors file env platform operation arguments ++
+      askErrors file platform operation type ++ errors, out)
+  | .call platform operation arguments :: steps =>
+    let (errors, out) := matchStepErrors file test env needs steps
+    (needCallErrors file needs platform operation ++ callErrors file env platform operation arguments ++
+      dropErrors file platform operation ++ errors, out)
+termination_by steps => sizeOf steps
 
 /-- The errors in a list's items, each at the item type. -/
-def itemsErrors (file : File) (test : Bool) (env : List (String × String)) : List Value → String → List Error
+def itemsErrors (file : File) (test : Bool) (env : ValueScope) (needs : List String) : List Value → String → List Error
   | [], _ => []
-  | v :: vs, type => fitErrors file test env v type ++ itemsErrors file test env vs type
+  | v :: vs, type => fitErrors file test env needs v type ++ itemsErrors file test env needs vs type
+termination_by values _ => sizeOf values
 
 /-- The errors in parts given for the parts declared: the same names, in order, each
 value fitting its part's type (V3, V5). -/
-def fieldsErrors (file : File) (test : Bool) (env : List (String × String)) :
+def fieldsErrors (file : File) (test : Bool) (env : ValueScope) (needs : List String) :
     List (Name × Value) → List PartDecl → Position → List Error
   | [], [], _ => []
   | (given, value) :: fields, part :: parts, position =>
     if given.text == part.name.text then
-      fitErrors file test env value part.type.text ++ fieldsErrors file test env fields parts position
+      fitErrors file test env needs value part.type.text ++ fieldsErrors file test env needs fields parts position
     else [{
       id := .V3
       message := s!"expected the part `{part.name.text}` here"
@@ -525,14 +798,15 @@ def fieldsErrors (file : File) (test : Bool) (env : List (String × String)) :
       position := given.position
       found := .text given.text
       fix := "remove it" }]
+termination_by fields _ _ => sizeOf fields
 
 /-- The errors in a call's values (F6): one for each parameter, in order, each
 fitting its type. -/
-def callArgsErrors (file : File) (test : Bool) (env : List (String × String)) (fn : Name) :
+def callArgsErrors (file : File) (test : Bool) (env : ValueScope) (needs : List String) (fn : Name) :
     List Value → List ParamDecl → List Error
   | [], [] => []
   | value :: values, param :: params =>
-    fitErrors file test env value param.type.text ++ callArgsErrors file test env fn values params
+    fitErrors file test env needs value param.type.text ++ callArgsErrors file test env needs fn values params
   | [], param :: _ => [{
       id := .F6
       message := s!"`{fn.text}` needs a value for `{param.name.text}`"
@@ -545,6 +819,7 @@ def callArgsErrors (file : File) (test : Bool) (env : List (String × String)) (
       position := value.position
       found := .text "("
       fix := "one value for each parameter, in order" }]
+termination_by values _ => sizeOf values
 end
 
 /-- A value declaration's own errors: its type, a primitive (T2) or not declared
@@ -562,7 +837,7 @@ def valueErrors (file : File) (v : ValueDecl) : List Error :=
       position := v.type.position
       found := .text v.type.text
       fix := s!"declare it, `type {v.type.text}: int`, or use a declared type" }]
-    else fitErrors file false [] v.value v.type.text) ++
+    else fitErrors file false ⟨[], []⟩ [] v.value v.type.text) ++
   (lowerNameError? .V1 "a value name" v.name.text v.name.position).toList
 -- #endregion values
 
@@ -617,7 +892,7 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
           position := right.position
           found := .text right.text
           fix := "a different name for each parameter" }] else []) ++
-        underscoreErrors body ++ fitErrors file false [(left.text, d.type.text), (right.text, d.type.text)] body d.type.text
+        underscoreErrors body ++ fitErrors file false [(left.text, d.type.text), (right.text, d.type.text)] [] body d.type.text
     | .stored _, .defined op .. => [{
         id := .O2
         message := s!"`{d.type.text}` is stored as a primitive, so it takes the short form"
@@ -763,183 +1038,6 @@ def loopErrors (file : File) : List Error :=
 -- #endregion cycles
 
 -- #region main
-/-- Following parts from a type, to any type (O7). -/
-def followAnyErrors (file : File) (head : Name) (whole : List Name) :
-    String → List Name → List Error
-  | _, [] => []
-  | type, part :: parts =>
-    match file.typeNamed? type with
-    | some { body := .parts ps, .. } =>
-      match ps.find? (·.name.text == part.text) with
-      | some p => followAnyErrors file head whole p.type.text parts
-      | none => [{
-          id := .O7
-          message := s!"`{type}` has no part `{part.text}`"
-          position := part.position
-          found := .text part.text
-          fix := s!"one of the parts of `{type}`: {", ".intercalate (ps.map (·.name.text))}" }]
-    | some { body := .list item _, .. } =>
-      if part.text == "count" then
-        if file.declaredOps.contains (type, .count) then followAnyErrors file head whole "Count" parts
-        else [{
-          id := .O4
-          message := s!"`{type}` does not declare `count`"
-          position := part.position
-          found := .text part.text
-          fix := s!"add `op {type}: count`" }]
-      else if part.text == "first" then
-        if file.declaredOps.contains (type, .first) then followAnyErrors file head whole item.text parts
-        else [{
-          id := .O4
-          message := s!"`{type}` does not declare `first`"
-          position := part.position
-          found := .text part.text
-          fix := s!"add `op {type}: first`" }]
-      else [{
-        id := .O7
-        message := s!"`{type}` is a list, so it has no part `{part.text}`"
-        position := part.position
-        found := .text part.text
-        fix := "`count`, or `first`, granted on its `op` line" }]
-    | _ => [{
-        id := .O7
-        message := s!"`{type}` has no parts, so it has no part `{part.text}`"
-        position := part.position
-        found := .text part.text
-        fix := s!"`{pathText head (whole.take (whole.length - parts.length - 1))}` alone" }]
-
-/-- The errors in a value given to a parameter of this type (M9, O6, O7). -/
-def argErrors (file : File) (env : List (String × String)) (type : String) : Value → List Error
-  | .path head parts =>
-    match nameType file env head.text with
-    | some t =>
-      match followParts file t parts with
-      | some t' =>
-        if type == "any" || t' == type then [] else [{
-          id := .M9
-          message := s!"`{pathText head parts}` has type `{t'}`, but the parameter takes `{type}`"
-          position := head.position
-          found := .text (pathText head parts)
-          fix := s!"a value of `{type}`" }]
-      | none => followAnyErrors file head parts t parts
-    | none => [{
-        id := .O6
-        message := s!"`{head.text}` is not a declared value"
-        position := head.position
-        found := .text head.text
-        fix := s!"declare it first, `let {head.text}: Type = …`, or use a declared value" }]
-  | v => [{
-      id := .M9
-      message := "a call takes names, or parts of them"
-      position := v.position
-      found := .text (match v with | .number digits _ => digits | .text .. => "\"" | .list .. => "[" | _ => "(")
-      fix := "name the value first, `let name: Type = …`, then pass `name`" }]
-
-/-- The errors in a call's values (M9): one for each parameter, each fitting it. -/
-def argsErrors (file : File) (env : List (String × String)) (contract operation : Name)
-    (params : List ParamDecl) (arguments : List Value) : List Error :=
-  if params.length == arguments.length then
-    (params.zip arguments).flatMap fun pa => argErrors file env pa.1.type.text pa.2
-  else [{
-    id := .M9
-    message := s!"`{contract.text}.{operation.text}` takes {params.length} values, not {arguments.length}"
-    position := operation.position
-    found := .text operation.text
-    fix := s!"{contract.text}.{operation.text}({", ".intercalate (params.map (·.name.text))})" }]
-
-/-- The errors in a call's operation and values (M8, M9), when its contract is
-declared. -/
-def callErrors (file : File) (env : List (String × String)) (contract operation : Name)
-    (arguments : List Value) : List Error :=
-  match file.contractNamed? contract.text with
-  | some c =>
-    match c.opNamed? operation.text with
-    | some o => argsErrors file env contract operation o.params arguments
-    | none => [{
-        id := .M8
-        message := s!"`{contract.text}` has no operation `{operation.text}`"
-        position := operation.position
-        found := .text operation.text
-        fix := s!"one of the operations of `{contract.text}`: {", ".intercalate (c.ops.map (·.name.text))}" }]
-  | none => []
-
-/-- A name declared twice among the values so far (M11). -/
-def dupErrors (env : List (String × String)) (name : Name) : List Error :=
-  if (env.map (·.1)).contains name.text then [{
-    id := .M11
-    message := s!"`{name.text}` is already declared in `main`"
-    position := name.position
-    found := .text name.text
-    fix := "a different name" }] else []
-
-/-- A value's type is a declared type: not a primitive (T2), and declared (V4). -/
-def letTypeErrors (file : File) (type : Name) : List Error :=
-  if isPrimitive type.text then [{
-    id := .T2
-    message := "a value's type must be a declared type, not a primitive"
-    position := type.position
-    found := .text type.text
-    fix := "a declared type, such as `Celsius` for `type Celsius: int`" }]
-  else if !isDeclared file type.text then [{
-    id := .V4
-    message := s!"`{type.text}` is not a declared type"
-    position := type.position
-    found := .text type.text
-    fix := s!"declare it, `type {type.text}: int`, or use a declared type" }]
-  else []
-
-/-- A call's platform is one with operations (M4), and the function needs it (M6). -/
-def needCallErrors (file : File) (needs : List String) (contract operation : Name) : List Error :=
-  if !(file.contractNamed? contract.text).isSome then [{
-    id := .M4
-    message := s!"`{contract.text}` is not a platform with operations to call"
-    position := contract.position
-    found := .text contract.text
-    fix := s!"declare it, `platform {contract.text} \{ fn {operation.text}(value: any): unit }`" }]
-  else if !needs.contains contract.text then [{
-    id := .M6
-    message := s!"`main` uses `{contract.text}` but does not need it"
-    position := contract.position
-    found := .text contract.text
-    fix := s!"add it: `needs \{ {contract.text} }`" }]
-  else []
-
-/-- A call's answer is named for a value of the function's own (V1, M11), or `_`. -/
-def askNameErrors (env : List (String × String)) (name : Name) : List Error :=
-  if name.text == "_" then []
-  else (lowerNameError? .V1 "a value name" name.text name.position).toList ++ dupErrors env name
-
-/-- A call whose answer nothing takes returns nothing (M16). -/
-def dropErrors (file : File) (contract operation : Name) : List Error :=
-  match file.contractNamed? contract.text with
-  | some c =>
-    match c.opNamed? operation.text with
-    | some o =>
-      if o.result.text == "unit" then [] else [{
-        id := .M16
-        message := s!"`{contract.text}.{operation.text}` returns `{o.result.text}`, which nothing takes"
-        position := contract.position
-        found := .text contract.text
-        fix := s!"take it, `let name: {o.result.text} = {contract.text}.{operation.text}(…)`, or drop it, " ++
-          s!"`let _: {o.result.text} = {contract.text}.{operation.text}(…)`" }]
-    | none => []
-  | none => []
-
-/-- What a call answers is a value of the `let`'s type (O9). -/
-def askErrors (file : File) (contract operation type : Name) : List Error :=
-  match file.contractNamed? contract.text with
-  | some c =>
-    match c.opNamed? operation.text with
-    | some o =>
-      if o.result.text == type.text then [] else [{
-        id := .O9
-        message := s!"`{contract.text}.{operation.text}` returns `{o.result.text}`, but `{type.text}` is expected here"
-        position := operation.position
-        found := .text operation.text
-        fix := s!"let {"{"}name{"}"}: {o.result.text} = {contract.text}.{operation.text}(…)" }]
-    | none => []
-  | none => []
-
 /-- An error for a name no value had yet, when `main` declares it later: M10 in
 place of O6. -/
 def laterError (later : List Name) (e : Error) : Error :=
@@ -962,7 +1060,7 @@ values it has declared so far (V1, M11, T2, V4, the value's own, M4, M6, M8, M9,
 M10). -/
 def stepsErrors (file : File) (needs : List String) (result : String) (returnValue : Value) :
     List (String × String) → List Step → List Error
-  | env, [] => fitErrors file false env returnValue result
+  | env, [] => fitErrors file false env needs returnValue result
   | env, .bind name type value :: steps =>
     (lowerNameError? .V1 "a value name" name.text name.position).toList ++
       (if (env.map (·.1)).contains name.text then [{
@@ -983,7 +1081,7 @@ def stepsErrors (file : File) (needs : List String) (result : String) (returnVal
           position := type.position
           found := .text type.text
           fix := s!"declare it, `type {type.text}: int`, or use a declared type" }]
-        else (fitErrors file false env value type.text).map (laterError (boundNames steps))) ++
+        else (fitErrors file false env needs value type.text).map (laterError (boundNames steps))) ++
       stepsErrors file needs result returnValue ((name.text, type.text) :: env) steps
   | env, .call contract operation arguments :: steps =>
     (if !(file.contractNamed? contract.text).isSome then [{
@@ -1196,7 +1294,7 @@ def fnErrors (file : File) (f : FnDecl) : List Error :=
   walk id (needErrors file) .M5 "need" [] f.needs ++
   specificationErrors file f ++
   stepsErrors file (f.needs.map (·.text)) f.result.text f.returnValue f.scope f.steps ++
-  ((f.needs.filter fun n => !f.steps.any (·.contract? == some n.text)).map fun n => {
+  ((f.needs.filter fun n => !(f.calledPlatforms file).contains n.text).map fun n => {
     id := .M7
     message := s!"`{f.name.text}` needs `{n.text}` but never uses it"
     position := n.position
@@ -1219,7 +1317,7 @@ def mainRepeats (file : File) : List Error :=
 `any` (M9), and as any value of the type otherwise. -/
 def answerArgErrors (file : File) (env : List (String × String)) (type : String) (v : Value) :
     List Error :=
-  if type == "any" then argErrors file env type v else fitErrors file true env v type
+  if type == "any" then argErrors file env type v else fitErrors file true env [] v type
 
 /-- The errors in a test's answer: its platform (M4) and operation (M8), which returns
 a value (X5); a value for each parameter (M9); and its answer, of the operation's
@@ -1257,7 +1355,7 @@ def answerErrors (file : File) (env : List (String × String)) (contract operati
           position := operation.position
           found := .text operation.text
           fix := s!"{contract.text}.{operation.text}({", ".intercalate (o.params.map (·.name.text))}) returns …" }]) ++
-        fitErrors file true env value o.result.text
+        fitErrors file true env [] value o.result.text
 
 -- #region tests
 /-- The errors in a test's lines (notebook: reference/tests), with `env` its values
@@ -1292,7 +1390,7 @@ def testLinesErrors (file : File) (test : Name) :
           position := type.position
           found := .text type.text
           fix := s!"declare it, `type {type.text}: int`, or use a declared type" }]
-        else fitErrors file true env value type.text) ++
+        else fitErrors file true env [] value type.text) ++
       testLinesErrors file test ((name.text, type.text) :: env) ran lines
   | env, ran, .run fn arguments :: lines =>
     (if ran then [{
@@ -1315,7 +1413,7 @@ def testLinesErrors (file : File) (test : Name) :
             position := fn.position
             found := .text fn.text
             fix := s!"call an entry point: `{fn.text}` is not one" }]
-          else callArgsErrors file true env fn arguments f.params) ++
+          else callArgsErrors file true env [] fn arguments f.params) ++
       testLinesErrors file test env true lines
   | env, ran, .answer contract operation arguments value :: lines =>
     (if ran then [{
@@ -1458,7 +1556,8 @@ def declUnused (file : File) (uses : List Use) : Decl → List Error
     (if uses.contains (.type t.name.text) then []
       else [unusedError .U1 s!"type `{t.name.text}` is never used" t.name]) ++
     (t.choiceDecls.filter fun c => !uses.contains (.choice t.name.text c.tag.text)).map
-      (fun c => unusedError .U2 s!"choice `{c.tag.text}` of `{t.name.text}` is never used" c.tag) ++
+      (fun c => unusedError .U2 s!"choice `{c.tag.text}` of `{t.name.text}` has no source" c.tag
+        "construct a value with this tag, or remove the choice") ++
     (t.partDecls.filter fun tp => !uses.contains (.part t.name.text tp.1 tp.2.name.text)).map
       (fun tp => unusedError .U3 s!"part `{tp.2.name.text}` of `{t.name.text}` is never read" tp.2.name)
   | .platform p =>
@@ -1470,7 +1569,8 @@ def declUnused (file : File) (uses : List Use) : Decl → List Error
       (if uses.contains (.type t.name.text) then []
         else [unusedError .U1 s!"type `{t.name.text}` is never used" t.name]) ++
       (t.choiceDecls.filter fun c => !uses.contains (.choice t.name.text c.tag.text)).map
-        (fun c => unusedError .U2 s!"choice `{c.tag.text}` of `{t.name.text}` is never used" c.tag) ++
+        (fun c => unusedError .U2 s!"choice `{c.tag.text}` of `{t.name.text}` has no source" c.tag
+          "construct a value with this tag, or remove the choice") ++
       (t.partDecls.filter fun tp => d == .in && !uses.contains (.part t.name.text tp.1 tp.2.name.text)).map
         (fun tp => unusedError .U3 s!"part `{tp.2.name.text}` of `{t.name.text}` is never read" tp.2.name)
   | .value v =>
@@ -1896,6 +1996,25 @@ theorem followErrors_eq_nil_iff (file : File) (head : Name) (whole : List Name)
             have hfb : (part.text == "first") = false := by simpa using hf
             simp [hcb, hfb]
 
+/-- The scoped lookup and diagnostics agree about the type of a path. -/
+theorem followScopedErrors_eq_nil_iff (file : File) (scope : ValueScope) (head : Name)
+    (parts : List Name) (expected type : String)
+    (known : nameType file scope.values head.text = some type) :
+    followScopedErrors file scope head parts expected type = [] ↔
+      scope.follow file head parts = some expected := by
+  cases parts with
+  | nil => simpa [followScopedErrors, ValueScope.follow, known] using
+      followErrors_eq_nil_iff file head [] expected type []
+  | cons part rest =>
+    cases active : scope.choices.lookup head.text with
+    | none => simpa [followScopedErrors, ValueScope.follow, active, known] using
+        followErrors_eq_nil_iff file head (part :: rest) expected type (part :: rest)
+    | some choice =>
+      cases field : choice.parts.find? (·.name.text == part.text) with
+      | none => simp [followScopedErrors, ValueScope.follow, active, field]
+      | some declaration => simpa [followScopedErrors, ValueScope.follow, active, field] using
+          followErrors_eq_nil_iff file head (part :: rest) expected declaration.type.text rest
+
 /-- `declares` is the specification's `Declares`. -/
 theorem declares_iff (file : File) (type : String) (op : Op) :
     declares file type op = true ↔ Declares file type op := by
@@ -1904,8 +2023,8 @@ theorem declares_iff (file : File) (type : String) (op : Op) :
 -- The checker finds no error in a value exactly when it fits its type (V3, V5, O4,
 -- O6, O7, O9).
 mutual
-theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × String)) : ∀ (v : Value)
-    (name : String), fitErrors file test env v name = [] ↔ Fits file test env v name
+theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × String)) {needs : List String} : ∀ (v : Value)
+    (name : String), fitErrors file test env needs v name = [] ↔ Fits file test env v name
   | .number text position, name => by
     unfold fitErrors
     rw [List.append_eq_nil_iff, madeInErrors_eq_nil_iff]
@@ -2146,6 +2265,7 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
 
   | .method target fn arguments receiver, name => by
     unfold fitErrors
+    rw [ValueScope.typeOf_empty]
     cases ht : Value.typeOf? file env target with
     | none =>
       simp only [reduceCtorEq, false_iff]
@@ -2205,6 +2325,10 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
         intro h; cases h with
         | method ht' _ _ _ _ _ _ _ _ => rw [ht] at ht'; cases ht'; exact htr rfl
 
+  | .matchValue _ _ _, _ => by
+    simp only [fitErrors]
+    split <;> simp only [List.append_eq_nil_iff, reduceCtorEq, and_false, false_iff] <;>
+      intro h <;> cases h
   | .list items position, name => by
     unfold fitErrors
     rw [List.append_eq_nil_iff, madeInErrors_eq_nil_iff]
@@ -2242,8 +2366,8 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
         intro hf; cases hf; simp_all
 
 /-- The checker finds no error in a list's items exactly when each fits the item type. -/
-theorem itemsErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × String)) :
-    ∀ (vs : List Value) (type : String), itemsErrors file test env vs type = [] ↔ FitsItems file test env vs type
+theorem itemsErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × String)) {needs : List String} :
+    ∀ (vs : List Value) (type : String), itemsErrors file test env needs vs type = [] ↔ FitsItems file test env vs type
   | [], _ => by simp [itemsErrors]; exact .nil
   | v :: vs, type => by
     unfold itemsErrors
@@ -2253,9 +2377,9 @@ theorem itemsErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String �
     · rintro ⟨h1, h2⟩; exact .cons h1 h2
     · intro h; cases h with | cons h1 h2 => exact ⟨h1, h2⟩
 
-theorem fieldsErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × String)) :
+theorem fieldsErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × String)) {needs : List String} :
     ∀ (fields : List (Name × Value)) (parts : List PartDecl) (position : Position),
-    fieldsErrors file test env fields parts position = [] ↔ FitsParts file test env fields parts
+    fieldsErrors file test env needs fields parts position = [] ↔ FitsParts file test env fields parts
   | [], [], _ => by simp [fieldsErrors]; exact .nil
   | (given, value) :: fields, part :: parts, position => by
     unfold fieldsErrors
@@ -2268,11 +2392,11 @@ theorem fieldsErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String 
     · simp only [hname, Bool.false_eq_true, ↓reduceIte, reduceCtorEq, false_iff]
       intro hf; cases hf with | cons heq _ _ => simp_all
   | [], _ :: _, _ => by simp [fieldsErrors]; intro hf; cases hf
-  | _ :: _, [], _ => by simp [fieldsErrors]; intro hf; cases hf
+  | (_, _) :: _, [], _ => by simp [fieldsErrors]; intro hf; cases hf
 
-theorem callArgsErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × String)) (fn : Name) :
+theorem callArgsErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × String)) {needs : List String} (fn : Name) :
     ∀ (values : List Value) (params : List ParamDecl),
-    callArgsErrors file test env fn values params = [] ↔ FitsArgs file test env values params
+    callArgsErrors file test env needs fn values params = [] ↔ FitsArgs file test env values params
   | [], [] => by simp [callArgsErrors]; exact .nil
   | value :: values, param :: params => by
     unfold callArgsErrors
@@ -2580,37 +2704,39 @@ theorem followAnyErrors_eq_nil_iff (file : File) (head : Name) (whole : List Nam
           · have hfb : (part.text == "first") = false := by simpa using hf
             simp [hcb, hfb]
 
-/-- The checker finds no error in a value given to a parameter exactly when it fits
-it. -/
+/-- The checker agrees with the platform argument rule in a refined scope. -/
+theorem scopedArgErrors_eq_nil_iff (file : File) (scope : ValueScope) (type : String)
+    (value : Value) : argErrors file scope type value = [] ↔ ScopedArgFits file scope type value := by
+  cases value with
+  | path head parts =>
+    simp only [argErrors, ScopedArgFits]
+    cases known : nameType file scope.values head.text with
+    | none => simp
+    | some declared =>
+      cases projected : scope.follow file head parts with
+      | some actual => by_cases h : type = "any" <;> simp [h]
+      | none =>
+        simp only [reduceCtorEq, false_and, exists_false, and_false]
+        cases active : scope.choices.lookup head.text with
+        | none =>
+          have missing : followParts file declared parts = none := by
+            cases parts <;> simpa [ValueScope.follow, known, active] using projected
+          simp [active, followAnyErrors_eq_nil_iff, missing]
+        | some choice =>
+          have missing : followScopedErrors file scope head parts declared declared ≠ [] := by
+            rw [Ne, followScopedErrors_eq_nil_iff file scope head parts declared declared known, projected]
+            simp
+          simpa [active] using missing
+  | _ => simp [argErrors, ScopedArgFits]
+
+/-- The same rule in an ordinary function step, where no choice has been refined. -/
 theorem argErrors_eq_nil_iff (file : File) (env : List (String × String)) (type : String)
     (v : Value) : argErrors file env type v = [] ↔ ArgFits file env type v := by
+  rw [scopedArgErrors_eq_nil_iff]
   cases v with
   | path head parts =>
-    simp only [argErrors, ArgFits]
-    cases hn : nameType file env head.text with
-    | none => simp
-    | some t =>
-      cases hf : followParts file t parts with
-      | some t' =>
-        simp only [hf]
-        by_cases h1 : type = "any"
-        · simp [h1, hf]
-        · by_cases h2 : t' = type
-          · simp [h2, hf]
-          · simp [h1, h2, hf]
-      | none =>
-        have : followAnyErrors file head parts t parts ≠ [] := by
-          rw [Ne, followAnyErrors_eq_nil_iff, hf]; simp
-        simp only [hf]
-        simp [this, hf]
-  | number => simp [argErrors, ArgFits]
-  | text => simp [argErrors, ArgFits]
-  | call => simp [argErrors, ArgFits]
-  | parts => simp [argErrors, ArgFits]
-  | tag => simp [argErrors, ArgFits]
-  | binary => simp [argErrors, ArgFits]
-  | list => simp [argErrors, ArgFits]
-  | method => simp [argErrors, ArgFits]
+    cases known : nameType file env head.text <;> simp [ScopedArgFits, ArgFits, ValueScope.follow_empty, known]
+  | _ => rfl
 
 /-- The checker finds no error in a call's values exactly when they fit. -/
 theorem argsErrors_eq_nil_iff (file : File) (env : List (String × String)) (contract operation : Name)
@@ -2841,9 +2967,9 @@ theorem fnErrors_eq_nil_iff (file : File) (f : FnDecl) : fnErrors file f = [] �
     walk_eq_nil_iff, fnParamErrors_eq_nil_iff, needErrors_eq_nil_iff, stepsErrors_eq_nil_iff,
     List.map_eq_nil_iff, List.filter_eq_nil_iff, List.not_mem_nil, false_implies, implies_true,
     and_true, id, ite_single_nil, ite_nil_single, isDeclared_iff]
-  have hused : (∀ n ∈ f.needs, ¬ (!f.steps.any (·.contract? == some n.text)) = true) ↔
-      ∀ n ∈ f.needs, ∃ s ∈ f.steps, s.contract? = some n.text := by
-    simp
+  have hused : (∀ n ∈ f.needs, ¬ (!(f.calledPlatforms file).contains n.text) = true) ↔
+      ∀ n ∈ f.needs, n.text ∈ f.calledPlatforms file := by
+    simp [List.contains_iff_mem]
   rw [hused]
   have hvalue : (file.values.map (·.name.text)).contains f.name.text = false ↔
       f.name.text ∉ file.values.map (·.name.text) := by

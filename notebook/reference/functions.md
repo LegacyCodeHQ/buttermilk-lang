@@ -78,6 +78,8 @@ let reply: Response = echo(request.body)
   `let`, in a `return`, as a part, as another call's argument.
 - It gives one value for each parameter, in order, each fitting its parameter's
   type (F6).
+- Arguments follow the usual [left-to-right evaluation order](./values#evaluation-order).
+  The function's body starts after all arguments have their values.
 - Any value can be an argument: a name, a part, a literal, a sum, a call. A
   literal takes the parameter's type, as in `let a: Meters = 3`. A contract call
   takes only names and parts (M9), since its values leave Buttermilk.

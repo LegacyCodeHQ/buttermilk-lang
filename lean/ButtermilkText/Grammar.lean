@@ -38,6 +38,8 @@ term   = [ "-" ] number                        -- a number, negative after "-"
        | name "(" [ value { "," value } ] ")"  -- a call: echo(request.body)
        | name { "." name }                     -- a name, a tag, or a part of one
        | "(" field { "," field } ")"
+       | "match" name "{" { arm } "}"
+arm    = name "=>" ( value | "{" { step } value "}" )
 field  = name "=" value
 predicate = name ">" [ "=" ] [ "-" ] number
 needs  = "needs" "{" name { "," name } "}"
@@ -46,7 +48,7 @@ step   = "let" name ":" name "=" ( value | name "." name "(" [ value { "," value
 ```
 
 `type`, `let`, `op`, `fn`, `needs`, `return`, `entry`, `platform`, `in`, `out`,
-`test`, `returns`, `requires` and `ensures` are keywords, and no name may be one.
+`test`, `returns`, `requires`, `ensures` and `match` are keywords, and no name may be one.
 
 The grammar reads tokens by their kind and text only. Each position it records is
 the index of a token, which `parseTokens` then replaces with where that token
@@ -65,7 +67,7 @@ def isKeyword (text : String) : Bool :=
   text == "type" || text == "let" || text == "op" || text == "fn" || text == "needs" ||
     text == "return" || text == "entry" || text == "platform" ||
     text == "in" || text == "out" || text == "test" || text == "returns" || text == "import" ||
-    text == "requires" || text == "ensures"
+    text == "requires" || text == "ensures" || text == "match"
 
 /-- A token's index, recorded as a position until `parseTokens` resolves it. -/
 def indexPos (i : Nat) : Position := ⟨0, i⟩
@@ -218,6 +220,21 @@ def opAt? (i : Nat) : Option Op :=
   | some (.minus, _) => some .minus
   | _ => none
 
+/-- Whether a call to an operation starts here: `Contract.operation(`. -/
+def callAt (i : Nat) : Bool :=
+  isAt ts .word i && isAt ts .dot (i + 1) && isAt ts .word (i + 2) && isAt ts .openParen (i + 3) &&
+    match ts[i]? with
+    | some (_, name) => name.front.isUpper || isKeyword name
+    | none => false
+
+/-- The name and type of a binding, followed by the start of its value. -/
+def bindingAt (i : Nat) : Except Error (Name × Name × Nat) := do
+  let (name, i) ← nameAt ts .P2 "expected the value's name after `let`" "let total: Meters = 0" (i + 1)
+  let i ← expectAt ts .colon .P3 "expected `:` after the value's name" s!"let {name.text}: Meters = 0" i
+  let (type, i) ← nameAt ts .P4 "expected the value's type after `:`" s!"let {name.text}: Meters = 0" i
+  let i ← expectAt ts .equals .P5 "expected `=` after the value's type" s!"let {name.text}: {type.text} = 0" i
+  .ok (name, type, i)
+
 mutual
 /-- A value: terms joined by `+` and `-`, read left to right. `depth` bounds how
 deeply values nest. -/
@@ -226,7 +243,7 @@ def valueAt : Nat → Nat → Except Error (Value × Nat)
   | depth + 1, i => do
     let (left, j) ← termAt depth i
     chainAt depth ts.size left j
-termination_by depth _ => (5 * depth, 0)
+termination_by depth _ => (8 * depth, 0)
 
 /-- After a value so far, each further `+ term` or `- term`. -/
 def chainAt (depth : Nat) : Nat → Value → Nat → Except Error (Value × Nat)
@@ -237,7 +254,7 @@ def chainAt (depth : Nat) : Nat → Value → Nat → Except Error (Value × Nat
       let (right, j) ← termAt depth (i + 1)
       chainAt depth count (.binary ⟨op, indexPos i⟩ left right) j
     | none => .ok (left, i)
-termination_by count _ _ => (5 * depth + 4, count)
+termination_by count _ _ => (8 * depth + 7, count)
 
 /-- One term: a number, text, a tag with parts, a call, a name and the parts it
 follows, or parts. A name, `(` and a part's name with `=` is a tag with parts; a
@@ -259,6 +276,11 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
         if isNumber text then .ok (.number ("-" ++ text) (indexPos i), i + 2)
         else .error (errorAt ts .P6 "expected a number after `-`" "-1" (i + 1))
       | _ => .error (errorAt ts .P6 "expected a number after `-`" "-1" (i + 1))
+    | some (.word, "match") => do
+      let (subject, j) ← nameAt ts .P34 "expected a name after `match`" "match value { … }" (i + 1)
+      let j ← expectAt ts .openBrace .P34 "expected `{` after the matched name" "{" j
+      let (arms, j) ← matchArmsAt depth ts.size j []
+      .ok (.matchValue subject arms (indexPos i), j)
     | some (.word, text) =>
       if isKeyword text then .error (errorAt ts .P6 "expected a value" "25" i)
       else if isNumber text then .ok (.number text (indexPos i), i + 1)
@@ -279,7 +301,56 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
       | none => .error (errorAt ts .P24 "a `\\` that starts no escape in text"
           "an escape: `\\\"`, `\\\\`, `\\n` or `\\t`" i)
     | _ => .error (errorAt ts .P6 "expected a value" "25" i)
-termination_by (5 * depth + 3, 0)
+termination_by (8 * depth + 6, 0)
+
+/-- The arms of a match, followed by its closing brace. -/
+def matchArmsAt (depth : Nat) : Nat → Nat → List (MatchArm Value) →
+    Except Error (List (MatchArm Value) × Nat)
+  | 0, i, _ => .error (errorAt ts .P34 "expected `}` after the match arms" "}" i)
+  | count + 1, i, arms =>
+    if isAt ts .closeBrace i then .ok (arms.reverse, i + 1)
+    else do
+      let (armTag, j) ← nameAt ts .P34 "expected a choice tag or `}`" "tag => value" i
+      let j ← expectAt ts .equals .P34 "expected `=>` after the choice tag" "=>" j
+      let j ← expectAt ts .greater .P34 "expected `=>` after the choice tag" "=>" j
+      if isAt ts .openBrace j then do
+        let (steps, result, next) ← armBlockAt depth ts.size (j + 1) []
+        matchArmsAt depth count next (⟨armTag, some steps, result⟩ :: arms)
+      else do
+        let (result, next) ← valueAt depth j
+        matchArmsAt depth count next (⟨armTag, none, result⟩ :: arms)
+termination_by count _ _ => (8 * depth + 5, count)
+
+/-- The steps and final value of an arm block. -/
+def armBlockAt (depth : Nat) : Nat → Nat → List Step → Except Error (List Step × Value × Nat)
+  | 0, i, _ => .error (errorAt ts .P34 "expected a value and `}` at the end of the arm" "value }" i)
+  | count + 1, i, steps => do
+    if ts[i]? == some (.word, "let") then do
+      let (name, type, j) ← bindingAt ts i
+      if callAt ts j then do
+        let (platform, operation, arguments, next) ← armCallAt depth j
+        armBlockAt depth count next (.ask name type platform operation arguments :: steps)
+      else do
+        let (value, next) ← valueAt depth j
+        armBlockAt depth count next (.bind name type value :: steps)
+    else if callAt ts i then do
+      let (platform, operation, arguments, next) ← armCallAt depth i
+      armBlockAt depth count next (.call platform operation arguments :: steps)
+    else
+      let (result, j) ← valueAt depth i
+      let j ← expectAt ts .closeBrace .P34 "expected `}` after the arm's value" "}" j
+      .ok (steps.reverse, result, j)
+termination_by count _ _ => (8 * depth + 4, count)
+
+/-- A platform call inside an arm block. -/
+def armCallAt (depth i : Nat) : Except Error (Name × Name × List Value × Nat) := do
+  let (platform, _) ← nameAt ts .P20 "expected a platform's name" "Users.find(id)" i
+  let (operation, _) ← nameAt ts .P21 "expected an operation after `.`" s!"{platform.text}.find(id)" (i + 2)
+  let (arguments, next) ←
+    if isAt ts .closeParen (i + 4) then .ok ([], i + 5)
+    else callArgsAt depth ts.size (i + 4) []
+  .ok (platform, operation, arguments, next)
+termination_by (8 * depth + 3, 0)
 
 /-- After a value a type's function can be called on, each call of one:
 `.doubled()`, `.withTip(50)`. -/
@@ -299,7 +370,7 @@ def methodsAt (depth : Nat) : Nat → Value → Nat → Except Error (Value × N
           methodsAt depth count (.method target fn arguments "") j
       | none => .ok (target, i)
     else .ok (target, i)
-termination_by count _ _ => (5 * depth + 2, count)
+termination_by count _ _ => (8 * depth + 2, count)
 
 /-- The rest of `"(" field { "," field } ")"`, after `(`. -/
 def fieldsAt (depth : Nat) : Nat → Nat → List (Name × Value) → Except Error (List (Name × Value) × Nat)
@@ -313,7 +384,7 @@ def fieldsAt (depth : Nat) : Nat → Nat → List (Name × Value) → Except Err
     else
       let i ← expectAt ts .closeParen .P9 "expected `,` or `)` after a part" ", or )" i
       .ok (((name, value) :: acc).reverse, i)
-termination_by count _ _ => (5 * depth + 1, count)
+termination_by count _ _ => (8 * depth + 1, count)
 
 /-- The rest of a list, after `[`: each item after `,`, then `]`. -/
 def itemsAt (depth : Nat) : Nat → Nat → List Value → Except Error (List Value × Nat)
@@ -324,7 +395,7 @@ def itemsAt (depth : Nat) : Nat → Nat → List Value → Except Error (List Va
     else
       let i ← expectAt ts .closeBracket .P29 "expected `,` or `]` after an item" ", or ]" i
       .ok ((value :: acc).reverse, i)
-termination_by count _ _ => (5 * depth + 1, count)
+termination_by count _ _ => (8 * depth + 1, count)
 
 /-- The rest of a call's values, after `(`: each after `,`, then `)`. -/
 def callArgsAt (depth : Nat) : Nat → Nat → List Value → Except Error (List Value × Nat)
@@ -335,7 +406,7 @@ def callArgsAt (depth : Nat) : Nat → Nat → List Value → Except Error (List
     else
       let i ← expectAt ts .closeParen .P27 "expected `,` or `)` after a value in a call" ", or )" i
       .ok ((value :: acc).reverse, i)
-termination_by count _ _ => (5 * depth + 1, count)
+termination_by count _ _ => (8 * depth + 1, count)
 end
 
 /-- More needs, each after `,`, then `}`. -/
@@ -358,13 +429,6 @@ def argsAt (fix : String) : Nat → Nat → List Value → Except Error (List Va
       let i ← expectAt ts .closeParen .P21 "expected `,` or `)` after a value in a call" fix i
       .ok ((value :: acc).reverse, i)
 
-/-- Whether a call to an operation starts here: `Contract.operation(`. -/
-def callAt (i : Nat) : Bool :=
-  isAt ts .word i && isAt ts .dot (i + 1) && isAt ts .word (i + 2) && isAt ts .openParen (i + 3) &&
-    match ts[i]? with
-    | some (_, name) => name.front.isUpper || isKeyword name
-    | none => false
-
 /-- A call to an operation, from its contract's name: `Contract.operation(values)`. -/
 def opCallAt (i : Nat) : Except Error (Name × Name × List Value × Nat) := do
   let (contract, _) ← nameAt ts .P20 "expected a platform's name" "Users.find(id)" i
@@ -377,11 +441,7 @@ def opCallAt (i : Nat) : Except Error (Name × Name × List Value × Nat) := do
 /-- A value a function declares: `let name: Type = value`, from `let`; or the answer
 of a call, `let user: User = Users.find(id)`. -/
 def letStepAt (i : Nat) : Except Error (Step × Nat) := do
-  let (name, i) ← nameAt ts .P2 "expected the value's name after `let`" "let total: Meters = 0" (i + 1)
-  let i ← expectAt ts .colon .P3 "expected `:` after the value's name" s!"let {name.text}: Meters = 0" i
-  let (type, i) ← nameAt ts .P4 "expected the value's type after `:`" s!"let {name.text}: Meters = 0" i
-  let i ← expectAt ts .equals .P5 "expected `=` after the value's type"
-    s!"let {name.text}: {type.text} = 0" i
+  let (name, type, i) ← bindingAt ts i
   if callAt ts i then do
     let (contract, operation, arguments, i) ← opCallAt ts i
     .ok (.ask name type contract operation arguments, i)

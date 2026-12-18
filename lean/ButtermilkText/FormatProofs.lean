@@ -37,6 +37,27 @@ theorem Value.mapPositions_comp (g h : Position → Position) :
   | .list items _ => by simp [Value.mapPositions, Value.mapArgs_comp g h items]
   | .method target _ args _ => by
     simp [Value.mapPositions, Value.mapPositions_comp g h target, Value.mapArgs_comp g h args]
+  | .matchValue _ arms _ => by simp [Value.mapPositions, Value.mapArms_comp g h arms]
+
+theorem Value.mapArms_comp (g h : Position → Position) :
+    ∀ arms : List (MatchArm Value), Value.mapArms h (Value.mapArms g arms) =
+      Value.mapArms (h ∘ g) arms
+  | [] => by rfl
+  | ⟨_, none, value⟩ :: arms => by
+    simp [Value.mapArms, Value.mapPositions_comp g h value, Value.mapArms_comp g h arms]
+  | ⟨_, some steps, value⟩ :: arms => by
+    simp [Value.mapArms, Value.mapSteps_comp g h steps, Value.mapPositions_comp g h value,
+      Value.mapArms_comp g h arms]
+
+theorem Value.mapSteps_comp (g h : Position → Position) :
+    ∀ steps : List Step, Value.mapSteps h (Value.mapSteps g steps) = Value.mapSteps (h ∘ g) steps
+  | [] => by rfl
+  | .bind _ _ value :: steps => by
+    simp [Value.mapSteps, Value.mapPositions_comp g h value, Value.mapSteps_comp g h steps]
+  | .call _ _ args :: steps => by
+    simp [Value.mapSteps, Value.mapArgs_comp g h args, Value.mapSteps_comp g h steps]
+  | .ask _ _ _ _ args :: steps => by
+    simp [Value.mapSteps, Value.mapArgs_comp g h args, Value.mapSteps_comp g h steps]
 
 theorem Value.mapArgs_comp (g h : Position → Position) :
     ∀ vs : List Value, Value.mapArgs h (Value.mapArgs g vs) = Value.mapArgs (h ∘ g) vs

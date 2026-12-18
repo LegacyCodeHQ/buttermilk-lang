@@ -21,21 +21,21 @@ inductive Stop where
 
 /-- What running an entry point's IR steps does, as `runBodyIR`, telling why it
 stops. -/
-def runBodyDiag (p : Program) (answers : List Answer) (ret : Expr) :
-    List (String × Result) → List Step → Except Stop (List Call × Result)
-  | env, [] =>
+def runBodyDiag (p : Program) (answers : List Answer) :
+    Expr → List (String × Result) → List Step → Except Stop (List Call × Result)
+  | ret, env, [] =>
     match evalExpr p evalFuel env ret with
     | some r => .ok ([], r)
     | none => .error .other
-  | env, .bind name _ _ value :: steps =>
+  | ret, env, .bind name _ _ value :: steps =>
     match evalExpr p evalFuel env value with
     | some a => runBodyDiag p answers ret ((name, a) :: env) steps
     | none => .error .other
-  | env, .call contract operation _ arguments :: steps =>
+  | ret, env, .call contract operation _ arguments :: steps =>
     match evalAllIR p env arguments with
     | some rs => (runBodyDiag p answers ret env steps).map fun (lines, r) => (⟨contract, operation, rs⟩ :: lines, r)
     | none => .error .other
-  | env, .ask name _ _ contract operation arguments :: steps =>
+  | ret, env, .ask name _ _ contract operation arguments :: steps =>
     match evalAllIR p env arguments with
     | some rs =>
       let call : Call := ⟨contract, operation, rs⟩
@@ -44,6 +44,18 @@ def runBodyDiag (p : Program) (answers : List Answer) (ret : Expr) :
           fun (lines, r) => (call :: lines, r)
       | none => .error (.noAnswer call)
     | none => .error .other
+  | ret, env, .select name _ _ subject arms :: steps =>
+    match evalExpr p evalFuel env subject with
+    | some (.tag tag _) =>
+      match selected : arms.find? (·.1 == tag) with
+      | some arm => do
+        have smaller := selectedSteps_smaller selected
+        let (armCalls, a) ← runBodyDiag p answers arm.2.2 env arm.2.1
+        let (restCalls, r) ← runBodyDiag p answers ret ((name, a) :: env) steps
+        .ok (armCalls ++ restCalls, r)
+      | none => .error .other
+    | _ => .error .other
+termination_by _ _ steps => sizeOf steps
 
 /-- An error at a place in the `.bm` file. -/
 def errorAt (id : ErrorId) (message fix found : String) (at_ : At) : Error :=

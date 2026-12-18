@@ -697,6 +697,58 @@
               }
             }
           }
+        },
+        {
+          "description": "A value bound to the result of the matching arm.",
+          "type": "object",
+          "required": [
+            "let",
+            "type",
+            "at",
+            "match",
+            "arms"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "let": {
+              "$ref": "#/$defs/name"
+            },
+            "type": {
+              "$ref": "#/$defs/name"
+            },
+            "at": {
+              "$ref": "#/$defs/at"
+            },
+            "match": {
+              "$ref": "#/$defs/expr"
+            },
+            "arms": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "tag",
+                  "steps",
+                  "result"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "tag": {
+                    "$ref": "#/$defs/name"
+                  },
+                  "steps": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/step"
+                    }
+                  },
+                  "result": {
+                    "$ref": "#/$defs/expr"
+                  }
+                }
+              }
+            }
+          }
         }
       ]
     },

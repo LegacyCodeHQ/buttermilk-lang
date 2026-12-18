@@ -1,0 +1,58 @@
+# Match
+
+**Status:** Decided for the first version. Lean reads the syntax and checks the
+subject, arm tags, local bindings, result types, and platform calls inside arms.
+The Lean IR runner and the TypeScript, Go, and Java targets can run selected
+arms from IR. Source lowering is in progress.
+
+A match chooses a value by looking at the tag of a [value with choices](./types#types-with-choices). Each arm starts with a tag. Inside the arm, ordinary dot access reads the parts declared by that tag.
+
+```bm
+type CommitSha: string
+type TipComparison: inconclusive | compared(base: CommitSha, head: CommitSha, mergeBase: CommitSha)
+type ComparedHead: unknown | known(sha: CommitSha)
+
+entry fn comparedHead(comparison: TipComparison): ComparedHead {
+  return match comparison {
+    inconclusive => unknown
+    compared => {
+      let sha: CommitSha = comparison.head
+      known(sha = sha)
+    }
+  }
+}
+```
+
+Inside `compared`, `comparison.head` is a `CommitSha`. The `inconclusive` arm has no access to that part. The result of either arm fits `ComparedHead`, the function's declared result type.
+
+## Rules
+
+| ID | Rule |
+| -- | ---- |
+| MA1 | The value after `match` is a name in scope whose type has choices. |
+| MA2 | Each tag of that type has exactly one arm. |
+| MA3 | Inside an arm, the matched name exposes the parts of that arm's tag. This access ends with the arm. |
+| MA4 | An arm gives a value expression or a block ending in a value expression. The final expression fits the type expected at the match. |
+| MA5 | An arm block can declare local values. Its local names are in scope only in that block. Platform calls follow the enclosing function's rules and declared needs. |
+| MA6 | Only the selected arm runs. Its final expression supplies the value of the match. |
+
+A block has the same value as its final expression with its preceding steps in effect. For example, the `compared` arm can also be written as `compared => known(sha = comparison.head)`. A pure function's arm is pure. An entry point's arm can call a platform operation using the usual rules for platform calls.
+
+A platform call in a selected arm happens while the match is being evaluated.
+The enclosing expression follows the usual [left-to-right evaluation order](./values#evaluation-order).
+
+## Where the tags come from
+
+- An entry point's input and a platform operation's answer can supply any choice
+  of their types, including choices inside their parts or list items.
+- For a choice that comes entirely from within Buttermilk, the program writes
+  a value with its tag somewhere. A match arm handles a tag and supplies no
+  input value. The [unused-choice check](./effects#unused) reports a choice with
+  no source at its declaration.
+- A match covers every declared tag, including a tag that has no source. The
+  source check applies to the program as a whole.
+
+## Deferred
+
+- Matching directly on an expression. Bind it to a name first.
+- Binding or testing individual parts in the pattern.

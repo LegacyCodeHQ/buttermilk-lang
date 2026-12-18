@@ -1,5 +1,6 @@
 package buttermilk;
 
+import buttermilk.Ir.Arm;
 import buttermilk.Ir.Choice;
 import buttermilk.Ir.Contract;
 import buttermilk.Ir.ContractOp;
@@ -29,6 +30,9 @@ import java.util.Set;
  * wiring, `Main`, `Handle`, which the agent then owns.
  */
 final class Generator {
+  private record Reference(String kind, String name) {}
+
+  private Map<Reference, String> refinements = Map.of();
   /** The IR version this target reads. */
   static final String VERSION = "0.0.0";
 
@@ -270,6 +274,10 @@ final class Generator {
       return "new " + pkg + typeName(e.type()) + "(" + arguments(types.get(e.type()).parts(), e.parts(), place) + ")";
     }
     if (e.ref() != null) {
+      String refined = refinements.get(new Reference(e.kind(), e.ref()));
+      if (refined != null) {
+        return refined;
+      }
       if (e.kind().equals("value") && (place == Place.OPERATION || !owner(e.ref()).equals(current))) {
         return pkg + owner(e.ref()) + "." + name(e.ref());
       }
@@ -365,12 +373,7 @@ final class Generator {
         .append(String.join(", ", params)).append(") {\n")
         .append(indent).append("  final ").append(javaType(self.type())).append(" ").append(name(self.name()))
         .append(" = this;\n");
-    for (Step s : f.steps()) {
-      if (s.let() != null) {
-        b.append(indent).append("  final ").append(javaType(s.type())).append(" ").append(name(s.let()))
-            .append(" = ").append(expr(s.value(), Place.OPERATION)).append(";\n");
-      }
-    }
+    appendSteps(b, f.steps(), indent + "  ", Place.OPERATION);
     return b.append(indent).append("  return ").append(expr(f.returnValue(), Place.OPERATION)).append(";\n")
         .append(indent).append("}\n").toString();
   }
@@ -480,12 +483,7 @@ final class Generator {
     }
     StringBuilder b = new StringBuilder("  public static " + javaType(f.result()) + " " + name(f.name()) + "(");
     b.append(String.join(", ", params)).append(") {\n");
-    for (Step s : f.steps()) {
-      if (s.let() != null) {
-        b.append("    final ").append(javaType(s.type())).append(" ").append(name(s.let()))
-            .append(" = ").append(expr(s.value(), Place.MAIN)).append(";\n");
-      }
-    }
+    appendSteps(b, f.steps(), "    ", Place.MAIN);
     return b.append("    return ").append(expr(f.returnValue(), Place.MAIN)).append(";\n  }\n").toString();
   }
 
@@ -519,25 +517,58 @@ final class Generator {
     String method = entryName(f.name());
     StringBuilder b = new StringBuilder("  public static " + javaType(f.result()) + " " + method + "(");
     b.append(String.join(", ", params)).append(") {\n");
-    for (Step s : f.steps()) {
-      if (s.value() != null) {
-        b.append("    final ").append(javaType(s.type())).append(" ").append(name(s.let()))
-            .append(" = ").append(expr(s.value(), Place.MAIN)).append(";\n");
+    appendSteps(b, f.steps(), "    ", Place.MAIN);
+    return b.append("    return ").append(expr(f.returnValue(), Place.MAIN)).append(";\n  }\n").toString();
+  }
+
+  private void appendSteps(StringBuilder out, List<Step> steps, String indent, Place place) {
+    for (Step step : steps) {
+      if (step.match() != null) {
+        appendMatch(out, step, indent, place);
+      } else if (step.value() != null) {
+        out.append(indent).append("final ").append(javaType(step.type())).append(" ").append(name(step.let()))
+            .append(" = ").append(expr(step.value(), place)).append(";\n");
       } else {
         List<String> args = new ArrayList<>();
-        for (Expr a : s.arguments()) {
-          args.add(expr(a, Place.MAIN));
+        for (Expr argument : step.arguments()) {
+          args.add(expr(argument, place));
         }
-        String call = needName(s.contract()) + "." + name(s.operation()) + "(" + String.join(", ", args) + ")";
-        if (s.let() != null && !s.let().equals("_")) {
-          b.append("    final ").append(javaType(s.type())).append(" ").append(name(s.let()))
-              .append(" = ").append(call).append(";\n");
-        } else {
-          b.append("    ").append(call).append(";\n");
+        out.append(indent);
+        if (step.let() != null && !step.let().equals("_")) {
+          out.append("final ").append(javaType(step.type())).append(" ").append(name(step.let())).append(" = ");
         }
+        out.append(needName(step.contract())).append(".").append(name(step.operation()))
+            .append("(").append(String.join(", ", args)).append(");\n");
       }
     }
-    return b.append("    return ").append(expr(f.returnValue(), Place.MAIN)).append(";\n  }\n").toString();
+  }
+
+  private void appendMatch(StringBuilder out, Step step, String indent, Place place) {
+    Expr subject = step.match();
+    String binding = name(step.let());
+    String subjectName = "_subject_" + binding;
+    String matched = "_matched_" + binding;
+    out.append(indent).append("final ").append(javaType(subject.type())).append(" ").append(subjectName)
+        .append(" = ").append(expr(subject, place)).append(";\n")
+        .append(indent).append("final ").append(javaType(step.type())).append(" ").append(binding)
+        .append(" = switch (").append(subjectName).append(") {\n");
+    Map<Reference, String> outer = refinements;
+    if (subject.ref() != null) {
+      refinements = new HashMap<>(outer);
+      refinements.put(new Reference(subject.kind(), subject.ref()), matched);
+    }
+    try {
+      for (Arm arm : step.arms()) {
+        out.append(indent).append("  case ").append(javaType(subject.type())).append(".")
+            .append(choiceRecord(subject.type(), arm.tag())).append(" ").append(matched).append(" -> {\n");
+        appendSteps(out, arm.steps(), indent + "    ", place);
+        out.append(indent).append("    yield ").append(expr(arm.result(), place)).append(";\n")
+            .append(indent).append("  }\n");
+      }
+    } finally {
+      refinements = outer;
+    }
+    out.append(indent).append("};\n");
   }
 
   private Map<String, String> write() {

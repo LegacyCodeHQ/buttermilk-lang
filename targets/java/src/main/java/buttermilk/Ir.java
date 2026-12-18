@@ -112,7 +112,12 @@ final class Ir {
       String contract,
       String operation,
       List<Expr> arguments,
-      Expr returns) {}
+      Expr returns,
+      Expr match,
+      List<Arm> arms) {}
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  record Arm(String tag, List<Step> steps, Expr result) {}
 
   /** Where a declaration is, in the `.bm` file. */
   @JsonIgnoreProperties(ignoreUnknown = true)

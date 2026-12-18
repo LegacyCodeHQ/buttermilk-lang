@@ -171,6 +171,29 @@ def Value.mapPositions (f : Position → Position) : Value → Value
   | .list items position => .list (Value.mapArgs f items) (f position)
   | .method target fn arguments receiver =>
     .method (Value.mapPositions f target) ⟨fn.text, f fn.position⟩ (Value.mapArgs f arguments) receiver
+  | .matchValue subject arms position =>
+    .matchValue ⟨subject.text, f subject.position⟩ (Value.mapArms f arms) (f position)
+
+def Value.mapArms (f : Position → Position) : List (MatchArm Value) → List (MatchArm Value)
+  | [] => []
+  | ⟨armTag, none, result⟩ :: arms =>
+    ⟨⟨armTag.text, f armTag.position⟩, none, Value.mapPositions f result⟩ :: Value.mapArms f arms
+  | ⟨armTag, some steps, result⟩ :: arms =>
+    ⟨⟨armTag.text, f armTag.position⟩, some (Value.mapSteps f steps), Value.mapPositions f result⟩ ::
+      Value.mapArms f arms
+
+def Value.mapSteps (f : Position → Position) : List Step → List Step
+  | [] => []
+  | .bind name type value :: steps =>
+    .bind ⟨name.text, f name.position⟩ ⟨type.text, f type.position⟩ (Value.mapPositions f value) ::
+      Value.mapSteps f steps
+  | .call platform operation arguments :: steps =>
+    .call ⟨platform.text, f platform.position⟩ ⟨operation.text, f operation.position⟩
+      (Value.mapArgs f arguments) :: Value.mapSteps f steps
+  | .ask name type platform operation arguments :: steps =>
+    .ask ⟨name.text, f name.position⟩ ⟨type.text, f type.position⟩
+      ⟨platform.text, f platform.position⟩ ⟨operation.text, f operation.position⟩
+      (Value.mapArgs f arguments) :: Value.mapSteps f steps
 
 /-- Values with each position replaced. -/
 def Value.mapArgs (f : Position → Position) : List Value → List Value

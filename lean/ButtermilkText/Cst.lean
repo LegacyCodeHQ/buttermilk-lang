@@ -91,6 +91,12 @@ inductive NodeKind where
   | listType
   /-- A list, `["Ada", "Bo"]`. -/
   | listValue
+  /-- A match expression, its subject, and arms. -/
+  | matchValue
+  /-- A tag and the value or block it selects. -/
+  | matchArm
+  /-- An arm's step block ending in a value. -/
+  | matchBlock
   /-- A value a call answers, `let user: User = Users.find(id)`. -/
   | askStep
   /-- A test's answer to a call, `Users.find(7) returns (id = 7, name = "Ada")`. -/
