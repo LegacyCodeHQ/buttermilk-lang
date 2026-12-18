@@ -2,7 +2,7 @@ name: Package Buttermilk CLI and language server
 
 on:
   push:
-    tags: ['v*']
+    tags: ['buttermilk/v*']
   workflow_dispatch:
 
 permissions:
@@ -37,7 +37,9 @@ jobs:
         shell: bash
         run: |
           version=$(node -p 'require("./tree-sitter-buttermilk/package.json").version')
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then test "$version" = "${GITHUB_REF_NAME#v}"; fi
+          if [[ "$GITHUB_REF" == refs/tags/buttermilk/v* ]]; then
+            test "$version" = "${GITHUB_REF_NAME#buttermilk/v}"
+          fi
           node scripts/package-cli.mjs "$version" release-assets
       - uses: actions/upload-artifact@v4
         with:
@@ -46,7 +48,7 @@ jobs:
           if-no-files-found: error
 
   draft-release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/buttermilk/v')
     needs: [checks, package]
     runs-on: ubuntu-latest
     permissions:
@@ -69,4 +71,4 @@ jobs:
             cat lean/INSTALL.md
           } > "$notes"
           gh release create "$GITHUB_REF_NAME" release-assets/* --verify-tag --draft \
-            --title "Buttermilk ${GITHUB_REF_NAME#v} — Public Preview" --notes-file "$notes"
+            --title "Buttermilk ${GITHUB_REF_NAME#buttermilk/v} — Public Preview" --notes-file "$notes"

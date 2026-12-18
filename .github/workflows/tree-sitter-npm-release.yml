@@ -2,7 +2,7 @@ name: Publish Tree-sitter grammar to npm
 
 on:
   push:
-    tags: ['v*']
+    tags: ['tree-sitter-buttermilk/v*']
 
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
           cache: npm
       - name: Match the release tag to the grammar version
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${GITHUB_REF_NAME#tree-sitter-buttermilk/v}"
           npm_version=$(node -p 'require("./tree-sitter-buttermilk/package.json").version')
           grammar_version=$(node -p 'require("./tree-sitter-buttermilk/tree-sitter.json").metadata.version')
           test "$version" = "$npm_version"
@@ -33,7 +33,7 @@ jobs:
         run: npm pack -w ./tree-sitter-buttermilk --pack-destination "$RUNNER_TEMP"
       - name: Install and test the packed grammar
         run: |
-          tarball="$RUNNER_TEMP/legacycodehq-tree-sitter-buttermilk-${GITHUB_REF_NAME#v}.tgz"
+          tarball="$RUNNER_TEMP/legacycodehq-tree-sitter-buttermilk-${GITHUB_REF_NAME#tree-sitter-buttermilk/v}.tgz"
           consumer=$(mktemp -d)
           cp tree-sitter-buttermilk/test/node.test.cjs "$consumer"
           cd "$consumer"
@@ -64,4 +64,4 @@ jobs:
         with:
           name: tree-sitter-buttermilk-npm
       - name: Publish the tested tarball
-        run: npm publish "./legacycodehq-tree-sitter-buttermilk-${GITHUB_REF_NAME#v}.tgz" --access public
+        run: npm publish "./legacycodehq-tree-sitter-buttermilk-${GITHUB_REF_NAME#tree-sitter-buttermilk/v}.tgz" --access public

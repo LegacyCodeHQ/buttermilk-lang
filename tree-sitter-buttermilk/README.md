@@ -29,7 +29,7 @@ WebAssembly-capable Tree-sitter runtimes, along with
 
 ## Publishing
 
-The `v0.0.1` Git tag runs the release checks and builds the
+The `tree-sitter-buttermilk/v0.0.1` Git tag runs the release checks and builds the
 `tree-sitter-buttermilk-npm` workflow artifact. For the initial npm release,
 publish the verified `.tgz` from that artifact with an authorized npm account.
 
