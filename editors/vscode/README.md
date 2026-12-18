@@ -14,6 +14,11 @@ and add it to your PATH or set `buttermilk.path` to its executable.
   it; `src/extension.cjs` passes VS Code's questions on and shows the answers.
   Formatting is the default for `.bm` files, so Format Document and format on save
   give the canonical layout.
+- **Contracts the verifier checks** (`requires` and `ensures`): a call that cannot
+  meet a requirement is an error that points at the clause it broke, and each check
+  the verifier proves is marked `✓` with the range that proved it. **Buttermilk:
+  Show Verifier Facts** opens a panel beside the editor, like Lean's infoview: what
+  the verifier knows after the cursor's line, and the checks on it.
 
 The server is the `buttermilk` command, which is the language: the
 `buttermilk.path` setting, else `lean/.lake/build/bin/buttermilk` in an open folder
