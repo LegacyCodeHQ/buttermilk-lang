@@ -164,7 +164,17 @@ def Step.contract? : Step → Option String
 inductive Comparison where
   | gt
   | ge
+  | lt
+  | le
+  | eq
+  | ne
   deriving DecidableEq, Repr
+
+/-- Add or subtract a signed literal in a mathematical clause expression. -/
+structure ClauseOffset where
+  subtract : Bool
+  amount : Name
+  deriving Repr
 
 /-- A clause keeps its literal spelling and both operand positions for diagnostics. -/
 structure Predicate where
@@ -172,6 +182,8 @@ structure Predicate where
   comparison : Comparison
   literal : String
   position : Position
+  offsets : List ClauseOffset := []
+  parameter : Option Name := none
   deriving Repr
 
 /-- A function, `fn echo(body: Body): Response { steps; return value }`, or an entry

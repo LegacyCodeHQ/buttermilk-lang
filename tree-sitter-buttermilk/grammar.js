@@ -125,11 +125,17 @@ export default grammar({
       ),
 
     // The checker validates the subjects. Only the postcondition makes result special.
-    precondition: ($) => seq("requires", $._predicate),
-    postcondition: ($) => seq("ensures", $._predicate),
-    _predicate: ($) =>
-      seq(field("subject", $.name), ">", optional("="),
-        field("bound", choice($.number, $.negative, $._not_a_number))),
+    precondition: ($) => seq("requires", field("subject", $.name),
+      repeat($._clause_offset), $._comparison, field("bound", $._clause_number)),
+    postcondition: ($) => seq("ensures", field("subject", $.name),
+      choice(
+        seq($._comparison, field("bound", $._clause_number)),
+        seq(repeat1($._clause_offset), $._comparison,
+          field("bound", choice($.number, $.negative, $.name))),
+      )),
+    _comparison: () => choice(seq(choice(">", "<"), optional("=")), seq(choice("=", "!"), "=")),
+    _clause_offset: ($) => seq(choice("+", "-"), $._clause_number),
+    _clause_number: ($) => choice($.number, $.negative, $._not_a_number),
 
     // decl = "test" name "{" { line } "}"
     // line = "let" name ":" name "=" value
@@ -283,7 +289,7 @@ export default grammar({
 
     // A word that starts with an ASCII capital. Only where a capital matters, the
     // start of a `let` step's value and of a test line, is it told from a name.
-    _upper_name: () => token(prec(1, /[A-Z][^ \t\r\n:,()|=+\-.{}"<>\[\]]*/)),
+    _upper_name: () => token(prec(1, /[A-Z][^ \t\r\n:,()|=+\-.{}"<>!\[\]]*/)),
 
     list_value: ($) => seq("[", optional(commaSep1(field("item", $._value))), "]"),
 
@@ -343,6 +349,6 @@ export default grammar({
     escape_sequence: () => token.immediate(/\\["\\nt]/),
 
     // A word: a run of characters that are not whitespace or punctuation.
-    name: () => /[^ \t\r\n:,()|=+\-.{}"<>\[\]]+/,
+    name: () => /[^ \t\r\n:,()|=+\-.{}"<>!\[\]]+/,
   },
 });

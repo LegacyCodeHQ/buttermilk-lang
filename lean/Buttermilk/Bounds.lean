@@ -5,22 +5,35 @@ A local with unknown value still hides a global of the same name. -/
 
 namespace Buttermilk.Verification
 
+/-- Arithmetic in a clause uses mathematical integers. -/
+def offset (c : Predicate) : Int :=
+  (c.offsets.map fun o =>
+    if o.subtract then -o.amount.text.toInt! else o.amount.text.toInt!).sum
+
+def threshold (c : Predicate) : Int := c.literal.toInt! - offset c
+
 /-- The integer values admitted by a clause. -/
 def Holds (c : Predicate) (x : Int) : Prop :=
+  let n := threshold c
   match c.comparison with
-  | .gt => x > c.literal.toInt!
-  | .ge => x ≥ c.literal.toInt!
-
-/-- The least integer satisfying this clause. -/
-def lower (c : Predicate) : Int :=
-  c.literal.toInt! + if c.comparison == .gt then 1 else 0
-
-theorem holds_iff (c : Predicate) (x : Int) : Holds c x ↔ lower c ≤ x := by
-  cases h : c.comparison <;> simp [Holds, lower, h] <;> omega
+  | .gt => n < x
+  | .ge => n ≤ x
+  | .lt => x < n
+  | .le => x ≤ n
+  | .eq => x = n
+  | .ne => x ≠ n
 
 def describe (c : Predicate) : String :=
-  let op := if c.comparison == .gt then ">" else ">="
-  s!"{c.subject.text} {op} {c.literal}"
+  let op := match c.comparison with
+    | .gt => ">"
+    | .ge => ">="
+    | .lt => "<"
+    | .le => "<="
+    | .eq => "=="
+    | .ne => "!="
+  let left := c.offsets.foldl (fun s o =>
+    s ++ (if o.subtract then " - " else " + ") ++ o.amount.text) c.subject.text
+  s!"{left} {op} {(c.parameter.map (·.text)).getD c.literal}"
 
 structure Bounds where
   lo : Int
@@ -30,17 +43,71 @@ structure Bounds where
 def Bounds.contains (b : Bounds) (r : Result) : Prop :=
   ∃ x, r = .number x ∧ b.lo ≤ x ∧ x ≤ b.hi
 
-/-- The domain is the intersection of the requirement and the signed int range. -/
-def input (pre : Option Predicate) : Bounds :=
-  ⟨match pre with | none => intMin | some c => max intMin (lower c), intMax⟩
+/-- A guarantee can bound either or both endpoints. -/
+structure Evidence where
+  lo : Option Int
+  hi : Option Int
+  excluded : Option Int := none
+  deriving Repr
 
-/-- No precondition means every representable integer is admitted. -/
+def Bounds.evidence (b : Bounds) : Evidence := { lo := some b.lo, hi := some b.hi }
+
+def Evidence.contains (b : Evidence) (x : Int) : Prop :=
+  (∀ lo, b.lo = some lo → lo ≤ x) ∧ (∀ hi, b.hi = some hi → x ≤ hi) ∧
+    (∀ n, b.excluded = some n → x ≠ n)
+
+def clauseEvidence (c : Predicate) : Evidence :=
+  let n := threshold c
+  match c.comparison with
+  | .gt => { lo := some (n + 1), hi := none }
+  | .ge => { lo := some n, hi := none }
+  | .lt => { lo := none, hi := some (n - 1) }
+  | .le => { lo := none, hi := some n }
+  | .eq => { lo := some n, hi := some n }
+  | .ne => { lo := none, hi := none, excluded := some n }
+
+theorem clauseEvidence_iff (c : Predicate) (x : Int) :
+    (clauseEvidence c).contains x ↔ Holds c x := by
+  cases h : c.comparison <;> simp [clauseEvidence, Evidence.contains, Holds, h] <;> omega
+
+def Evidence.proves (b : Evidence) (c : Predicate) : Bool :=
+  let n := threshold c
+  match c.comparison with
+  | .gt => b.lo.any (fun lo => n < lo)
+  | .ge => b.lo.any (fun lo => n ≤ lo)
+  | .lt => b.hi.any (fun hi => hi < n)
+  | .le => b.hi.any (fun hi => hi ≤ n)
+  | .eq => b.lo.any (fun lo => n ≤ lo) && b.hi.any (fun hi => hi ≤ n)
+  | .ne => b.lo.any (fun lo => n < lo) || b.hi.any (fun hi => hi < n) ||
+      b.excluded == some n
+
+theorem Evidence.proves_sound {b : Evidence} {c : Predicate} {x : Int}
+    (h : b.proves c = true) (hx : b.contains x) : Holds c x := by
+  rcases b with ⟨lo, hi, excluded⟩
+  cases hc : c.comparison <;> cases lo <;> cases hi <;> cases excluded <;>
+    simp [Evidence.proves, Evidence.contains, Holds, hc] at h hx ⊢ <;> omega
+
+theorem Bounds.evidence_contains {b : Bounds} {x : Int} (lo : b.lo ≤ x) (hi : x ≤ b.hi) :
+    b.evidence.contains x := by
+  simpa [Bounds.evidence, Evidence.contains] using And.intro lo hi
+
+/-- Intersect the declared bounds with the signed integer range. -/
+def input (pre : Option Predicate) : Bounds :=
+  let b := pre.map clauseEvidence |>.getD { lo := none, hi := none }
+  ⟨max intMin (b.lo.getD intMin), min intMax (b.hi.getD intMax)⟩
+
 def Admitted (pre : Option Predicate) (x : Int) : Prop :=
   intMin ≤ x ∧ x ≤ intMax ∧ ∀ c, pre = some c → Holds c x
 
 theorem input_contains {pre : Option Predicate} {x : Int} (h : Admitted pre x) :
     (input pre).contains (.number x) := by
-  cases pre <;> simp [Admitted, Bounds.contains, input, holds_iff] at h ⊢ <;> omega
+  cases pre with
+  | none => simpa [Admitted, Bounds.contains, input] using h
+  | some p =>
+    have hh := h.2.2 p rfl
+    cases hc : p.comparison <;>
+      simp [Holds, hc] at hh <;> simp [Bounds.contains, input, clauseEvidence, hc] <;>
+      have := h.1 <;> have := h.2.1 <;> omega
 
 abbrev Scope := List (String × Option Bounds)
 abbrev Env := List (String × Result)

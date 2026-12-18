@@ -33,7 +33,7 @@ def program (clauses : String := both) (arg : String := "5") (body : String := "
 #guard ids (program "requires stock > 0 requires stock > 1") == ["P31"]
 #guard ids (program "ensures result > 0 ensures result > 1") == ["P31"]
 #guard ids (program "ensures result > 0 requires stock > 0") == ["P31"]
-#guard ids (program "requires stock < 0") == ["P31"]
+#guard ids (program "requires stock < 0") == ["K4"]
 #guard ids (program "requires stock > stock") == ["P31"]
 
 -- Only one integer-backed input and output. Subjects and literal bounds are checked.
@@ -131,7 +131,7 @@ def twoSales (clause : String) :=
   | c :: _ =>
     c.kind == .requiresAtCall && c.function == "removeOne" &&
       c.clause.subject.position.line == 3 && c.position.line == 4 &&
-      (match c.outcome with | .proved b => b.lo == 1 && b.hi == some 2147483646 | _ => false)
+      (match c.outcome with | .proved b => b.lo == some 1 && b.hi == some 2147483646 | _ => false)
   | _ => false
 
 #guard match report (twoSales "requires n >= 1") with
@@ -143,7 +143,7 @@ def twoSales (clause : String) :=
 -- Forwarding preserves the callee's evidence, even for a weaker caller clause.
 #guard (report (sale "requires n > 0 ensures result >= -1")).any fun c =>
   c.kind == .ensures && c.function == "sell" &&
-    (match c.outcome with | .proved b => b.lo == 0 && b.hi.isNone | _ => false)
+    (match c.outcome with | .proved b => b.lo == some 0 && b.hi.isNone | _ => false)
 
 -- Before the binding the name is absent. Before the return its range is known.
 #guard match (parseProgram (twoSales "requires n >= 2")).toOption.map Verification.facts with
@@ -158,5 +158,41 @@ def twoSales (clause : String) :=
     let snapshots := (Verification.facts file).filter (fun (pos, _) => pos.line == 5)
     (snapshots.map fun (_, names) => (names.lookup "left").map (·.lo)) == [none, some 3]
   | _ => false
+
+-- Upper bounds include or exclude the endpoint as written.
+#guard ids (program "requires stock <= 5" "5") == []
+#guard ids (program "requires stock < 5" "5") == ["K4"]
+#guard ids (program "requires stock <= 5 ensures result < 5" "5" "stock - 0") == ["K5"]
+#guard ids (program "requires stock < 5 ensures result <= 4" "4" "stock - 0") == []
+
+#guard ids (program "requires stock == 5 ensures result == 4") == []
+#guard ids (program "requires stock == 5" "4") == ["K4"]
+#guard ids (program "requires stock != 5" "5") == ["K4"]
+#guard ids (program "requires stock != 5" "4") == []
+#guard ids (program "requires stock > 0 ensures result != 0") == ["K5"]
+#guard ids (program "requires stock >= 2 ensures result != 0") == []
+
+#guard ids (program "requires stock + 1 == 11 ensures result + 1 == 10" "10") == []
+#guard ids (program "requires stock + 1 == 11 ensures result + 1 == 11" "10") == ["K5"]
+#guard ids (program "requires stock > 0 ensures result + 1 == stock") == []
+#guard ids (program "requires stock > 0 ensures result + 1 == stock" "5" "stock - 2") == ["K5"]
+
+#guard ids (sale "requires n < 5 ensures result <= 4" "4") == ["K4", "K5"]
+#guard ids (removal "requires stock <= 10 ensures result <= 10" "stock - 0" ++
+  "fn sell(n: Stock): Stock requires n < 10 ensures result <= 10 { return removeOne(n) } " ++
+  "entry fn run(): Stock { return sell(4) }") == []
+#guard ids (removal "requires stock == 5 ensures result != 0" ++
+  "fn sell(n: Stock): Stock requires n == 5 ensures result != 0 { return removeOne(n) } " ++
+  "entry fn run(): Stock { return sell(5) }") == []
+#guard ids (program "requires stock - 1 >= 0 ensures result + 1 == stock" "1") == []
+#guard ids (program "requires stock + 2147483648 > 0") == ["K3"]
+#guard (format "fn f(x:N):N requires x< -2 ensures result+1!= -3{return x}").toOption ==
+  some "fn f(x: N): N
+  requires x < -2
+  ensures result + 1 != -3
+{
+  return x
+}
+"
 
 end ButtermilkTest.Verification

@@ -30,6 +30,8 @@ inductive LexKind where
   | bar
   /-- `=` -/
   | equals
+  /-- `!` in `!=`. -/
+  | bang
   /-- `+` -/
   | plus
   /-- `-` -/
@@ -72,6 +74,7 @@ def LexKind.of (c : Char) : LexKind :=
   else if c == ')' then .closeParen
   else if c == '|' then .bar
   else if c == '=' then .equals
+  else if c == '!' then .bang
   else if c == '+' then .plus
   else if c == '-' then .minus
   else if c == '.' then .dot

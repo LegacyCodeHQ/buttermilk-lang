@@ -1113,17 +1113,27 @@ def fnNameErrors (file : File) (f : FnDecl) : List Error :=
         fix := "a different name" }] else [])
   else (lowerNameError? .V1 "a function name" f.name.text f.name.position).toList
 
-/-- Check the two operands at their own source positions. -/
-def clauseErrors (subject : String) : Option Predicate → List Error
+/-- Check each literal at its source position. -/
+def clauseLiteralErrors (n : Name) : List Error :=
+  if isNumeral n.text && decide (intMin ≤ n.text.toInt!) && decide (n.text.toInt! ≤ intMax)
+  then [] else
+    [{ id := .K3, position := n.position, found := .text n.text,
+       message := "the comparison literal must fit an `int`", fix := "a number from -2147483648 to 2147483647" }]
+
+def clauseErrors (subject : String) (parameter : Option String) : Option Predicate → List Error
   | none => []
   | some c =>
     (if c.subject.text == subject then [] else
       [{ id := .K2, position := c.subject.position, found := .text c.subject.text,
          message := s!"expected `{subject}` in this clause", fix := subject }]) ++
-    (if isNumeral c.literal && decide (intMin ≤ c.literal.toInt!) && decide (c.literal.toInt! ≤ intMax)
-     then [] else
-      [{ id := .K3, position := c.position, found := .text c.literal,
-         message := "the comparison bound must fit an `int`", fix := "a number from -2147483648 to 2147483647" }])
+    c.offsets.flatMap (fun o => clauseLiteralErrors o.amount) ++
+    (match c.parameter with
+     | none => clauseLiteralErrors ⟨c.literal, c.position⟩
+     | some n =>
+       if parameter == some n.text then [] else
+         [{ id := .K2, position := n.position, found := .text n.text,
+            message := "expected the input parameter with the same type as the result",
+            fix := "use the parameter of the result type or an integer literal" }])
 
 /-- Reject unsupported signatures before checking the subjects. -/
 def specificationErrors (file : File) (f : FnDecl) : List Error :=
@@ -1135,7 +1145,8 @@ def specificationErrors (file : File) (f : FnDecl) : List Error :=
     match f.params with
     | [p] =>
       if !f.entry && intBacked file p.type.text && intBacked file f.result.text then
-        clauseErrors p.name.text f.pre ++ clauseErrors "result" f.post
+        clauseErrors p.name.text none f.pre ++
+          clauseErrors "result" (if p.type.text == f.result.text then some p.name.text else none) f.post
       else bad
     | _ => bad
   else []
@@ -2787,9 +2798,17 @@ theorem fnParamErrors_eq_nil_iff (file : File) (p : ParamDecl) :
     simp [hd, hs]
 
 /-- The operand checks accept exactly well-typed clauses. -/
-theorem clauseErrors_iff (name : String) (c : Option Predicate) :
-    clauseErrors name c = [] ↔ ValidClause name c := by
-  cases c <;> simp [clauseErrors, ValidClause, isNumeral_iff, and_assoc]
+theorem clauseLiteralErrors_iff (n : Name) :
+    clauseLiteralErrors n = [] ↔ ValidClauseLiteral n.text := by
+  simp [clauseLiteralErrors, ValidClauseLiteral, isNumeral_iff, and_assoc]
+
+theorem clauseErrors_iff (name : String) (parameter : Option String) (c : Option Predicate) :
+    clauseErrors name parameter c = [] ↔ ValidClause name parameter c := by
+  cases c with
+  | none => simp [clauseErrors, ValidClause]
+  | some c =>
+    cases h : c.parameter <;>
+      simp [clauseErrors, ValidClause, h, List.flatMap_eq_nil_iff, clauseLiteralErrors_iff, and_assoc]
 
 /-- Signatures and clause operands meet K1–K3 exactly when the checker accepts. -/
 theorem specificationErrors_iff (file : File) (f : FnDecl) :

@@ -53,7 +53,7 @@ def leadsKeyword (t : Tok) : Bool :=
 it starts a value, after `=`, `(`, `,`, `+`, `-` or `return`. -/
 def signAfter (prev : Tok) : Bool :=
   prev.1 == .equals || prev.1 == .openParen || prev.1 == .comma || prev.1 == .plus ||
-    prev.1 == .minus || prev.1 == .greater || (prev.1 == .word && prev.2 == "return")
+    prev.1 == .minus || prev.1 == .greater || prev.1 == .less || (prev.1 == .word && prev.2 == "return")
 
 /-- Where the layout is after `next`, apart from a sign. -/
 def FmtCtx.place (c : FmtCtx) (prev next : Tok) : FmtCtx :=
@@ -106,8 +106,9 @@ the token after `next`, if any. -/
 def gap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : String :=
   if next.1 == .word && (next.2 == "requires" || next.2 == "ensures") then "\n  "
   else if c.clause && next.1 == .openBrace then "\n"
-  else if c.clause && next.1 == .greater then " "
-  else if c.clause && prev.1 == .greater && next.1 == .equals then ""
+  else if c.clause && (next.1 == .greater || next.1 == .less) then " "
+  else if c.clause && (prev.1 == .greater || prev.1 == .less || prev.1 == .bang || prev.1 == .equals) then
+    if next.1 == .equals then "" else " "
   else ordinaryGap c prev next following
 
 /-- Tokens after `prev`, each preceded by its gap, then the final newline. -/

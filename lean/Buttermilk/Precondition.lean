@@ -160,8 +160,8 @@ def argumentOutcome (file : File) (o : Obligation) : Outcome :=
       message := s!"subtraction in the argument to `{o.fn}` may exceed the range of `int`"
       fix := "restrict the inputs or change the subtraction" }
   | .known b =>
-    if lower o.pre ≤ b.lo then .proved ⟨b.lo, some b.hi⟩
-    else bad s!"the known lower bound is {b.lo}, need at least {lower o.pre}"
+    if b.evidence.proves o.pre then .proved b.evidence
+    else bad s!"the known range is {b.lo} to {b.hi}"
 
 def argumentCheck (file : File) (o : Obligation) : Check :=
   ⟨.requiresAtCall, o.fn, o.pre, o.arg.position, argumentOutcome file o⟩
@@ -187,8 +187,8 @@ theorem argumentCheck_sound (file : File) (o : Obligation)
   · rename_i b ha
     split at h
     · rename_i hlo
-      obtain ⟨x, hr, hx, _⟩ := estimate_sound hs _ ha he
-      exact ⟨x, hr, (holds_iff _ _).mpr (Int.le_trans hlo hx)⟩
+      obtain ⟨x, hr, hloX, hhiX⟩ := estimate_sound hs _ ha he
+      exact ⟨x, hr, Evidence.proves_sound hlo (Bounds.evidence_contains hloX hhiX)⟩
     · contradiction
 
 /-- Every collected call that passes meets its requirement for every evaluation

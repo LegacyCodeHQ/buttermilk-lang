@@ -39,7 +39,7 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
     {post : Predicate} (hc : f.post = some post) {x : Int} (hx : Admitted f.pre x) :
     let returns := EvaluatesBody file (bindParams f.params [.number x])
       f.steps f.returnValue f.result.text
-    (∃ r, returns r) ∧ (∀ r, returns r → ∃ y, r = .number y ∧ Holds post y) := by
+    (∃ r, returns r) ∧ (∀ r, returns r → ∃ y, r = .number y ∧ HoldsFor post x y) := by
   have mem : f ∈ file.fns := List.mem_of_find?_eq_some found
   have hf := valid.2.2.2.2.2.2.2.2.1 f mem
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, clauses, _⟩ := hf

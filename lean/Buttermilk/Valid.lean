@@ -566,17 +566,24 @@ def intBacked (file : File) (type : String) : Bool :=
   | _ => false
 
 /-- A clause must compare the expected subject with a representable bound. -/
-def ValidClause (subject : String) : Option Predicate → Prop
+def ValidClauseLiteral (text : String) : Prop :=
+  IsNumeral text ∧ intMin ≤ text.toInt! ∧ text.toInt! ≤ intMax
+
+def ValidClause (subject : String) (parameter : Option String) : Option Predicate → Prop
   | none => True
-  | some c => c.subject.text = subject ∧ IsNumeral c.literal ∧
-      intMin ≤ c.literal.toInt! ∧ c.literal.toInt! ≤ intMax
+  | some c => c.subject.text = subject ∧
+      (∀ o ∈ c.offsets, ValidClauseLiteral o.amount.text) ∧
+      (match c.parameter with
+       | none => ValidClauseLiteral c.literal
+       | some n => parameter = some n.text)
 
 /-- Only pure unary integer functions may carry clauses (K1–K3). -/
 def ValidClauses (file : File) (f : FnDecl) : Prop :=
   if f.pre.isSome || f.post.isSome then
     match f.params with
     | [p] => f.entry = false ∧ intBacked file p.type.text ∧ intBacked file f.result.text ∧
-        ValidClause p.name.text f.pre ∧ ValidClause "result" f.post
+        ValidClause p.name.text none f.pre ∧
+        ValidClause "result" (if p.type.text == f.result.text then some p.name.text else none) f.post
     | _ => False
   else True
 

@@ -239,11 +239,17 @@ def clauseNames (f : FnDecl) : List Occurrence :=
   let pre : List Occurrence := match f.pre, f.params with
     | some c, [p] =>
       if c.subject.text == p.name.text then
-        [⟨c.subject, some p.name, p.type.text⟩, ⟨⟨c.literal, c.position⟩, none, p.type.text⟩]
+        [⟨c.subject, some p.name, p.type.text⟩, ⟨⟨c.literal, c.position⟩, none, p.type.text⟩] ++
+          c.offsets.map (fun o => ⟨o.amount, none, p.type.text⟩)
       else []
     | _, _ => []
   let post : List Occurrence := match f.post with
-    | some c => [⟨c.subject, none, f.result.text⟩, ⟨⟨c.literal, c.position⟩, none, f.result.text⟩]
+    | some c =>
+      [⟨c.subject, none, f.result.text⟩] ++
+      (match c.parameter, f.params with
+       | some name, [p] => if name.text == p.name.text then [⟨name, some p.name, p.type.text⟩] else []
+       | none, _ => [⟨⟨c.literal, c.position⟩, none, f.result.text⟩]
+       | _, _ => []) ++ c.offsets.map (fun o => ⟨o.amount, none, f.result.text⟩)
     | none => []
   pre ++ post
 

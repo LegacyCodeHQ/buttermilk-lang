@@ -4,8 +4,9 @@
 ["type" "let" "op" "fn" "needs" "return" "entry" "platform" "in" "out" "test" "returns" "import" "requires" "ensures"] @keyword
 (precondition subject: (name) @variable.parameter.reference)
 ((postcondition subject: (name) @keyword) (#eq? @keyword "result"))
-(precondition [">" "="] @operator)
-(postcondition [">" "="] @operator)
+(postcondition bound: (name) @variable.parameter.reference)
+(precondition [">" "<" "=" "!"] @operator)
+(postcondition [">" "<" "=" "!"] @operator)
 
 ; Types: the one declared, what it is stored as, a part's type, a value's type.
 (type_decl name: (name) @type.definition)
@@ -66,8 +67,8 @@
 
 [":" "," "|" "."] @punctuation.delimiter
 [(let_step "=") (value_decl "=") (field "=") (op_decl "=")] @punctuation.delimiter
-["(" ")" "{" "}" "[" "]" "<"] @punctuation.bracket
-(list_type ">") @punctuation.bracket
+["(" ")" "{" "}" "[" "]"] @punctuation.bracket
+(list_type ["<" ">"]) @punctuation.bracket
 
 ; Imports: the file a name comes from.
 (import_decl path: (name) @module)

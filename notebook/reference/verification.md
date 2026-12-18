@@ -31,9 +31,9 @@ guarantee at one, even if every call in the file passes five.
 
 | ID | Rule |
 | --- | --- |
-| P31 | After the result type, write at most one `requires`, then at most one `ensures`. Either can be omitted. Each compares a name with a signed integer literal using `>` or `>=`. |
+| P31 | After the result type, write at most one `requires`, then at most one `ensures`. Either can be omitted. Compare with a signed integer literal using `>`, `>=`, `<`, `<=`, `==` or `!=`. |
 | K1 | Only a pure function with one parameter can carry clauses. Its parameter and result must both be backed by `int`. A receiver counts as a parameter. |
-| K2 | The left side of `requires` names that parameter. The left side of `ensures` must be `result`. |
+| K2 | The left side of `requires` names that parameter. The left side of `ensures` starts with `result`. See [Arithmetic in a clause](#arithmetic-in-a-clause) for comparing with the input. |
 | K3 | The literal takes the left side's type and must fit its signed 32-bit range. |
 | K4 | Every call must establish the callee's precondition. An unknown argument cannot establish it. |
 | K5 | For every permitted input, the function must establish its postcondition. A result the verifier cannot bound fails this check. |
@@ -107,6 +107,43 @@ argument that may overflow reports K6.
 Lean proves that a successful check establishes its clause, and that each
 visible bound holds in an environment modeled by its scope. The tests
 exercise which scopes are reported at source positions.
+
+### Upper bounds
+
+A requirement can set a maximum input, and a guarantee can set a maximum
+result. For example, `requires stock <= 10` admits stock of ten, while
+`requires stock < 10` admits at most nine. A call or return proves an upper
+bound when its greatest possible value meets the comparison.
+
+### Equality and inequality
+
+Equality requires exactly the stated value. Inequality excludes that value.
+A closed range proves inequality when it lies entirely below or entirely
+above the excluded value. A requirement such as `stock != 0` by itself
+does not establish positive stock.
+
+### Arithmetic in a clause
+
+A clause can add or subtract signed integer literals on the left. These
+operations describe mathematical integers and produce no target code. The
+function body still has to prove that its runtime subtraction stays in range.
+
+For example, `ensures result + 1 == 10` requires a result of nine.
+
+```bm
+fn removeOne(stock: Stock): Stock
+  requires stock - 1 >= 0
+  ensures result + 1 == stock
+{
+  return stock - 1
+}
+```
+
+A postcondition can also compare that expression with the function's input,
+as in `ensures result + 1 == stock`. The input and result must have the same
+named type. For this relational form the verifier can recognize a body that
+returns its parameter with zero or more literal subtractions. Using an
+input-dependent guarantee at another call is outside this slice.
 
 ### Deferred
 

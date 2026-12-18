@@ -339,9 +339,11 @@ def inlayHint (text : String) (h : Hint) : Json :=
 
 /-- The range a check's evidence gives, in words: `at least 1`, `between 1 and 9`. -/
 def evidenceText (e : Verification.Evidence) : String :=
-  match e.hi with
-  | some hi => if hi == e.lo then s!"{e.lo}" else s!"between {e.lo} and {hi}"
-  | none => s!"at least {e.lo}"
+  match e.lo, e.hi with
+  | some lo, some hi => if hi == lo then s!"{lo}" else s!"between {lo} and {hi}"
+  | some lo, none => s!"at least {lo}"
+  | none, some hi => s!"at most {hi}"
+  | none, none => e.excluded.map (fun n => s!"different from {n}") |>.getD "within the proven bounds"
 
 /-- A mark for each check the verifier proved: after a return guarantee's clause,
 and at the end of the line of a call whose requirement holds. A failed check has an

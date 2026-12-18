@@ -61,7 +61,7 @@ const constructs = [
     name(r), ...sigParams(r), ":", name(r),
     ...(r.int(2) ? ["needs", "{", ...sep(r, ",", () => [name(r)]), "}"] : []),
     ...(r.int(2) ? ["requires", name(r), ...comparison(r)] : []),
-    ...(r.int(2) ? ["ensures", "result", ...comparison(r)] : []),
+    ...(r.int(2) ? ["ensures", "result", ...comparison(r, true)] : []),
     "{", ...Array.from({ length: r.int(4) }, () => step(r)).flat(), "return", ...value(r, 2), "}",
   ],
   // decl = "platform" name "{" { platformItem } "}"
@@ -91,8 +91,13 @@ const constructs = [
 ];
 
 // A signed bound, with either comparison.
-function comparison(r) {
-  return [">", ...(r.int(2) ? ["="] : []), ...(r.int(2) ? ["-"] : []), r.pick(["0", "1", "2147483648"])];
+function comparison(r, allowParameter = false) {
+  const offset = r.int(3) ? [] : [r.pick(["+", "-"]), ...(r.int(2) ? ["-"] : []), "1"];
+  const op = r.pick([[">"], ["<"], [">", "="], ["<", "="], ["=", "="], ["!", "="]]);
+  const bound = allowParameter && offset.length && r.int(2)
+    ? [name(r)]
+    : [...(r.int(2) ? ["-"] : []), r.pick(["0", "1", "2147483648"])];
+  return [...offset, ...op, ...bound];
 }
 
 // "(" [ param { "," param } ] ")";  param = name ":" name

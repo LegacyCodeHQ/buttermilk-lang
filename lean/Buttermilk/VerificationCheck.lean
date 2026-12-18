@@ -2,12 +2,6 @@ import Buttermilk.Bounds
 
 namespace Buttermilk.Verification
 
-/-- The evidence is an interval, or only a lower bound from a forwarded clause. -/
-structure Evidence where
-  lo : Int
-  hi : Option Int
-  deriving Repr
-
 inductive Outcome where
   | proved (evidence : Evidence)
   | failed (error : Error)

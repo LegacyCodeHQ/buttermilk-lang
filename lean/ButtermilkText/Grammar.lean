@@ -520,20 +520,45 @@ def platformItemsAt (platform : Name) : Nat → Nat → List PlatformItem →
     | _ => .error (errorAt ts .P23 s!"expected `in`, `out`, `fn` or `}` in `{platform.text}`"
         "fn print(value: any): unit" i)
 
+private def clauseNumberAt (fix : String) (i : Nat) : Except Error (Name × Nat) := do
+  let neg := isAt ts .minus i
+  let digits := if neg then i + 1 else i
+  let some (.word, n) := ts[digits]? | throw (errorAt ts .P31 "expected an integer literal" fix digits)
+  if !isNumber n then throw (errorAt ts .P31 "expected an integer literal" fix digits)
+  return (⟨if neg then "-" ++ n else n, indexPos i⟩, digits + 1)
+
+private def offsetsAt (fix : String) : Nat → Nat → Except Error (List ClauseOffset × Nat)
+  | 0, i => pure ([], i)
+  | fuel + 1, i => do
+    if isAt ts .plus i || isAt ts .minus i then
+      let (n, j) ← clauseNumberAt ts fix (i + 1)
+      let (rest, k) ← offsetsAt fix fuel j
+      return (⟨isAt ts .minus i, n⟩ :: rest, k)
+    else return ([], i)
+
 /-- One optional clause. The lexer already separates punctuation such as `>` and `=`. -/
 def clauseAt (keyword : String) (i : Nat) : Except Error (Option Predicate × Nat) := do
   if ts[i]? != some (.word, keyword) then return (none, i)
   let fix := if keyword == "requires" then "requires stock > 0" else "ensures result >= 0"
   let (subject, j) ← nameAt ts .P31 s!"expected a name after `{keyword}`" fix (i + 1)
-  let j ← expectAt ts .greater .P31 "expected `>` or `>=` in a predicate" fix j
-  let inclusive := isAt ts .equals j
-  let j := if inclusive then j + 1 else j
-  let neg := isAt ts .minus j
-  let digits := if neg then j + 1 else j
-  let some (.word, n) := ts[digits]? | throw (errorAt ts .P31 "expected an integer bound" fix digits)
-  if !isNumber n then throw (errorAt ts .P31 "expected an integer bound" fix digits)
-  return (some ⟨subject, if inclusive then .ge else .gt, if neg then "-" ++ n else n, indexPos j⟩,
-    digits + 1)
+  let (offsets, j) ← offsetsAt ts fix ts.size j
+  let inclusive := isAt ts .equals (j + 1)
+  let cmp ←
+    if isAt ts .greater j then pure (if inclusive then Comparison.ge else .gt)
+    else if isAt ts .less j then pure (if inclusive then Comparison.le else .lt)
+    else if inclusive && isAt ts .equals j then pure Comparison.eq
+    else if inclusive && isAt ts .bang j then pure Comparison.ne
+    else throw (errorAt ts .P31 "expected an integer comparison in a predicate" fix j)
+  let j := j + if inclusive then 2 else 1
+  if keyword == "ensures" && !offsets.isEmpty then
+    if let some (.word, n) := ts[j]? then
+      if !isNumber n then
+        let (parameter, k) ← nameAt ts .P31 "expected the input parameter" fix j
+        return (some { subject, comparison := cmp, literal := "", position := indexPos j,
+                       offsets, parameter := some parameter }, k)
+  let (n, k) ← clauseNumberAt ts fix j
+  return (some { subject, comparison := cmp, literal := n.text, position := n.position,
+                 offsets }, k)
 
 /-- A function, from `fn`: `fn name(params): Type [needs] { steps return value }`. -/
 def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
