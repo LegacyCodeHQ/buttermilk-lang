@@ -1,0 +1,67 @@
+name: Publish Tree-sitter grammar to npm
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    if: github.repository == 'LegacyCodeHQ/buttermilk-lang'
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    if: github.repository == 'LegacyCodeHQ/buttermilk-lang'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Match the release tag to the grammar version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          npm_version=$(node -p 'require("./tree-sitter-buttermilk/package.json").version')
+          grammar_version=$(node -p 'require("./tree-sitter-buttermilk/tree-sitter.json").metadata.version')
+          test "$version" = "$npm_version"
+          test "$version" = "$grammar_version"
+      - run: npm ci
+      - name: Pack the grammar
+        run: npm pack -w ./tree-sitter-buttermilk --pack-destination "$RUNNER_TEMP"
+      - name: Install and test the packed grammar
+        run: |
+          tarball="$RUNNER_TEMP/legacycodehq-tree-sitter-buttermilk-${GITHUB_REF_NAME#v}.tgz"
+          consumer=$(mktemp -d)
+          cp tree-sitter-buttermilk/test/node.test.cjs "$consumer"
+          cd "$consumer"
+          npm install --no-save tree-sitter@0.25.1 "$tarball"
+          node --test node.test.cjs
+          test -s node_modules/@legacycodehq/tree-sitter-buttermilk/tree-sitter-buttermilk.wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tree-sitter-buttermilk-npm
+          path: ${{ runner.temp }}/legacycodehq-tree-sitter-buttermilk-*.tgz
+          if-no-files-found: error
+
+  publish:
+    if: vars.NPM_TRUSTED_PUBLISHING == 'true'
+    needs: [checks, package]
+    runs-on: ubuntu-latest
+    environment: tree-sitter-buttermilk-npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: tree-sitter-buttermilk-npm
+      - name: Publish the tested tarball
+        run: npm publish "./legacycodehq-tree-sitter-buttermilk-${GITHUB_REF_NAME#v}.tgz" --access public

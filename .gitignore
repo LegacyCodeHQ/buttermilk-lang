@@ -16,6 +16,7 @@ node_modules
 
 # Lean build output
 lean/.lake/
+release-assets/
 
 # Gradle's build output and cache for the Java target
 targets/java/build/
@@ -33,6 +34,7 @@ editors/zed/target/
 # The tree-sitter grammar built to WebAssembly. Its generated parser, src/, is
 # committed: editors such as Zed build the grammar from it.
 tree-sitter-buttermilk/tree-sitter-buttermilk.wasm
+tree-sitter-buttermilk/build/
 
 # What a plain `go build` writes in the Go target's folder.
 targets/go/go

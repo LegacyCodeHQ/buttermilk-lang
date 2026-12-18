@@ -1,19 +1,55 @@
 {
-  "name": "tree-sitter-buttermilk",
-  "private": true,
+  "name": "@legacycodehq/tree-sitter-buttermilk",
+  "version": "0.0.1",
   "type": "module",
   "description": "The tree-sitter grammar for Buttermilk, which follows the Lean reader.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LegacyCodeHQ/buttermilk-lang.git",
+    "directory": "tree-sitter-buttermilk"
+  },
+  "keywords": ["buttermilk", "tree-sitter", "parser"],
+  "main": "bindings/node/index.cjs",
+  "types": "bindings/node/index.d.cts",
+  "files": [
+    "binding.gyp",
+    "bindings/node/",
+    "grammar.js",
+    "queries/",
+    "src/",
+    "tree-sitter.json",
+    "tree-sitter-buttermilk.wasm"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
+    "install": "node-gyp-build",
+    "prepack": "npm run wasm",
     "generate": "tree-sitter generate",
     "wasm": "tree-sitter generate && tree-sitter build --wasm -o tree-sitter-buttermilk.wasm",
-    "test": "tree-sitter generate && npm run generated && tree-sitter test --config-path config.json && tree-sitter query --config-path config.json -p . queries/highlights.scm test/sample.bm > /dev/null && tree-sitter query --config-path config.json -p . queries/outline.scm test/sample.bm > /dev/null",
+    "test": "tree-sitter generate && npm run generated && tree-sitter test --config-path config.json && tree-sitter query --config-path config.json -p . queries/highlights.scm test/sample.bm > /dev/null && tree-sitter query --config-path config.json -p . queries/outline.scm test/sample.bm > /dev/null && node --test test/node.test.cjs",
     "conform": "node conform.mjs ../lean/.lake/build/bin/buttermilk",
     "check": "npm run test && npm run conform",
     "conform:strict": "node conform.mjs --strict ../lean/.lake/build/bin/buttermilk",
     "check:strict": "npm run test && npm run conform:strict",
     "generated": "git diff --quiet -- src || (echo 'error: src/ is not what tree-sitter generate makes from grammar.js; commit it: git add tree-sitter-buttermilk/src' >&2 && exit 1)"
   },
+  "dependencies": {
+    "node-addon-api": "^8.9.1",
+    "node-gyp-build": "^4.8.4"
+  },
   "devDependencies": {
+    "tree-sitter": "^0.25.1",
     "tree-sitter-cli": "0.27.3"
+  },
+  "peerDependencies": {
+    "tree-sitter": "^0.25.1"
+  },
+  "peerDependenciesMeta": {
+    "tree-sitter": {
+      "optional": true
+    }
   }
 }

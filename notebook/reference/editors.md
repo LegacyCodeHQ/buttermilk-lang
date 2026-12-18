@@ -7,6 +7,10 @@ ask it about a file as it is being written. It is part of the `buttermilk` comma
 so everything it says comes from the language as Lean specifies it, not from the
 editor.
 
+The server uses file URIs to find imports on disk. A Windows URI such as
+`file:///C:/work/example.bm` refers to `C:\work\example.bm`, and imports
+use the editor's unsaved text when the imported file is open.
+
 | Feature          | Gives                                                          |
 | ---------------- | -------------------------------------------------------------- |
 | Errors           | Every error `buttermilk check` finds, where it is, with its fix |

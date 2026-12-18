@@ -4,8 +4,8 @@
   "type": "module",
   "description": "The Buttermilk design notebook.",
   "scripts": {
-    "dev": "npm run wasm -w tree-sitter-buttermilk && vitepress dev .",
-    "build": "npm run wasm -w tree-sitter-buttermilk && vitepress build .",
+    "dev": "npm run wasm -w @legacycodehq/tree-sitter-buttermilk && vitepress dev .",
+    "build": "npm run wasm -w @legacycodehq/tree-sitter-buttermilk && vitepress build .",
     "preview": "vitepress preview ."
   },
   "devDependencies": {

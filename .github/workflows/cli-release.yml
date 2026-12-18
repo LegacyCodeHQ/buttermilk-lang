@@ -1,0 +1,72 @@
+name: Package Buttermilk CLI and language server
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    if: github.repository == 'LegacyCodeHQ/buttermilk-lang'
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    if: github.repository == 'LegacyCodeHQ/buttermilk-lang'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: lean
+          build: 'true'
+          build-args: buttermilk
+          test: 'false'
+          use-mathlib-cache: 'false'
+      - name: Build and test the installable archive
+        shell: bash
+        run: |
+          version=$(node -p 'require("./tree-sitter-buttermilk/package.json").version')
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then test "$version" = "${GITHUB_REF_NAME#v}"; fi
+          node scripts/package-cli.mjs "$version" release-assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: buttermilk-cli-${{ matrix.runner }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  draft-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [checks, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: buttermilk-cli-*
+          path: release-assets
+          merge-multiple: true
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="$RUNNER_TEMP/buttermilk-release.md"
+          {
+            printf '%s\n\n' 'First public preview of the Buttermilk CLI and language server.'
+            printf '%s\n\n' 'Each archive includes the executable and its standard library. Use the matching .sha256 file to verify your download.'
+            cat lean/INSTALL.md
+          } > "$notes"
+          gh release create "$GITHUB_REF_NAME" release-assets/* --verify-tag --draft \
+            --title "Buttermilk ${GITHUB_REF_NAME#v} — Public Preview" --notes-file "$notes"

@@ -14,7 +14,8 @@ import { after, before, test } from "node:test";
 
 const { start } = createRequire(import.meta.url)("./vscode/src/lsp.cjs");
 
-const executable = join(import.meta.dirname, "..", "lean", ".lake", "build", "bin", "buttermilk");
+const executable = process.env.BUTTERMILK_TEST_EXECUTABLE ??
+  join(import.meta.dirname, "..", "lean", ".lake", "build", "bin", process.platform === "win32" ? "buttermilk.exe" : "buttermilk");
 const uri = "file:///example.bm";
 
 /** A client for one server, the extension's own (editors/vscode/src/lsp.cjs):
@@ -408,7 +409,7 @@ test("facts at the cursor: the ranges known after its line, and the checks on it
 });
 
 test("a document's imports load from its folder, an open one as it stands", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "buttermilk-lsp-"));
+  const dir = mkdtempSync(join(tmpdir(), "buttermilk lsp-"));
   writeFileSync(join(dir, "shapes.bm"), "type Side: int\ntype Square: (side: Side)\n");
   const app = {
     uri: pathToFileURL(join(dir, "app.bm")).href,

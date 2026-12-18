@@ -48,7 +48,7 @@ together by `npm install` at the root. Problems left open on purpose are listed 
 | ------------------------- | ---------------------- | -------------------------------------------------------------- |
 | `lean/`                   | Lake                   | The specification (`Buttermilk/`), its tests (`ButtermilkTest/`), and the `buttermilk` command |
 | `notebook/`               | `buttermilk-notebook`  | The design notebook: concepts, decisions and the reference     |
-| `tree-sitter-buttermilk/` | `tree-sitter-buttermilk` | The tree-sitter grammar for `.bm` files, its corpus (`test/corpus/`), and the check that it reads what Lean reads (`conform.mjs`) |
+| `tree-sitter-buttermilk/` | `@legacycodehq/tree-sitter-buttermilk` | The tree-sitter grammar for `.bm` files, its corpus (`test/corpus/`), and the check that it reads what Lean reads (`conform.mjs`) |
 | `editors/vscode/`         | `buttermilk`           | The Cursor and VS Code extension: coloring from the grammar, and the rest from `buttermilk lsp` |
 | `editors/zed/`            | Zed extension          | Coloring in Zed from the grammar, pinned to a commit (`make editors` reports drift), and `buttermilk lsp` for everything else |
 | `targets/conformance/`    | `buttermilk-conformance` | The examples every target runs, and the check that their IR matches `targets/ir.schema.json` |

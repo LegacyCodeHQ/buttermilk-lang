@@ -122,7 +122,17 @@ def percentDecode (s : String) : String :=
 
 /-- Where a document is on disk, from its `file:` URI. -/
 def pathOf? (uri : String) : Option System.FilePath :=
-  if uri.startsWith "file://" then some ⟨percentDecode (uri.drop 7).toString⟩ else none
+  if !uri.startsWith "file://" then none
+  else
+    let decoded := percentDecode (uri.drop 7).toString
+    let path :=
+      if System.Platform.isWindows then
+        match decoded.toList with
+        | '/' :: drive :: ':' :: '/' :: _ =>
+          if drive.isAlpha then (decoded.drop 1).toString else decoded
+        | _ => decoded
+      else decoded
+    some (System.FilePath.mk path).normalize
 
 /-- The texts of the files a document imports, directly or not, by the name each is
 imported by: from its folder, and `std.` ones from the standard library, as `check`
@@ -139,7 +149,7 @@ partial def sourcesFor (docs : List (String × String)) (uri text : String) :
     match path? with
     | none => return none
     | some path =>
-      match docs.find? (fun (u, _) => ((pathOf? u).map toString) == some path.toString) with
+      match docs.find? (fun (u, _) => pathOf? u == some path.normalize) with
       | some (_, t) => return some t
       | none => return (← (IO.FS.readFile path).toBaseIO).toOption
   let rec go (pending : List String) (acc : List (String × String)) : IO (List (String × String)) := do

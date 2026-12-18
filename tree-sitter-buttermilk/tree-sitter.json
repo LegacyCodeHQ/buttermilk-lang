@@ -13,8 +13,8 @@
     }
   ],
   "metadata": {
-    "version": "0.1.0",
-    "license": "",
+    "version": "0.0.1",
+    "license": "Apache-2.0",
     "description": "Buttermilk grammar for tree-sitter",
     "links": {
       "repository": "https://github.com/LegacyCodeHQ/buttermilk-lang"
@@ -23,7 +23,7 @@
   "bindings": {
     "c": false,
     "go": false,
-    "node": false,
+    "node": true,
     "python": false,
     "rust": false,
     "swift": false
