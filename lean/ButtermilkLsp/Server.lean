@@ -359,6 +359,70 @@ def provedHint (text : String) (c : Verification.Check) : Option Json := do
   return Json.mkObj [("position", lspPosition text at_), ("label", toJson label),
     ("tooltip", toJson tooltip), ("paddingLeft", toJson true)]
 
+/-- Where each top-level declaration starts: a declaring keyword outside braces,
+`entry fn` at its `entry`. -/
+def declStarts (text : String) : List Position :=
+  let keywords := ["type", "let", "op", "fn", "entry", "platform", "test", "import"]
+  let rec go : List Lexeme → Nat → Bool → List Position
+    | [], _, _ => []
+    | l :: rest, depth, entry => match l.kind with
+      | .openBrace => go rest (depth + 1) false
+      | .closeBrace => go rest (depth - 1) false
+      | .whitespace => go rest depth entry
+      | .word =>
+        if depth == 0 && keywords.contains l.text && !(entry && l.text == "fn") then
+          l.position :: go rest depth (l.text == "entry")
+        else go rest depth false
+      | _ => go rest depth false
+  go (lex text).1 0 false
+
+/-- Whether one position comes before another. -/
+def before (a b : Position) : Bool := a.line < b.line || (a.line == b.line && a.column < b.column)
+
+/-- A range in words: `5`, `1 to 9`, `at least 1`, `at most 9`, `any int`. -/
+def boundsText (b : Verification.Bounds) : String :=
+  if b.lo == b.hi then s!"{b.lo}"
+  else if b.lo == intMin && b.hi == intMax then "any int"
+  else if b.hi == intMax then s!"at least {b.lo}"
+  else if b.lo == intMin then s!"at most {b.hi}"
+  else s!"{b.lo} to {b.hi}"
+
+/-- What the verifier knows after the cursor's line, as Lean's infoview shows the
+state after a tactic: the ranges known before the first step past that line, in the
+same declaration, or before its return when no step is left. With them, each check
+on the line and its outcome. -/
+def factsAt (text : String) (sources : List (String × String)) (cursor : Position) : Json :=
+  match readProgram text sources with
+  | .error _ => Json.null
+  | .ok p =>
+    let file := p.combined p.main
+    if !(check file).isEmpty then Json.null else
+    let starts := declStarts text
+    let start := (starts.filter (!before cursor ·)).getLast?.getD ⟨0, 0⟩
+    let stop := starts.find? (before cursor ·)
+    let inside := fun (q : Position) => !before q start && stop.all (before q ·)
+    let facts := (Verification.facts file).filter (inside ·.1)
+    match facts.find? (·.1.line > cursor.line) |>.orElse fun _ => facts.getLast? with
+    | none => Json.null
+    | some (at_, known) =>
+      let checks := (Verification.checks file).filter fun c =>
+        c.position.line != 0 && (match c.kind with
+          | .ensures => c.clause.position.line | .requiresAtCall => c.position.line) == cursor.line
+      Json.mkObj [
+        ("line", toJson (at_.line - 1)),
+        ("facts", Json.arr (known.reverse.map fun (n, b) =>
+          Json.mkObj [("name", toJson n), ("range", toJson (boundsText b))]).toArray),
+        ("checks", Json.arr (checks.map fun c =>
+          let clause := Verification.describe c.clause
+          let (what, subject) := match c.kind with
+            | .ensures => (s!"`{c.function}` guarantees `{clause}`", "its result")
+            | .requiresAtCall => (s!"`{c.function}` requires `{clause}`", "the argument")
+          match c.outcome with
+          | .proved e => Json.mkObj [("check", toJson what), ("proved", toJson true),
+              ("detail", toJson s!"{subject} is {evidenceText e}")]
+          | .failed err => Json.mkObj [("check", toJson what), ("proved", toJson false),
+              ("detail", toJson err.message)]).toArray)]
+
 /-- The answer to a request, given the open documents. -/
 def answer (docs : Documents) (method : String) (params : Json) : IO Json := do
   let uri := (params.getObjValD "textDocument").getObjValD "uri" |>.getStr?.toOption.getD ""
@@ -410,6 +474,8 @@ def answer (docs : Documents) (method : String) (params : Json) : IO Json := do
     return match occurrenceAt? text line character with
       | some o => hover text o
       | none => Json.null
+  | "buttermilk/facts" =>
+    return factsAt text (← sourcesFor (← docs.get) uri text) (position text line character)
   | "textDocument/inlayHint" =>
     let proved := (verifierChecks text (← sourcesFor (← docs.get) uri text)).filterMap (provedHint text)
     return match parseProgram text with

@@ -76,3 +76,11 @@ inlay hints, which VS Code shows without setup.
 The `buttermilk.path` setting points it at another `buttermilk`. After the server
 is rebuilt, or the extension reinstalled, run **Developer: Reload Window**: until
 then the window keeps the old one, since the version is the same.
+
+### Verifier facts
+
+**Buttermilk: Show Verifier Facts**, from the command palette, opens a panel beside
+the editor, as Lean's infoview does. It follows the cursor. It shows what the
+[verifier](./verification) knows after the cursor's line, each name with its range
+(`x`: at least 1), and each check on that line, proved or not. Zed has no such
+panel; there the proved marks and errors show the same checks.

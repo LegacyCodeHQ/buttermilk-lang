@@ -47,6 +47,21 @@
           "markdownDescription": "Path to the `buttermilk` executable. Leave empty to use `lean/.lake/build/bin/buttermilk` in an open folder of the Buttermilk repository, or else the one on your PATH."
         }
       }
+    },
+    "commands": [
+      {
+        "command": "buttermilk.showFacts",
+        "title": "Show Verifier Facts",
+        "category": "Buttermilk"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "buttermilk.showFacts",
+          "when": "editorLangId == buttermilk"
+        }
+      ]
     }
   },
   "scripts": {

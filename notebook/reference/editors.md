@@ -111,6 +111,15 @@ A call that cannot be shown to meet its function's [requirement](./verification)
 information on the error. The verifier gives the clause; a clause in an imported
 file is not pointed at, since that file is not the document.
 
+## Verifier facts
+
+`buttermilk/facts`, a request of the server's own, answers what the verifier knows at
+a position. It gives the ranges known before the first step after the position's
+line, in the same function or test, or before its `return` when no step is left;
+and each check on that line with its outcome. A file that does not type-check, or a
+position outside a function or test, has none. VS Code shows the answer in a panel
+([plugins](./plugins)).
+
 ## In Lean
 
 `Buttermilk/Names.lean` lists every name in a file with the declaration it refers

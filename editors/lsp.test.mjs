@@ -367,6 +367,18 @@ test("a proved check is marked: after its guarantee, and at the end of a call's 
   ]);
 });
 
+test("facts at the cursor: the ranges known after its line, and the checks on it", async () => {
+  const facts = (line) => lsp.request("buttermilk/facts", {
+    textDocument: { uri: "file:///proved.bm" }, position: { line, character: 0 },
+  }).then((r) => r.result);
+  assert.deepEqual(await facts(2), { line: 6, facts: [{ name: "x", range: "at least 1" }], checks: [] });
+  assert.deepEqual((await facts(4)).checks, [{ check: "`removeOne` guarantees `result >= 0`",
+    proved: true, detail: "its result is between 0 and 2147483646" }]);
+  assert.deepEqual(await facts(9), { line: 9, facts: [], checks: [{ check: "`removeOne` requires `x > 0`",
+    proved: true, detail: "the argument is 5" }] });
+  assert.equal(await facts(0), null);
+});
+
 test("a document's imports load from its folder, an open one as it stands", async () => {
   const dir = mkdtempSync(join(tmpdir(), "buttermilk-lsp-"));
   writeFileSync(join(dir, "shapes.bm"), "type Side: int\ntype Square: (side: Side)\n");

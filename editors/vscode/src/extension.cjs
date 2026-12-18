@@ -8,6 +8,7 @@ const { join } = require("node:path");
 const vscode = require("vscode");
 const { legend, load } = require("./tokens.cjs");
 const lsp = require("./lsp.cjs");
+const facts = require("./facts.cjs");
 
 /** The `buttermilk` executable: the setting, else the one built in a workspace
  * folder that is this repository, else the one on the PATH. */
@@ -65,6 +66,9 @@ async function activate(context) {
           const diagnostic = new vscode.Diagnostic(range(d.range), d.message, vscode.DiagnosticSeverity.Error);
           diagnostic.code = d.code;
           diagnostic.source = d.source;
+          diagnostic.relatedInformation = (d.relatedInformation ?? []).map(
+            (r) => new vscode.DiagnosticRelatedInformation(location(r.location), r.message),
+          );
           return diagnostic;
         }),
       );
@@ -173,19 +177,46 @@ async function activate(context) {
           range: { start: { line: r.start.line, character: r.start.character }, end: { line: r.end.line, character: r.end.character } },
         });
         return result?.map((h) => {
-          const kind = h.kind === 2 ? vscode.InlayHintKind.Parameter : vscode.InlayHintKind.Type;
+          const kind = h.kind === 2 ? vscode.InlayHintKind.Parameter : h.kind === 1 ? vscode.InlayHintKind.Type : undefined;
           const hint = new vscode.InlayHint(new vscode.Position(h.position.line, h.position.character), h.label, kind);
           hint.paddingRight = h.paddingRight ?? false;
+          hint.paddingLeft = h.paddingLeft ?? false;
+          if (h.tooltip) hint.tooltip = h.tooltip;
           return hint;
         });
       },
     }),
+    vscode.commands.registerCommand("buttermilk.showFacts", () => showFacts()),
     vscode.languages.registerDocumentFormattingEditProvider(selector, {
       async provideDocumentFormattingEdits(document) {
         const result = await ask("textDocument/formatting", { textDocument: { uri: document.uri.toString() }, options: {} });
         return result?.map((e) => vscode.TextEdit.replace(range(e.range), e.newText));
       },
     }),
+  );
+
+  // The verifier's view of the cursor, beside the editor, following it as it moves
+  // and as the text changes.
+  let panel;
+  let shown = 0;
+  async function refresh() {
+    const editor = vscode.window.activeTextEditor;
+    if (!panel || editor?.document.languageId !== "buttermilk") return;
+    const asked = ++shown;
+    const result = await ask("buttermilk/facts", at(editor.document, editor.selection.active));
+    if (panel && asked === shown) panel.webview.html = facts.page(facts.render(result));
+  }
+  function showFacts() {
+    if (panel) return panel.reveal(vscode.ViewColumn.Beside, true);
+    panel = vscode.window.createWebviewPanel("buttermilkFacts", "Buttermilk: Facts",
+      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true });
+    panel.onDidDispose(() => (panel = undefined));
+    refresh();
+  }
+  context.subscriptions.push(
+    vscode.window.onDidChangeTextEditorSelection(refresh),
+    vscode.window.onDidChangeActiveTextEditor(refresh),
+    vscode.workspace.onDidChangeTextDocument(() => setTimeout(refresh, 50)),
   );
 }
 
