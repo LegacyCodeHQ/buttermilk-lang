@@ -1,0 +1,54 @@
+================================================================================
+An if: a comparison, a block, and else if or else
+================================================================================
+
+op CommitSha: ==, !=
+
+fn plan(base: CommitSha, tip: CommitSha): RefreshPlan {
+  return if base != tip {
+    defer
+  } else if base == "main" {
+    let sha: CommitSha = tip
+    fetchDelta
+  } else {
+    rebuild
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (op_decl
+    type: (name)
+    operator: (comparison)
+    operator: (comparison))
+  (fn_decl
+    name: (name)
+    params: (params
+      (param
+        name: (name)
+        type: (name))
+      (param
+        name: (name)
+        type: (name)))
+    result: (name)
+    body: (body
+      (return_step
+        value: (if_value
+          condition: (comparison
+            left: (name)
+            right: (name))
+          then: (match_block
+            value: (name))
+          else: (if_value
+            condition: (comparison
+              left: (name)
+              right: (text))
+            then: (match_block
+              (let_step
+                name: (name)
+                type: (name)
+                value: (name))
+              value: (name))
+            else: (match_block
+              value: (name))))))))

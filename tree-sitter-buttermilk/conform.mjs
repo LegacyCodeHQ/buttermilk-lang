@@ -48,8 +48,8 @@ const constructs = [
   (r) => ["type", name(r), ":", ...sep(r, "|", () => [name(r), ...(r.int(2) ? parts(r) : [])])],
   // decl = "let" name ":" name "=" value
   (r) => ["let", name(r), ":", name(r), "=", ...value(r, 3)],
-  // decl = "op" name ":" granted { "," granted };  granted = opSym | "first" | "count"
-  (r) => ["op", name(r), ":", ...sep(r, ",", () => [r.pick(["+", "-", "first", "count"])])],
+  // decl = "op" name ":" granted { "," granted };  granted = opSym | "first" | "count" | "==" | "!="
+  (r) => ["op", name(r), ":", ...sep(r, ",", () => r.pick([["+"], ["-"], ["first"], ["count"], ["=", "="], ["!", "="]]))],
   // decl = "op" name ":" opSym "(" name "," name ")" "=" value
   (r) => ["op", name(r), ":", opSym(r), "(", name(r), ",", name(r), ")", "=", ...value(r, 3)],
   // decl = [ "entry" ] "fn" name "(" [ param { "," param } ] ")" ":" name [ needs ]
@@ -108,16 +108,16 @@ function sigParams(r) {
 // step = "let" name ":" name "=" value
 //      | name "." name "(" [ value { "," value } ] ")"
 //      | "let" name ":" name "=" name "." name "(" [ value { "," value } ] ")"
-function step(r) {
+function step(r, depth = 2) {
   const k = r.int(3);
-  if (k === 0) return ["let", name(r), ":", name(r), "=", ...value(r, 2)];
-  if (k === 1) return ["let", name(r), ":", name(r), "=", ...opCall(r)];
-  return opCall(r);
+  if (k === 0) return ["let", name(r), ":", name(r), "=", ...value(r, depth)];
+  if (k === 1) return ["let", name(r), ":", name(r), "=", ...opCall(r, depth)];
+  return opCall(r, depth);
 }
 
 // name "." name "(" [ value { "," value } ] ")"
-function opCall(r) {
-  return [name(r), ".", name(r), "(", ...(r.int(4) ? sep(r, ",", () => value(r, 2)) : []), ")"];
+function opCall(r, depth = 2) {
+  return [name(r), ".", name(r), "(", ...(r.int(4) ? sep(r, ",", () => value(r, depth)) : []), ")"];
 }
 
 // opSym = "+" | "-"
@@ -134,7 +134,8 @@ function value(r, depth) {
 // field = name "=" value
 function term(r, depth) {
   const fields = () => ["(", ...sep(r, ",", () => [name(r), "=", ...value(r, depth - 1)]), ")"];
-  const kind = depth > 0 ? r.int(6) : r.int(3);
+  const kind = depth > 0 ? r.int(7) : r.int(3);
+  if (kind === 6) return conditional(r, depth - 1);
   if (kind === 5) return ["match", name(r), "{", ...Array.from({ length: r.int(3) }, () => arm(r, depth - 1)).flat(), "}"];
   if (kind === 0) {
     if (!r.int(4)) return [r.pick(['"hi"', '""', '"a \\"b\\" \\\\ \\n\\t"', '"café ☕"', '"\\q"', '"open'])];
@@ -150,11 +151,19 @@ function term(r, depth) {
   return fields();
 }
 
+// conditional = "if" value ( "==" | "!=" ) value block "else" ( conditional | block )
+// block = "{" { step } value "}"
+function conditional(r, depth) {
+  const block = () => ["{", ...Array.from({ length: r.int(3) }, () => step(r, depth)).flat(), ...value(r, depth), "}"];
+  const rest = r.int(3) ? block() : conditional(r, depth);
+  return ["if", ...value(r, depth), ...r.pick([["=", "="], ["!", "="]]), ...value(r, depth), ...block(), "else", ...rest];
+}
+
 // arm = name "=>" ( value | "{" { step } value "}" )
 function arm(r, depth) {
   const result = r.int(2)
     ? value(r, depth)
-    : ["{", ...Array.from({ length: r.int(3) }, () => step(r)).flat(), ...value(r, depth), "}"];
+    : ["{", ...Array.from({ length: r.int(3) }, () => step(r, depth)).flat(), ...value(r, depth), "}"];
   return [name(r), "=", ">", ...result];
 }
 
@@ -182,7 +191,7 @@ function sep(r, mark, one) {
 }
 
 // Every word and mark the constructs write, and some they never do, for mutations.
-const tokens = ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "import", "requires", "ensures", "match", "result", "list", "first", "count", "_", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", "[", "]", "<", ">", '"', '"a"', '"\\"', '"\\\\"'];
+const tokens = ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "import", "requires", "ensures", "match", "if", "else", "!", "result", "list", "first", "count", "_", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", "[", "]", "<", ">", '"', '"a"', '"\\"', '"\\\\"'];
 
 // What goes between tokens. An empty one joins two words into one.
 const gaps = [" ", " ", " ", "\n", "\t", "\r\n", "  ", ""];
@@ -233,7 +242,7 @@ function exhaustive() {
   const texts = [""];
   for (let n = 1; n <= 3; n++) {
     level = level.flatMap((seq) => tokens.map((t) => [...seq, t]));
-    texts.push(...level.map((seq) => seq.join(" ")));
+    for (const seq of level) texts.push(seq.join(" "));
   }
   return texts;
 }

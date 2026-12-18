@@ -26,7 +26,7 @@ export default grammar({
 
   // No name may be a keyword, wherever it is.
   reserved: {
-    global: () => ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "import", "requires", "ensures", "match"],
+    global: () => ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "import", "requires", "ensures", "match", "if", "else"],
   },
 
   rules: {
@@ -228,7 +228,11 @@ export default grammar({
     _op_sym: () => choice("+", "-"),
 
     // What a short op line grants: a symbol, or a list's `first` or `count`.
-    _granted: ($) => choice($._op_sym, "first", "count"),
+    // A short op line can also grant a string-backed type `==` and `!=`.
+    _granted: ($) => choice($._op_sym, "first", "count", alias($._equality, $.comparison)),
+
+    // "==" or "!=", two marks as Lean reads them.
+    _equality: () => seq(choice("=", "!"), "="),
 
     // value = term { opSym term }   -- read left to right
     _value: ($) => choice($.binary, $._term),
@@ -247,8 +251,22 @@ export default grammar({
     _term: ($) =>
       choice(
         $.number, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.list_value,
-        $.method_call, $.match_value,
+        $.method_call, $.match_value, $.if_value,
       ),
+
+    // term = "if" comparison block "else" ( "if" … | block )
+    //   -- each branch a block like a match arm's; the final `else` is required
+    if_value: ($) =>
+      seq(
+        "if",
+        field("condition", $.comparison),
+        field("then", $.match_block),
+        "else",
+        field("else", choice($.if_value, $.match_block)),
+      ),
+
+    // comparison = value ( "==" | "!=" ) value
+    comparison: ($) => seq(field("left", $._value), $._equality, field("right", $._value)),
 
     // term = "match" name "{" { arm } "}"   -- a value chosen by a choice's tag
     match_value: ($) => seq("match", field("subject", $._word), "{", repeat($.match_arm), "}"),
@@ -300,7 +318,7 @@ export default grammar({
     _lead_term: ($) =>
       choice(
         $.number, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.list_value,
-        alias($._lead_method_call, $.method_call), $.match_value,
+        alias($._lead_method_call, $.method_call), $.match_value, $.if_value,
       ),
 
     _lead_method_call: ($) =>

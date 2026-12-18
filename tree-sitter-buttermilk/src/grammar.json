@@ -1631,6 +1631,37 @@
         {
           "type": "STRING",
           "value": "count"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_equality"
+          },
+          "named": true,
+          "value": "comparison"
+        }
+      ]
+    },
+    "_equality": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "="
+            },
+            {
+              "type": "STRING",
+              "value": "!"
+            }
+          ]
+        },
+        {
+          "type": "STRING",
+          "value": "="
         }
       ]
     },
@@ -1726,6 +1757,81 @@
         {
           "type": "SYMBOL",
           "name": "match_value"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "if_value"
+        }
+      ]
+    },
+    "if_value": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "if"
+        },
+        {
+          "type": "FIELD",
+          "name": "condition",
+          "content": {
+            "type": "SYMBOL",
+            "name": "comparison"
+          }
+        },
+        {
+          "type": "FIELD",
+          "name": "then",
+          "content": {
+            "type": "SYMBOL",
+            "name": "match_block"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "else"
+        },
+        {
+          "type": "FIELD",
+          "name": "else",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "if_value"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "match_block"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "comparison": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "FIELD",
+          "name": "left",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_value"
+          }
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_equality"
+        },
+        {
+          "type": "FIELD",
+          "name": "right",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_value"
+          }
         }
       ]
     },
@@ -2122,6 +2228,10 @@
         {
           "type": "SYMBOL",
           "name": "match_value"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "if_value"
         }
       ]
     },
@@ -2771,6 +2881,14 @@
       {
         "type": "STRING",
         "value": "match"
+      },
+      {
+        "type": "STRING",
+        "value": "if"
+      },
+      {
+        "type": "STRING",
+        "value": "else"
       }
     ]
   }

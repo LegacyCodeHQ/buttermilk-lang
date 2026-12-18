@@ -69,20 +69,20 @@ tests only the constructs the grammar has so far.
 `queries/highlights.scm` says what each piece of a file is, in tree-sitter's
 common names, so editors color it without setup: `type`, `let`, `op`, `fn`,
  `needs`, `return`, `entry`, `platform`, `in`, `out`, `test`, `returns`, `import`,
-`requires`, `ensures` and `match` are keywords. The path of an import, such as
+`requires`, `ensures`, `match`, `if` and `else` are keywords. The path of an import, such as
 `std.lists`, is a module. A type’s name, what it is stored
 as, a part's type, the type an operation is on, what a function returns, a
 platform's name, a platform type's name, the platforms a function needs and the platform before an operation's call are types; a function's name,
 where declared and where called, and the entry point a test calls, is a function; a type's function, where called on a value (`price.doubled()`), is a method; a receiver, `(money: Money)`, is a parameter; and a platform's operation, where declared and where called, is a
 method; a choice, the tag that picks it and a match arm's tag are constructors; a part's name is a
 property; a value's name is a variable; an operation's parameters and a platform
-operation's parameters are parameters; `list` in `list<Name>` and its item are types, as `int` is; `first` and `count` on an `op` line are methods; `+` and `-`, a clause's `>` and `=`, and a match arm's `=>`, are operators; a `requires` clause's subject is a parameter and an `ensures` clause's `result` a keyword; a number is a number; text is a string, and an escape in it (`\n`) is an escape. A
+operation's parameters are parameters; `list` in `list<Name>` and its item are types, as `int` is; `first` and `count` on an `op` line are methods; `+` and `-`, a clause's `>` and `=`, a match arm's `=>`, and `==` and `!=` in a condition or on an `op` line, are operators; a `requires` clause's subject is a parameter and an `ensures` clause's `result` a keyword; a number is a number; text is a string, and an escape in it (`\n`) is an escape. A
 name alone in a value, such as `on`, may be a tag or a value, and the grammar
 cannot tell which, so it is left uncolored. `make check` runs the queries on a sample,
 so a node they name that the grammar no longer has fails it.
 
 `Upper.word(` at the start of a `let` step's value, of a test's line, or of a line in
-a [match](./match) arm's block, is a platform's operation, as Lean reads it; anywhere
+a [match](./match) arm's or an `if` branch's block, is a platform's operation, as Lean reads it; anywhere
 else it is a type's function called on a value. The grammar tells a capitalized word
 from a name only there.
 
