@@ -40,14 +40,15 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/buttermilk/v* ]]; then
             test "$version" = "${GITHUB_REF_NAME#buttermilk/v}"
           fi
-          node scripts/package-cli.mjs "$version" release-assets
+          prefix=$(cd lean && "$HOME/.elan/bin/lean" --print-prefix)
+          BUTTERMILK_LEAN_PREFIX="$prefix" node scripts/package-cli.mjs "$version" release-assets
       - uses: actions/upload-artifact@v4
         with:
           name: buttermilk-cli-${{ matrix.runner }}
           path: release-assets/*
           if-no-files-found: error
 
-  draft-release:
+  publish-release:
     if: startsWith(github.ref, 'refs/tags/buttermilk/v')
     needs: [checks, package]
     runs-on: ubuntu-latest
@@ -60,7 +61,7 @@ jobs:
           pattern: buttermilk-cli-*
           path: release-assets
           merge-multiple: true
-      - name: Create the draft release
+      - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -70,5 +71,5 @@ jobs:
             printf '%s\n\n' 'Each archive includes the executable and its standard library. Use the matching .sha256 file to verify your download.'
             cat lean/INSTALL.md
           } > "$notes"
-          gh release create "$GITHUB_REF_NAME" release-assets/* --verify-tag --draft \
+          gh release create "$GITHUB_REF_NAME" release-assets/* --verify-tag \
             --title "Buttermilk ${GITHUB_REF_NAME#buttermilk/v} — Public Preview" --notes-file "$notes"

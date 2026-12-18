@@ -11,7 +11,8 @@ if (!/^\d+\.\d+\.\d+$/.test(version ?? "") || !destination) {
 
 const root = resolve(import.meta.dirname, "..");
 const lean = join(root, "lean");
-const prefix = execFileSync("lean", ["--print-prefix"], { cwd: lean, encoding: "utf8" }).trim();
+const prefix = process.env.BUTTERMILK_LEAN_PREFIX ??
+  execFileSync("lean", ["--print-prefix"], { cwd: lean, encoding: "utf8" }).trim();
 const windows = process.platform === "win32";
 const executable = windows ? "buttermilk.exe" : "buttermilk";
 const tar = windows ? join(process.env.SystemRoot ?? "C:/Windows", "System32", "tar.exe") : "tar";
