@@ -34,3 +34,13 @@ cursor --install-extension editors/vscode/dist/buttermilk.vsix
 
 `make editors` runs its tests: the coloring, and `editors/lsp.test.mjs`, which talks
 to the real server through `src/lsp.cjs`.
+
+## Open VSX releases
+
+Register a GitHub Actions trusted publisher for `legacycodehq.buttermilk` in
+Open VSX. Use repository owner `LegacyCodeHQ`, repository `buttermilk-lang`,
+workflow `open-vsx-release.yml`, and environment `open-vsx`.
+
+Push an `open-vsx/v<version>` tag matching this package's version to build and
+publish the VSIX. A manual run of the workflow builds and checks the VSIX for
+inspection. Publishing uses GitHub's OIDC token through `ovsx --trusted-publishing`.
