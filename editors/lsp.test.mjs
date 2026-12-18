@@ -367,6 +367,34 @@ test("a proved check is marked: after its guarantee, and at the end of a call's 
   ]);
 });
 
+test("a guarantee compared with the input is marked after the input's name", async () => {
+  const sent = lsp.nextNotification();
+  const doc = { uri: "file:///relational.bm", languageId: "buttermilk", version: 1, text: [
+    "type Stock: int",
+    "op Stock: -",
+    "fn removeOne(stock: Stock): Stock",
+    "  requires stock - 1 >= 0",
+    "  ensures result + 1 == stock",
+    "{",
+    "  return stock - 1",
+    "}",
+    "entry fn run(): Stock {",
+    "  return removeOne(5)",
+    "}",
+  ].join("\n") };
+  lsp.notify("textDocument/didOpen", { textDocument: doc });
+  assert.deepEqual((await sent).params.diagnostics, []);
+  const hints = await lsp.request("textDocument/inlayHint", {
+    textDocument: { uri: doc.uri },
+    range: { start: { line: 0, character: 0 }, end: { line: 11, character: 0 } },
+  });
+  assert.deepEqual(hints.result.map((h) => [h.position.line, h.position.character, h.label]), [
+    [9, 19, "stock:"],
+    [9, 21, "✓ stock - 1 >= 0"],
+    [4, 29, "✓ proved"],
+  ]);
+});
+
 test("facts at the cursor: the ranges known after its line, and the checks on it", async () => {
   const facts = (line) => lsp.request("buttermilk/facts", {
     textDocument: { uri: "file:///proved.bm" }, position: { line, character: 0 },

@@ -83,10 +83,16 @@ def verifierChecks (text : String) (sources : List (String × String) := []) :
     -- Imported declarations keep no positions (line 0): their checks are their file's.
     if (check file).isEmpty then (Verification.checks file).filter (·.position.line != 0) else []
 
+/-- Where a clause ends: after its bound, a literal or the input it compares with,
+`stock` in `ensures result + 1 == stock`. -/
+def clauseEnd (c : Predicate) : Position :=
+  match c.parameter with
+  | some p => { p.position with column := p.position.column + p.text.length }
+  | none => { c.position with column := c.position.column + c.literal.length }
+
 /-- The range a clause covers, from its subject to its bound: `stock > 0`. -/
 def clauseRange (text : String) (c : Predicate) : Json :=
-  Json.mkObj [("start", lspPosition text c.subject.position),
-    ("end", lspPosition text { c.position with column := c.position.column + c.literal.length })]
+  Json.mkObj [("start", lspPosition text c.subject.position), ("end", lspPosition text (clauseEnd c))]
 
 /-- The clause a failed call check broke, for an error at that call: where it is
 written, when it is in this file. -/
@@ -353,7 +359,7 @@ def provedHint (text : String) (c : Verification.Check) : Option Json := do
   let clause := Verification.describe c.clause
   let (at_, label, tooltip) := match c.kind with
     | .ensures =>
-      ({ c.clause.position with column := c.clause.position.column + c.clause.literal.length },
+      (clauseEnd c.clause,
         "✓ proved", s!"`{c.function}` guarantees `{clause}`: its result is {evidenceText e}")
     | .requiresAtCall =>
       (⟨c.position.line, ((lines text)[c.position.line - 1]?.getD "").length + 1⟩,
