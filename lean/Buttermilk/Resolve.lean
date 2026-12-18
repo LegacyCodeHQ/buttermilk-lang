@@ -27,7 +27,18 @@ private def Value.resolve (file : File) (env : ValueScope) : Value → Value
       ((env.typeOf? file target).getD "")
   | .matchValue subject arms position =>
     .matchValue subject (Value.resolveArms file env subject arms) position
+  | .ifValue op left right _ yes no position =>
+    let left := left.resolve file env
+    let right := right.resolve file env
+    let operandType := ((env.typeOf? file left).orElse fun _ => env.typeOf? file right).getD ""
+    .ifValue op left right operandType (resolveBranch file env yes) (resolveBranch file env no) position
   | v => v
+
+private def resolveBranch (file : File) (env : ValueScope) : ConditionalBranch Value → ConditionalBranch Value
+  | ⟨none, result⟩ => ⟨none, result.resolve file env⟩
+  | ⟨some steps, result⟩ =>
+    let (steps, localEnv) := resolveSteps file env steps
+    ⟨some steps, result.resolve file localEnv⟩
 
 /-- An arm's local bindings end with its result. -/
 private def Value.resolveArms (file : File) (env : ValueScope) (subject : Name) :

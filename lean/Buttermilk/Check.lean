@@ -584,6 +584,22 @@ private def armLocalErrors (file : File) (scope : ValueScope) (name : Name) (ste
     if uses.contains use || (result.uses file out resultType).contains use then []
     else [unusedError .U6 s!"`{name.text}` is never used" name]
 
+/-- The named type of a comparison, and its opted-in operator. -/
+private def comparisonErrors (file : File) (op : OpSym) (type : String) : List Error :=
+  match file.typeNamed? type with
+  | some { body := .stored repr, .. } =>
+    if repr.text == "string" && op.op.isComparison then
+      if file.declaredOps.contains (type, op.op) then []
+      else [{ id := .O4, message := s!"`{type}` does not declare `{op.op.symbol}`",
+              position := op.position, found := .text op.op.symbol,
+              fix := s!"declare it with `op {type}: {op.op.symbol}`" }]
+    else [{ id := .IF1, message := "this comparison requires a string-backed type",
+            position := op.position, found := .text op.op.symbol,
+            fix := "compare two values of a declared string-backed type" }]
+  | _ => [{ id := .IF1, message := "the comparison needs a declared string-backed operand type",
+            position := op.position, found := .text op.op.symbol,
+            fix := "bind one operand to a name with a string-backed type first" }]
+
 mutual
 /-- The errors in a value given the type of this name and the parameters in scope
 (V3, V5, O4, O6, O7, O9). -/
@@ -684,7 +700,7 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
       | none => named
     else named
   | .binary op left right, name =>
-    (if declares file name op.op && !op.op.onList then [] else [{
+    (if declares file name op.op && !(op.op.onList || op.op.isComparison) then [] else [{
       id := .O4
       message := s!"`{name}` does not declare `{op.op.symbol}`"
       position := op.position
@@ -748,7 +764,13 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
               if recv.type.text != receiver then noSuch
               else fitErrors file test env needs target receiver ++ callArgsErrors file test env needs fn arguments params
 
-  | .ifValue _ _ _ _ _ _ position, _ =>
+  | .ifValue op left right operandType yes no position, type =>
+    let predicateErrors := comparisonErrors file op operandType
+    (if predicateErrors.isEmpty then
+      fitErrors file test env needs left operandType ++ fitErrors file test env needs right operandType
+     else predicateErrors) ++
+    conditionalBranchErrors file test env needs yes type ++
+    conditionalBranchErrors file test env needs no type ++
     [{ id := .IF0, message := "if expressions are not enabled yet", position,
        found := .text "if", fix := "use a match for now" }]
   | .matchValue subject arms position, type =>
@@ -772,6 +794,14 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
         found := .text "["
         fix := s!"a value `{name}` can hold" }]
 termination_by value _ => sizeOf value
+
+private def conditionalBranchErrors (file : File) (test : Bool) (env : ValueScope) (needs : List String) :
+    ConditionalBranch Value → String → List Error
+  | ⟨none, value⟩, type => fitErrors file test env needs value type
+  | ⟨some steps, value⟩, type =>
+    let (errors, bodyScope) := matchStepErrors file test env needs value type steps
+    errors ++ fitErrors file test bodyScope needs value type
+termination_by branch _ => sizeOf branch
 
 /-- Check each arm with just its tag's parts in scope and the match's expected type. -/
 def matchArmErrors (file : File) (test : Bool) (env : ValueScope) (needs : List String) (subject : Name) (type : String) :
@@ -916,20 +946,31 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
     match t.body, d.form with
     | .stored r, .short ops =>
       if r.text == "int" then
-        (ops.filter (·.op.onList)).map fun o => {
+        (ops.filter (fun o => o.op.onList || o.op.isComparison)).map fun o => {
           id := .O2
-          message := s!"`{d.type.text}` is no list, so it has no `{o.op.symbol}`"
+          message := if o.op.onList then s!"`{d.type.text}` is no list, so it has no `{o.op.symbol}`"
+                     else s!"`{o.op.symbol}` requires a string-backed type"
           position := o.position
           found := .text o.op.symbol
           fix := "+, or -" }
+      else if r.text == "string" then
+        (ops.filter (!·.op.isComparison)).map fun o => {
+          id := .O2
+          message := s!"`{d.type.text}` is stored as `string`, so its operators are `==` and `!=`"
+          position := o.position
+          found := .text o.op.symbol
+          fix := "==, or !=" }
       else [{
         id := .O2
         message := s!"`{d.type.text}` is stored as `{r.text}`, which has no operations"
         position := (ops.head?.map (·.position)).getD d.type.position
         found := .text ((ops.head?.map (·.op.symbol)).getD d.type.text)
         fix := s!"remove the `op` line, or store `{d.type.text}` as `int`" }]
-    | .parts _, .defined _ left right body =>
-      paramErrors left ++ paramErrors right ++
+    | .parts _, .defined op left right body =>
+      (if op.op.isComparison then [{
+        id := .O2, message := "a comparison takes the short form for a string-backed type",
+        position := op.position, found := .text op.op.symbol, fix := "declare the comparison on a string-backed type" }]
+        else []) ++ paramErrors left ++ paramErrors right ++
         (if left.text == right.text && left.text != "_" then [{
           id := .O5
           message := s!"`{right.text}` is already the first parameter"
@@ -2269,9 +2310,10 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
       fitErrors_eq_nil_iff file test env right]
     constructor
     · rintro ⟨⟨hd, hl⟩, hr⟩
-      have : (declares file name op.op && !op.op.onList) = true := by
-        cases h : (declares file name op.op && !op.op.onList)
-        · simp [h] at hd
+      have : (declares file name op.op && !(op.op.onList || op.op.isComparison)) = true := by
+        cases h : (declares file name op.op && !(op.op.onList || op.op.isComparison))
+        · simp at hd
+          simp [hd.1, hd.2.1, hd.2.2] at h
         · rfl
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at this
       exact .binary ((declares_iff _ _ _).mp this.1) this.2 hl hr
@@ -2369,7 +2411,7 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
         | method ht' _ _ _ _ _ _ _ _ => rw [ht] at ht'; cases ht'; exact htr rfl
 
   | .ifValue .., _ => by
-    simp only [fitErrors, reduceCtorEq, false_iff]
+    simp only [fitErrors, List.append_eq_nil_iff, reduceCtorEq, and_false, false_iff]
     intro h
     cases h
   | .matchValue _ _ _, _ => by
@@ -2498,7 +2540,7 @@ theorem opErrors_eq_nil_iff (file : File) (d : OpDecl) :
     obtain ⟨dtype, form⟩ := d
     cases body <;> cases form
     case stored.short r ops =>
-      by_cases hr : r.text = "int" <;> simp [FormFits, hr, List.filter_eq_nil_iff]
+      by_cases hi : r.text = "int" <;> by_cases hs : r.text = "string" <;> simp_all [FormFits, List.filter_eq_nil_iff]
     case list.short item ne ops =>
       simp only [Option.some.injEq, exists_eq_left', FormFits, and_true, List.append_eq_nil_iff,
         List.map_eq_nil_iff, List.filter_eq_nil_iff]
@@ -2516,6 +2558,9 @@ theorem opErrors_eq_nil_iff (file : File) (d : OpDecl) :
           have := (h o ho).2 (by simpa using hf)
           cases this
         · simp
+    case parts.defined parts op left right body =>
+      cases hc : op.op.isComparison <;> simp [FormFits, hc, List.append_eq_nil_iff,
+        paramErrors_eq_nil_iff, fitErrors_eq_nil_iff, underscoreErrors_eq_nil_iff, ValidParams, and_assoc]
     all_goals
       simp [FormFits, List.append_eq_nil_iff, paramErrors_eq_nil_iff, fitErrors_eq_nil_iff,
         underscoreErrors_eq_nil_iff, ValidParams, and_assoc, List.filter_eq_nil_iff, Op.onList]

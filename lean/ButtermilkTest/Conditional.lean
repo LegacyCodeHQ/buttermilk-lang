@@ -1,4 +1,5 @@
 import ButtermilkText.Parse
+import Buttermilk.Check
 
 namespace ButtermilkTest.Conditional
 
@@ -21,5 +22,16 @@ private def source : String :=
     | _ => false
   | .error _ => false
 #guard (ButtermilkText.parseProgram (source.replace " else { left }" "")).isOk == false
+
+private def diagnostics (text : String) : List ErrorId :=
+  match ButtermilkText.parseProgram text with
+  | .ok file => (check file).map (·.id) |>.filter (· != .IF0)
+  | .error error => [error.id]
+
+#guard diagnostics source == []
+#guard (diagnostics (source.replace "==, !=" "==")).contains .O4
+#guard (diagnostics (source.replace "left != right" "\"old\" != \"new\"")).contains .IF1
+#guard (diagnostics (source.replace "{ right } else" "{ 42 } else")).contains .V5
+#guard (diagnostics (source.replace "right: CommitSha" "right: BranchRef" |> ("type BranchRef: string\n" ++ ·))).contains .O9
 
 end ButtermilkTest.Conditional

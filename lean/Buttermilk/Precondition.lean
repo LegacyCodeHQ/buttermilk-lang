@@ -45,6 +45,8 @@ def calls (file : File) (s : Scope) : Value → List Obligation
   | .tag _ fields | .parts fields _ => fieldCalls file s fields
   | .list vs _ => argCalls file s vs
   | .matchValue _ arms _ => armCalls file s arms
+  | .ifValue _ left right _ yes no _ =>
+    calls file s left ++ calls file s right ++ branchCalls file s yes ++ branchCalls file s no
   | _ => []
 termination_by value => sizeOf value
 
@@ -57,6 +59,11 @@ def fieldCalls (file : File) (s : Scope) : List (Name × Value) → List Obligat
   | [] => []
   | (_, v) :: vs => calls file s v ++ fieldCalls file s vs
 termination_by fields => sizeOf fields
+
+def branchCalls (file : File) (s : Scope) : ConditionalBranch Value → List Obligation
+  | ⟨none, value⟩ => calls file s value
+  | ⟨some steps, value⟩ => bodyCalls file value s steps
+termination_by branch => sizeOf branch
 
 def armCalls (file : File) (s : Scope) : List (MatchArm Value) → List Obligation
   | [] => []

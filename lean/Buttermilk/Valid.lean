@@ -241,7 +241,7 @@ inductive Fits (file : File) (test : Bool) (env : List (String × String)) : Val
       nameType file env head.text = some type → followParts file type parts = some name →
       Fits file test env (.path head parts) name
   | binary {op : OpSym} {left right : Value} {name : String} :
-      Declares file name op.op → op.op.onList = false → Fits file test env left name →
+      Declares file name op.op → (op.op.onList || op.op.isComparison) = false → Fits file test env left name →
       Fits file test env right name →
       Fits file test env (.binary op left right) name
   | call {fn : Name} {arguments : List Value} {name : String} {f : FnDecl} :
@@ -296,9 +296,11 @@ def ValidValueDecl (file : File) (v : ValueDecl) : Prop :=
 the defined form on a type with parts, and no form on a type stored as `string` or
 with choices. -/
 def FormFits : TypeBody → OpForm → Prop
-  | .stored r, .short ops => r.text = "int" ∧ ∀ o ∈ ops, o.op.onList = false
+  | .stored r, .short ops =>
+    (r.text = "int" ∧ ∀ o ∈ ops, (o.op.onList || o.op.isComparison) = false) ∨
+    (r.text = "string" ∧ ∀ o ∈ ops, o.op.isComparison = true)
   | .list _ nonEmpty, .short ops => ∀ o ∈ ops, o.op.onList = true ∧ (o.op = .first → nonEmpty = true)
-  | .parts _, .defined .. => True
+  | .parts _, .defined o .. => o.op.isComparison = false
   | _, _ => False
 
 /-- A parameter's name (O5): a valid name, or `_` for a parameter that is never
@@ -412,7 +414,9 @@ def Value.deps (file : File) (params : List String) : Value → String → List 
   | .method target fn arguments receiver, _ =>
     .fn (methodKey receiver fn.text) :: (Value.deps file params target receiver ++
       Value.argDeps file params arguments ((file.paramTypes (methodKey receiver fn.text)).drop 1))
-  | .ifValue _ _ _ _ _ _ _, _ => []
+  | .ifValue op left right operandType yes no _, type =>
+    .op operandType op.op :: (Value.deps file params left operandType ++ Value.deps file params right operandType ++
+      Value.branchDeps file params yes type ++ Value.branchDeps file params no type)
   | .matchValue subject arms _, type =>
     (if params.contains subject.text then [] else [.value subject.text]) ++
       Value.armDeps file params arms type
@@ -435,6 +439,12 @@ def Value.argDeps (file : File) (params : List String) : List Value → List Str
     Value.deps file params value type ++ Value.argDeps file params values types
   | value :: values, [] => Value.deps file params value "" ++ Value.argDeps file params values []
 termination_by values _ => sizeOf values
+
+/-- A branch has the dependencies of its local steps and final result. -/
+def Value.branchDeps (file : File) (scope : List String) : ConditionalBranch Value → String → List Node
+  | ⟨none, value⟩, type => Value.deps file scope value type
+  | ⟨some steps, value⟩, type => stepsDeps file value type scope steps
+termination_by branch _ => sizeOf branch
 
 /-- Every arm contributes its dependencies, with its own local bindings. -/
 def Value.armDeps (file : File) (scope : List String) : List (MatchArm Value) → String → List Node
@@ -805,8 +815,18 @@ def Value.uses (file : File) (scope : ValueScope) : Value → String → List Us
       | some type => arms.map (fun arm => Use.handles type arm.tag.text)
       | none => []
     subjectUse :: tagUses ++ Value.armUses file scope subject type arms
-  | .ifValue _ _ _ _ _ _ _, _ => []
+  | .ifValue op left right operandType yes no _, type =>
+    Use.op operandType op.op :: (Value.uses file scope left operandType ++ Value.uses file scope right operandType ++
+      Value.branchUses file scope yes type ++ Value.branchUses file scope no type)
 termination_by value _ => (sizeOf value, 0)
+
+/-- A conditional branch uses names in its own block scope. -/
+def Value.branchUses (file : File) (scope : ValueScope) : ConditionalBranch Value → String → List Use
+  | ⟨none, value⟩, type => Value.uses file scope value type
+  | ⟨some steps, value⟩, type =>
+    let (uses, out) := stepsUses file scope steps
+    uses ++ Value.uses file out value type
+termination_by branch _ => (sizeOf branch, 0)
 
 /-- Each arm uses its steps and result, in a scope local to that arm. -/
 def Value.armUses (file : File) (scope : ValueScope) (subject : Name) (type : String) :

@@ -986,7 +986,7 @@ where
 /-- A type a valid file declares an operation for has a defined operation, when it
 has parts; and it has no choices. -/
 theorem declares_form (file : File) (hv : Valid file) (type : String) (op : Op)
-    (hd : Declares file type op) (t : TypeDecl) (ht : file.typeNamed? type = some t) :
+    (hd : Declares file type op) (ordinary : op.isComparison = false) (t : TypeDecl) (ht : file.typeNamed? type = some t) :
     (∀ ps, t.body = .parts ps → ∃ x, file.definedOp? type op = some x) ∧
       (∀ cs, t.body ≠ .choices cs) ∧ (∀ r, t.body = .stored r → r.text = "int") ∧
       ∀ item ne, t.body = .list item ne → op.onList = true := by
@@ -1012,7 +1012,13 @@ theorem declares_form (file : File) (hv : Valid file) (type : String) (op : Op)
     cases hf : d.form <;> rw [hf] at hform <;> exact hform
   · rw [hr] at hform
     cases hf : d.form <;> rw [hf] at hform
-    · exact hform.1
+    · rename_i ops
+      rcases hform with ⟨integer, _⟩ | ⟨_, comparisons⟩
+      · exact integer
+      · have ho : ∃ o ∈ ops, o.op = op := by simpa [OpDecl.symbols, hf] using hop
+        obtain ⟨o, member, rfl⟩ := ho
+        have := comparisons o member
+        simp_all
     · exact hform.elim
   · rw [hl] at hform
     cases hf : d.form with
@@ -1125,24 +1131,25 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
         exact ⟨_, .primitive hn hbody hea heb, .number hn hbody⟩
       | text hn' hb' hs' =>
         rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
-        have := (declares_form file hv type op.op hd t hn).2.2.1 rep hbody
+        have := (declares_form file hv type op.op hd (Bool.or_eq_false_iff.mp hno).2 t hn).2.2.1 rep hbody
         rw [this] at hs'; exact absurd hs' (by decide)
       | parts hn' hb' _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
       | tag hn' hb' _ _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
       | list hn' hb' _ _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
     | @list _ _ t item ne hn hbody _ _ =>
-      have := (declares_form file hv type op.op hd t hn).2.2.2 item ne hbody
-      rw [this] at hno; cases hno
+      have := (declares_form file hv type op.op hd (Bool.or_eq_false_iff.mp hno).2 t hn).2.2.2 item ne hbody
+      have notList := (Bool.or_eq_false_iff.mp hno).1
+      rw [this] at notList; cases notList
     | @text _ _ t rep hn hbody hs =>
-      have := (declares_form file hv type op.op hd t hn).2.2.1 rep hbody
+      have := (declares_form file hv type op.op hd (Bool.or_eq_false_iff.mp hno).2 t hn).2.2.1 rep hbody
       rw [this] at hs; exact absurd hs (by decide)
     | @parts fields _ t ps hn hbody _ =>
-      obtain ⟨⟨p, q, body⟩, hdef⟩ := (declares_form file hv type op.op hd t hn).1 ps hbody
+      obtain ⟨⟨p, q, body⟩, hdef⟩ := (declares_form file hv type op.op hd (Bool.or_eq_false_iff.mp hno).2 t hn).1 ps hbody
       obtain ⟨r, her, hsr⟩ := hdeps (.op type op.op) (Or.inl rfl) p q body hdef _ _
         (.parts hn hbody (by assumption)) hsb
       exact ⟨r, .defined hdef hea heb her, hsr⟩
     | @tag _ _ _ t cs _ hn hbody _ _ =>
-      exact absurd hbody ((declares_form file hv type op.op hd t hn).2.1 cs)
+      exact absurd hbody ((declares_form file hv type op.op hd (Bool.or_eq_false_iff.mp hno).2 t hn).2.1 cs)
 
   | .call fn arguments, type, .call (f := f) hf hent hr ha, hdeps => by
     have htypes : file.paramTypes fn.text = f.params.map (·.type.text) := by
