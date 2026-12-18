@@ -135,14 +135,17 @@ fn removeOne(stock: Stock): Stock
   requires stock - 1 >= 0
   ensures result + 1 == stock
 {
-  return stock - 1
+  let remaining: Stock = stock - 1
+  return remaining
 }
 ```
 
 A postcondition can also compare that expression with the function's input,
 as in `ensures result + 1 == stock`. The input and result must have the same
 named type. For this relational form the verifier can recognize a body that
-returns its parameter with zero or more literal subtractions. Using an
+returns its parameter with zero or more literal subtractions. A local
+binding preserves that relationship, so `let remaining: Stock = stock - 1`
+followed by `return remaining` proves the same claim. Using an
 input-dependent guarantee at another call is outside this slice.
 
 ### Deferred

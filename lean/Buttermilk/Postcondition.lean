@@ -44,19 +44,38 @@ def relativeTarget (c : Predicate) : Predicate :=
 def HoldsFor (c : Predicate) (input result : Int) : Prop :=
   if c.parameter.isSome then Holds (relativeTarget c) (result - input) else Holds c result
 
+/-- Known local values equal the original input plus a fixed offset. -/
+abbrev ShiftScope := List (String × Option Int)
+
+def ShiftModels (scope : ShiftScope) (env : Env) (x : Int) : Prop :=
+  ∀ n k, scope.lookup n = some (some k) → env.lookup n = some (.number (x + k))
+
+theorem ShiftModels.bind {scope : ShiftScope} {env : Env} {x : Int}
+    (h : ShiftModels scope env x) (name : String) {delta : Option Int} {r : Result}
+    (value : ∀ k, delta = some k → r = .number (x + k)) :
+    ShiftModels ((name, delta) :: scope) ((name, r) :: env) x := by
+  intro n k known
+  by_cases same : n = name
+  · subst n
+    simp at known ⊢
+    exact value k known
+  · have different : (n == name) = false := by simpa using same
+    simpa only [List.lookup_cons, different] using
+      h n k (by simpa only [List.lookup_cons, different] using known)
+
 /-- Recognize a return expression that shifts its input by a fixed integer. -/
-def shift (file : File) (ty name : String) : Value → Option Int
+def shift (file : File) (ty : String) (scope : ShiftScope) : Value → Option Int
   | .path n [] =>
-    if n.text == name && (choiceOf? file ty n.text).isNone then some 0 else none
+    if (choiceOf? file ty n.text).isNone then (scope.lookup n.text).join else none
   | .binary op left (.number text _) =>
     if op.op == .minus && (file.definedOp? ty op.op).isNone then
-      (shift file ty name left).map (· - text.toInt!)
+      (shift file ty scope left).map (· - text.toInt!)
     else none
   | _ => none
 
-theorem shift_sound {file : File} {ty name : String} (v : Value) {x k : Int} {r : Result}
-    (hs : shift file ty name v = some k)
-    (he : Evaluates file [(name, .number x)] v ty r) : r = .number (x + k) := by
+theorem shift_sound {file : File} {ty : String} {scope : ShiftScope} {env : Env}
+    (v : Value) {x k : Int} {r : Result} (model : ShiftModels scope env x)
+    (hs : shift file ty scope v = some k) (he : Evaluates file env v ty r) : r = .number (x + k) := by
   cases v <;> rw [shift.eq_def] at hs <;> try (dsimp at hs) <;> try contradiction
   case path n parts =>
     cases parts with
@@ -65,18 +84,17 @@ theorem shift_sound {file : File} {ty name : String} (v : Value) {x k : Int} {r 
       try (dsimp at hs)
       split at hs <;> try contradiction
       rename_i h
-      simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at h
-      cases hs
-      have ha : atom file [(name, some ⟨x, x⟩)] file.values.length (.path n []) ty = some ⟨x, x⟩ := by
-        rw [atom.eq_def]
-        simp [← h.1, h.2]
-      have hm : Models [(name, some ⟨x, x⟩)] [(name, .number x)] :=
-        empty_models.bind _ (by intro b hb; cases hb; simp [Bounds.contains])
-      obtain ⟨y, hy, hlo, hhi⟩ := atom_sound hm _ ha he
-      simp only at hlo hhi
-      rw [hy]
-      congr 1
-      omega
+      have noTag := Option.isNone_iff_eq_none.mp h
+      have known : scope.lookup n.text = some (some k) := by
+        cases hlookup : scope.lookup n.text <;> simp_all
+      have actual := model n.text k known
+      cases he with
+      | tagAlone tag => rw [noTag] at tag; contradiction
+      | param _ lookup project =>
+        rw [actual] at lookup
+        cases lookup
+        simpa [Result.project] using project.symm
+      | value _ lookup _ _ _ => rw [actual] at lookup; contradiction
   case binary op left right =>
     cases right <;> try (dsimp at hs) <;> try contradiction
     case number text pos =>
@@ -84,7 +102,7 @@ theorem shift_sound {file : File} {ty name : String} (v : Value) {x k : Int} {r 
       split at hs <;> try contradiction
       rename_i hop
       simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at hop
-      cases hk : shift file ty name left with
+      cases hk : shift file ty scope left with
       | none => simp [hk] at hs
       | some delta =>
         simp [hk] at hs
@@ -92,16 +110,36 @@ theorem shift_sound {file : File} {ty name : String} (v : Value) {x k : Int} {r 
         cases he with
         | defined h _ _ _ => rw [hop.2] at h; contradiction
         | primitive _ _ hl hr =>
-          have hl' := shift_sound left hk hl
+          have hl' := shift_sound left model hk hl
           cases hl'
           cases hr
           simp [hop.1]
           omega
 termination_by v
 
+/-- Carry offsets through sequential local bindings before inspecting the return. -/
+def bodyShift (file : File) (ty : String) (ret : Value) : ShiftScope → List Step → Option Int
+  | scope, [] => shift file ty scope ret
+  | scope, .bind name t v :: rest =>
+    bodyShift file ty ret ((name.text, shift file t.text scope v) :: scope) rest
+  | _, _ => none
+
+theorem bodyShift_sound {file : File} {ty : String} {ret : Value}
+    {scope : ShiftScope} {env : Env} {steps : List Step} {x k : Int} {r : Result}
+    (model : ShiftModels scope env x) (checked : bodyShift file ty ret scope steps = some k)
+    (eval : EvaluatesBody file env steps ret ty r) : r = .number (x + k) := by
+  induction steps generalizing scope env with
+  | nil =>
+    cases eval with
+    | ret e => exact shift_sound ret model checked e
+  | cons step rest ih =>
+    cases eval with
+    | bind value body =>
+      exact ih (model.bind _ (fun _ hv => shift_sound _ model hv value)) checked body
+
 def provesReturn (file : File) (f : FnDecl) (p : ParamDecl) (c : Predicate) (b : Bounds) : Bool :=
   if c.parameter.isSome then
-    f.steps.isEmpty && (shift file f.result.text p.name.text f.returnValue).any
+    (bodyShift file f.result.text f.returnValue [(p.name.text, some 0)] f.steps).any
       (fun k => (Bounds.mk k k).evidence.proves (relativeTarget c))
   else b.evidence.proves c
 
@@ -114,20 +152,20 @@ theorem provesReturn_sound {file : File} {f : FnDecl} {p : ParamDecl} {c : Predi
   unfold HoldsFor
   split at ok
   · rename_i hc
-    simp only [hc, ↓reduceIte, Bool.and_eq_true, List.isEmpty_iff] at ok ⊢
-    obtain ⟨steps, passed⟩ := ok
-    cases h : shift file f.result.text p.name.text f.returnValue with
-    | none => simp [h] at passed
+    simp only [hc, ↓reduceIte] at ok ⊢
+    cases h : bodyShift file f.result.text f.returnValue [(p.name.text, some 0)] f.steps with
+    | none => simp [h] at ok
     | some k =>
       have proven : (Bounds.mk k k).evidence.proves (relativeTarget c) = true := by
-        simpa [h] using passed
-      rw [hp, steps] at he
-      cases he with
-      | ret eval =>
-        have hy := shift_sound f.returnValue h eval
-        have hdiff : y - x = k := by injection hy with eq; omega
-        rw [hdiff]
-        exact Evidence.proves_sound proven (Bounds.evidence_contains (Int.le_refl k) (Int.le_refl k))
+        simpa [h] using ok
+      rw [hp] at he
+      have model : ShiftModels [(p.name.text, some 0)] (bindParams [p] [.number x]) x := by
+        have empty : ShiftModels [] [] x := by simp [ShiftModels]
+        exact empty.bind _ (by intro k hk; cases hk; simp)
+      have hy := bodyShift_sound model h he
+      have hdiff : y - x = k := by injection hy with eq; omega
+      rw [hdiff]
+      exact Evidence.proves_sound proven (Bounds.evidence_contains (Int.le_refl k) (Int.le_refl k))
   · rename_i hc
     simp only [hc, ↓reduceIte, not_false_eq_true] at *
     exact Evidence.proves_sound ok (Bounds.evidence_contains lo hi)

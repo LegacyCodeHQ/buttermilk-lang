@@ -195,4 +195,13 @@ def twoSales (clause : String) :=
 }
 "
 
+def localReturn (body : String) :=
+  stock ++ "fn removeOne(stock: Stock): Stock requires stock > 0 ensures result + 1 == stock { " ++
+  body ++ " } entry fn run(): Stock { return removeOne(5) }"
+
+#guard ids (localReturn "let remaining: Stock = stock - 1 return remaining") == []
+#guard ids (localReturn "let remaining: Stock = stock - 2 return remaining") == ["K5"]
+#guard ids (localReturn "let remaining: Stock = stock - 1 let final: Stock = remaining return final") == []
+#guard ids (localReturn "let more: Stock = stock - -1 let remaining: Stock = more - 2 return remaining") == ["K6"]
+
 end ButtermilkTest.Verification
