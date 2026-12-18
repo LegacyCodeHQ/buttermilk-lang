@@ -50,6 +50,9 @@ The program's dependency check includes every arm and respects the local names
 introduced by each arm's steps.
 Calls in each arm are checked against their contracts in the scope of that arm.
 An arm's local binding must be read by a later step or by its final expression.
+When a contract needs an integer bound for a pure match, the verifier joins the
+bounds from all arms. If any arm has no proven bound, the match has no proven
+bound.
 
 ## Where the tags come from
 

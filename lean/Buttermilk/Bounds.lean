@@ -148,8 +148,8 @@ termination_by fuel _ _ => fuel
 
 /-- Every evaluation of an accepted literal or alias is in the inferred bounds. -/
 theorem atom_sound {file : File} {s : Scope} {env : Env} {v : Value} {ty : String}
-    {r : Result} {b : Bounds} (hs : Models s env) (fuel : Nat)
-    (ha : atom file s fuel v ty = some b) (he : Evaluates file env v ty r) :
+    {r : Result} {b : Bounds} {withMatch : Bool} (hs : Models s env) (fuel : Nat)
+    (ha : atom file s fuel v ty = some b) (he : SourceEvaluates file withMatch env v ty r) :
     b.contains r := by
   induction fuel using Nat.strongRecOn generalizing s env v ty r with
   | ind fuel ih =>

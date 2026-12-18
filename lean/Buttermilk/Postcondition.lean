@@ -6,36 +6,6 @@ of the arguments supplied by a program or its tests. -/
 
 namespace Buttermilk.Verification
 
-/-- Keep the bounds of each local until the return. -/
-def bodyBounds (file : File) (ty : String) (ret : Value) : Scope → List Step → Estimate
-  | s, [] => estimate file s ty ret
-  | s, .bind n t v :: rest =>
-    match estimate file s t.text v with
-    | .known b => bodyBounds file ty ret ((n.text, some b) :: s) rest
-    | .overflow p => .overflow p
-    | .unknown => .unknown
-  | _, _ => .unknown
-
-/-- The return bound covers every result in the language's body semantics. -/
-theorem bodyBounds_sound {file : File} {s : Scope} {env : Env} {ret : Value}
-    {ty : String} {steps : List Step} {b : Bounds} {r : Result}
-    (hs : Models s env) (hb : bodyBounds file ty ret s steps = .known b)
-    (he : EvaluatesBody file env steps ret ty r) : b.contains r := by
-  induction steps generalizing s env with
-  | nil =>
-    cases he with
-    | ret h => exact estimate_sound hs ret hb h
-  | cons step rest ih =>
-    cases he with
-    | bind hv hbody =>
-      simp only [bodyBounds] at hb
-      split at hb <;> try contradiction
-      rename_i i hi
-      exact ih (hs.bind _ (by
-        intro j hj
-        cases hj
-        exact estimate_sound hs _ hi hv)) hb hbody
-
 /-- Compare a result with the original input by comparing their difference
 with the clause's mathematical bound. -/
 def relativeTarget (c : Predicate) : Predicate :=
@@ -73,9 +43,9 @@ def shift (file : File) (ty : String) (scope : ShiftScope) : Value → Option In
     else none
   | _ => none
 
-theorem shift_sound {file : File} {ty : String} {scope : ShiftScope} {env : Env}
+theorem shift_sound {withMatch : Bool} {file : File} {ty : String} {scope : ShiftScope} {env : Env}
     (v : Value) {x k : Int} {r : Result} (model : ShiftModels scope env x)
-    (hs : shift file ty scope v = some k) (he : Evaluates file env v ty r) : r = .number (x + k) := by
+    (hs : shift file ty scope v = some k) (he : SourceEvaluates file withMatch env v ty r) : r = .number (x + k) := by
   cases v <;> rw [shift.eq_def] at hs <;> try (dsimp at hs) <;> try contradiction
   case path n parts =>
     cases parts with
@@ -124,10 +94,10 @@ def bodyShift (file : File) (ty : String) (ret : Value) : ShiftScope → List St
     bodyShift file ty ret ((name.text, shift file t.text scope v) :: scope) rest
   | _, _ => none
 
-theorem bodyShift_sound {file : File} {ty : String} {ret : Value}
+theorem bodyShift_sound {withMatch : Bool} {file : File} {ty : String} {ret : Value}
     {scope : ShiftScope} {env : Env} {steps : List Step} {x k : Int} {r : Result}
     (model : ShiftModels scope env x) (checked : bodyShift file ty ret scope steps = some k)
-    (eval : EvaluatesBody file env steps ret ty r) : r = .number (x + k) := by
+    (eval : SourceEvaluatesBody file withMatch env steps ret ty r) : r = .number (x + k) := by
   induction steps generalizing scope env with
   | nil =>
     cases eval with
@@ -143,10 +113,10 @@ def provesReturn (file : File) (f : FnDecl) (p : ParamDecl) (c : Predicate) (b :
       (fun k => (Bounds.mk k k).evidence.proves (relativeTarget c))
   else b.evidence.proves c
 
-theorem provesReturn_sound {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}
+theorem provesReturn_sound {withMatch : Bool} {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}
     {b : Bounds} {x y : Int} (hp : f.params = [p])
     (ok : provesReturn file f p c b = true)
-    (he : EvaluatesBody file (bindParams f.params [.number x]) f.steps f.returnValue f.result.text (.number y))
+    (he : SourceEvaluatesBody file withMatch (bindParams f.params [.number x]) f.steps f.returnValue f.result.text (.number y))
     (lo : b.lo ≤ y) (hi : y ≤ b.hi) : HoldsFor c x y := by
   unfold provesReturn at ok
   unfold HoldsFor
@@ -175,7 +145,7 @@ def postOutcome (file : File) (f : FnDecl) (p : ParamDecl) (c : Predicate) : Out
     id := ErrorId.K5, position := c.subject.position, found := Found.text c.subject.text
     message := s!"cannot prove `{describe c}` for `{f.name.text}`: {why}"
     fix := "check the return expression and the permitted inputs" }
-  match bodyBounds file f.result.text f.returnValue
+  match estimateBody file f.result.text f.returnValue
       [(p.name.text, some (input f.pre))] f.steps with
   | .unknown => bad "the return expression has no proven bound"
   | .overflow pos => .failed {
@@ -188,10 +158,10 @@ def postOutcome (file : File) (f : FnDecl) (p : ParamDecl) (c : Predicate) : Out
 
 /-- Every body result for every admitted integer satisfies its declared guarantee.
 The checker has already established the unary signature. -/
-theorem postcondition_sound {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}
+theorem postcondition_sound {withMatch : Bool} {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}
     (ok : (postOutcome file f p c).error? = none) (hp : f.params = [p]) (hc : f.post = some c)
     {x : Int} (hx : Admitted f.pre x) {r : Result}
-    (he : EvaluatesBody file (bindParams f.params [.number x]) f.steps f.returnValue f.result.text r) :
+    (he : SourceEvaluatesBody file withMatch (bindParams f.params [.number x]) f.steps f.returnValue f.result.text r) :
     ∃ y, r = .number y ∧ HoldsFor c x y := by
   unfold postOutcome at ok
   split at ok <;> try contradiction
@@ -201,7 +171,7 @@ theorem postcondition_sound {file : File} {f : FnDecl} {p : ParamDecl} {c : Pred
   rw [hp] at he
   have hs : Models [(p.name.text, some (input f.pre))] [(p.name.text, .number x)] :=
     empty_models.bind _ (by intro i hi; cases hi; exact input_contains hx)
-  obtain ⟨y, hr, hy, hhi⟩ := bodyBounds_sound hs hb he
+  obtain ⟨y, hr, hy, hhi⟩ := estimateBody_sound hs hb he
   have body := he
   rw [← hp] at body
   exact ⟨y, hr, provesReturn_sound hp hlo (hr ▸ body) hy hhi⟩
@@ -229,10 +199,10 @@ def forwards (file : File) : Nat → FnDecl → ParamDecl → Predicate → Opti
     | _, _ => none
 
 /-- Every result of a checked direct return meets the caller's guarantee. -/
-theorem forwards_sound {file : File} (fuel : Nat) {f : FnDecl} {p : ParamDecl} {c : Predicate}
+theorem forwards_sound {withMatch : Bool} {file : File} (fuel : Nat) {f : FnDecl} {p : ParamDecl} {c : Predicate}
     (hp : f.params = [p]) {bound : Evidence} (ok : forwards file fuel f p c = some bound)
     {x : Int} (hx : Admitted f.pre x) {r : Result}
-    (he : EvaluatesBody file (bindParams f.params [.number x]) f.steps f.returnValue f.result.text r) :
+    (he : SourceEvaluatesBody file withMatch (bindParams f.params [.number x]) f.steps f.returnValue f.result.text r) :
     ∃ y, r = .number y ∧ HoldsFor c x y ∧ bound.contains y := by
   induction fuel generalizing f p c x r bound with
   | zero => simp [forwards] at ok
@@ -294,10 +264,10 @@ def postCheck (file : File) (f : FnDecl) (p : ParamDecl) (c : Predicate) : Check
   ⟨.ensures, f.name.text, c, c.subject.position, outcome⟩
 
 /-- A successful return check proves the declared guarantee for each admitted input. -/
-theorem postCheck_sound {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}
+theorem postCheck_sound {withMatch : Bool} {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}
     (ok : (postCheck file f p c).error? = none) (hp : f.params = [p]) (hc : f.post = some c)
     {x : Int} (hx : Admitted f.pre x) {r : Result}
-    (he : EvaluatesBody file (bindParams f.params [.number x]) f.steps f.returnValue f.result.text r) :
+    (he : SourceEvaluatesBody file withMatch (bindParams f.params [.number x]) f.steps f.returnValue f.result.text r) :
     ∃ y, r = .number y ∧ HoldsFor c x y := by
   unfold postCheck Check.error? at ok
   dsimp only at ok

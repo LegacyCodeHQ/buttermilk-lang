@@ -26,11 +26,25 @@ theorem verify_errors (file : File) :
   rfl
 
 /-- Every accepted obligation holds in all environments its bindings describe. -/
-theorem verified_calls {file : File} (ok : verify file = [])
+theorem verified_calls {withMatch : Bool} {file : File} (ok : verify file = [])
     (o : Obligation) (mem : o ∈ obligations file) {env : Env} {r : Result}
-    (hs : Models o.scope env) (he : Evaluates file env o.arg o.type r) :
+    (hs : Models o.scope env) (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r = .number x ∧ Holds o.pre x :=
   preconditions_sound file (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).1 o mem hs he
+
+/-- A checked guarantee holds for every source result, including one computed
+by a pure match. -/
+theorem verified_return_result {withMatch : Bool} {file : File} (ok : verify file = [])
+    {f : FnDecl} (mem : f ∈ file.fns) {p : ParamDecl} (params : f.params = [p])
+    {post : Predicate} (hc : f.post = some post) {x : Int} (hx : Admitted f.pre x)
+    {r : Result}
+    (he : SourceEvaluatesBody file withMatch (bindParams f.params [.number x])
+      f.steps f.returnValue f.result.text r) : ∃ y, r = .number y ∧ HoldsFor post x y := by
+  have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).2 f mem
+  simp only [postErrors, postChecks, params, hc, List.filterMap_cons, List.filterMap_nil] at checked
+  have hcheck : (postCheck file f p post).error? = none := by
+    cases h : (postCheck file f p post).error? <;> simp_all
+  exact postCheck_sound hcheck params hc hx he
 
 /-- For each admitted input a verified function with a postcondition has a
 result in the reference semantics, and every such result satisfies the clause. -/
@@ -54,12 +68,7 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
     split at ht <;> try contradiction
     exact .number (by assumption) rfl
   obtain ⟨r, hr, _⟩ := valid_nodeOK file valid (.fn name) f found clauses.1 _ hshape
-  have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).2 f mem
-  refine ⟨⟨r, hr⟩, fun _ he => ?_⟩
-  simp only [postErrors, postChecks, hp, hc, List.filterMap_cons, List.filterMap_nil] at checked
-  have hcheck : (postCheck file f p post).error? = none := by
-    cases h : (postCheck file f p post).error? <;> simp_all
-  exact postCheck_sound hcheck hp hc hx he
+  exact ⟨⟨r, hr⟩, fun _ he => verified_return_result ok mem hp hc hx he⟩
 
 end Verification
 end Buttermilk

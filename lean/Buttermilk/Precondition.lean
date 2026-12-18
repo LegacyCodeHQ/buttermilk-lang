@@ -20,8 +20,8 @@ def bindLocal (file : File) (s : Scope) (n t : Name) (v : Value) : Scope :=
     | _ => none) :: s
 
 /-- Evaluation of a binding preserves the correspondence of the two scopes. -/
-theorem bindLocal_sound {file : File} {s : Scope} {env : Env} {n t : Name}
-    {v : Value} {r : Result} (hs : Models s env) (he : Evaluates file env v t.text r) :
+theorem bindLocal_sound {withMatch : Bool} {file : File} {s : Scope} {env : Env} {n t : Name}
+    {v : Value} {r : Result} (hs : Models s env) (he : SourceEvaluates file withMatch env v t.text r) :
     Models (bindLocal file s n t v) ((n.text, r) :: env) :=
   hs.bind n.text (by
     intro b hb
@@ -186,9 +186,9 @@ def preErrors (file : File) : List Error :=
 
 /-- A successful call proves its requirement for every argument evaluation
 represented by its scope. -/
-theorem argumentCheck_sound (file : File) (o : Obligation)
+theorem argumentCheck_sound {withMatch : Bool} (file : File) (o : Obligation)
     (h : (argumentCheck file o).error? = none) {env : Env} {r : Result}
-    (hs : Models o.scope env) (he : Evaluates file env o.arg o.type r) :
+    (hs : Models o.scope env) (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r = .number x ∧ Holds o.pre x := by
   change (argumentOutcome file o).error? = none at h
   unfold argumentOutcome at h
@@ -205,9 +205,9 @@ theorem argumentCheck_sound (file : File) (o : Obligation)
 
 /-- Every collected call that passes meets its requirement for every evaluation
 of its argument in an environment represented by its lexical scope. -/
-theorem preconditions_sound (file : File) (ok : preErrors file = [])
+theorem preconditions_sound {withMatch : Bool} (file : File) (ok : preErrors file = [])
     (o : Obligation) (mem : o ∈ obligations file) {env : Env} {r : Result}
-    (hs : Models o.scope env) (he : Evaluates file env o.arg o.type r) :
+    (hs : Models o.scope env) (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r = .number x ∧ Holds o.pre x := by
   have h : (argumentOutcome file o).error? = none := by
     have hm : argumentCheck file o ∈ preChecks file := List.mem_map.mpr ⟨o, mem, rfl⟩

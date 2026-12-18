@@ -64,6 +64,25 @@ private def contractErrors (source : String) : List ErrorId :=
 #guard contractErrors contractSource == [.K4]
 #guard contractErrors (contractSource.replace "Amount = 0" "Amount = 1") == []
 
+private def resultContractSource : String :=
+  "type Mode: enabled | disabled\ntype Amount: int\n" ++
+  "fn positive(value: Amount): Amount requires value > 0 { return value }\n" ++
+  "entry fn amount(mode: Mode): Amount {\n" ++
+  "  return positive(match mode { enabled => { let amount: Amount = 2 amount } disabled => 1 })\n}\n"
+
+-- A bound on the match's value must cover even an arm the caller might not take.
+#guard contractErrors resultContractSource == []
+#guard contractErrors (resultContractSource.replace "disabled => 1" "disabled => 0") == [.K4]
+
+private def resultGuaranteeSource : String :=
+  "type Mode: enabled | disabled\ntype Amount: int\nlet mode: Mode = disabled\n" ++
+  "fn positive(value: Amount): Amount requires value > 0 ensures result > 0 {\n" ++
+  "  return match mode { enabled => value disabled => 1 }\n}\n"
+
+-- A guarantee about the result of a match is checked across its arms too.
+#guard contractErrors resultGuaranteeSource == []
+#guard contractErrors (resultGuaranteeSource.replace "disabled => 1" "disabled => 0") == [.K5]
+
 -- A read through the compared arm counts as reading the tagged head part.
 #guard match ButtermilkText.parseProgram reporterSource with
   | .ok file => !(check file).any (fun error => error.id == .U3 && error.found == .text "head")
