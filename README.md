@@ -82,6 +82,19 @@ From the root, `npm run <script> -w <project>` runs one project's script, and
 | `make editors`     | The extension's tests; `npm run vscode:package` builds `editors/vscode/dist/buttermilk.vsix` |
 | `make check`       | All of them                                                 |
 
+## Homebrew releases
+
+Install the CLI and language server with `brew install legacycodehq/tap/buttermilk`.
+After publishing a CLI release from `buttermilk/v<version>`, push a separate
+`homebrew-buttermilk/v<version>` tag. The Homebrew workflow reads the published
+release and opens a formula PR in `LegacyCodeHQ/homebrew-tap`. A manual workflow
+run previews the formula diff for a published version.
+
+Install a GitHub App on the tap with read and write access to Contents and Pull
+requests. In this repository's Actions settings, save the app's Client ID as
+`HOMEBREW_TAP_APP_CLIENT_ID` and its private key as the secret
+`HOMEBREW_TAP_APP_PRIVATE_KEY`.
+
 ## Changing the language
 
 | Step                 | Where                                                     | Done when                                        |
