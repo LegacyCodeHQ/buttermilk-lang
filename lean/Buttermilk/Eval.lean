@@ -159,122 +159,144 @@ def bindParams : List ParamDecl → List Result → List (String × Result)
   | _, _ => []
 
 mutual
-/-- `Evaluates file env v type r`: the value `v`, written where a `type` is
+/-- `SourceEvaluates file withMatch env v type r`: the value `v`, written where a `type` is
 expected, with the parameters in `env`, is `r`. A number is its digits. Parts and a
 tag are their parts' results. A name alone that is a tag is that tag. A name is its
 parameter's result, or its top-level value's, and a path follows parts from there.
 A sum or difference of a type stored as a primitive adds or subtracts; of a type
 with parts, it is the result of the type's defined operation. -/
-inductive Evaluates (file : File) : List (String × Result) → Value → String → Result → Prop where
+inductive SourceEvaluates (file : File) (withMatch : Bool) : List (String × Result) → Value → String → Result → Prop where
   | number {env : List (String × Result)} {text : String} {position : Position} {type : String} :
-      Evaluates file env (.number text position) type (.number text.toInt!)
+      SourceEvaluates file withMatch env (.number text position) type (.number text.toInt!)
   | text {env : List (String × Result)} {s : String} {position : Position} {type : String} :
-      Evaluates file env (.text s position) type (.text s)
+      SourceEvaluates file withMatch env (.text s position) type (.text s)
   | parts {env : List (String × Result)} {fields : List (Name × Value)} {position : Position}
       {type : String} {results : List (String × Result)} :
-      EvaluatesFields file env fields (file.partTypes type) results →
-      Evaluates file env (.parts fields position) type (.parts results)
+      SourceEvaluatesFields file withMatch env fields (file.partTypes type) results →
+      SourceEvaluates file withMatch env (.parts fields position) type (.parts results)
   | tag {env : List (String × Result)} {tag : Name} {fields : List (Name × Value)} {type : String}
       {results : List (String × Result)} :
-      EvaluatesFields file env fields (file.choicePartTypes type tag.text) results →
-      Evaluates file env (.tag tag fields) type (.tag tag.text results)
+      SourceEvaluatesFields file withMatch env fields (file.choicePartTypes type tag.text) results →
+      SourceEvaluates file withMatch env (.tag tag fields) type (.tag tag.text results)
   | tagAlone {env : List (String × Result)} {tag : Name} {type : String} {choice : ChoiceDecl} :
       choiceOf? file type tag.text = some choice →
-      Evaluates file env (.path tag []) type (.tag tag.text [])
+      SourceEvaluates file withMatch env (.path tag []) type (.tag tag.text [])
   | param {env : List (String × Result)} {head : Name} {parts : List Name} {type : String}
       {r result : Result} :
       (parts = [] → choiceOf? file type head.text = none) →
       env.lookup head.text = some r → r.project parts = some result →
-      Evaluates file env (.path head parts) type result
+      SourceEvaluates file withMatch env (.path head parts) type result
   | value {env : List (String × Result)} {head : Name} {parts : List Name} {type : String}
       {v : ValueDecl} {r result : Result} :
       (parts = [] → choiceOf? file type head.text = none) →
       env.lookup head.text = none → file.values.find? (·.name.text == head.text) = some v →
-      Evaluates file [] v.value v.type.text r → r.project parts = some result →
-      Evaluates file env (.path head parts) type result
+      SourceEvaluates file withMatch [] v.value v.type.text r → r.project parts = some result →
+      SourceEvaluates file withMatch env (.path head parts) type result
   | primitive {env : List (String × Result)} {op : OpSym} {left right : Value} {type : String}
       {t : TypeDecl} {representation : Name} {a b : Int} :
       file.typeNamed? type = some t → t.body = .stored representation →
-      Evaluates file env left type (.number a) → Evaluates file env right type (.number b) →
-      Evaluates file env (.binary op left right) type
+      SourceEvaluates file withMatch env left type (.number a) → SourceEvaluates file withMatch env right type (.number b) →
+      SourceEvaluates file withMatch env (.binary op left right) type
         (.number (match op.op with | .plus => a + b | .minus => a - b | _ => a))
   | defined {env : List (String × Result)} {op : OpSym} {left right : Value} {type : String}
       {p q : Name} {body : Value} {a b result : Result} :
       file.definedOp? type op.op = some (p, q, body) →
-      Evaluates file env left type a → Evaluates file env right type b →
-      Evaluates file [(p.text, a), (q.text, b)] body type result →
-      Evaluates file env (.binary op left right) type result
+      SourceEvaluates file withMatch env left type a → SourceEvaluates file withMatch env right type b →
+      SourceEvaluates file withMatch [(p.text, a), (q.text, b)] body type result →
+      SourceEvaluates file withMatch env (.binary op left right) type result
   | list {env : List (String × Result)} {items : List Value} {position : Position} {type : String}
       {rs : List Result} :
-      EvaluatesItems file env items ((file.listItem? type).getD "") rs →
-      Evaluates file env (.list items position) type (.list rs)
+      SourceEvaluatesItems file withMatch env items ((file.listItem? type).getD "") rs →
+      SourceEvaluates file withMatch env (.list items position) type (.list rs)
   | call {env : List (String × Result)} {fn : Name} {arguments : List Value} {type : String}
       {f : FnDecl} {rs : List Result} {r : Result} :
       file.fnNamed? fn.text = some f →
-      EvaluatesArgs file env arguments (f.params.map (·.type.text)) rs →
-      EvaluatesBody file (bindParams f.params rs) f.steps f.returnValue f.result.text r →
-      Evaluates file env (.call fn arguments) type r
+      SourceEvaluatesArgs file withMatch env arguments (f.params.map (·.type.text)) rs →
+      SourceEvaluatesBody file withMatch (bindParams f.params rs) f.steps f.returnValue f.result.text r →
+      SourceEvaluates file withMatch env (.call fn arguments) type r
   | method {env : List (String × Result)} {target : Value} {fn : Name} {arguments : List Value}
       {receiver type : String} {f : FnDecl} {a : Result} {rs : List Result} {r : Result} :
       file.fnNamed? (methodKey receiver fn.text) = some f → f.params ≠ [] →
-      Evaluates file env target receiver a →
-      EvaluatesArgs file env arguments ((f.params.drop 1).map (·.type.text)) rs →
-      EvaluatesBody file (bindParams f.params (a :: rs)) f.steps f.returnValue f.result.text r →
-      Evaluates file env (.method target fn arguments receiver) type r
+      SourceEvaluates file withMatch env target receiver a →
+      SourceEvaluatesArgs file withMatch env arguments ((f.params.drop 1).map (·.type.text)) rs →
+      SourceEvaluatesBody file withMatch (bindParams f.params (a :: rs)) f.steps f.returnValue f.result.text r →
+      SourceEvaluates file withMatch env (.method target fn arguments receiver) type r
+
+  | matchLocal {env : List (String × Result)} {subject : Name} {arms : List (MatchArm Value)}
+      {position : Position} {type tag : String} {fields : List (String × Result)} {arm : MatchArm Value}
+      {r : Result} :
+      withMatch = true →
+      env.lookup subject.text = some (.tag tag fields) →
+      arms.find? (fun a => a.tag.text == tag) = some arm →
+      SourceEvaluatesBody file withMatch env (arm.steps.getD []) arm.result type r →
+      SourceEvaluates file withMatch env (.matchValue subject arms position) type r
+  | matchGlobal {env : List (String × Result)} {subject : Name} {arms : List (MatchArm Value)}
+      {position : Position} {type tag : String} {fields : List (String × Result)} {arm : MatchArm Value}
+      {decl : ValueDecl} {r : Result} :
+      withMatch = true →
+      env.lookup subject.text = none →
+      file.values.find? (·.name.text == subject.text) = some decl →
+      SourceEvaluates file withMatch [] decl.value decl.type.text (.tag tag fields) →
+      arms.find? (fun a => a.tag.text == tag) = some arm →
+      SourceEvaluatesBody file withMatch env (arm.steps.getD []) arm.result type r →
+      SourceEvaluates file withMatch env (.matchValue subject arms position) type r
 
 /-- Given parts, each evaluated at the type of the part in its place. -/
-inductive EvaluatesFields (file : File) :
-    List (String × Result) → List (Name × Value) → List String → List (String × Result) → Prop where
+inductive SourceEvaluatesFields (file : File) (withMatch : Bool) : List (String × Result) → List (Name × Value) → List String → List (String × Result) → Prop where
   | nil {env : List (String × Result)} {types : List String} :
-      EvaluatesFields file env [] types []
+      SourceEvaluatesFields file withMatch env [] types []
   | cons {env : List (String × Result)} {name : Name} {value : Value}
       {fields : List (Name × Value)} {type : String} {types : List String} {r : Result}
       {results : List (String × Result)} :
-      Evaluates file env value type r → EvaluatesFields file env fields types results →
-      EvaluatesFields file env ((name, value) :: fields) (type :: types) ((name.text, r) :: results)
+      SourceEvaluates file withMatch env value type r → SourceEvaluatesFields file withMatch env fields types results →
+      SourceEvaluatesFields file withMatch env ((name, value) :: fields) (type :: types) ((name.text, r) :: results)
 
 /-- A call's values, each evaluated at its parameter's type. -/
-inductive EvaluatesArgs (file : File) :
-    List (String × Result) → List Value → List String → List Result → Prop where
-  | nil {env : List (String × Result)} : EvaluatesArgs file env [] [] []
+inductive SourceEvaluatesArgs (file : File) (withMatch : Bool) : List (String × Result) → List Value → List String → List Result → Prop where
+  | nil {env : List (String × Result)} : SourceEvaluatesArgs file withMatch env [] [] []
   | cons {env : List (String × Result)} {value : Value} {values : List Value} {type : String}
       {types : List String} {r : Result} {rs : List Result} :
-      Evaluates file env value type r → EvaluatesArgs file env values types rs →
-      EvaluatesArgs file env (value :: values) (type :: types) (r :: rs)
+      SourceEvaluates file withMatch env value type r → SourceEvaluatesArgs file withMatch env values types rs →
+      SourceEvaluatesArgs file withMatch env (value :: values) (type :: types) (r :: rs)
 
 /-- A list's items, each at the item type. -/
-inductive EvaluatesItems (file : File) :
-    List (String × Result) → List Value → String → List Result → Prop where
-  | nil {env : List (String × Result)} {type : String} : EvaluatesItems file env [] type []
+inductive SourceEvaluatesItems (file : File) (withMatch : Bool) : List (String × Result) → List Value → String → List Result → Prop where
+  | nil {env : List (String × Result)} {type : String} : SourceEvaluatesItems file withMatch env [] type []
   | cons {env : List (String × Result)} {v : Value} {vs : List Value} {type : String} {r : Result}
       {rs : List Result} :
-      Evaluates file env v type r → EvaluatesItems file env vs type rs →
-      EvaluatesItems file env (v :: vs) type (r :: rs)
+      SourceEvaluates file withMatch env v type r → SourceEvaluatesItems file withMatch env vs type rs →
+      SourceEvaluatesItems file withMatch env (v :: vs) type (r :: rs)
 
 /-- A function's body: each value it declares, in order, then what it returns. -/
-inductive EvaluatesBody (file : File) :
-    List (String × Result) → List Step → Value → String → Result → Prop where
+inductive SourceEvaluatesBody (file : File) (withMatch : Bool) : List (String × Result) → List Step → Value → String → Result → Prop where
   | ret {env : List (String × Result)} {returnValue : Value} {type : String} {r : Result} :
-      Evaluates file env returnValue type r → EvaluatesBody file env [] returnValue type r
+      SourceEvaluates file withMatch env returnValue type r → SourceEvaluatesBody file withMatch env [] returnValue type r
   | bind {env : List (String × Result)} {name t : Name} {value : Value} {steps : List Step}
       {returnValue : Value} {type : String} {a r : Result} :
-      Evaluates file env value t.text a →
-      EvaluatesBody file ((name.text, a) :: env) steps returnValue type r →
-      EvaluatesBody file env (.bind name t value :: steps) returnValue type r
+      SourceEvaluates file withMatch env value t.text a →
+      SourceEvaluatesBody file withMatch ((name.text, a) :: env) steps returnValue type r →
+      SourceEvaluatesBody file withMatch env (.bind name t value :: steps) returnValue type r
 end
+
+/-- The match-free fragment used by the original lowering theorem. -/
+abbrev Evaluates (file : File) := SourceEvaluates file false
+abbrev EvaluatesBody (file : File) := SourceEvaluatesBody file false
+abbrev EvaluatesItems (file : File) := SourceEvaluatesItems file false
+abbrev EvaluatesArgs (file : File) := SourceEvaluatesArgs file false
+abbrev EvaluatesFields (file : File) := SourceEvaluatesFields file false
 -- #endregion evaluates
 
 -- #region evaluate
 mutual
 /-- What a value is, worked out with at most `fuel` steps of depth. -/
-def evalValue (file : File) : Nat → List (String × Result) → Value → String → Option Result
+def evalSourceValue (file : File) (withMatch : Bool) : Nat → List (String × Result) → Value → String → Option Result
   | 0, _, _, _ => none
   | _ + 1, _, .number text _, _ => some (.number text.toInt!)
   | _ + 1, _, .text s _, _ => some (.text s)
   | fuel + 1, env, .parts fields _, type =>
-    (evalFields file fuel env fields (file.partTypes type)).map .parts
+    (evalSourceFields file withMatch fuel env fields (file.partTypes type)).map .parts
   | fuel + 1, env, .tag tg fields, type =>
-    (evalFields file fuel env fields (file.choicePartTypes type tg.text)).map (.tag tg.text)
+    (evalSourceFields file withMatch fuel env fields (file.choicePartTypes type tg.text)).map (.tag tg.text)
   | fuel + 1, env, .path head names, type =>
     if names.isEmpty && (choiceOf? file type head.text).isSome then some (.tag head.text [])
     else
@@ -282,84 +304,101 @@ def evalValue (file : File) : Nat → List (String × Result) → Value → Stri
       | some r => r.project names
       | none =>
         match file.values.find? (·.name.text == head.text) with
-        | some w => (evalValue file fuel [] w.value w.type.text).bind (·.project names)
+        | some w => (evalSourceValue file withMatch fuel [] w.value w.type.text).bind (·.project names)
         | none => none
   | fuel + 1, env, .binary sym left right, type => do
-    let a ← evalValue file fuel env left type
-    let b ← evalValue file fuel env right type
+    let a ← evalSourceValue file withMatch fuel env left type
+    let b ← evalSourceValue file withMatch fuel env right type
     match file.typeNamed? type, a, b with
     | some { body := .stored _, .. }, .number x, .number y =>
       some (.number (match sym.op with | .plus => x + y | .minus => x - y | _ => x))
     | some { body := .stored _, .. }, _, _ => none
     | _, _, _ =>
       match file.definedOp? type sym.op with
-      | some (p, q, body) => evalValue file fuel [(p.text, a), (q.text, b)] body type
+      | some (p, q, body) => evalSourceValue file withMatch fuel [(p.text, a), (q.text, b)] body type
       | none => none
   | fuel + 1, env, .list items _, type =>
-    (evalItems file fuel env items ((file.listItem? type).getD "")).map .list
+    (evalSourceItems file withMatch fuel env items ((file.listItem? type).getD "")).map .list
   | fuel + 1, env, .call fn arguments, _ =>
     match file.fnNamed? fn.text with
     | some f =>
-      match evalArgs file fuel env arguments (f.params.map (·.type.text)) with
-      | some rs => evalBody file fuel (bindParams f.params rs) f.steps f.returnValue f.result.text
+      match evalSourceArgs file withMatch fuel env arguments (f.params.map (·.type.text)) with
+      | some rs => evalSourceBody file withMatch fuel (bindParams f.params rs) f.steps f.returnValue f.result.text
       | none => none
     | none => none
   | fuel + 1, env, .method target fn arguments receiver, _ =>
     match file.fnNamed? (methodKey receiver fn.text) with
     | some f =>
       if f.params.isEmpty then none else do
-        let a ← evalValue file fuel env target receiver
-        let rs ← evalArgs file fuel env arguments ((f.params.drop 1).map (·.type.text))
-        evalBody file fuel (bindParams f.params (a :: rs)) f.steps f.returnValue f.result.text
+        let a ← evalSourceValue file withMatch fuel env target receiver
+        let rs ← evalSourceArgs file withMatch fuel env arguments ((f.params.drop 1).map (·.type.text))
+        evalSourceBody file withMatch fuel (bindParams f.params (a :: rs)) f.steps f.returnValue f.result.text
     | none => none
-  | _ + 1, _, .matchValue .., _ => none
+  | fuel + 1, env, .matchValue subject arms _, type =>
+    if withMatch then
+      let value : Option Result := match env.lookup subject.text with
+        | some value => some value
+        | none => (file.values.find? (·.name.text == subject.text)).bind fun (decl : ValueDecl) =>
+          evalSourceValue file withMatch fuel [] decl.value decl.type.text
+      match value with
+      | some (.tag tag _) =>
+        (arms.find? (fun arm => arm.tag.text == tag)).bind fun (arm : MatchArm Value) =>
+          evalSourceBody file withMatch fuel env (arm.steps.getD []) arm.result type
+      | _ => none
+    else none
 termination_by fuel => (fuel, 0, 0)
 
 /-- What given parts are, each at the type of the part in its place. -/
-def evalFields (file : File) (fuel : Nat) (env : List (String × Result)) :
+def evalSourceFields (file : File) (withMatch : Bool) (fuel : Nat) (env : List (String × Result)) :
     List (Name × Value) → List String → Option (List (String × Result))
   | [], _ => some []
   | (name, value) :: fields, type :: types => do
-    let r ← evalValue file fuel env value type
-    let rs ← evalFields file fuel env fields types
+    let r ← evalSourceValue file withMatch fuel env value type
+    let rs ← evalSourceFields file withMatch fuel env fields types
     some ((name.text, r) :: rs)
   | _ :: _, [] => none
 termination_by fields => (fuel, 1, fields.length)
 
 /-- What a call's values are, each at its parameter's type. -/
-def evalArgs (file : File) (fuel : Nat) (env : List (String × Result)) :
+def evalSourceArgs (file : File) (withMatch : Bool) (fuel : Nat) (env : List (String × Result)) :
     List Value → List String → Option (List Result)
   | [], [] => some []
   | [], _ :: _ => none
   | value :: values, type :: types => do
-    let r ← evalValue file fuel env value type
-    let rs ← evalArgs file fuel env values types
+    let r ← evalSourceValue file withMatch fuel env value type
+    let rs ← evalSourceArgs file withMatch fuel env values types
     some (r :: rs)
   | _ :: _, [] => none
 termination_by values => (fuel, 1, values.length)
 
 /-- What a list's items are, each at the item type. -/
-def evalItems (file : File) (fuel : Nat) (env : List (String × Result)) :
+def evalSourceItems (file : File) (withMatch : Bool) (fuel : Nat) (env : List (String × Result)) :
     List Value → String → Option (List Result)
   | [], _ => some []
   | v :: vs, type => do
-    let r ← evalValue file fuel env v type
-    let rs ← evalItems file fuel env vs type
+    let r ← evalSourceValue file withMatch fuel env v type
+    let rs ← evalSourceItems file withMatch fuel env vs type
     some (r :: rs)
 termination_by vs => (fuel, 1, vs.length)
 
 /-- What a function's body gives: its values in order, then what it returns. -/
-def evalBody (file : File) (fuel : Nat) (env : List (String × Result)) :
+def evalSourceBody (file : File) (withMatch : Bool) (fuel : Nat) (env : List (String × Result)) :
     List Step → Value → String → Option Result
-  | [], returnValue, type => evalValue file fuel env returnValue type
+  | [], returnValue, type => evalSourceValue file withMatch fuel env returnValue type
   | .bind name t value :: steps, returnValue, type =>
-    match evalValue file fuel env value t.text with
-    | some a => evalBody file fuel ((name.text, a) :: env) steps returnValue type
+    match evalSourceValue file withMatch fuel env value t.text with
+    | some a => evalSourceBody file withMatch fuel ((name.text, a) :: env) steps returnValue type
     | none => none
   | .call .. :: _, _, _ => none
   | .ask .. :: _, _, _ => none
 termination_by steps => (fuel, 2, steps.length)
 end
+
+abbrev evalValue (file : File) := evalSourceValue file false
+abbrev evalFields (file : File) := evalSourceFields file false
+abbrev evalArgs (file : File) := evalSourceArgs file false
+abbrev evalItems (file : File) := evalSourceItems file false
+abbrev evalBody (file : File) := evalSourceBody file false
 
 /-- The steps of depth the evaluator is given. -/
 def evalFuel : Nat := 10000
@@ -408,24 +447,24 @@ def evaluateText (file : File) : String :=
 
 mutual
 /-- What the evaluator gives a value is what the value is. -/
-theorem evalValue_sound (file : File) : ∀ (fuel : Nat) (env : List (String × Result)) (v : Value)
-    (type : String) (r : Result), evalValue file fuel env v type = some r →
-    Evaluates file env v type r
-  | 0, _, _, _, _, h => by simp [evalValue] at h
+theorem evalSourceValue_sound (file : File) (withMatch : Bool) : ∀ (fuel : Nat) (env : List (String × Result)) (v : Value)
+    (type : String) (r : Result), evalSourceValue file withMatch fuel env v type = some r →
+    SourceEvaluates file withMatch env v type r
+  | 0, _, _, _, _, h => by simp [evalSourceValue] at h
   | _ + 1, _, .number _ _, _, r, h => by
-    simp only [evalValue, Option.some.injEq] at h; subst h; exact .number
+    simp only [evalSourceValue, Option.some.injEq] at h; subst h; exact .number
   | _ + 1, _, .text _ _, _, r, h => by
-    simp only [evalValue, Option.some.injEq] at h; subst h; exact .text
+    simp only [evalSourceValue, Option.some.injEq] at h; subst h; exact .text
   | fuel + 1, env, .parts fields _, type, r, h => by
-    simp only [evalValue, Option.map_eq_some_iff] at h
+    simp only [evalSourceValue, Option.map_eq_some_iff] at h
     obtain ⟨rs, hrs, rfl⟩ := h
-    exact .parts (evalFields_sound file fuel env fields _ rs hrs)
+    exact .parts (evalSourceFields_sound file withMatch fuel env fields _ rs hrs)
   | fuel + 1, env, .tag tg fields, type, r, h => by
-    simp only [evalValue, Option.map_eq_some_iff] at h
+    simp only [evalSourceValue, Option.map_eq_some_iff] at h
     obtain ⟨rs, hrs, rfl⟩ := h
-    exact .tag (evalFields_sound file fuel env fields _ rs hrs)
+    exact .tag (evalSourceFields_sound file withMatch fuel env fields _ rs hrs)
   | fuel + 1, env, .path head names, type, r, h => by
-    simp only [evalValue] at h
+    simp only [evalSourceValue] at h
     split at h
     · rename_i hc
       simp only [Bool.and_eq_true, List.isEmpty_iff, Option.isSome_iff_exists] at hc
@@ -446,13 +485,13 @@ theorem evalValue_sound (file : File) : ∀ (fuel : Nat) (env : List (String × 
         · rename_i w hw
           simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
           obtain ⟨rw, hrw, hp⟩ := h
-          exact .value hcond hl hw (evalValue_sound file fuel [] w.value w.type.text rw hrw) hp
+          exact .value hcond hl hw (evalSourceValue_sound file withMatch fuel [] w.value w.type.text rw hrw) hp
         · cases h
   | fuel + 1, env, .binary sym left right, type, r, h => by
-    simp only [evalValue, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+    simp only [evalSourceValue, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
     obtain ⟨a, ha, b, hb, h⟩ := h
-    have hea := evalValue_sound file fuel env left type a ha
-    have heb := evalValue_sound file fuel env right type b hb
+    have hea := evalSourceValue_sound file withMatch fuel env left type a ha
+    have heb := evalSourceValue_sound file withMatch fuel env right type b hb
     split at h
     · rename_i t rep x y ht
       simp only [Option.some.injEq] at h; subst h
@@ -460,24 +499,24 @@ theorem evalValue_sound (file : File) : ∀ (fuel : Nat) (env : List (String × 
     · cases h
     · split at h
       · rename_i p q body hdef
-        exact .defined hdef hea heb (evalValue_sound file fuel _ body type r h)
+        exact .defined hdef hea heb (evalSourceValue_sound file withMatch fuel _ body type r h)
       · cases h
   | fuel + 1, env, .list items _, type, r, h => by
-    simp only [evalValue, Option.map_eq_some_iff] at h
+    simp only [evalSourceValue, Option.map_eq_some_iff] at h
     obtain ⟨rs, hrs, rfl⟩ := h
-    exact .list (evalItems_sound file fuel env items _ rs hrs)
+    exact .list (evalSourceItems_sound file withMatch fuel env items _ rs hrs)
   | fuel + 1, env, .call fn arguments, type, r, h => by
-    simp only [evalValue] at h
+    simp only [evalSourceValue] at h
     split at h
     · rename_i f hf
       split at h
       · rename_i rs hrs
-        exact .call hf (evalArgs_sound file fuel env arguments _ rs hrs)
-          (evalBody_sound file fuel _ f.steps f.returnValue f.result.text r h)
+        exact .call hf (evalSourceArgs_sound file withMatch fuel env arguments _ rs hrs)
+          (evalSourceBody_sound file withMatch fuel _ f.steps f.returnValue f.result.text r h)
       · cases h
     · cases h
   | fuel + 1, env, .method target fn arguments receiver, type, r, h => by
-    simp only [evalValue] at h
+    simp only [evalSourceValue] at h
     split at h
     · rename_i f hf
       split at h
@@ -485,70 +524,102 @@ theorem evalValue_sound (file : File) : ∀ (fuel : Nat) (env : List (String × 
       rename_i hne
       simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
       obtain ⟨a, ha, rs, hrs, h⟩ := h
-      exact .method hf (by simpa using hne) (evalValue_sound file fuel env target receiver a ha)
-        (evalArgs_sound file fuel env arguments _ rs hrs)
-        (evalBody_sound file fuel _ f.steps f.returnValue f.result.text r h)
+      exact .method hf (by simpa using hne) (evalSourceValue_sound file withMatch fuel env target receiver a ha)
+        (evalSourceArgs_sound file withMatch fuel env arguments _ rs hrs)
+        (evalSourceBody_sound file withMatch fuel _ f.steps f.returnValue f.result.text r h)
     · cases h
-  | _ + 1, _, .matchValue .., _, _, h => by simp [evalValue] at h
+  | fuel + 1, env, .matchValue subject arms _, type, r, h => by
+    cases withMatch
+    · simp [evalSourceValue] at h
+    · simp only [evalSourceValue, Bool.true_eq, ↓reduceIte] at h
+      cases lookup : env.lookup subject.text with
+      | some value =>
+        rw [lookup] at h
+        cases value <;> try contradiction
+        rename_i tag fields
+        obtain ⟨arm, harm, hr⟩ := Option.bind_eq_some_iff.mp h
+        exact .matchLocal rfl lookup harm (evalSourceBody_sound file true fuel env _ _ type r hr)
+      | none =>
+        rw [lookup] at h
+        cases declared : file.values.find? (·.name.text == subject.text) with
+        | none => simp [declared] at h
+        | some decl =>
+          simp only [declared, Option.bind_some] at h
+          cases value : evalSourceValue file true fuel [] decl.value decl.type.text with
+          | none => rw [value] at h; contradiction
+          | some answer =>
+            rw [value] at h
+            cases answer <;> try contradiction
+            rename_i tag fields
+            obtain ⟨arm, harm, hr⟩ := Option.bind_eq_some_iff.mp h
+            exact .matchGlobal rfl lookup declared
+              (evalSourceValue_sound file true fuel [] decl.value decl.type.text _ value) harm
+              (evalSourceBody_sound file true fuel env _ _ type r hr)
 termination_by fuel => (fuel, 0, 0)
 
-/-- What `evalItems` gives is what a list's items are. -/
-theorem evalItems_sound (file : File) (fuel : Nat) (env : List (String × Result)) :
-    ∀ (vs : List Value) (type : String) (rs : List Result), evalItems file fuel env vs type = some rs →
-      EvaluatesItems file env vs type rs
-  | [], _, rs, h => by simp only [evalItems, Option.some.injEq] at h; subst h; exact .nil
+/-- What `evalSourceItems` gives is what a list's items are. -/
+theorem evalSourceItems_sound (file : File) (withMatch : Bool) (fuel : Nat) (env : List (String × Result)) :
+    ∀ (vs : List Value) (type : String) (rs : List Result), evalSourceItems file withMatch fuel env vs type = some rs →
+      SourceEvaluatesItems file withMatch env vs type rs
+  | [], _, rs, h => by simp only [evalSourceItems, Option.some.injEq] at h; subst h; exact .nil
   | v :: vs, type, rs, h => by
-    simp only [evalItems, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    simp only [evalSourceItems, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
     obtain ⟨r, hr, rs', hrs, rfl⟩ := h
-    exact .cons (evalValue_sound file fuel env v type r hr) (evalItems_sound file fuel env vs type rs' hrs)
+    exact .cons (evalSourceValue_sound file withMatch fuel env v type r hr) (evalSourceItems_sound file withMatch fuel env vs type rs' hrs)
 termination_by vs => (fuel, 1, vs.length)
 
 /-- What the evaluator gives parts is what they are. -/
-theorem evalFields_sound (file : File) (fuel : Nat) (env : List (String × Result)) :
+theorem evalSourceFields_sound (file : File) (withMatch : Bool) (fuel : Nat) (env : List (String × Result)) :
     ∀ (fields : List (Name × Value)) (types : List String) (rs : List (String × Result)),
-    evalFields file fuel env fields types = some rs → EvaluatesFields file env fields types rs
-  | [], _, rs, h => by simp only [evalFields, Option.some.injEq] at h; subst h; exact .nil
+    evalSourceFields file withMatch fuel env fields types = some rs → SourceEvaluatesFields file withMatch env fields types rs
+  | [], _, rs, h => by simp only [evalSourceFields, Option.some.injEq] at h; subst h; exact .nil
   | (name, value) :: fields, type :: types, rs, h => by
-    simp only [evalFields, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    simp only [evalSourceFields, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
     obtain ⟨r, hr, rs', hrs, rfl⟩ := h
-    exact .cons (evalValue_sound file fuel env value type r hr)
-      (evalFields_sound file fuel env fields types rs' hrs)
-  | _ :: _, [], _, h => by simp [evalFields] at h
+    exact .cons (evalSourceValue_sound file withMatch fuel env value type r hr)
+      (evalSourceFields_sound file withMatch fuel env fields types rs' hrs)
+  | _ :: _, [], _, h => by simp [evalSourceFields] at h
 termination_by fields => (fuel, 1, fields.length)
 
 /-- What the evaluator gives a call's values is what they are. -/
-theorem evalArgs_sound (file : File) (fuel : Nat) (env : List (String × Result)) :
+theorem evalSourceArgs_sound (file : File) (withMatch : Bool) (fuel : Nat) (env : List (String × Result)) :
     ∀ (values : List Value) (types : List String) (rs : List Result),
-    evalArgs file fuel env values types = some rs → EvaluatesArgs file env values types rs
-  | [], [], rs, h => by simp only [evalArgs, Option.some.injEq] at h; subst h; exact .nil
-  | [], _ :: _, _, h => by simp [evalArgs] at h
+    evalSourceArgs file withMatch fuel env values types = some rs → SourceEvaluatesArgs file withMatch env values types rs
+  | [], [], rs, h => by simp only [evalSourceArgs, Option.some.injEq] at h; subst h; exact .nil
+  | [], _ :: _, _, h => by simp [evalSourceArgs] at h
   | value :: values, type :: types, rs, h => by
-    simp only [evalArgs, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    simp only [evalSourceArgs, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
     obtain ⟨r, hr, rs', hrs, rfl⟩ := h
-    exact .cons (evalValue_sound file fuel env value type r hr)
-      (evalArgs_sound file fuel env values types rs' hrs)
-  | _ :: _, [], _, h => by simp [evalArgs] at h
+    exact .cons (evalSourceValue_sound file withMatch fuel env value type r hr)
+      (evalSourceArgs_sound file withMatch fuel env values types rs' hrs)
+  | _ :: _, [], _, h => by simp [evalSourceArgs] at h
 termination_by values => (fuel, 1, values.length)
 
 /-- What the evaluator gives a function's body is what it is. -/
-theorem evalBody_sound (file : File) (fuel : Nat) : ∀ (env : List (String × Result))
+theorem evalSourceBody_sound (file : File) (withMatch : Bool) (fuel : Nat) : ∀ (env : List (String × Result))
     (steps : List Step) (returnValue : Value) (type : String) (r : Result),
-    evalBody file fuel env steps returnValue type = some r →
-      EvaluatesBody file env steps returnValue type r
+    evalSourceBody file withMatch fuel env steps returnValue type = some r →
+      SourceEvaluatesBody file withMatch env steps returnValue type r
   | env, [], returnValue, type, r, h => by
-    simp only [evalBody] at h
-    exact .ret (evalValue_sound file fuel env returnValue type r h)
+    simp only [evalSourceBody] at h
+    exact .ret (evalSourceValue_sound file withMatch fuel env returnValue type r h)
   | env, .bind name t value :: steps, returnValue, type, r, h => by
-    simp only [evalBody] at h
+    simp only [evalSourceBody] at h
     split at h
     · rename_i a ha
-      exact .bind (evalValue_sound file fuel env value t.text a ha)
-        (evalBody_sound file fuel _ steps returnValue type r h)
+      exact .bind (evalSourceValue_sound file withMatch fuel env value t.text a ha)
+        (evalSourceBody_sound file withMatch fuel _ steps returnValue type r h)
     · cases h
-  | env, .call .. :: _, _, _, _, h => by simp [evalBody] at h
-  | env, .ask .. :: _, _, _, _, h => by simp [evalBody] at h
+  | env, .call .. :: _, _, _, _, h => by simp [evalSourceBody] at h
+  | env, .ask .. :: _, _, _, _, h => by simp [evalSourceBody] at h
 termination_by _ steps => (fuel, 2, steps.length)
 end
+
+abbrev evalValue_sound (file : File) := evalSourceValue_sound file false
+abbrev evalFields_sound (file : File) := evalSourceFields_sound file false
+abbrev evalArgs_sound (file : File) := evalSourceArgs_sound file false
+abbrev evalItems_sound (file : File) := evalSourceItems_sound file false
+abbrev evalBody_sound (file : File) := evalSourceBody_sound file false
 
 -- #region runs
 /-- A call `main` makes, as the reference records it (notebook:

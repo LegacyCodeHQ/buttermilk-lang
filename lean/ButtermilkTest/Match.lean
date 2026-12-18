@@ -69,6 +69,18 @@ private def contractErrors (source : String) : List ErrorId :=
   | .ok file => !(check file).any (fun error => error.id == .U3 && error.found == .text "head")
   | .error _ => false
 
+-- A local with the same name as a global supplies the subject in its scope.
+#guard match ButtermilkText.parseProgram
+    ("type Mode: enabled | disabled\ntype Message: string\nlet mode: Mode = disabled\n" ++
+      "entry fn message(): Message { return match mode { enabled => \"on\" disabled => \"off\" } }\n") with
+  | .ok file =>
+    match file.fnNamed? "message" with
+    | some f =>
+      decide (evalSourceValue file true 30 [] f.returnValue f.result.text = some (.text "off")) &&
+      decide (evalSourceValue file true 30 [("mode", .tag "enabled" [])] f.returnValue f.result.text = some (.text "on"))
+    | none => false
+  | .error _ => false
+
 private def armTypeErrors (source : String) : List ErrorId :=
   match ButtermilkText.parseProgram source with
   | .ok file => (check file).map (·.id) |>.filter fun id => id == .O7 || id == .V5
@@ -395,6 +407,16 @@ private def comparisonHead (tag : String) (fields : List (String × IR.Expr)) : 
 #guard decide (IR.evalExpr emptyIR 4 [] (comparisonHead "compared" [("head", .text "abc" "CommitSha")]) =
     some (.text "abc"))
 #guard decide (IR.evalExpr emptyIR 4 [] (comparisonHead "inconclusive" []) = none)
+
+-- The source semantics reads the selected arm in its own scope.
+#guard match ButtermilkText.parseProgram reporterSource with
+  | .ok file =>
+    match file.fnNamed? "comparedHead" with
+    | some f => decide (evalSourceValue file true 30
+        [("comparison", .tag "compared" [("head", .text "abc")])] f.returnValue f.result.text =
+        some (.tag "known" [("sha", .text "abc")]))
+    | none => false
+  | .error _ => false
 
 -- Selection follows the tag even when the arms are written in a different order.
 #guard (Buttermilk.Match.select [(name "compared", 1), (name "inconclusive", 0)] "compared").map Prod.snd == some 1
