@@ -89,8 +89,8 @@ IR's tests with the Lean evaluator, `runTestsIR`, which is proved sound against
 
 The IR, `lower`, and `RunsTestIR` are in
 [`lean/Buttermilk/IR.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/IR.lean).
-The theorem: for a valid file, a test that records something records the same
-from the IR, and nothing else.
+For the match-free fragment, a test that records something in the source
+semantics records the same from the IR.
 
 <<< lean:lean/Buttermilk/IR.lean#lower-preserves
 
@@ -98,6 +98,11 @@ The proof shows that every step of running the source has a matching step in the
 IR (`evaluates_lower`), and that the IR runs only one way (`runsTestIR_det`). With
 `valid_tests_run` ([`main`](../reference/effects#in-lean)), every test of a valid
 file records something, or stops at a call no answer gives (X4).
+
+For a pure match, `compute_match_evaluates` proves that the lowered expression
+gives the source result when lowering preserves the subject and the selected
+arm's values. `compute_match_runs` proves that the selected compiled arm's
+platform calls and result become the calls and result of the lowered match.
 
 ## Not decided yet
 

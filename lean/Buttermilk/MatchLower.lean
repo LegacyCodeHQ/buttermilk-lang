@@ -195,6 +195,48 @@ private theorem compute_match_runs (file : File) (p : Program) (kind : String �
     .scoped (by simp) (by simp)
   simpa using RunsBodyIR.select subjectValue selectedIR ran (.nil result)
 
+/-- A pure source match and its lowering give the same result when the
+subject and the selected arm preserve their source values. The selected arm
+evaluates in the original environment, and the lowered expression exposes only
+the result it binds. -/
+theorem compute_match_evaluates (file : File) (p : Program) (kind : String → RefKind)
+    (scope : ValueScope) (env : List (String × Result)) (subject : Name)
+    (arms : List (MatchArm Value)) (position : Position) (type : String) (r : Result) (start : Nat)
+    (source : SourceEvaluates file true env (.matchValue subject arms position) type r)
+    (localSubject : ∀ value, env.lookup subject.text = some value →
+      EvalIR p env (scopedName file kind scope subject []) value)
+    (globalSubject : ∀ decl value, env.lookup subject.text = none →
+      file.values.find? (·.name.text == subject.text) = some decl →
+      SourceEvaluates file true [] decl.value decl.type.text value →
+      EvalIR p env (scopedName file kind scope subject []) value)
+    (armCorrect : ∀ arm n result,
+      SourceEvaluatesBody file true env (arm.steps.getD []) arm.result type result →
+      let compiled := ((computeArm file kind scope subject type arm).run n).1
+      EvalBodyIR p env compiled.2.1 compiled.2.2 result) :
+    let compiled := ((compute file kind scope (.matchValue subject arms position) type).run start).1
+    EvalBodyIR p env compiled.steps compiled.value r := by
+  have lowerSelected {tag : String} {fields : List (String × Result)}
+      {chosen : MatchArm Value}
+      (subjectValue : EvalIR p env (scopedName file kind scope subject []) (.tag tag fields))
+      (selected : arms.find? (fun arm => arm.tag.text == tag) = some chosen)
+      (armValue : SourceEvaluatesBody file true env (chosen.steps.getD []) chosen.result type r) :
+      let compiled := ((compute file kind scope (.matchValue subject arms position) type).run start).1
+      EvalBodyIR p env compiled.steps compiled.value r := by
+    obtain ⟨armStart, selectedIR⟩ := computeArms_find file kind scope subject type tag arms start selected
+    have evaluated := armCorrect chosen armStart r armValue
+    rw [compute]
+    let lowered := (computeArms file kind scope subject type arms).run start
+    let name := (freshName.run lowered.2).1
+    change EvalBodyIR p env
+      [.select name type (atOf position) (scopedName file kind scope subject []) lowered.1]
+      (.ref .local name type) r
+    exact .select subjectValue selectedIR evaluated (.ret (.scoped (by simp) (by simp)))
+  cases source with
+  | matchLocal _ found selected body =>
+    exact lowerSelected (localSubject _ found) selected body
+  | matchGlobal _ missing found evaluation selected body =>
+    exact lowerSelected (globalSubject _ _ missing found evaluation) selected body
+
 /-- Lower a function containing matches into ordered IR steps. -/
 def lowerMatchFunction (file : File) (f : FnDecl) : Function :=
   let compile : Lower Function := do
