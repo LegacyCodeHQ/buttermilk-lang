@@ -8,6 +8,7 @@ import Buttermilk.Valid
 import Buttermilk.Resolve
 import Buttermilk.Check
 import Buttermilk.Eval
+import Buttermilk.MatchRun
 import Buttermilk.Bounds
 import Buttermilk.Estimate
 import Buttermilk.VerificationCheck

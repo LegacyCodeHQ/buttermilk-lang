@@ -104,6 +104,12 @@ gives the source result when lowering preserves the subject and the selected
 arm's values. `compute_match_runs` proves that the selected compiled arm's
 platform calls and result become the calls and result of the lowered match.
 
+The source execution rules record calls as each value is evaluated. A product,
+list, function argument list, or binary expression finishes each operand before
+the next operand starts. A match adds the selected arm's calls at the point
+where its value is needed. The whole-program proof compares these ordered
+source calls and the source result with the calls and result of the emitted IR.
+
 ## Not decided yet
 
 - How the version goes up after `0.0.0`. Until Buttermilk is released publicly it

@@ -1,6 +1,7 @@
 import Buttermilk.Match
 import Buttermilk.IR
 import Buttermilk.MatchLower
+import Buttermilk.MatchRun
 import Buttermilk.TestRun
 import Buttermilk.Check
 import ButtermilkText.Command
@@ -284,6 +285,26 @@ private def platformListSource : String :=
 private def name (text : String) : Name := ⟨text, ⟨1, 1⟩⟩
 
 private def headPart : PartDecl := ⟨name "head", name "CommitSha"⟩
+
+private def traceMatch (subject message : String) : Value :=
+  .matchValue (name subject)
+    [⟨name "enabled", some [.call (name "Console") (name message) []], .text message ⟨1, 1⟩⟩,
+     ⟨name "disabled", none, .text "skipped" ⟨1, 1⟩⟩] ⟨1, 1⟩
+
+-- The source relation records nested operand effects in order without consulting IR.
+example : Source.RunValue { decls := [] } []
+    [("first", .tag "enabled" []), ("second", .tag "enabled" [])]
+    (.list [traceMatch "first" "one", traceMatch "second" "two"] ⟨1, 1⟩) "Messages"
+    [⟨"Console", "one", []⟩, ⟨"Console", "two", []⟩] (.list [.text "one", .text "two"]) := by
+  have first : Source.RunValue { decls := [] } []
+      [("first", .tag "enabled" []), ("second", .tag "enabled" [])]
+      (traceMatch "first" "one") "" [⟨"Console", "one", []⟩] (.text "one") :=
+    .matchValue (.local rfl) rfl (.call .nil (.ret .text))
+  have second : Source.RunValue { decls := [] } []
+      [("first", .tag "enabled" []), ("second", .tag "enabled" [])]
+      (traceMatch "second" "two") "" [⟨"Console", "two", []⟩] (.text "two") :=
+    .matchValue (.local rfl) rfl (.call .nil (.ret .text))
+  exact .list (.cons first (.cons second .nil))
 
 private def choices : List ChoiceDecl :=
   [⟨name "inconclusive", []⟩, ⟨name "compared", [headPart]⟩]
