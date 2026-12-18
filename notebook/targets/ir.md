@@ -110,9 +110,15 @@ the next operand starts. A match adds the selected arm's calls at the point
 where its value is needed. The whole-program proof compares these ordered
 source calls and the source result with the calls and result of the emitted IR.
 The body preservation theorem composes the rules for nested expressions. It
-assumes that global values, called functions, and defined operations agree with
-their IR. A temporary that holds an operand's result is preserved while later
-operands run.
+preserves a temporary holding an operand's result while later operands run.
+The program proof establishes the corresponding result for global values,
+called functions, and defined operations by induction on dependency depth.
+
+For a successful finite source test in a checked program, the IR test records
+the same result and the same platform calls in the same order. This applies to
+function bodies with matches, including matches whose arms make platform calls.
+
+<<< lean:lean/Buttermilk/MatchLower.lean#checked-lower-source-preserves
 
 ## Not decided yet
 

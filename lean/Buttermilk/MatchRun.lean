@@ -1,6 +1,11 @@
 import Buttermilk.Eval
 
-/-! Source execution with ordered calls, independent of the generated IR. -/
+/-! Source execution with ordered calls, independent of the generated IR.
+
+Depth bounds visits to top-level values, defined operations, and called
+functions. Evaluating operands, steps, and match arms within the current
+function uses the same depth. A finite test run can have any depth.
+-/
 
 namespace Buttermilk.Source
 
@@ -8,112 +13,157 @@ abbrev Env := List (String × Result)
 
 mutual
 /-- Evaluating a value produces the calls made while obtaining its result. -/
-inductive RunValue (file : File) (answers : List Answer) : Env → Value → String → List Call → Result → Prop where
-  | number : RunValue file answers env (.number digits position) type [] (.number digits.toInt!)
-  | text : RunValue file answers env (.text text position) type [] (.text text)
+inductive RunValue (file : File) (answers : List Answer) : Nat → Env → Value → String → List Call → Result → Prop where
+  | number : RunValue file answers depth env (.number digits position) type [] (.number digits.toInt!)
+  | text : RunValue file answers depth env (.text text position) type [] (.text text)
   | parts :
-      RunFields file answers env fields (file.partTypes type) calls results →
-      RunValue file answers env (.parts fields position) type calls (.parts results)
+      RunFields file answers depth env fields (file.partTypes type) calls results →
+      RunValue file answers depth env (.parts fields position) type calls (.parts results)
   | tag :
-      RunFields file answers env fields (file.choicePartTypes type name.text) calls results →
-      RunValue file answers env (.tag name fields) type calls (.tag name.text results)
+      RunFields file answers depth env fields (file.choicePartTypes type name.text) calls results →
+      RunValue file answers depth env (.tag name fields) type calls (.tag name.text results)
   | tagAlone {name : Name} :
       choiceOf? file type name.text = some choice →
-      RunValue file answers env (.path name []) type [] (.tag name.text [])
+      RunValue file answers depth env (.path name []) type [] (.tag name.text [])
   | path :
       (parts = [] → choiceOf? file type head.text = none) →
-      ReadName file answers env head value → value.project parts = some result →
-      RunValue file answers env (.path head parts) type [] result
+      ReadName file answers depth env head value → value.project parts = some result →
+      RunValue file answers depth env (.path head parts) type [] result
   | primitive {decl : TypeDecl} {op : OpSym} :
       file.typeNamed? type = some decl → decl.body = .stored representation →
-      RunValue file answers env left type aCalls (.number a) →
-      RunValue file answers env right type bCalls (.number b) →
-      RunValue file answers env (.binary op left right) type (aCalls ++ bCalls)
+      RunValue file answers depth env left type aCalls (.number a) →
+      RunValue file answers depth env right type bCalls (.number b) →
+      RunValue file answers depth env (.binary op left right) type (aCalls ++ bCalls)
         (.number (match op.op with | .plus => a + b | .minus => a - b | _ => a))
   | defined {op : OpSym} {l r : Name} :
       file.definedOp? type op.op = some (l, r, body) →
-      RunValue file answers env left type aCalls a →
-      RunValue file answers env right type bCalls b →
-      RunValue file answers [(l.text, a), (r.text, b)] body type [] result →
-      RunValue file answers env (.binary op left right) type (aCalls ++ bCalls) result
+      RunValue file answers (depth + 1) env left type aCalls a →
+      RunValue file answers (depth + 1) env right type bCalls b →
+      RunValue file answers depth [(l.text, a), (r.text, b)] body type [] result →
+      RunValue file answers (depth + 1) env (.binary op left right) type (aCalls ++ bCalls) result
   | list :
-      RunArgs file answers env items (List.replicate items.length ((file.listItem? type).getD "")) calls results →
-      RunValue file answers env (.list items position) type calls (.list results)
+      RunArgs file answers depth env items (List.replicate items.length ((file.listItem? type).getD "")) calls results →
+      RunValue file answers depth env (.list items position) type calls (.list results)
   | call {name : Name} {f : FnDecl} :
       file.fnNamed? name.text = some f →
-      RunArgs file answers env args (f.params.map (·.type.text)) calls results →
-      RunBody file answers (bindParams f.params results) f.steps f.returnValue f.result.text [] result →
-      RunValue file answers env (.call name args) type calls result
+      RunArgs file answers (depth + 1) env args (f.params.map (·.type.text)) calls results →
+      RunBody file answers depth (bindParams f.params results) f.steps f.returnValue f.result.text [] result →
+      RunValue file answers (depth + 1) env (.call name args) type calls result
   | method {name : Name} {f : FnDecl} :
       file.fnNamed? (methodKey receiver name.text) = some f → f.params ≠ [] →
-      RunValue file answers env target receiver recvCalls recv →
-      RunArgs file answers env args ((f.params.drop 1).map (·.type.text)) argCalls results →
-      RunBody file answers (bindParams f.params (recv :: results)) f.steps f.returnValue f.result.text [] result →
-      RunValue file answers env (.method target name args receiver) type (recvCalls ++ argCalls) result
+      RunValue file answers (depth + 1) env target receiver recvCalls recv →
+      RunArgs file answers (depth + 1) env args ((f.params.drop 1).map (·.type.text)) argCalls results →
+      RunBody file answers depth (bindParams f.params (recv :: results)) f.steps f.returnValue f.result.text [] result →
+      RunValue file answers (depth + 1) env (.method target name args receiver) type (recvCalls ++ argCalls) result
   | matchValue {arms : List (MatchArm Value)} {arm : MatchArm Value} :
-      ReadName file answers env subject (.tag tag fields) →
+      ReadName file answers depth env subject (.tag tag fields) →
       arms.find? (fun arm => arm.tag.text == tag) = some arm →
-      RunBody file answers env (arm.steps.getD []) arm.result type calls result →
-      RunValue file answers env (.matchValue subject arms position) type calls result
+      RunBody file answers depth env (arm.steps.getD []) arm.result type calls result →
+      RunValue file answers depth env (.matchValue subject arms position) type calls result
 
 /-- A name reads its local binding, or a top-level value in an empty scope. -/
-inductive ReadName (file : File) (answers : List Answer) : Env → Name → Result → Prop where
-  | local {env : Env} {head : Name} : env.lookup head.text = some result → ReadName file answers env head result
+inductive ReadName (file : File) (answers : List Answer) : Nat → Env → Name → Result → Prop where
+  | local {env : Env} {head : Name} : env.lookup head.text = some result → ReadName file answers depth env head result
   | global {env : Env} {head : Name} {decl : ValueDecl} :
       env.lookup head.text = none → file.values.find? (·.name.text == head.text) = some decl →
-      RunValue file answers [] decl.value decl.type.text [] result →
-      ReadName file answers env head result
+      RunValue file answers depth [] decl.value decl.type.text [] result →
+      ReadName file answers (depth + 1) env head result
 
 /-- Values in positional order, with their concatenated calls. -/
-inductive RunArgs (file : File) (answers : List Answer) : Env →
+inductive RunArgs (file : File) (answers : List Answer) : Nat → Env →
     List Value → List String → List Call → List Result → Prop where
-  | nil : RunArgs file answers env [] [] [] []
+  | nil : RunArgs file answers depth env [] [] [] []
   | cons :
-      RunValue file answers env value type firstCalls result →
-      RunArgs file answers env values types restCalls results →
-      RunArgs file answers env (value :: values) (type :: types) (firstCalls ++ restCalls) (result :: results)
+      RunValue file answers depth env value type firstCalls result →
+      RunArgs file answers depth env values types restCalls results →
+      RunArgs file answers depth env (value :: values) (type :: types) (firstCalls ++ restCalls) (result :: results)
 
 /-- Record and choice fields in written order. -/
-inductive RunFields (file : File) (answers : List Answer) : Env →
+inductive RunFields (file : File) (answers : List Answer) : Nat → Env →
     List (Name × Value) → List String → List Call → List (String × Result) → Prop where
-  | nil : RunFields file answers env [] types [] []
+  | nil : RunFields file answers depth env [] types [] []
   | cons :
-      RunValue file answers env value type firstCalls result →
-      RunFields file answers env fields types restCalls results →
-      RunFields file answers env ((name, value) :: fields) (type :: types) (firstCalls ++ restCalls)
+      RunValue file answers depth env value type firstCalls result →
+      RunFields file answers depth env fields types restCalls results →
+      RunFields file answers depth env ((name, value) :: fields) (type :: types) (firstCalls ++ restCalls)
         ((name.text, result) :: results)
 
 /-- Arguments sent to a platform are paths, and reading them emits no calls. -/
-inductive ReadArgs (file : File) (answers : List Answer) : Env → List Value → List Result → Prop where
-  | nil : ReadArgs file answers env [] []
+inductive ReadArgs (file : File) (answers : List Answer) : Nat → Env → List Value → List Result → Prop where
+  | nil : ReadArgs file answers depth env [] []
   | cons :
-      ReadName file answers env head value → value.project parts = some result →
-      ReadArgs file answers env rest results → ReadArgs file answers env (.path head parts :: rest) (result :: results)
+      ReadName file answers depth env head value → value.project parts = some result →
+      ReadArgs file answers depth env rest results → ReadArgs file answers depth env (.path head parts :: rest) (result :: results)
 
 /-- Run the steps in a function or an arm, then evaluate its final value. -/
-inductive RunBody (file : File) (answers : List Answer) :
-    Env → List Step → Value → String → List Call → Result → Prop where
+inductive RunBody (file : File) (answers : List Answer) : Nat → Env → List Step → Value → String → List Call → Result → Prop where
   | ret :
-      RunValue file answers env ret type calls result →
-      RunBody file answers env [] ret type calls result
+      RunValue file answers depth env ret type calls result →
+      RunBody file answers depth env [] ret type calls result
   | bind {name : Name} :
       ValidLowerName name.text →
-      RunValue file answers env value t.text firstCalls bound →
-      RunBody file answers ((name.text, bound) :: env) steps ret type restCalls result →
-      RunBody file answers env (.bind name t value :: steps) ret type (firstCalls ++ restCalls) result
+      RunValue file answers depth env value t.text firstCalls bound →
+      RunBody file answers depth ((name.text, bound) :: env) steps ret type restCalls result →
+      RunBody file answers depth env (.bind name t value :: steps) ret type (firstCalls ++ restCalls) result
   | call :
-      ReadArgs file answers env arguments args →
-      RunBody file answers env steps ret type calls result →
-      RunBody file answers env (.call contract operation arguments :: steps) ret type
+      ReadArgs file answers depth env arguments args →
+      RunBody file answers depth env steps ret type calls result →
+      RunBody file answers depth env (.call contract operation arguments :: steps) ret type
         (⟨contract.text, operation.text, args⟩ :: calls) result
   | ask {contract operation name : Name} :
       (name.text = "_" ∨ ValidLowerName name.text) →
-      ReadArgs file answers env arguments args →
+      ReadArgs file answers depth env arguments args →
       answers.find? (·.call == ⟨contract.text, operation.text, args⟩) =
         some ⟨⟨contract.text, operation.text, args⟩, bound⟩ →
-      RunBody file answers ((name.text, bound) :: env) steps ret type calls result →
-      RunBody file answers env (.ask name t contract operation arguments :: steps) ret type
+      RunBody file answers depth ((name.text, bound) :: env) steps ret type calls result →
+      RunBody file answers depth env (.ask name t contract operation arguments :: steps) ret type
         (⟨contract.text, operation.text, args⟩ :: calls) result
 end
+
+/-- A positional argument interpretation produces one value of each parameter type. -/
+theorem RunArgs.resultLength :
+    ∀ {values types calls results}, RunArgs file answers depth env values types calls results →
+      types.length = results.length
+  | _, _, _, _, .nil => rfl
+  | _, _, _, _, .cons _ rest => congrArg Nat.succ (RunArgs.resultLength rest)
+termination_by structural _ _ _ _ run => run
+
+/-- Test answers evaluate typed arguments as values and `any` arguments as names. -/
+inductive RunAnswerArgs (file : File) (answers : List Answer) (depth : Nat) (env : Env) :
+    List Value → List ParamDecl → List Result → Prop where
+  | nil : RunAnswerArgs file answers depth env [] [] []
+  | any {param : ParamDecl} :
+      param.type.text = "any" → ReadName file answers depth env head base →
+      base.project parts = some result →
+      RunAnswerArgs file answers depth env values params results →
+      RunAnswerArgs file answers depth env (.path head parts :: values) (param :: params) (result :: results)
+  | typed {param : ParamDecl} :
+      param.type.text ≠ "any" → RunValue file answers depth env value param.type.text [] result →
+      RunAnswerArgs file answers depth env values params results →
+      RunAnswerArgs file answers depth env (value :: values) (param :: params) (result :: results)
+
+/-- Running a test gives the entry point its parameters and the supplied answers,
+then records its calls and result. Test setup itself makes no calls. -/
+inductive RunTestLines (file : File) (depth : Nat) :
+    List Answer → Env → List TestLine → TestRecord → Prop where
+  | bind {name t : Name} :
+      ValidLowerName name.text → RunValue file answers depth env value t.text [] bound →
+      RunTestLines file depth answers ((name.text, bound) :: env) lines out →
+      RunTestLines file depth answers env (.bind name t value :: lines) out
+  | answer {contract operation : Name} {c : ContractDecl} {o : ContractOpDecl} :
+      file.contractNamed? contract.text = some c → c.opNamed? operation.text = some o →
+      RunAnswerArgs file answers depth env arguments o.params args →
+      RunValue file answers depth env value o.result.text [] result →
+      RunTestLines file depth (answers ++ [⟨⟨contract.text, operation.text, args⟩, result⟩]) env lines out →
+      RunTestLines file depth answers env (.answer contract operation arguments value :: lines) out
+  | run {name : Name} {f : FnDecl} :
+      file.fnNamed? name.text = some f →
+      RunArgs file answers depth env arguments (f.params.map (·.type.text)) [] args →
+      RunBody file answers depth (bindParams f.params args) f.steps f.returnValue f.result.text calls result →
+      RunTestLines file depth answers env (.run name arguments :: lines) ⟨name.text, args, calls, result⟩
+
+/-- A finite source execution under the test's own inputs and platform answers. -/
+def RunsTest (file : File) (t : TestDecl) (result : TestRecord) : Prop :=
+  ∃ depth, RunTestLines file depth [] [] t.lines result
 
 end Buttermilk.Source

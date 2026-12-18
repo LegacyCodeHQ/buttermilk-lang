@@ -1553,6 +1553,10 @@ def platformErrors (t : TypeDecl) : List Error :=
       fix := s!"parts, a list or a primitive, or a declared type: `type {t.name.text}: …`" }]
   | _ => []
 
+/-- Only the unavailable-expression marker is removed for function matches. -/
+def fnErrorsInMode (file : File) (f : FnDecl) (matchFunctions : Bool) : List Error :=
+  if matchFunctions then (fnErrors file f).filter (·.id != .MA0) else fnErrors file f
+
 /-- The errors in declarations, given the type, value, function and contract names
 declared before them. The match lowering pass covers function bodies. -/
 def checkDecls (file : File) (writableNames : List String) :
@@ -1575,8 +1579,7 @@ def checkDecls (file : File) (writableNames : List String) :
   | types, values, fns, contracts, .op d :: decls, matchFunctions =>
     opErrors file d ++ checkDecls file writableNames types values fns contracts decls matchFunctions
   | types, values, fns, contracts, .fn f :: decls, matchFunctions =>
-    (let errors := fnErrors file f
-     if matchFunctions then errors.filter (·.id != .MA0) else errors) ++
+    fnErrorsInMode file f matchFunctions ++
       if f.name.text == "main" then checkDecls file writableNames types values fns contracts decls matchFunctions
       else repeatError .F7 "function" fns f.name ++
         checkDecls file writableNames types values (addSeen fns f.name) contracts decls matchFunctions
@@ -3104,15 +3107,15 @@ theorem walk_append {α : Type} (key : α → Name) (own : α → List Error) (i
 /-- Over declarations, the checker finds no error exactly when it finds none among
 the types, the values, the functions and the platforms, each walked on its own, and
 none in an `op` line. -/
-theorem checkDecls_eq_nil_iff (file : File) (w : List String) :
+theorem checkDeclsInMode_eq_nil_iff (file : File) (w : List String) (matchFunctions : Bool) :
     ∀ (types values fns contracts : List (String × Position)) (decls : List Decl),
-      checkDecls file w types values fns contracts decls = [] ↔
+      checkDecls file w types values fns contracts decls matchFunctions = [] ↔
         walk (·.name) (typeErrors file w) .T4 "declaration" types
             (decls.flatMap Decl.typeDecls) = [] ∧
           walk (·.name) (valueErrors file) .V2 "declaration" values
             (decls.filterMap fun | .value v => some v | _ => none) = [] ∧
           (∀ d ∈ decls.filterMap (fun | .op d => some d | _ => none), opErrors file d = []) ∧
-          (∀ f ∈ decls.filterMap (fun | .fn f => some f | _ => none), fnErrors file f = []) ∧
+          (∀ f ∈ decls.filterMap (fun | .fn f => some f | _ => none), fnErrorsInMode file f matchFunctions = []) ∧
           walk (·.name) (fun _ => []) .F7 "function" fns
             (decls.filterMap fun | .fn f => if f.name.text == "main" then none else some f | _ => none) = [] ∧
           walk (·.name) (contractErrors file) .C1 "platform" contracts
@@ -3124,10 +3127,10 @@ theorem checkDecls_eq_nil_iff (file : File) (w : List String) :
   | types, values, fns, contracts, .type t :: decls => by
     simp only [checkDecls, List.flatMap_cons, List.filterMap_cons, Decl.typeDecls, List.singleton_append,
       List.nil_append, walk, List.append_eq_nil_iff,
-      checkDecls_eq_nil_iff file w _ values fns contracts decls, and_assoc]
+      checkDeclsInMode_eq_nil_iff file w matchFunctions _ values fns contracts decls, and_assoc]
   | types, values, fns, contracts, .platform p :: decls => by
     simp only [checkDecls, List.flatMap_cons, List.filterMap_cons, Decl.typeDecls, walk_append, walk,
-      List.append_eq_nil_iff, checkDecls_eq_nil_iff file w _ values fns _ decls, List.forall_mem_append,
+      List.append_eq_nil_iff, checkDeclsInMode_eq_nil_iff file w matchFunctions _ values fns _ decls, List.forall_mem_append,
       List.forall_mem_cons, List.forall_mem_map, List.flatMap_eq_nil_iff, List.map_cons, and_assoc]
     constructor
     · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
@@ -3136,13 +3139,13 @@ theorem checkDecls_eq_nil_iff (file : File) (w : List String) :
       exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
   | types, values, fns, contracts, .value v :: decls => by
     simp only [checkDecls, List.flatMap_cons, List.filterMap_cons, Decl.typeDecls, List.nil_append, walk,
-      List.append_eq_nil_iff, checkDecls_eq_nil_iff file w types _ fns contracts decls, and_assoc]
+      List.append_eq_nil_iff, checkDeclsInMode_eq_nil_iff file w matchFunctions types _ fns contracts decls, and_assoc]
     constructor
     · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩; exact ⟨h3, h1, h2, h4, h5, h6, h7, h8, h9, h10⟩
     · rintro ⟨h3, h1, h2, h4, h5, h6, h7, h8, h9, h10⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
   | types, values, fns, contracts, .op d :: decls => by
     simp only [checkDecls, List.flatMap_cons, List.filterMap_cons, Decl.typeDecls, List.nil_append,
-      List.append_eq_nil_iff, checkDecls_eq_nil_iff file w types values fns contracts decls,
+      List.append_eq_nil_iff, checkDeclsInMode_eq_nil_iff file w matchFunctions types values fns contracts decls,
       List.forall_mem_cons, and_assoc]
     constructor
     · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩; exact ⟨h2, h3, h1, h4, h5, h6, h7, h8, h9⟩
@@ -3151,20 +3154,23 @@ theorem checkDecls_eq_nil_iff (file : File) (w : List String) :
     by_cases hm : f.name.text = "main"
     · simp only [checkDecls, List.flatMap_cons, List.filterMap_cons, Decl.typeDecls, List.nil_append, hm,
         beq_self_eq_true, ↓reduceIte, List.append_eq_nil_iff,
-        checkDecls_eq_nil_iff file w types values fns contracts decls, List.forall_mem_cons, and_assoc]
+        checkDeclsInMode_eq_nil_iff file w matchFunctions types values fns contracts decls, List.forall_mem_cons, and_assoc]
       constructor
       · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩; exact ⟨h2, h3, h4, h1, h5, h6, h7, h8, h9⟩
       · rintro ⟨h2, h3, h4, h1, h5, h6, h7, h8, h9⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
     · have hb : (f.name.text == "main") = false := by simpa using hm
       simp only [checkDecls, List.flatMap_cons, List.filterMap_cons, Decl.typeDecls, List.nil_append, hb,
         Bool.false_eq_true, ↓reduceIte, walk, List.append_eq_nil_iff,
-        checkDecls_eq_nil_iff file w types values _ contracts decls, List.forall_mem_cons, and_assoc]
+        checkDeclsInMode_eq_nil_iff file w matchFunctions types values _ contracts decls, List.forall_mem_cons, and_assoc]
       constructor
       · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩; exact ⟨h3, h4, h5, h1, h6, h2, h7, h8, h9, h10⟩
       · rintro ⟨h3, h4, h5, h1, h6, h2, h7, h8, h9, h10⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
   | types, values, fns, contracts, .test _ :: decls => by
     simp only [checkDecls, List.flatMap_cons, List.filterMap_cons, Decl.typeDecls, List.nil_append,
-      checkDecls_eq_nil_iff file w types values fns contracts decls]
+      checkDeclsInMode_eq_nil_iff file w matchFunctions types values fns contracts decls]
+
+abbrev checkDecls_eq_nil_iff (file : File) (w : List String) :=
+  checkDeclsInMode_eq_nil_iff file w false
 
 /-- The checker finds no error in a test's lines exactly when they are valid. -/
 theorem testLinesErrors_eq_nil_iff (file : File) (test : Name) :
@@ -3309,13 +3315,13 @@ theorem check_eq_nil_iff (file : File) : check file false = [] ↔ Valid file :=
   unfold check Valid
   rw [List.map_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff,
     List.append_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff,
-    checkDecls_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff,
+    checkDeclsInMode_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff,
     testsErrors, walk_eq_nil_iff,
     opRepeats_eq_nil_iff,
     opSyms_map,
     loopErrors_eq_nil_iff, mainRepeats_eq_nil_iff, countErrors_eq_nil_iff, unusedErrors_eq_nil_iff]
   simp only [File.types, File.values, File.ops, File.fns, File.contracts, typeErrors_eq_nil_iff,
-    valueErrors_eq_nil_iff, opErrors_eq_nil_iff, fnErrors_eq_nil_iff, contractErrors_eq_nil_iff,
+    valueErrors_eq_nil_iff, opErrors_eq_nil_iff, fnErrorsInMode, Bool.false_eq_true, ↓reduceIte, fnErrors_eq_nil_iff, contractErrors_eq_nil_iff,
     platformErrors_eq_nil_iff, File.platformTypes, File.platforms, platformEmptyErrors_eq_nil_iff,
     List.forall_mem_map, List.map_map, Function.comp_def, PlatformDecl.contract,
     testErrors_eq_nil_iff,

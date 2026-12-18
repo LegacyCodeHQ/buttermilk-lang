@@ -292,15 +292,15 @@ private def traceMatch (subject message : String) : Value :=
      ⟨name "disabled", none, .text "skipped" ⟨1, 1⟩⟩] ⟨1, 1⟩
 
 -- The source relation records nested operand effects in order without consulting IR.
-example : Source.RunValue { decls := [] } []
+example : Source.RunValue { decls := [] } [] 0
     [("first", .tag "enabled" []), ("second", .tag "enabled" [])]
     (.list [traceMatch "first" "one", traceMatch "second" "two"] ⟨1, 1⟩) "Messages"
     [⟨"Console", "one", []⟩, ⟨"Console", "two", []⟩] (.list [.text "one", .text "two"]) := by
-  have first : Source.RunValue { decls := [] } []
+  have first : Source.RunValue { decls := [] } [] 0
       [("first", .tag "enabled" []), ("second", .tag "enabled" [])]
       (traceMatch "first" "one") "" [⟨"Console", "one", []⟩] (.text "one") :=
     .matchValue (.local rfl) rfl (.call .nil (.ret .text))
-  have second : Source.RunValue { decls := [] } []
+  have second : Source.RunValue { decls := [] } [] 0
       [("first", .tag "enabled" []), ("second", .tag "enabled" [])]
       (traceMatch "second" "two") "" [⟨"Console", "two", []⟩] (.text "two") :=
     .matchValue (.local rfl) rfl (.call .nil (.ret .text))

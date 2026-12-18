@@ -330,26 +330,38 @@ private theorem scopedName_project (file : File) (kind : String → RefKind) (sc
 
 /-- Calls and global references compose with the value or body they invoke.
 These hypotheses describe the already-executed dependencies of an expression. -/
-private structure Dependencies (file : File) (p : Program) (answers : List Answer) where
-  globalValue : ∀ {decl : Buttermilk.ValueDecl} {key type : String} {env : RuntimeEnv} {r : Result},
-    file.values.find? (·.name.text == key) = some decl →
-    Source.RunValue file answers [] decl.value decl.type.text [] r →
+private theorem params_length {params : List ParamDecl} (argRun : Source.RunArgs file answers depth env args (params.map (·.type.text)) calls values) :
+    params.length = values.length := by simpa using Source.RunArgs.resultLength argRun
+
+private theorem method_length (nonEmpty : params ≠ ([] : List ParamDecl))
+    (argRun : Source.RunArgs file answers depth env args ((params.drop 1).map (·.type.text)) calls values) :
+    params.length = (recv :: values).length := by
+  have dropped := params_length argRun
+  rw [List.length_drop] at dropped
+  have positive := List.length_pos_iff.mpr nonEmpty
+  simp only [List.length_cons]
+  omega
+
+private structure Dependencies (file : File) (p : Program) (answers : List Answer) (depth : Nat) where
+  globalValue : ∀ {decl : Buttermilk.ValueDecl} {key type : String} {env : RuntimeEnv} {r : Result} {below},
+    below < depth → file.values.find? (·.name.text == key) = some decl →
+    Source.RunValue file answers below [] decl.value decl.type.text [] r →
     EvalIR p env (.ref .value key type) r
-  definedValue : ∀ {type op l r body a b result},
-    file.definedOp? type op = some (l, r, body) →
-    Source.RunValue file answers [(l.text, a), (r.text, b)] body type [] result →
+  definedValue : ∀ {type op l r body a b result below},
+    below < depth → file.definedOp? type op = some (l, r, body) →
+    Source.RunValue file answers below [(l.text, a), (r.text, b)] body type [] result →
     isStored file type = false ∧
     ∃ expr, p.definedOp? type op = some (l.text, r.text, expr) ∧
       EvalIR p [(l.text, a), (r.text, b)] expr result
-  pureFunction : ∀ {key f args result},
-    file.fnNamed? key = some f →
-    Source.RunBody file answers (bindParams f.params args) f.steps f.returnValue f.result.text [] result →
+  pureFunction : ∀ {key f args result below},
+    below < depth → file.fnNamed? key = some f → f.params.length = args.length →
+    Source.RunBody file answers below (bindParams f.params args) f.steps f.returnValue f.result.text [] result →
     ∃ fn, p.functions.find? (·.name == key) = some fn ∧
       EvalBodyIR p (bindNames fn.params args) fn.steps fn.returnValue result
 
-private theorem readName_lower (deps : Dependencies file p answers)
+private theorem readName_lower (deps : Dependencies file p answers depth)
     (nonGlobal : ∀ name, kind name ≠ .value) (agrees : ScopeAgreement scope source env)
-    (read : Source.ReadName file answers source head result) :
+    (read : Source.ReadName file answers depth source head result) :
     EvalIR p env (lowerName file kind scope.values head []) result := by
   cases names : scope.values.lookup head.text with
   | none =>
@@ -363,7 +375,7 @@ private theorem readName_lower (deps : Dependencies file p answers)
     | «local» found => rw [missing] at found; contradiction
     | global _ declaration value =>
       simp only [lowerName, names, lowerParts]
-      exact deps.globalValue declaration value
+      exact deps.globalValue (Nat.lt_succ_self _) declaration value
   | some type =>
     have same := agrees.2 head.text (by simp [names])
     have present := agrees.1 head.text
@@ -384,9 +396,9 @@ private def FieldsComputed (p : Program) (answers : List Answer) (steps : List S
   ∃ after, RunPrefix p answers steps before after calls ∧ Keeps start before after ∧
     EvalFieldsIR p after fields results
 
-private def ValuesLower (file : File) (p : Program) (answers : List Answer)
+private def ValuesLower (file : File) (p : Program) (answers : List Answer) (depth : Nat)
     (kind : String → RefKind) (scope : ValueScope) (source : RuntimeEnv) (allowed : Value → Prop) : Prop :=
-  ∀ {value type calls r}, allowed value → Source.RunValue file answers source value type calls r →
+  ∀ {value type calls r}, allowed value → Source.RunValue file answers depth source value type calls r →
     ∀ start before, ScopeAgreement scope source before →
       Computes p answers ((compute file kind scope value type).run start).1 start before calls r
 
@@ -394,8 +406,8 @@ private def ValuesLower (file : File) (p : Program) (answers : List Answer)
 temporaries, but it cannot overwrite the result saved for an earlier argument. -/
 private theorem computeArgs_lower (file : File) (p : Program) (answers : List Answer)
     (kind : String → RefKind) (scope : ValueScope) (source : RuntimeEnv) :
-    ∀ {args types calls results}, Source.RunArgs file answers source args types calls results →
-      ValuesLower file p answers kind scope source (· ∈ args) →
+    ∀ {args types calls results}, Source.RunArgs file answers depth source args types calls results →
+      ValuesLower file p answers depth kind scope source (· ∈ args) →
       ∀ start before, ScopeAgreement scope source before →
       let compiled := ((computeArgs file kind scope args types).run start).1
       ArgsComputed p answers compiled.1 compiled.2 start before calls results
@@ -421,8 +433,8 @@ termination_by structural _ _ _ _ run _ _ _ _ => run
 /-- Fields obey the same ordering and keep the names used by the result. -/
 private theorem computeFields_lower (file : File) (p : Program) (answers : List Answer)
     (kind : String → RefKind) (scope : ValueScope) (source : RuntimeEnv) :
-    ∀ {fields types calls results}, Source.RunFields file answers source fields types calls results →
-      ValuesLower file p answers kind scope source (fun value => ∃ name, (name, value) ∈ fields) →
+    ∀ {fields types calls results}, Source.RunFields file answers depth source fields types calls results →
+      ValuesLower file p answers depth kind scope source (fun value => ∃ name, (name, value) ∈ fields) →
       ∀ start before, ScopeAgreement scope source before →
       let compiled := ((computeFields file kind scope fields types).run start).1
       FieldsComputed p answers compiled.1 compiled.2 start before calls results
@@ -564,9 +576,9 @@ private theorem compute_match_computes (file : File) (p : Program) (kind : Strin
   exact ⟨(temporary lowered.2, r) :: env, RunPrefix.select subjectValue selectedIR ran,
     keeps_fresh (Lower.run_le _ _) r, .scoped (by simp) (by simp)⟩
 
-private theorem lower_platform_args (deps : Dependencies file p answers)
+private theorem lower_platform_args (deps : Dependencies file p answers depth)
     (nonGlobal : ∀ name, kind name ≠ .value) (agrees : ScopeAgreement scope source env) :
-    ∀ {args values}, Source.ReadArgs file answers source args values →
+    ∀ {args values}, Source.ReadArgs file answers depth source args values →
       EvalAllIR p env (args.map (platformArgument file kind scope)) values
   | _, _, .nil => .nil
   | _, _, .cons read part rest =>
@@ -599,10 +611,10 @@ private theorem compute_binary_computes (file : File) (p : Program) (answers : L
     combine (aRead after bKeep) (bRead after (keeps_refl bSaved.2 after))⟩
 
 mutual
-private theorem compute_value_lower (deps : Dependencies file p answers)
+private theorem compute_value_lower (deps : Dependencies file p answers depth)
     (kind : String → RefKind) (nonGlobal : ∀ name, kind name ≠ .value) :
     ∀ {source : RuntimeEnv} {value : Value} {type calls result},
-      Source.RunValue file answers source value type calls result →
+      Source.RunValue file answers depth source value type calls result →
       ∀ (scope : ValueScope) (env : RuntimeEnv) (start : Nat), ScopeAgreement scope source env →
       Computes p answers ((compute file kind scope value type).run start).1 start env calls result
   | _, .number .., _, _, _, .number, _, _, _, _ => by
@@ -668,7 +680,7 @@ private theorem compute_value_lower (deps : Dependencies file p answers)
       (compute_value_lower deps kind nonGlobal leftRun scope env start agrees)
       (fun keep => compute_value_lower deps kind nonGlobal rightRun scope _ _ (agrees.keep keep))
       (fun a b => by
-        obtain ⟨notStored, expr, operation, result⟩ := deps.definedValue found inner
+        obtain ⟨notStored, expr, operation, result⟩ := deps.definedValue (Nat.lt_succ_self _) found inner
         simp only [notStored, Bool.false_eq_true, ↓reduceIte]
         exact .defined operation a b result)
   | _, .list items _, _, _, _, .list itemRuns, scope, env, start, agrees => by
@@ -689,10 +701,10 @@ private theorem compute_value_lower (deps : Dependencies file p answers)
         have smaller := List.sizeOf_lt_of_mem mem
         exact compute_value_lower deps kind nonGlobal executed scope before start agree)
         start env agrees
-    obtain ⟨target, lookup, evaluation⟩ := deps.pureFunction found body
+    obtain ⟨target, lookup, evaluation⟩ := deps.pureFunction (Nat.lt_succ_self _) found (params_length argRuns) body
     rw [compute, types]
     exact ⟨after, run, keeps, .apply lookup argsEval evaluation⟩
-  | _, .method target name args receiver, type, _, _, .method (f := fn) found _ recvRun argRuns body,
+  | _, .method target name args receiver, type, _, _, .method (f := fn) found nonEmpty recvRun argRuns body,
       scope, env, start, agrees => by
     let key := methodKey receiver name.text
     let recvCode := (compute file kind scope target receiver).run start
@@ -708,7 +720,7 @@ private theorem compute_value_lower (deps : Dependencies file p answers)
         have smaller := List.sizeOf_lt_of_mem mem
         exact compute_value_lower deps kind nonGlobal executed scope before start agree)
         saved.2 middle (agrees.keep recvKeeps)
-    obtain ⟨lowered, lookup, result⟩ := deps.pureFunction found body
+    obtain ⟨lowered, lookup, result⟩ := deps.pureFunction (Nat.lt_succ_self _) found (method_length nonEmpty argRuns) body
     rw [compute]
     change _
     simp only [show methodKey receiver name.text = key from rfl, types]
@@ -742,10 +754,10 @@ private theorem compute_value_lower (deps : Dependencies file p answers)
 termination_by _ value _ _ _ _ _ _ _ _ => sizeOf value
 decreasing_by all_goals simp_wf <;> omega
 
-private theorem compute_body_lower (deps : Dependencies file p answers)
+private theorem compute_body_lower (deps : Dependencies file p answers depth)
     (kind : String → RefKind) (nonGlobal : ∀ name, kind name ≠ .value) :
     ∀ {source : RuntimeEnv} {steps : List Buttermilk.Step} {ret type calls result},
-      Source.RunBody file answers source steps ret type calls result →
+      Source.RunBody file answers depth source steps ret type calls result →
       ∀ (scope : ValueScope) (env : RuntimeEnv) (start : Nat), ScopeAgreement scope source env →
       let code := ((computeBody file kind scope ret type steps).run start).1
       RunsBodyIR p answers code.value env code.steps calls result
@@ -787,10 +799,10 @@ def lowerMatchFunction (file : File) (f : FnDecl) : Function :=
 
 /-- Lowering a body composes every nested evaluation in source order, assuming
 its global values, defined operations, and called functions agree with the IR. -/
-private theorem lowerMatchFunction_runs (deps : Dependencies file p answers)
+private theorem lowerMatchFunction_runs (deps : Dependencies file p answers depth)
     (f : FnDecl) (source : RuntimeEnv) (calls : List Call) (result : Result)
     (agrees : ScopeAgreement { values := f.scope } source source)
-    (run : Source.RunBody file answers source f.steps f.returnValue f.result.text calls result) :
+    (run : Source.RunBody file answers depth source f.steps f.returnValue f.result.text calls result) :
     let lowered := lowerMatchFunction file f
     RunsBodyIR p answers lowered.returnValue source lowered.steps calls result := by
   unfold lowerMatchFunction
@@ -826,6 +838,203 @@ def lowerSource (source : String) (file : File) : Program :=
   { lower source file with functions := file.fns.map (fun f =>
       if stepsContainMatch f.steps || containsMatch f.returnValue then lowerMatchFunction file f
       else lowerFn file f) }
+
+private theorem plainScopedName (file : File) (kind : String → RefKind)
+    (names : List (String × String)) (head : Name) (parts : List Name) :
+    scopedName file kind { values := names } head parts = lowerName file kind names head parts := by
+  cases parts <;> simp [scopedName]
+
+private theorem plainPlatformArgument (file : File) (kind : String → RefKind)
+    (names : List (String × String)) (argument : Value) :
+    platformArgument file kind { values := names } argument = lowerPrint file kind names argument := by
+  cases argument <;> simp [platformArgument, lowerPrint, plainScopedName]
+
+private theorem replicate_length_map (args : List Value) (type : String) :
+    List.replicate args.length type = args.map (fun _ => type) := by
+  induction args with
+  | nil => rfl
+  | cons _ _ ih => simp [List.replicate_succ, ih]
+
+mutual
+private theorem legacy_value_lower (deps : Dependencies file p answers depth)
+    (kind : String → RefKind) (nonGlobal : ∀ name, kind name ≠ .value) :
+    ∀ {source value type calls result}, Source.RunValue file answers depth source value type calls result →
+      containsMatch value = false → calls = [] →
+      ∀ names before, ScopeAgreement { values := names } source before →
+      EvalIR p before (lowerValue file kind names value type) result
+  | _, .number .., _, _, _, .number, _, _, _, _, _ => .number
+  | _, .text .., _, _, _, .text, _, _, _, _, _ => .text
+  | _, .parts _ _, _, _, _, .parts fields, without, quiet, names, before, agrees =>
+    .parts (legacy_fields_lower deps kind nonGlobal fields without quiet names before agrees)
+  | _, .tag _ _, _, _, _, .tag fields, without, quiet, names, before, agrees =>
+    .tag (legacy_fields_lower deps kind nonGlobal fields without quiet names before agrees)
+  | _, .path head [], type, _, _, .tagAlone choice, _, _, _, _, _ => by
+    simp only [lowerValue, List.isEmpty_nil, choice, Option.isSome_some, Bool.and_self, ↓reduceIte]
+    exact .tag .nil
+  | _, .path head parts, type, _, _, .path guard read projection, _, _, names, before, agrees => by
+    have ordinary : (parts.isEmpty && (choiceOf? file type head.text).isSome) = false := by
+      cases parts with
+      | nil => simp [guard rfl]
+      | cons => simp
+    simp only [lowerValue, ordinary, Bool.false_eq_true, ↓reduceIte]
+    rw [← plainScopedName file kind names head parts]
+    exact scopedName_project file kind { values := names } head parts
+      (readName_lower deps nonGlobal agrees read) projection
+  | _, .binary op left right, type, _, _, .primitive (decl := decl) found stored a b,
+      without, quiet, names, before, agrees => by
+    obtain ⟨leftFree, rightFree⟩ := Bool.or_eq_false_iff.mp without
+    obtain ⟨leftQuiet, rightQuiet⟩ := List.append_eq_nil_iff.mp quiet
+    have primitive : isStored file type = true := by
+      unfold isStored; rw [found]
+      obtain ⟨name, body⟩ := decl
+      simp only at stored
+      subst body
+      rfl
+    simp only [lowerValue, primitive, ↓reduceIte]
+    exact .primitive (legacy_value_lower deps kind nonGlobal a leftFree leftQuiet names before agrees)
+      (legacy_value_lower deps kind nonGlobal b rightFree rightQuiet names before agrees)
+  | _, .binary op left right, type, _, _, .defined found a b inner, without, quiet, names, before, agrees => by
+    obtain ⟨leftFree, rightFree⟩ := Bool.or_eq_false_iff.mp without
+    obtain ⟨leftQuiet, rightQuiet⟩ := List.append_eq_nil_iff.mp quiet
+    obtain ⟨notStored, expr, operation, value⟩ := deps.definedValue (Nat.lt_succ_self _) found inner
+    simp only [lowerValue, notStored, Bool.false_eq_true, ↓reduceIte]
+    exact .defined operation (legacy_value_lower deps kind nonGlobal a leftFree leftQuiet names before agrees)
+      (legacy_value_lower deps kind nonGlobal b rightFree rightQuiet names before agrees) value
+  | _, .list items _, type, _, _, .list itemRun, without, quiet, names, before, agrees => by
+    simp only [lowerValue]
+    rw [← replicate_length_map]
+    exact .list (legacy_args_lower deps kind nonGlobal itemRun without quiet names before agrees)
+  | _, .call name args, _, _, _, .call (f := f) found argsRun body, without, quiet, names, before, agrees => by
+    have types : file.paramTypes name.text = f.params.map (·.type.text) := by
+      simp [File.paramTypes, found]
+    obtain ⟨fn, lookup, ran⟩ := deps.pureFunction (Nat.lt_succ_self _) found (params_length argsRun) body
+    simp only [lowerValue, types]
+    exact .apply lookup (legacy_args_lower deps kind nonGlobal argsRun without quiet names before agrees) ran
+  | _, .method target name args receiver, _, _, _, .method (f := f) found nonEmpty recv argsRun body,
+      without, quiet, names, before, agrees => by
+    obtain ⟨recvFree, argsFree⟩ := Bool.or_eq_false_iff.mp without
+    obtain ⟨recvQuiet, argsQuiet⟩ := List.append_eq_nil_iff.mp quiet
+    have types : (file.paramTypes (methodKey receiver name.text)).drop 1 = (f.params.drop 1).map (·.type.text) := by
+      simp [File.paramTypes, found]
+    obtain ⟨fn, lookup, ran⟩ := deps.pureFunction (Nat.lt_succ_self _) found (method_length nonEmpty argsRun) body
+    simp only [lowerValue, types]
+    exact .apply lookup (.cons
+      (legacy_value_lower deps kind nonGlobal recv recvFree recvQuiet names before agrees)
+      (legacy_args_lower deps kind nonGlobal argsRun argsFree argsQuiet names before agrees)) ran
+  | _, .matchValue .., _, _, _, .matchValue .., without, _, _, _, _ => by
+    simp [containsMatch] at without
+termination_by structural _ _ _ _ _ run _ _ _ _ _ => run
+
+private theorem legacy_args_lower (deps : Dependencies file p answers depth)
+    (kind : String → RefKind) (nonGlobal : ∀ name, kind name ≠ .value) :
+    ∀ {source args types calls results}, Source.RunArgs file answers depth source args types calls results →
+      argsContainMatch args = false → calls = [] →
+      ∀ names before, ScopeAgreement { values := names } source before →
+      EvalArgsIR p before (lowerArgs file kind names args types) results
+  | _, [], [], _, _, .nil, _, _, _, _, _ => .nil
+  | _, _ :: _, _ :: _, _, _, .cons first rest, without, quiet, names, before, agrees => by
+    obtain ⟨firstFree, restFree⟩ := Bool.or_eq_false_iff.mp without
+    obtain ⟨firstQuiet, restQuiet⟩ := List.append_eq_nil_iff.mp quiet
+    exact .cons (legacy_value_lower deps kind nonGlobal first firstFree firstQuiet names before agrees)
+      (legacy_args_lower deps kind nonGlobal rest restFree restQuiet names before agrees)
+termination_by structural _ _ _ _ _ run _ _ _ _ _ => run
+
+private theorem legacy_fields_lower (deps : Dependencies file p answers depth)
+    (kind : String → RefKind) (nonGlobal : ∀ name, kind name ≠ .value) :
+    ∀ {source fields types calls results}, Source.RunFields file answers depth source fields types calls results →
+      fieldsContainMatch fields = false → calls = [] →
+      ∀ names before, ScopeAgreement { values := names } source before →
+      EvalFieldsIR p before (lowerFields file kind names fields types) results
+  | _, [], _, _, _, .nil, _, _, _, _, _ => .nil
+  | _, _ :: _, _ :: _, _, _, .cons first rest, without, quiet, names, before, agrees => by
+    obtain ⟨firstFree, restFree⟩ := Bool.or_eq_false_iff.mp without
+    obtain ⟨firstQuiet, restQuiet⟩ := List.append_eq_nil_iff.mp quiet
+    exact .cons (legacy_value_lower deps kind nonGlobal first firstFree firstQuiet names before agrees)
+      (legacy_fields_lower deps kind nonGlobal rest restFree restQuiet names before agrees)
+termination_by structural _ _ _ _ _ run _ _ _ _ _ => run
+end
+
+mutual
+private theorem legacy_value_silent :
+    ∀ {value type calls result}, Source.RunValue file answers depth env value type calls result →
+      containsMatch value = false → calls = []
+  | _, _, _, _, .number, _ | _, _, _, _, .text, _ |
+    _, _, _, _, .tagAlone _, _ | _, _, _, _, .path .., _ => rfl
+  | _, _, _, _, .parts fields, free | _, _, _, _, .tag fields, free =>
+    legacy_fields_silent fields free
+  | .binary .., _, _, _, .primitive _ _ first rest, free |
+    .binary .., _, _, _, .defined _ first rest _, free => by
+    obtain ⟨a, b⟩ := Bool.or_eq_false_iff.mp free
+    simp [legacy_value_silent first a, legacy_value_silent rest b]
+  | _, _, _, _, .list args, free | _, _, _, _, .call _ args _, free =>
+    legacy_args_silent args free
+  | .method .., _, _, _, .method _ _ recv args _, free => by
+    obtain ⟨a, b⟩ := Bool.or_eq_false_iff.mp free
+    simp [legacy_value_silent recv a, legacy_args_silent args b]
+  | .matchValue .., _, _, _, .matchValue .., free => by simp [containsMatch] at free
+termination_by structural _ _ _ _ run _ => run
+
+private theorem legacy_args_silent :
+    ∀ {values types calls results}, Source.RunArgs file answers depth env values types calls results →
+      argsContainMatch values = false → calls = []
+  | _, _, _, _, .nil, _ => rfl
+  | _ :: _, _, _, _, .cons first rest, free => by
+    obtain ⟨a, b⟩ := Bool.or_eq_false_iff.mp free
+    simp [legacy_value_silent first a, legacy_args_silent rest b]
+termination_by structural _ _ _ _ run _ => run
+
+private theorem legacy_fields_silent :
+    ∀ {fields types calls results}, Source.RunFields file answers depth env fields types calls results →
+      fieldsContainMatch fields = false → calls = []
+  | _, _, _, _, .nil, _ => rfl
+  | _ :: _, _, _, _, .cons first rest, free => by
+    obtain ⟨a, b⟩ := Bool.or_eq_false_iff.mp free
+    simp [legacy_value_silent first a, legacy_fields_silent rest b]
+termination_by structural _ _ _ _ run _ => run
+end
+
+private theorem legacy_platform_args (deps : Dependencies file p answers depth)
+    (nonGlobal : ∀ name, kind name ≠ .value) (agrees : ScopeAgreement { values := names } source env)
+    (read : Source.ReadArgs file answers depth source arguments values) :
+    EvalAllIR p env (arguments.map (lowerPrint file kind names)) values := by
+  have same : arguments.map (platformArgument file kind { values := names }) =
+      arguments.map (lowerPrint file kind names) :=
+    List.map_congr_left fun arg _ => plainPlatformArgument file kind names arg
+  rw [← same]
+  exact lower_platform_args deps nonGlobal agrees read
+
+private theorem legacy_body_lower (deps : Dependencies file p answers depth)
+    (kind : String → RefKind) (nonGlobal : ∀ name, kind name ≠ .value) :
+    ∀ {source steps ret type calls result}, Source.RunBody file answers depth source steps ret type calls result →
+      stepsContainMatch steps = false → containsMatch ret = false →
+      ∀ names before, ScopeAgreement { values := names } source before →
+      RunsBodyIR p answers (lowerReturn file kind names steps ret type) before
+        (lowerSteps file kind names steps) calls result
+  | _, [], _, _, _, _, .ret value, _, retFree, names, before, agrees => by
+    simp only [lowerReturn, finalNames, lowerSteps]
+    have quiet := legacy_value_silent value retFree
+    rw [quiet]
+    exact .nil (legacy_value_lower deps kind nonGlobal value retFree quiet names before agrees)
+  | _, .bind name t v :: steps, ret, type, _, _, .bind (bound := bound) nameOk value rest,
+      without, retFree, names, before, agrees => by
+    obtain ⟨valueFree, restFree⟩ := Bool.or_eq_false_iff.mp without
+    have quiet := legacy_value_silent value valueFree
+    simp only [lowerSteps, lowerReturn, finalNames, quiet, List.nil_append]
+    exact .bind (legacy_value_lower deps kind nonGlobal value valueFree quiet names before agrees)
+      (legacy_body_lower deps kind nonGlobal rest restFree retFree _
+        ((name.text, bound) :: before) (agrees.bind (sourceName_protected nameOk)))
+  | _, .call _ _ arguments :: steps, _, _, _, _, .call inputs rest, without, retFree, names, before, agrees => by
+    simp only [lowerSteps, lowerReturn, finalNames]
+    exact .call (legacy_platform_args deps nonGlobal agrees inputs) (legacy_body_lower deps kind nonGlobal rest without retFree names before agrees)
+  | _, .ask name t _ _ arguments :: steps, _, _, _, _, .ask nameOk inputs reply rest,
+      without, retFree, names, before, agrees => by
+    have safe : Protected 0 name.text := by
+      rcases nameOk with discarded | legal
+      · rw [discarded]; exact discardedName_protected
+      · exact sourceName_protected legal
+    simp only [lowerSteps, lowerReturn, finalNames]
+    exact .ask (legacy_platform_args deps nonGlobal agrees inputs) reply (legacy_body_lower deps kind nonGlobal rest without retFree _ _ (agrees.bind safe))
+termination_by structural _ _ _ _ _ _ run _ _ _ _ _ => run
 
 mutual
 private theorem fitsContainsNoMatch {file : File} {test : Bool} {env : List (String × String)} :
@@ -886,5 +1095,298 @@ theorem lowerSource_eq_lower (source : String) (file : File) (valid : Valid file
   have fn := valid.2.2.2.2.2.2.2.2.1 f member
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, steps⟩ := fn
   simp [validStepsContainNoMatch file (f.needs.map (·.text)) f.result.text f.returnValue f.scope f.steps steps]
+
+/-- The declaration conditions used by preservation. Function bodies may use
+matches. Constants and defined operations use the original expression IR. -/
+structure LoweringInputs (file : File) : Prop where
+  uniqueValues : (file.values.map (·.name.text)).Nodup
+  valuesFit : ∀ decl ∈ file.values, ValidValueDecl file decl
+  operationsFit : ∀ decl ∈ file.ops, ValidOpDecl file decl
+  parameterNames : ∀ f ∈ file.fns, ∀ param ∈ f.params, ValidLowerName param.name.text
+
+private theorem definedInputs (inputs : LoweringInputs file)
+    (resolved : file.definedOp? type op = some (l, r, body)) :
+    isStored file type = false ∧ ValidParamName l.text ∧ ValidParamName r.text ∧ containsMatch body = false := by
+  obtain ⟨d, member, found⟩ := List.exists_of_findSome?_eq_some resolved
+  cases form : d.form with
+  | short => simp [form] at found
+  | defined opName left right result =>
+    simp only [form] at found
+    split at found
+    · rename_i matched
+      simp only [Bool.and_eq_true, beq_iff_eq] at matched
+      obtain ⟨declared, permits, compatible, bodyValid⟩ := inputs.operationsFit d member
+      have typeFound := permits
+      rw [matched.1] at typeFound
+      rw [form] at compatible bodyValid
+      cases found
+      refine ⟨?_, bodyValid.1.1, bodyValid.1.2.1, fitsContainsNoMatch bodyValid.2.2⟩
+      unfold isStored
+      rw [typeFound]
+      obtain ⟨name, layout⟩ := declared
+      cases layout <;> simp_all [FormFits]
+    · simp at found
+
+private theorem agrees_empty : ScopeAgreement { values := [] } [] [] := by
+  exact ⟨fun _ => rfl, fun _ h => by cases h⟩
+
+private theorem param_protected (legal : ValidParamName name) : Protected start name := by
+  rcases legal with unused | ordinary
+  · rw [unused]
+    exact discardedName_protected
+  · exact sourceName_protected ordinary
+
+private theorem agrees_params (safe : ∀ param ∈ params, Protected 0 param.name.text)
+    (arity : params.length = args.length) :
+    ScopeAgreement { values := params.map (fun param : ParamDecl => (param.name.text, param.type.text)) }
+      (bindParams params args) (bindParams params args) := by
+  induction params generalizing args with
+  | nil =>
+    cases args
+    · exact agrees_empty
+    · simp at arity
+  | cons param rest ih =>
+    cases args with
+    | nil => simp at arity
+    | cons value tail =>
+      have h := ih (fun p mem => safe p (List.mem_cons_of_mem _ mem)) (by simpa using arity)
+      exact h.bind (safe param List.mem_cons_self)
+
+/-- The public IR resolves calls to the chosen lowering of that source function. -/
+private theorem lowerSource_find {file : File} (found : file.fnNamed? key = some f) :
+    (lowerSource source file).functions.find? (·.name == key) =
+      some (if stepsContainMatch f.steps || containsMatch f.returnValue then lowerMatchFunction file f
+            else lowerFn file f) := by
+  unfold lowerSource
+  rw [List.find?_map]
+  have same :
+      ((fun g : Function => g.name == key) ∘ fun f => if stepsContainMatch f.steps || containsMatch f.returnValue
+        then lowerMatchFunction file f else lowerFn file f) =
+      (fun f : FnDecl => f.name.text == key) := by
+    funext f
+    simp only [Function.comp_apply]
+    split <;> simp [lowerMatchFunction, lowerFn]
+  rw [same]
+  unfold File.fnNamed? at found
+  rw [found]
+  rfl
+
+private theorem function_runs_lower (deps : Dependencies file (lowerSource source file) answers depth)
+    (inputs : LoweringInputs file) (found : file.fnNamed? key = some f) (arity : f.params.length = args.length)
+    (execution : Source.RunBody file answers depth (bindParams f.params args) f.steps f.returnValue f.result.text calls r) :
+    ∃ fn, (lowerSource source file).functions.find? (·.name == key) = some fn ∧
+      RunsBodyIR (lowerSource source file) answers fn.returnValue (bindNames fn.params args) fn.steps calls r := by
+  have member := List.mem_of_find?_eq_some found
+  have agrees : ScopeAgreement { values := f.scope } (bindParams f.params args) (bindParams f.params args) :=
+    agrees_params (fun param mem => sourceName_protected (inputs.parameterNames f member param mem)) arity
+  have lookup := lowerSource_find (source := source) found
+  split at lookup
+  · refine ⟨lowerMatchFunction file f, lookup, ?_⟩
+    simpa only [lowerMatchFunction, lowerFn, FnDecl.scope, bindNames_scope] using
+      lowerMatchFunction_runs deps f _ calls r agrees execution
+  · rename_i free
+    have notMatch : (stepsContainMatch f.steps || containsMatch f.returnValue) = false := by simpa using free
+    obtain ⟨stepsFree, retFree⟩ := Bool.or_eq_false_iff.mp notMatch
+    refine ⟨lowerFn file f, lookup, ?_⟩
+    simp only [lowerFn, FnDecl.scope, bindNames_scope]
+    exact legacy_body_lower deps _ (fun name => by unfold fnKind; split <;> simp)
+      execution stepsFree retFree _ _ agrees
+
+/-- Finite source execution invokes a global value, operator, or function at a
+smaller depth. This closes the dependency assumptions used by the body proof. -/
+private theorem program_dependencies (file : File) (source : String) (answers : List Answer)
+    (inputs : LoweringInputs file) (depth : Nat) :
+    Dependencies file (lowerSource source file) answers depth := by
+  induction depth using Nat.strongRecOn with
+  | ind current ih =>
+    constructor
+    · intro decl key type env result below smaller found sourceValue
+      have valid := inputs.valuesFit decl (List.mem_of_find?_eq_some found)
+      have lookup := lower_values_find (source := source) file inputs.uniqueValues key
+      rw [found, Option.map_some] at lookup
+      exact .value lookup
+        (legacy_value_lower (ih below smaller) allLocal (fun _ => by simp [allLocal])
+          sourceValue (fitsContainsNoMatch valid.2.2.2) rfl [] [] agrees_empty)
+    · intro type op l r body a b result below smaller found sourceValue
+      obtain ⟨different, left, right, free⟩ := definedInputs inputs found
+      have operation := lower_definedOp (source := source) file type op
+      rw [found, Option.map_some] at operation
+      have agrees : ScopeAgreement { values := [(l.text, type), (r.text, type)] }
+          [(l.text, a), (r.text, b)] [(l.text, a), (r.text, b)] :=
+        (agrees_empty.bind (param_protected right)).bind (param_protected left)
+      exact ⟨different, _, operation,
+        legacy_value_lower (ih below smaller) allParam (fun _ => by simp [allParam])
+          sourceValue free rfl _ _ agrees⟩
+    · intro key f args result below smaller found arity execution
+      obtain ⟨fn, seen, ran⟩ := function_runs_lower (ih below smaller) inputs found arity execution
+      exact ⟨fn, seen, ran.toPure rfl⟩
+
+/-- A complete source function execution and the emitted function agree on its
+result and its ordered platform calls. -/
+theorem lowerSource_function_preserves (inputs : LoweringInputs file)
+    (found : file.fnNamed? key = some f) (arity : f.params.length = args.length)
+    (execution : Source.RunBody file answers depth (bindParams f.params args) f.steps f.returnValue
+      f.result.text calls r) :
+    ∃ fn, (lowerSource source file).functions.find? (·.name == key) = some fn ∧
+      RunsBodyIR (lowerSource source file) answers fn.returnValue (bindNames fn.params args) fn.steps calls r :=
+  function_runs_lower (program_dependencies file source answers inputs depth) inputs found arity execution
+
+private theorem source_answer_args_lower (deps : Dependencies file p (answers : List Answer) depth) (env : RuntimeEnv) :
+    ∀ {values params results}, Source.RunAnswerArgs file answers depth env values params results →
+      ∀ names before, ScopeAgreement { values := names } env before →
+      (∀ pair ∈ params.zip values, AnswerArgFits file names pair.1.type.text pair.2) →
+      EvalAllIR p before (lowerAnswerArgs file names values params) results
+  | [], [], _, .nil, _, _, _, _ => .nil
+  | .path head parts :: values, param :: params, _, .any any read project rest, names, before, agrees, fit => by
+    have tailFit : ∀ pair ∈ params.zip values, AnswerArgFits file names pair.1.type.text pair.2 :=
+      fun pair mem => fit pair (List.mem_cons_of_mem _ mem)
+    simp only [lowerAnswerArgs, any, beq_self_eq_true, ↓reduceIte]
+    have path := scopedName_project file allLocal { values := names } head parts
+      (readName_lower deps (fun _ => by simp [allLocal]) agrees read) project
+    exact .cons (by simpa only [plainScopedName, lowerPrint] using path)
+      (source_answer_args_lower deps env rest names before agrees tailFit)
+  | value :: values, param :: params, _, .typed typed evaluated rest, names, before, agrees, fit => by
+    have tailFit : ∀ pair ∈ params.zip values, AnswerArgFits file names pair.1.type.text pair.2 :=
+      fun pair mem => fit pair (List.mem_cons_of_mem _ mem)
+    have complete := fit (param, value) List.mem_cons_self
+    have valueFits : Fits file true names value param.type.text := by
+      rcases complete with any | correct
+      · exact absurd any.1 typed
+      · exact correct.2
+    have different : (param.type.text == "any") = false := by simpa using typed
+    simp only [lowerAnswerArgs, different, Bool.false_eq_true, ↓reduceIte]
+    exact .cons (legacy_value_lower deps allLocal (fun _ => by simp [allLocal])
+      evaluated (fitsContainsNoMatch valueFits) rfl names before agrees)
+      (source_answer_args_lower deps env rest names before agrees tailFit)
+termination_by structural _ _ _ run _ _ _ _ => run
+
+private theorem source_test_lines_lower (inputs : LoweringInputs file) :
+    ∀ {answers env lines record}, Source.RunTestLines file depth answers env lines record →
+      ∀ names ran before, ValidTestLines file names ran lines → ScopeAgreement { values := names } env before →
+      RunsTestIR (lowerSource source file) answers before (lowerTestSteps file names lines)
+        (lowerTestCall file names lines) record
+  | answers, env, .bind name t value :: lines, _, .bind legal evaluated rest, names, ran, before, valid, agrees => by
+    have deps := program_dependencies file source answers inputs depth
+    have free := fitsContainsNoMatch valid.2.2.2.2.1
+    have init := legacy_value_lower deps allLocal (fun _ => by simp [allLocal]) evaluated free rfl names before agrees
+    simp only [lowerTestSteps, lowerTestCall]
+    exact .bind init (source_test_lines_lower inputs rest _ ran _ valid.2.2.2.2.2
+      (agrees.bind (sourceName_protected legal)))
+  | answers, env, .answer contract operation args value :: lines, _, .answer (c := c) (o := op)
+      contractFound opFound argsRead answer rest, names, ran, before, valid, agrees => by
+    have deps := program_dependencies file source answers inputs depth
+    obtain ⟨c', op', contractFound', opFound', _, _, fits, valueFits⟩ := valid.2.1
+    rw [contractFound] at contractFound'
+    cases contractFound'
+    rw [opFound] at opFound'
+    cases opFound'
+    have operationFound : answerOp? file contract.text operation.text = some op := by
+      simp [answerOp?, contractFound, opFound]
+    simp only [lowerTestSteps, lowerTestCall, operationFound, Option.map_some, Option.getD_some]
+    exact .answer (source_answer_args_lower deps env argsRead names before agrees fits)
+      (legacy_value_lower deps allLocal (fun _ => by simp [allLocal])
+        answer (fitsContainsNoMatch valueFits) rfl names before agrees)
+      (source_test_lines_lower inputs rest names ran before valid.2.2 agrees)
+  | answers, env, .run entry args :: _, _, .run (f := f) found argRuns body, names, ran, before, valid, agrees => by
+    have deps := program_dependencies file source answers inputs depth
+    obtain ⟨f', evaluated, _, fit⟩ := valid.2.1
+    rw [found] at evaluated
+    cases evaluated
+    have types : file.paramTypes entry.text = f.params.map (·.type.text) := by simp [File.paramTypes, found]
+    obtain ⟨fn, lookup, execution⟩ := function_runs_lower deps inputs found (params_length argRuns) body
+    simp only [lowerTestSteps, lowerTestCall, types]
+    exact .run lookup
+      (legacy_args_lower deps allLocal (fun _ => by simp [allLocal])
+        argRuns (argsFitContainNoMatch fit) rfl names before agrees) execution
+termination_by structural _ _ _ _ run _ _ _ _ _ => run
+
+-- #region lower-source-preserves
+/-- Every successful finite source test has exactly the same record in the
+emitted IR, including all platform calls in their source order. -/
+theorem lowerSource_preserves_test (inputs : LoweringInputs file) (valid : ValidTest file t)
+    (execution : Source.RunsTest file t record) (other : TestRecord) :
+    RunsTestIR (lowerSource source file) [] [] (lowerTest file t).steps (lowerTest file t).call other
+      ↔ other = record := by
+  obtain ⟨depth, run⟩ := execution
+  have same := source_test_lines_lower (source := source) inputs run [] false [] valid.2 agrees_empty
+  constructor
+  · intro emits
+    exact runsTestIR_det emits same
+  · rintro rfl
+    exact same
+-- #endregion lower-source-preserves
+
+private theorem walk_mem_own (key : α → Name) (own : α → List Error) (id : ErrorId) (what : String) :
+    ∀ {items : List α} (seen : List (String × Position)) {item error}, item ∈ items → error ∈ own item →
+      error ∈ walk key own id what seen items
+  | [], _, _, _, member, _ => by cases member
+  | first :: rest, seen, item, error, member, ownError => by
+    rcases List.mem_cons.mp member with same | later
+    · subst item
+      simp [walk, ownError]
+    · have h := walk_mem_own key own id what (addSeen seen (key first)) later ownError
+      simp [walk, h]
+
+private theorem checked_parameter_names (passed : fnErrorsInMode file f true = []) :
+    ∀ param ∈ f.params, ValidLowerName param.name.text := by
+  intro param member
+  apply (lowerNameError?_eq_none_iff .V1 "a parameter name" param.name.text param.name.position).mp
+  cases named : lowerNameError? .V1 "a parameter name" param.name.text param.name.position with
+  | none => rfl
+  | some error =>
+    have errorId : error.id = .V1 := by
+      unfold lowerNameError? at named
+      split at named
+      · cases named; rfl
+      · split at named
+        · cases named; rfl
+        · split at named <;> cases named <;> rfl
+    have ownError : error ∈ fnParamErrors file param := by simp [fnParamErrors, named]
+    have walked := walk_mem_own (·.name) (fnParamErrors file) .F2 "parameter" [] member ownError
+    have reported : error ∈ fnErrors file f := by
+      unfold fnErrors
+      simp only [List.mem_append, walked, true_or, or_true]
+    have survives : (error.id != .MA0) = true := by simp [errorId]
+    have kept : error ∈ (fnErrors file f).filter (·.id != .MA0) :=
+      List.mem_filter.mpr ⟨reported, survives⟩
+    simp only [fnErrorsInMode, ↓reduceIte] at passed
+    rw [passed] at kept
+    exact False.elim (List.not_mem_nil kept)
+
+private theorem checked_inputs (ok : check file = []) :
+    LoweringInputs file ∧ ∀ t ∈ file.tests, ValidTest file t := by
+  unfold check at ok
+  simp only [List.map_eq_nil_iff, List.append_eq_nil_iff] at ok
+  obtain ⟨⟨⟨⟨⟨⟨decls, _⟩, _⟩, _⟩, tests⟩, _⟩, _⟩ := ok
+  have parts := (checkDeclsInMode_eq_nil_iff file (writable file) true [] [] [] [] file.decls).mp decls
+  have values := (walk_eq_nil_iff (·.name) (valueErrors file) .V2 "declaration" [] file.values).mp parts.2.1
+  unfold testsErrors at tests
+  have checkedTests := (walk_eq_nil_iff (·.name) (testErrors file) .X1 "test" [] file.tests).mp tests
+  refine ⟨⟨values.2.1, ?_, ?_, ?_⟩, ?_⟩
+  · exact fun decl mem => (valueErrors_eq_nil_iff file decl).mp (values.1 decl mem)
+  · exact fun decl mem => (opErrors_eq_nil_iff file decl).mp (parts.2.2.1 decl mem)
+  · exact fun f mem => checked_parameter_names (parts.2.2.2.1 f mem)
+  · exact fun t mem => (testErrors_eq_nil_iff file t).mp (checkedTests.1 t mem)
+
+/-- Every successful source function execution in a checked program has the
+same result and call trace in the emitted function. -/
+theorem checked_lowerSource_function_preserves (ok : check file = [])
+    (found : file.fnNamed? key = some f) (arity : f.params.length = args.length)
+    (execution : Source.RunBody file answers depth (bindParams f.params args) f.steps f.returnValue
+      f.result.text calls r) :
+    ∃ fn, (lowerSource source file).functions.find? (·.name == key) = some fn ∧
+      RunsBodyIR (lowerSource source file) answers fn.returnValue (bindNames fn.params args) fn.steps calls r :=
+  lowerSource_function_preserves (checked_inputs ok).1 found arity execution
+
+-- #region checked-lower-source-preserves
+/-- A successful source test in a checked program has exactly the same result
+and ordered trace of platform calls after lowering the whole program. -/
+theorem checked_lowerSource_preserves_test (ok : check file = []) (member : t ∈ file.tests)
+    (execution : Source.RunsTest file t record) (other : TestRecord) :
+    RunsTestIR (lowerSource source file) [] [] (lowerTest file t).steps (lowerTest file t).call other
+      ↔ other = record := by
+  have inputs := checked_inputs ok
+  exact lowerSource_preserves_test inputs.1 (inputs.2 t member) execution other
+-- #endregion checked-lower-source-preserves
 
 end Buttermilk.IR
