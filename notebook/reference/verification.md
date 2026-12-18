@@ -55,7 +55,7 @@ its own line, indented two spaces, with the opening brace on the next line.
   bound to that parameter. For example, `sell` with `requires stock > 0` can
   call `removeOne(stock)`. The same call fails if `sell` only requires
   `stock >= 0`. Whoever calls `sell` must still establish its requirement.
-  Arithmetic arguments wait for a later slice.
+  Subtraction can establish a requirement when each subtraction stays in the signed 32-bit range.
 - At a definition, start with all signed 32-bit inputs allowed by
   `requires`, or the full range without it. Track bounds through literals,
   names, local bindings and subtraction. For a difference, the least
@@ -91,10 +91,27 @@ meet the callee's requirement (K4), and the callee's lower bound must
 imply the caller's. For example, `sell` can guarantee `result >= 0` by
 returning `removeOne(stock)` unchanged.
 
+### Verification results
+
+The verifier exposes each call requirement and return guarantee with the
+clause location, the place it was checked, and its outcome. Success includes
+the bounds that established it. For a forwarded guarantee the verifier reports
+the lower bound promised by the callee. Failures supply the existing diagnostics.
+
+Before each function or test step, and before the return expression, the
+verifier reports the bounds of visible parameters and local names. Both checks
+and these facts use the same rules for literals, names and subtraction. When
+subtraction may overflow, it supplies no bounds to later steps. A direct
+argument that may overflow reports K6.
+
+Lean proves that a successful check establishes its clause, and that each
+visible bound holds in an environment modeled by its scope. The tests
+exercise which scopes are reported at source positions.
+
 ### Deferred
 
 Revisit whether the two clauses should stay independently optional.
-Using a callee’s postcondition in larger expressions, arithmetic at call sites, multiple parameters or clauses,
+Using a callee’s postcondition in larger expressions, multiple parameters or clauses,
 logical operators, other comparisons and platform contracts are outside V1.
 
 ## Earlier proposal

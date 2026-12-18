@@ -1,4 +1,5 @@
-import Buttermilk.Bounds
+import Buttermilk.Estimate
+import Buttermilk.VerificationCheck
 
 /-! Check each call in its own lexical scope. A function's own requirement bounds its parameter. Other parameters and platform
 answers still hide globals of the same name. -/
@@ -12,15 +13,21 @@ structure Obligation where
   arg : Value
   type : String
 
-/-- A literal can be named repeatedly, including by a forward global reference. -/
+/-- Keep the bounds of a binding when its value can be estimated safely. -/
 def bindLocal (file : File) (s : Scope) (n t : Name) (v : Value) : Scope :=
-  (n.text, atom file s file.values.length v t.text) :: s
+  (n.text, match estimate file s t.text v with
+    | .known b => some b
+    | _ => none) :: s
 
 /-- Evaluation of a binding preserves the correspondence of the two scopes. -/
 theorem bindLocal_sound {file : File} {s : Scope} {env : Env} {n t : Name}
     {v : Value} {r : Result} (hs : Models s env) (he : Evaluates file env v t.text r) :
     Models (bindLocal file s n t v) ((n.text, r) :: env) :=
-  hs.bind n.text fun _ ha => atom_sound hs _ ha he
+  hs.bind n.text (by
+    intro b hb
+    split at hb <;> try contradiction
+    cases hb
+    exact estimate_sound hs v (by assumption) he)
 
 /-- The type checker has already checked the arity and the clause subject. -/
 def obligation (file : File) (s : Scope) (key : String) (args : List Value) : List Obligation :=
@@ -64,10 +71,10 @@ def testCalls (file : File) : Scope → List TestLine → List Obligation
   | s, .answer _ _ args v :: rest =>
     argCalls file s args ++ calls file s v ++ testCalls file s rest
 
-/-- Only a declared requirement supplies bounds for a parameter. -/
+/-- A contracted function starts with all its permitted integer inputs. -/
 def callerScope (f : FnDecl) : Scope :=
-  match f.pre, f.params with
-  | some c, [p] => [(p.name.text, some (input (some c)))]
+  match f.pre.isSome || f.post.isSome, f.params with
+  | true, [p] => [(p.name.text, some (input f.pre))]
   | _, _ => f.params.map fun p => (p.name.text, none)
 
 /-- Every admitted argument represents the bounds assumed inside its caller. -/
@@ -75,7 +82,7 @@ theorem callerScope_sound {f : FnDecl} {p : ParamDecl} {c : Predicate}
     (hp : f.params = [p]) (hc : f.pre = some c) {x : Int} (hx : Admitted f.pre x) :
     Models (callerScope f) (bindParams f.params [.number x]) := by
   rw [hc] at hx
-  simp only [callerScope, hp, hc, bindParams]
+  simp only [callerScope, hp, hc, bindParams, Option.isSome_some, Bool.true_or]
   exact empty_models.bind _ (by intro i hi; cases hi; exact input_contains hx)
 
 /-- Visit every syntactic context in which a pure function can be called. -/
@@ -86,6 +93,49 @@ def obligations (file : File) : List Obligation :=
     | .op { form := .defined _ a b body, .. } => calls file [(a.text, none), (b.text, none)] body
     | .test t => testCalls file [] t.lines
     | _ => []
+
+/-- Project the visible names, respecting shadowing even by an unknown value. -/
+def known (scope : Scope) : List (String × Bounds) :=
+  (scope.map Prod.fst).eraseDups.filterMap fun name =>
+    (scope.lookup name).join.map fun bounds => (name, bounds)
+
+/-- Every displayed bound applies in every environment modeled by the scope. -/
+theorem known_sound {scope : Scope} {env : Env} (hs : Models scope env)
+    {name : String} {bounds : Bounds} (h : (name, bounds) ∈ known scope) :
+    ∃ r, env.lookup name = some r ∧ bounds.contains r := by
+  obtain ⟨key, _, hk⟩ := List.mem_filterMap.mp h
+  cases hl : scope.lookup key with
+  | none => simp [hl] at hk
+  | some opt =>
+    cases opt with
+    | none => simp [hl] at hk
+    | some b =>
+      simp [hl] at hk
+      obtain ⟨rfl, rfl⟩ := hk
+      simpa [hl] using hs key
+
+def bodyFacts (file : File) (ret : Value) : Scope → List Step → List (Position × Scope)
+  | s, [] => [(ret.position, s)]
+  | s, .bind n t v :: rest =>
+    (n.position, s) :: bodyFacts file ret (bindLocal file s n t v) rest
+  | s, .call c _ _ :: rest => (c.position, s) :: bodyFacts file ret s rest
+  | s, .ask n _ _ _ _ :: rest =>
+    (n.position, s) :: bodyFacts file ret ((n.text, none) :: s) rest
+
+def testFacts (file : File) : Scope → List TestLine → List (Position × Scope)
+  | _, [] => []
+  | s, .bind n t v :: rest =>
+    (n.position, s) :: testFacts file (bindLocal file s n t v) rest
+  | s, .run n _ :: rest => (n.position, s) :: testFacts file s rest
+  | s, .answer n _ _ _ :: rest => (n.position, s) :: testFacts file s rest
+
+/-- Visible ranges immediately before each function step, test step and return.
+Bindings and platform answers are anchored at the name they introduce. -/
+def facts (file : File) : List (Position × List (String × Bounds)) :=
+  (file.decls.flatMap fun
+    | .fn f => bodyFacts file f.returnValue (callerScope f) f.steps
+    | .test t => testFacts file [] t.lines
+    | _ => []).map fun (pos, scope) => (pos, known scope)
 
 /-- Mark the first token of the argument, including when a name resolves to
 a different literal or an expression is outside this slice. -/
@@ -98,17 +148,48 @@ def firstToken : Value → String
   | .text .. => "\""
 
 /-- No proof is a compile-time failure, distinct from a known false comparison. -/
-def argumentErrors (file : File) (o : Obligation) : List Error :=
-  let bad := fun (why : String) => [{
+def argumentOutcome (file : File) (o : Obligation) : Outcome :=
+  let bad := fun (why : String) => Outcome.failed {
     id := ErrorId.K4, position := o.arg.position, found := Found.text (firstToken o.arg)
     message := s!"cannot establish `{describe o.pre}` for `{o.fn}`: {why}"
-    fix := "pass a value known to meet the requirement or strengthen the caller’s requirement" : Error }]
-  match atom file o.scope file.values.length o.arg o.type with
-  | none => bad "the argument has no known lower bound"
-  | some b => if lower o.pre ≤ b.lo then [] else bad s!"the known lower bound is {b.lo}, need at least {lower o.pre}"
+    fix := "pass a value known to meet the requirement or strengthen the caller’s requirement" }
+  match estimate file o.scope o.type o.arg with
+  | .unknown => bad "the argument has no known lower bound"
+  | .overflow pos => .failed {
+      id := .K6, position := pos, found := .text "-"
+      message := s!"subtraction in the argument to `{o.fn}` may exceed the range of `int`"
+      fix := "restrict the inputs or change the subtraction" }
+  | .known b =>
+    if lower o.pre ≤ b.lo then .proved ⟨b.lo, some b.hi⟩
+    else bad s!"the known lower bound is {b.lo}, need at least {lower o.pre}"
+
+def argumentCheck (file : File) (o : Obligation) : Check :=
+  ⟨.requiresAtCall, o.fn, o.pre, o.arg.position, argumentOutcome file o⟩
+
+def preChecks (file : File) : List Check :=
+  (obligations file).map (argumentCheck file)
 
 def preErrors (file : File) : List Error :=
-  (obligations file).flatMap (argumentErrors file)
+  (preChecks file).filterMap Check.error?
+
+/-- A successful call proves its requirement for every argument evaluation
+represented by its scope. -/
+theorem argumentCheck_sound (file : File) (o : Obligation)
+    (h : (argumentCheck file o).error? = none) {env : Env} {r : Result}
+    (hs : Models o.scope env) (he : Evaluates file env o.arg o.type r) :
+    ∃ x, r = .number x ∧ Holds o.pre x := by
+  change (argumentOutcome file o).error? = none at h
+  unfold argumentOutcome at h
+  dsimp only at h
+  split at h
+  · contradiction
+  · contradiction
+  · rename_i b ha
+    split at h
+    · rename_i hlo
+      obtain ⟨x, hr, hx, _⟩ := estimate_sound hs _ ha he
+      exact ⟨x, hr, (holds_iff _ _).mpr (Int.le_trans hlo hx)⟩
+    · contradiction
 
 /-- Every collected call that passes meets its requirement for every evaluation
 of its argument in an environment represented by its lexical scope. -/
@@ -116,16 +197,15 @@ theorem preconditions_sound (file : File) (ok : preErrors file = [])
     (o : Obligation) (mem : o ∈ obligations file) {env : Env} {r : Result}
     (hs : Models o.scope env) (he : Evaluates file env o.arg o.type r) :
     ∃ x, r = .number x ∧ Holds o.pre x := by
-  have h := List.flatMap_eq_nil_iff.mp ok o mem
-  unfold argumentErrors at h
-  dsimp only at h
-  split at h
-  · contradiction
-  · rename_i b ha
-    split at h
-    · rename_i hlo
-      obtain ⟨x, hr, hx, _⟩ := atom_sound hs _ ha he
-      exact ⟨x, hr, (holds_iff _ _).mpr (Int.le_trans hlo hx)⟩
-    · contradiction
+  have h : (argumentOutcome file o).error? = none := by
+    have hm : argumentCheck file o ∈ preChecks file := List.mem_map.mpr ⟨o, mem, rfl⟩
+    cases e : (argumentCheck file o).error? with
+    | none => exact e
+    | some err =>
+      have := List.mem_filterMap.mpr ⟨_, hm, e⟩
+      change err ∈ preErrors file at this
+      rw [ok] at this
+      contradiction
+  exact argumentCheck_sound file o h hs he
 
 end Buttermilk.Verification

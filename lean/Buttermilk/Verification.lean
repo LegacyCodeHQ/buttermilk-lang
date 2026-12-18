@@ -5,19 +5,32 @@ import Buttermilk.Postcondition
 
 namespace Buttermilk
 
-/-- Verify each declaration once. The same gate protects the checker, language
-server, reference runner and every target. -/
+namespace Verification
+
+/-- Call obligations followed by return obligations. Call after ordinary validity
+checking, which establishes the signatures and resolves names. -/
+def checks (file : File) : List Check :=
+  preChecks file ++ file.fns.flatMap (postChecks file)
+
+end Verification
+
+/-- Verify contracts before lowering. Errors are the failed checks in order. -/
 def verify (file : File) : List Error :=
-  Verification.preErrors file ++ file.fns.flatMap (Verification.composedPostErrors file)
+  (Verification.checks file).filterMap Verification.Check.error?
 
 namespace Verification
+
+theorem verify_errors (file : File) :
+    verify file = preErrors file ++ file.fns.flatMap (postErrors file) := by
+  simp only [verify, checks, preErrors, List.filterMap_append, List.filterMap_flatMap]
+  rfl
 
 /-- Every accepted obligation holds in all environments its bindings describe. -/
 theorem verified_calls {file : File} (ok : verify file = [])
     (o : Obligation) (mem : o ∈ obligations file) {env : Env} {r : Result}
     (hs : Models o.scope env) (he : Evaluates file env o.arg o.type r) :
     ∃ x, r = .number x ∧ Holds o.pre x :=
-  preconditions_sound file (List.append_eq_nil_iff.mp ok).1 o mem hs he
+  preconditions_sound file (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).1 o mem hs he
 
 /-- For each admitted input a verified function with a postcondition has a
 result in the reference semantics, and every such result satisfies the clause. -/
@@ -41,12 +54,12 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
     split at ht <;> try contradiction
     exact .number (by assumption) rfl
   obtain ⟨r, hr, _⟩ := valid_nodeOK file valid (.fn name) f found clauses.1 _ hshape
-  have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ok).2 f mem
+  have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).2 f mem
   refine ⟨⟨r, hr⟩, fun _ he => ?_⟩
-  simp only [composedPostErrors, hp, hc] at checked
-  split at checked
-  · exact forwards_sound _ hp (by assumption) hx he
-  · exact postcondition_sound checked hp hc hx he
+  simp only [postErrors, postChecks, hp, hc, List.filterMap_cons, List.filterMap_nil] at checked
+  have hcheck : (postCheck file f p post).error? = none := by
+    cases h : (postCheck file f p post).error? <;> simp_all
+  exact postCheck_sound hcheck hp hc hx he
 
 end Verification
 end Buttermilk

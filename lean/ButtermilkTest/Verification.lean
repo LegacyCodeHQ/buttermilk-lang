@@ -54,11 +54,11 @@ def program (clauses : String := both) (arg : String := "5") (body : String := "
 #guard ids (program "requires stock >= 5" "5") == []
 #guard ids (program "requires stock > 5" "5") == ["K4"]
 #guard ids (program both "-1") == ["K4"]
-#guard ids (program both "5 - 1") == ["K4"]
+#guard ids (program both "5 - 1") == []
 #guard ids (removal both ++ "entry fn sell(stock: Stock): Stock { return removeOne(stock) }") == ["K4"]
 #guard ids (removal both ++ "let result: Stock = removeOne(0) entry fn run(): Stock { return result }") == ["K4"]
 #guard ids (removal both ++ "entry fn run(): Stock { return removeOne(removeOne(0)) }") == ["K4", "K4"]
-#guard ids (removal both ++ "entry fn run(): Stock { let n: Stock = 5 - 2 return removeOne(n) }") == ["K4"]
+#guard ids (removal both ++ "entry fn run(): Stock { let n: Stock = 5 - 2 return removeOne(n) }") == []
 #guard ids (removal both ++ "entry fn run(): Stock { let n: Stock = 0 return removeOne(n) }") == ["K4"]
 #guard ids (removal both ++ "let a: Stock = b let b: Stock = 5 entry fn run(): Stock { let n: Stock = a return removeOne(n) }") == []
 -- A local or a parameter hides the positive global. A global alias uses its own scope.
@@ -114,5 +114,49 @@ def sale (clause : String) (arg : String := "5") (body : String := "return remov
   "fn sell(n: Stock): Stock requires n > 0 ensures result >= 0 { return removeOne(n) } " ++
   "fn ship(n: Stock): Stock requires n > 0 ensures result >= 0 { return sell(n) } " ++
   "entry fn run(): Stock { return ship(5) }") == []
+
+#guard ids (sale "requires n >= 2" "2" "let remaining: Stock = n - 1 return removeOne(remaining)") == []
+#guard ids (sale "requires n >= 1" "2" "let remaining: Stock = n - 1 return removeOne(remaining)") == ["K4"]
+#guard ids (sale "requires n >= 2" "2" "return removeOne(n - -1)") == ["K6"]
+
+open Buttermilk.Verification in
+def report (text : String) : List Check :=
+  (parseProgram text).toOption.map checks |>.getD []
+
+def twoSales (clause : String) :=
+  sale clause "2" "let remaining: Stock = n - 1 return removeOne(remaining)"
+
+-- The call report retains its proof and points to both the argument and the clause.
+#guard match report (twoSales "requires n >= 2") with
+  | c :: _ =>
+    c.kind == .requiresAtCall && c.function == "removeOne" &&
+      c.clause.subject.position.line == 3 && c.position.line == 4 &&
+      (match c.outcome with | .proved b => b.lo == 1 && b.hi == some 2147483646 | _ => false)
+  | _ => false
+
+#guard match report (twoSales "requires n >= 1") with
+  | c :: _ =>
+    c.clause.subject.position.line == 3 && c.position.line == 4 &&
+      (match c.outcome with | .failed e => e.id.code == "K4" | _ => false)
+  | _ => false
+
+-- Forwarding preserves the callee's evidence, even for a weaker caller clause.
+#guard (report (sale "requires n > 0 ensures result >= -1")).any fun c =>
+  c.kind == .ensures && c.function == "sell" &&
+    (match c.outcome with | .proved b => b.lo == 0 && b.hi.isNone | _ => false)
+
+-- Before the binding the name is absent. Before the return its range is known.
+#guard match (parseProgram (twoSales "requires n >= 2")).toOption.map Verification.facts with
+  | some points =>
+    let snapshots := (points.filter (fun (pos, _) => pos.line == 4)).take 2
+    (snapshots.map fun (_, names) => (names.lookup "remaining").map (·.lo)) == [none, some 1]
+  | none => false
+
+#guard match parseProgram (program both ++ " entry fn show(n: Stock): Stock { return n }\n" ++
+    "test demo { let left: Stock = 5 - 2 show(left) }") with
+  | .ok file =>
+    let snapshots := (Verification.facts file).filter (fun (pos, _) => pos.line == 5)
+    (snapshots.map fun (_, names) => (names.lookup "left").map (·.lo)) == [none, some 3]
+  | _ => false
 
 end ButtermilkTest.Verification

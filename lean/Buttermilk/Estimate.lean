@@ -1,0 +1,66 @@
+import Buttermilk.Bounds
+
+namespace Buttermilk.Verification
+
+/-- A failed proof distinguishes unsupported expressions from possible overflow. -/
+inductive Estimate where
+  | known (bounds : Bounds)
+  | unknown
+  | overflow (position : Position)
+
+/-- Subtract opposite endpoints. An intermediate overflow cannot be repaired by
+a later subtraction, even if the final mathematical value would fit. -/
+def difference (pos : Position) : Estimate → Estimate → Estimate
+  | .known a, .known b =>
+    let d : Bounds := ⟨a.lo - b.hi, a.hi - b.lo⟩
+    if intMin ≤ d.lo ∧ d.hi ≤ intMax then .known d else .overflow pos
+  | .overflow p, _ | _, .overflow p => .overflow p
+  | _, _ => .unknown
+
+/-- Every accepted subtraction encloses its mathematical result and fits an int. -/
+theorem difference_sound {a b d : Bounds} {x y : Int} {pos : Position}
+    (h : difference pos (.known a) (.known b) = .known d)
+    (hx : a.contains (.number x)) (hy : b.contains (.number y)) :
+    d.contains (.number (x - y)) ∧ intMin ≤ x - y ∧ x - y ≤ intMax := by
+  simp only [difference] at h
+  split at h
+  · cases h
+    simp [Bounds.contains] at hx hy ⊢
+    omega
+  · contradiction
+
+/-- The postcondition fragment has no calls or user-defined operations. -/
+def estimate (file : File) (s : Scope) (ty : String) : Value → Estimate
+  | .binary op a b =>
+    if op.op == .minus && (file.definedOp? ty op.op).isNone then
+      difference op.position (estimate file s ty a) (estimate file s ty b)
+    else .unknown
+  | v => match atom file s file.values.length v ty with
+    | some b => .known b
+    | none => .unknown
+
+/-- An expression evaluated in a represented environment stays in its bounds. -/
+theorem estimate_sound {file : File} {s : Scope} {env : Env} (hs : Models s env)
+    {ty : String} (v : Value) {b : Bounds} {r : Result}
+    (hb : estimate file s ty v = .known b) (he : Evaluates file env v ty r) :
+    b.contains r := by
+  cases v <;> simp only [estimate] at hb
+  all_goals try
+    split at hb
+    · cases hb
+      exact atom_sound hs file.values.length (by assumption) he
+    · contradiction
+  case binary op left right =>
+    split at hb <;> try contradiction
+    rename_i hop
+    simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at hop
+    cases hl : estimate file s ty left <;> cases hr : estimate file s ty right <;>
+      rw [hl, hr] at hb <;> try contradiction
+    cases he with
+    | defined hd _ _ _ => rw [hop.2] at hd; contradiction
+    | primitive _ _ ha hc =>
+      rw [hop.1]
+      exact (difference_sound hb (estimate_sound hs left hl ha) (estimate_sound hs right hr hc)).1
+termination_by v
+
+end Buttermilk.Verification

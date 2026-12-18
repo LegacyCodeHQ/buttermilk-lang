@@ -1,70 +1,10 @@
-import Buttermilk.Bounds
+import Buttermilk.Estimate
+import Buttermilk.VerificationCheck
 
 /-! Prove a postcondition over the full permitted input interval, independently
 of the arguments supplied by a program or its tests. -/
 
 namespace Buttermilk.Verification
-
-/-- A failed proof distinguishes unsupported expressions from possible overflow. -/
-inductive Estimate where
-  | known (bounds : Bounds)
-  | unknown
-  | overflow (position : Position)
-
-/-- Subtract opposite endpoints. An intermediate overflow cannot be repaired by
-a later subtraction, even if the final mathematical value would fit. -/
-def difference (pos : Position) : Estimate → Estimate → Estimate
-  | .known a, .known b =>
-    let d : Bounds := ⟨a.lo - b.hi, a.hi - b.lo⟩
-    if intMin ≤ d.lo ∧ d.hi ≤ intMax then .known d else .overflow pos
-  | .overflow p, _ | _, .overflow p => .overflow p
-  | _, _ => .unknown
-
-/-- Every accepted subtraction encloses its mathematical result and fits an int. -/
-theorem difference_sound {a b d : Bounds} {x y : Int} {pos : Position}
-    (h : difference pos (.known a) (.known b) = .known d)
-    (hx : a.contains (.number x)) (hy : b.contains (.number y)) :
-    d.contains (.number (x - y)) ∧ intMin ≤ x - y ∧ x - y ≤ intMax := by
-  simp only [difference] at h
-  split at h
-  · cases h
-    simp [Bounds.contains] at hx hy ⊢
-    omega
-  · contradiction
-
-/-- The postcondition fragment has no calls or user-defined operations. -/
-def estimate (file : File) (s : Scope) (ty : String) : Value → Estimate
-  | .binary op a b =>
-    if op.op == .minus && (file.definedOp? ty op.op).isNone then
-      difference op.position (estimate file s ty a) (estimate file s ty b)
-    else .unknown
-  | v => match atom file s file.values.length v ty with
-    | some b => .known b
-    | none => .unknown
-
-/-- An expression evaluated in a represented environment stays in its bounds. -/
-theorem estimate_sound {file : File} {s : Scope} {env : Env} (hs : Models s env)
-    {ty : String} (v : Value) {b : Bounds} {r : Result}
-    (hb : estimate file s ty v = .known b) (he : Evaluates file env v ty r) :
-    b.contains r := by
-  cases v <;> simp only [estimate] at hb
-  all_goals try
-    split at hb
-    · cases hb
-      exact atom_sound hs file.values.length (by assumption) he
-    · contradiction
-  case binary op left right =>
-    split at hb <;> try contradiction
-    rename_i hop
-    simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at hop
-    cases hl : estimate file s ty left <;> cases hr : estimate file s ty right <;>
-      rw [hl, hr] at hb <;> try contradiction
-    cases he with
-    | defined hd _ _ _ => rw [hop.2] at hd; contradiction
-    | primitive _ _ ha hc =>
-      rw [hop.1]
-      exact (difference_sound hb (estimate_sound hs left hl ha) (estimate_sound hs right hr hc)).1
-termination_by v
 
 /-- Keep the bounds of each local until the return. -/
 def bodyBounds (file : File) (ty : String) (ret : Value) : Scope → List Step → Estimate
@@ -96,33 +36,30 @@ theorem bodyBounds_sound {file : File} {s : Scope} {env : Env} {ret : Value}
         cases hj
         exact estimate_sound hs _ hi hv)) hb hbody
 
-def postErrors (file : File) (f : FnDecl) : List Error :=
-  match f.post, f.params with
-  | some c, [p] =>
-    let bad := fun (why : String) => [{
-      id := ErrorId.K5, position := c.subject.position, found := Found.text c.subject.text
-      message := s!"cannot prove `{describe c}` for `{f.name.text}`: {why}"
-      fix := "check the return expression and the permitted inputs" : Error }]
-    match bodyBounds file f.result.text f.returnValue
-        [(p.name.text, some (input f.pre))] f.steps with
-    | .unknown => bad "the return expression has no proven bound"
-    | .overflow pos => [{
-        id := .K6, position := pos, found := .text "-"
-        message := s!"subtraction in `{f.name.text}` may exceed the range of `int`"
-        fix := "restrict the inputs or change the subtraction" }]
-    | .known b =>
-      if lower c ≤ b.lo then []
-      else bad s!"the lower bound is {b.lo}, need at least {lower c}"
-  | _, _ => []
+def postOutcome (file : File) (f : FnDecl) (p : ParamDecl) (c : Predicate) : Outcome :=
+  let bad := fun (why : String) => .failed {
+    id := ErrorId.K5, position := c.subject.position, found := Found.text c.subject.text
+    message := s!"cannot prove `{describe c}` for `{f.name.text}`: {why}"
+    fix := "check the return expression and the permitted inputs" }
+  match bodyBounds file f.result.text f.returnValue
+      [(p.name.text, some (input f.pre))] f.steps with
+  | .unknown => bad "the return expression has no proven bound"
+  | .overflow pos => .failed {
+      id := .K6, position := pos, found := .text "-"
+      message := s!"subtraction in `{f.name.text}` may exceed the range of `int`"
+      fix := "restrict the inputs or change the subtraction" }
+  | .known b =>
+    if lower c ≤ b.lo then .proved ⟨b.lo, some b.hi⟩
+    else bad s!"the lower bound is {b.lo}, need at least {lower c}"
 
 /-- Every body result for every admitted integer satisfies its declared guarantee.
 The checker has already established the unary signature. -/
 theorem postcondition_sound {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}
-    (ok : postErrors file f = []) (hp : f.params = [p]) (hc : f.post = some c)
+    (ok : (postOutcome file f p c).error? = none) (hp : f.params = [p]) (hc : f.post = some c)
     {x : Int} (hx : Admitted f.pre x) {r : Result}
     (he : EvaluatesBody file (bindParams f.params [.number x]) f.steps f.returnValue f.result.text r) :
     ∃ y, r = .number y ∧ Holds c y := by
-  simp only [postErrors, hp, hc] at ok
+  unfold postOutcome at ok
   split at ok <;> try contradiction
   rename_i b hb
   split at ok <;> try contradiction
@@ -135,8 +72,8 @@ theorem postcondition_sound {file : File} {f : FnDecl} {p : ParamDecl} {c : Pred
 
 /-- A direct return may use a callee's verified guarantee. The argument
 bounds must place every possible argument inside the callee's input domain. -/
-def forwards (file : File) : Nat → FnDecl → ParamDecl → Predicate → Bool
-  | 0, _, _, _ => false
+def forwards (file : File) : Nat → FnDecl → ParamDecl → Predicate → Option Int
+  | 0, _, _, _ => none
   | fuel + 1, f, p, c =>
     match f.steps, f.returnValue with
     | [], .call name [arg] =>
@@ -144,22 +81,23 @@ def forwards (file : File) : Nat → FnDecl → ParamDecl → Predicate → Bool
       | some g =>
         match g.params, g.post with
         | [q], some d =>
-          match atom file [(p.name.text, some (input f.pre))] file.values.length arg q.type.text with
-          | some b =>
-            decide ((input g.pre).lo ≤ b.lo ∧ b.hi ≤ intMax ∧ lower c ≤ lower d) &&
-              ((postErrors file g).isEmpty || forwards file fuel g q d)
-          | none => false
-        | _, _ => false
-      | none => false
-    | _, _ => false
+          match estimate file [(p.name.text, some (input f.pre))] q.type.text arg with
+          | .known b =>
+            if ((input g.pre).lo ≤ b.lo ∧ b.hi ≤ intMax ∧ lower c ≤ lower d) ∧
+              ((postOutcome file g q d).error?.isNone || (forwards file fuel g q d).isSome) = true
+            then some (lower d) else none
+          | _ => none
+        | _, _ => none
+      | none => none
+    | _, _ => none
 
 /-- Every result of a checked direct return meets the caller's guarantee. -/
 theorem forwards_sound {file : File} (fuel : Nat) {f : FnDecl} {p : ParamDecl} {c : Predicate}
-    (hp : f.params = [p]) (ok : forwards file fuel f p c = true)
+    (hp : f.params = [p]) {bound : Int} (ok : forwards file fuel f p c = some bound)
     {x : Int} (hx : Admitted f.pre x) {r : Result}
     (he : EvaluatesBody file (bindParams f.params [.number x]) f.steps f.returnValue f.result.text r) :
-    ∃ y, r = .number y ∧ Holds c y := by
-  induction fuel generalizing f p c x r with
+    ∃ y, r = .number y ∧ Holds c y ∧ bound ≤ y := by
+  induction fuel generalizing f p c x r bound with
   | zero => simp [forwards] at ok
   | succ fuel ih =>
     simp only [forwards] at ok
@@ -171,9 +109,10 @@ theorem forwards_sound {file : File} (fuel : Nat) {f : FnDecl} {p : ParamDecl} {
     rename_i q d hparams hpost
     split at ok <;> try contradiction
     rename_i b hb
-    simp only [Bool.and_eq_true] at ok
-    obtain ⟨limits, checked⟩ := ok
-    have ⟨blo, bhi, goal⟩ := of_decide_eq_true limits
+    split at ok <;> try contradiction
+    rename_i accepted
+    obtain ⟨⟨blo, bhi, goal⟩, checked⟩ := accepted
+    cases ok
     rw [hp, hsteps, hret] at he
     cases he with
     | ret h =>
@@ -187,7 +126,7 @@ theorem forwards_sound {file : File} (fuel : Nat) {f : FnDecl} {p : ParamDecl} {
           cases rest
           have hs : Models [(p.name.text, some (input f.pre))] [(p.name.text, .number x)] :=
             empty_models.bind _ (by intro i hi; cases hi; exact input_contains hx)
-          obtain ⟨n, hn, hlo, hhi⟩ := atom_sound hs _ hb argEval
+          obtain ⟨n, hn, hlo, hhi⟩ := estimate_sound hs _ hb argEval
           subst_vars
           have hmin : intMin ≤ (input g.pre).lo := by
             cases g.pre <;> simp only [input] <;> omega
@@ -201,15 +140,40 @@ theorem forwards_sound {file : File} (fuel : Nat) {f : FnDecl} {p : ParamDecl} {
             simp only [Bool.or_eq_true] at checked
             rcases checked with base | next
             · exact postcondition_sound (by simpa using base) hparams hpost ha body
-            · exact ih hparams next ha body
-          exact ⟨y, hy, (holds_iff _ _).mpr (Int.le_trans goal ((holds_iff _ _).mp hd))⟩
+            · cases hnext : forwards file fuel g q d with
+              | none => simp [hnext] at next
+              | some _ =>
+                obtain ⟨z, hz, hdz, _⟩ := ih hparams hnext ha body
+                exact ⟨z, hz, hdz⟩
+          exact ⟨y, hy, (holds_iff _ _).mpr (Int.le_trans goal ((holds_iff _ _).mp hd)), (holds_iff _ _).mp hd⟩
 
 /-- The validity checker excludes cycles. A chain can visit at most one
 function per declaration. -/
-def composedPostErrors (file : File) (f : FnDecl) : List Error :=
+def postCheck (file : File) (f : FnDecl) (p : ParamDecl) (c : Predicate) : Check :=
+  let outcome := match forwards file file.fns.length f p c with
+    | some lo => .proved ⟨lo, none⟩
+    | none => postOutcome file f p c
+  ⟨.ensures, f.name.text, c, c.subject.position, outcome⟩
+
+/-- A successful return check proves the declared guarantee for each admitted input. -/
+theorem postCheck_sound {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}
+    (ok : (postCheck file f p c).error? = none) (hp : f.params = [p]) (hc : f.post = some c)
+    {x : Int} (hx : Admitted f.pre x) {r : Result}
+    (he : EvaluatesBody file (bindParams f.params [.number x]) f.steps f.returnValue f.result.text r) :
+    ∃ y, r = .number y ∧ Holds c y := by
+  unfold postCheck Check.error? at ok
+  dsimp only at ok
+  split at ok
+  · obtain ⟨y, hy, holds, _⟩ := forwards_sound _ hp (by assumption) hx he
+    exact ⟨y, hy, holds⟩
+  · exact postcondition_sound ok hp hc hx he
+
+def postChecks (file : File) (f : FnDecl) : List Check :=
   match f.params, f.post with
-  | [p], some c =>
-    if forwards file file.fns.length f p c then [] else postErrors file f
-  | _, _ => postErrors file f
+  | [p], some c => [postCheck file f p c]
+  | _, _ => []
+
+def postErrors (file : File) (f : FnDecl) : List Error :=
+  (postChecks file f).filterMap Check.error?
 
 end Buttermilk.Verification
