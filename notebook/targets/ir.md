@@ -74,8 +74,8 @@ A match step has `{ "let", "type", "at", "match", "arms" }`. Each arm holds
 selected arm's steps in a local scope, and binds its result for the following
 steps. Calls from the selected arm precede calls in the following steps. The
 Lean runner and the TypeScript, Go, and Java targets support this IR form.
-The lowering pass supports matches in function bodies. The source checker
-still reports MA0 before the compiler can emit them.
+The lowering pass supports matches in function bodies. It preserves the arm
+selected by each tag and uses the selected arm's result and calls.
 
 In a function body, lowering stores each operand's value before moving to the
 next operand when a nested match can introduce steps. Each arm keeps its own

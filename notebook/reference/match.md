@@ -1,11 +1,9 @@
 # Match
 
-**Status:** Decided for the first version. Lean reads the syntax and checks the
-subject, arm tags, local bindings, result types, and platform calls inside arms.
-Lean can lower matches in function bodies to IR. The Lean IR runner and the
-TypeScript, Go, and Java targets can run selected arms from IR. Lean also has
-a pure source evaluator for matches, with a proof that successful evaluation
-follows the source rules. The public checker still reports MA0.
+**Status:** Matches in function bodies are checked and lowered to IR. The Lean
+IR runner and the TypeScript, Go, and Java targets can run selected arms from
+IR. Lean also has a pure source evaluator for matches, with a proof that
+successful evaluation follows the source rules.
 
 A match chooses a value by looking at the tag of a [value with choices](./types#types-with-choices). Each arm starts with a tag. Inside the arm, ordinary dot access reads the parts declared by that tag.
 
@@ -69,3 +67,4 @@ bound.
 
 - Matching directly on an expression. Bind it to a name first.
 - Binding or testing individual parts in the pattern.
+- Matches outside function bodies.

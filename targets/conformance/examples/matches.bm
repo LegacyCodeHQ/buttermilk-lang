@@ -1,0 +1,52 @@
+type Message: string
+type Mode: disabled | enabled(text: Message)
+type Messages: list<Message>
+type Amount: int
+
+platform Console {
+  fn print(value: any): unit
+}
+
+fn positive(amount: Amount): Amount
+  requires amount > 0
+{
+  return amount
+}
+
+entry fn countFor(mode: Mode): Amount {
+  return positive(match mode {
+    disabled => 1
+    enabled => 2
+  })
+}
+
+entry fn messages(first: Mode, second: Mode): Messages needs { Console } {
+  return [match first {
+    disabled => "skipped"
+    enabled => match first {
+      disabled => "skipped"
+      enabled => {
+        Console.print(first.text)
+        first.text
+      }
+    }
+  }, match second {
+    disabled => "skipped"
+    enabled => {
+      Console.print(second.text)
+      second.text
+    }
+  }]
+}
+
+test both {
+  messages(enabled(text = "first"), enabled(text = "second"))
+}
+
+test skipFirst {
+  messages(disabled, enabled(text = "second"))
+}
+
+test contracted {
+  countFor(disabled)
+}

@@ -101,18 +101,24 @@ private def computeFields (file : File) (kind : String → RefKind) (scope : Val
     pure (value.steps ++ steps, (name.text, value.value) :: fields)
 termination_by fields _ => sizeOf fields
 
+private def computeArm (file : File) (kind : String → RefKind) (scope : ValueScope)
+    (subject : Name) (type : String) : MatchArm Value → Lower (String × (List Step × Expr))
+  | ⟨tag, none, value⟩ => do
+    let value ← compute file kind (scope.select file subject tag) value type
+    pure (tag.text, (value.steps, value.value))
+  | ⟨tag, some steps, value⟩ => do
+    let (steps, out) ← computeSteps file kind (scope.select file subject tag) steps
+    let value ← compute file kind out value type
+    pure (tag.text, (steps ++ value.steps, value.value))
+termination_by arm => sizeOf arm
+
 private def computeArms (file : File) (kind : String → RefKind) (scope : ValueScope)
     (subject : Name) (type : String) : List (MatchArm Value) → Lower (List (String × (List Step × Expr)))
   | [] => pure []
-  | ⟨tag, none, value⟩ :: rest => do
-    let value ← compute file kind (scope.select file subject tag) value type
+  | arm :: rest => do
+    let arm ← computeArm file kind scope subject type arm
     let rest ← computeArms file kind scope subject type rest
-    pure ((tag.text, (value.steps, value.value)) :: rest)
-  | ⟨tag, some steps, value⟩ :: rest => do
-    let (steps, out) ← computeSteps file kind (scope.select file subject tag) steps
-    let value ← compute file kind out value type
-    let rest ← computeArms file kind scope subject type rest
-    pure ((tag.text, (steps ++ value.steps, value.value)) :: rest)
+    pure (arm :: rest)
 termination_by arms => sizeOf arms
 
 private def computeSteps (file : File) (kind : String → RefKind) (scope : ValueScope) :
@@ -134,8 +140,62 @@ private def computeSteps (file : File) (kind : String → RefKind) (scope : Valu
 termination_by steps => sizeOf steps
 end
 
-/-- Lower a function containing matches. The public source gate will use this
-path once match evaluation in the source semantics is connected. -/
+private theorem computeArm_tag (file : File) (kind : String → RefKind) (scope : ValueScope)
+    (subject : Name) (type : String) (arm : MatchArm Value) (start : Nat) :
+    ((computeArm file kind scope subject type arm).run start).1.1 = arm.tag.text := by
+  obtain ⟨tag, steps, result⟩ := arm
+  cases steps <;> simp only [computeArm, bind, pure] <;> rfl
+
+/-- The arm selected after lowering is the lowering of the arm selected in
+source, even when it follows other arms that introduce temporaries. -/
+private theorem computeArms_find (file : File) (kind : String → RefKind) (scope : ValueScope)
+    (subject : Name) (type tag : String) :
+    ∀ (arms : List (MatchArm Value)) (start : Nat) {chosen : MatchArm Value},
+    arms.find? (fun arm => arm.tag.text == tag) = some chosen →
+    ∃ armStart,
+      (((computeArms file kind scope subject type arms).run start).1.find? (·.1 == tag)) =
+        some ((computeArm file kind scope subject type chosen).run armStart).1
+  | [], _, _, selected => by simp at selected
+  | arm :: rest, start, chosen, selected => by
+    simp only [List.find?_cons] at selected
+    rw [computeArms]
+    change ∃ n,
+      ((((computeArm file kind scope subject type arm).run start).1 ::
+        ((computeArms file kind scope subject type rest).run
+          ((computeArm file kind scope subject type arm).run start).2).1).find? (·.1 == tag)) =
+        some ((computeArm file kind scope subject type chosen).run n).1
+    simp only [List.find?_cons, computeArm_tag]
+    split at selected
+    · cases selected
+      exact ⟨start, by simp [*]⟩
+    · simpa [*] using computeArms_find file kind scope subject type tag rest
+        ((computeArm file kind scope subject type arm).run start).2 selected
+
+/-- A lowered match runs exactly the selected compiled arm. The only value the
+arm gives to its enclosing expression is its result. -/
+private theorem compute_match_runs (file : File) (p : Program) (kind : String → RefKind)
+    (scope : ValueScope) (env : List (String × Result)) (answers : List Answer)
+    (subject : Name) (arms : List (MatchArm Value)) (position : Position)
+    (type tag : String) (fields : List (String × Result)) (chosen : MatchArm Value)
+    (calls : List Call) (r : Result) (start : Nat)
+    (subjectValue : EvalIR p env (scopedName file kind scope subject []) (.tag tag fields))
+    (selected : arms.find? (fun arm => arm.tag.text == tag) = some chosen)
+    (armRuns : ∀ n, let arm := ((computeArm file kind scope subject type chosen).run n).1
+      RunsBodyIR p answers arm.2.2 env arm.2.1 calls r) :
+    let compiled := ((compute file kind scope (.matchValue subject arms position) type).run start).1
+    RunsBodyIR p answers compiled.value env compiled.steps calls r := by
+  obtain ⟨armStart, selectedIR⟩ := computeArms_find file kind scope subject type tag arms start selected
+  have ran := armRuns armStart
+  rw [compute]
+  let lowered := (computeArms file kind scope subject type arms).run start
+  let name := (freshName.run lowered.2).1
+  change RunsBodyIR p answers (.ref .local name type) env
+    [.select name type (atOf position) (scopedName file kind scope subject []) lowered.1] calls r
+  have result : EvalIR p ((name, r) :: env) (.ref .local name type) r :=
+    .scoped (by simp) (by simp)
+  simpa using RunsBodyIR.select subjectValue selectedIR ran (.nil result)
+
+/-- Lower a function containing matches into ordered IR steps. -/
 def lowerMatchFunction (file : File) (f : FnDecl) : Function :=
   let compile : Lower Function := do
     let kind := fnKind (f.params.map (·.name.text))

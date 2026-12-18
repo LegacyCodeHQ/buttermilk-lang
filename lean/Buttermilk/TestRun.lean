@@ -105,23 +105,23 @@ end Buttermilk.IR
 namespace Buttermilk
 
 /-- Check types first, verify the contracts, then lower and run any tests. -/
-def checkAll (file : File) : List Error :=
-  match check file with
+def checkAll (file : File) (matchFunctions : Bool := true) : List Error :=
+  match check file matchFunctions with
   | [] =>
     match verify file with
     | [] => IR.runErrors file
     | errors => errors
   | errors => errors
 
-/-- A file `checkAll` accepts is valid. -/
-theorem valid_of_checkAll (file : File) (h : checkAll file = []) : Valid file := by
+/-- A file accepted by the match-free check satisfies the original validity rules. -/
+theorem valid_of_checkAll (file : File) (h : checkAll file false = []) : Valid file := by
   unfold checkAll at h
-  cases hc : check file with
+  cases hc : check file false with
   | nil => exact (check_eq_nil_iff file).mp hc
   | cons e es => rw [hc] at h; cases h
 
 /-- Success at the public check gate implies successful contract verification. -/
-theorem verified_of_checkAll (file : File) (h : checkAll file = []) : verify file = [] := by
+theorem verified_of_checkAll (file : File) {matchFunctions : Bool} (h : checkAll file matchFunctions = []) : verify file = [] := by
   unfold checkAll at h
   split at h <;> try contradiction
   split at h <;> first | assumption | contradiction

@@ -3,6 +3,7 @@ import Buttermilk.IR
 import Buttermilk.MatchLower
 import Buttermilk.TestRun
 import Buttermilk.Check
+import ButtermilkText.Command
 import ButtermilkText.Parse
 
 namespace ButtermilkTest.Match
@@ -73,6 +74,14 @@ private def resultContractSource : String :=
 -- A bound on the match's value must cover even an arm the caller might not take.
 #guard contractErrors resultContractSource == []
 #guard contractErrors (resultContractSource.replace "disabled => 1" "disabled => 0") == [.K4]
+
+-- The public command emits IR only for the checked program.
+#guard (ButtermilkText.checkCommand "amount.bm" resultContractSource).exit == 0
+#guard (ButtermilkText.irCommand "amount.bm" resultContractSource).exit == 0
+#guard (ButtermilkText.irCommand "amount.bm"
+  (resultContractSource.replace "disabled => 1" "disabled => 0")).stdout == ""
+#guard (ButtermilkText.checkCommand "amount.bm"
+  (resultContractSource.replace "disabled => 1" "disabled => 0")).stderr.startsWith "error[K4]"
 
 private def resultGuaranteeSource : String :=
   "type Mode: enabled | disabled\ntype Amount: int\nlet mode: Mode = disabled\n" ++

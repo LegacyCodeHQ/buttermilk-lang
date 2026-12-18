@@ -385,8 +385,8 @@ theorem matchFormError?_eq_none_iff (file : File) (env : List (String × String)
       | _ => simp [matchFormError?, ht, hd]
 
 private def matchUnavailable (position : Position) : Error :=
-  { id := .MA0, message := "match expressions are not available for execution yet", position,
-    found := .text "match", fix := "use a value from this version of Buttermilk" }
+  { id := .MA0, message := "match expressions are only supported in function bodies", position,
+    found := .text "match", fix := "put the match in a function body" }
 
 local instance : Coe (List (String × String)) ValueScope where
   coe values := ⟨values, []⟩
@@ -1554,33 +1554,34 @@ def platformErrors (t : TypeDecl) : List Error :=
   | _ => []
 
 /-- The errors in declarations, given the type, value, function and contract names
-declared before them. -/
+declared before them. The match lowering pass covers function bodies. -/
 def checkDecls (file : File) (writableNames : List String) :
     List (String × Position) → List (String × Position) → List (String × Position) →
-      List (String × Position) → List Decl → List Error
-  | _, _, _, _, [] => []
-  | types, values, fns, contracts, .type t :: decls =>
+      List (String × Position) → List Decl → (matchFunctions : Bool := false) → List Error
+  | _, _, _, _, [], _ => []
+  | types, values, fns, contracts, .type t :: decls, matchFunctions =>
     typeErrors file writableNames t ++ repeatError .T4 "declaration" types t.name ++
-      checkDecls file writableNames (addSeen types t.name) values fns contracts decls
-  | types, values, fns, contracts, .platform p :: decls =>
+      checkDecls file writableNames (addSeen types t.name) values fns contracts decls matchFunctions
+  | types, values, fns, contracts, .platform p :: decls, matchFunctions =>
     walk (·.name) (typeErrors file writableNames) .T4 "declaration" types (p.types.map (·.2)) ++
       (p.types.flatMap fun dt => platformErrors dt.2) ++
       contractErrors file p.contract ++ repeatError .C1 "platform" contracts p.name ++
       platformEmptyErrors p ++
       checkDecls file writableNames (seenAfter (·.name) types (p.types.map (·.2))) values fns
-        (addSeen contracts p.name) decls
-  | types, values, fns, contracts, .value v :: decls =>
+        (addSeen contracts p.name) decls matchFunctions
+  | types, values, fns, contracts, .value v :: decls, matchFunctions =>
     valueErrors file v ++ repeatError .V2 "declaration" values v.name ++
-      checkDecls file writableNames types (addSeen values v.name) fns contracts decls
-  | types, values, fns, contracts, .op d :: decls =>
-    opErrors file d ++ checkDecls file writableNames types values fns contracts decls
-  | types, values, fns, contracts, .fn f :: decls =>
-    fnErrors file f ++
-      if f.name.text == "main" then checkDecls file writableNames types values fns contracts decls
+      checkDecls file writableNames types (addSeen values v.name) fns contracts decls matchFunctions
+  | types, values, fns, contracts, .op d :: decls, matchFunctions =>
+    opErrors file d ++ checkDecls file writableNames types values fns contracts decls matchFunctions
+  | types, values, fns, contracts, .fn f :: decls, matchFunctions =>
+    (let errors := fnErrors file f
+     if matchFunctions then errors.filter (·.id != .MA0) else errors) ++
+      if f.name.text == "main" then checkDecls file writableNames types values fns contracts decls matchFunctions
       else repeatError .F7 "function" fns f.name ++
-        checkDecls file writableNames types values (addSeen fns f.name) contracts decls
-  | types, values, fns, contracts, .test _ :: decls =>
-    checkDecls file writableNames types values fns contracts decls
+        checkDecls file writableNames types values (addSeen fns f.name) contracts decls matchFunctions
+  | types, values, fns, contracts, .test _ :: decls, matchFunctions =>
+    checkDecls file writableNames types values fns contracts decls matchFunctions
 
 -- #region unused
 /-- The errors for what one declaration declares and nothing uses, given what the
@@ -1667,8 +1668,8 @@ def boundary (e : Error) : Error :=
 then each operation a type declares twice (O3), then each loop (O8), then a second
 `main` (M2), then what nothing uses (U1–U9). An error refusing `any` or `unit`
 where a declared type belongs is B3 or B4. None means it is accepted. -/
-def check (file : File) : List Error :=
-  (checkDecls file (writable file) [] [] [] [] file.decls ++ opRepeats [] file.opSyms ++
+def check (file : File) (matchFunctions : Bool := true) : List Error :=
+  (checkDecls file (writable file) [] [] [] [] file.decls matchFunctions ++ opRepeats [] file.opSyms ++
     loopErrors file ++ mainRepeats file ++ testsErrors file ++ countErrors file ++ unusedErrors file).map boundary
 -- #endregion check
 
@@ -3304,7 +3305,7 @@ theorem countErrors_eq_nil_iff (file : File) :
 -- #region check-eq-nil-iff
 /-- The checker accepts a file exactly when it is valid: it reports no error for a
 valid file, and at least one for every file that is not. -/
-theorem check_eq_nil_iff (file : File) : check file = [] ↔ Valid file := by
+theorem check_eq_nil_iff (file : File) : check file false = [] ↔ Valid file := by
   unfold check Valid
   rw [List.map_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff,
     List.append_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff,
