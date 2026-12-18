@@ -14,7 +14,8 @@ let b: Meters = 4
 let total: Meters = a + b
 ```
 
-For now the operations are `+` and `-`. Equality comes later.
+For now the arithmetic operations are `+` and `-`. The first comparison
+operators are decided below.
 
 ## Two forms
 
@@ -42,6 +43,50 @@ op Point: - (p, q) = (x = p.x - q.x, y = p.y - q.y)
 
 A type with choices can't declare operations yet. That waits for pattern
 matching.
+
+## String comparisons and conditionals
+
+**Status:** Decided for the first version. Pending in Lean.
+
+A string-backed type opts into `==` and `!=` individually. The short form can
+list both with a comma. Each operator compares the exact strings held by two
+expressions of the same declared type. Custom comparison bodies are deferred.
+
+Either operand can supply the type of the comparison. A declared name, part,
+or function result supplies its type. The comparison checks both operands
+against that type, so `sha == "abc"` checks the literal as a `CommitSha` when
+`sha` is a `CommitSha`. If neither operand supplies a type, give one a name
+with a type annotation first.
+
+```bm unread
+type CommitSha: string
+op CommitSha: ==, !=
+```
+
+An `if` or `else if` condition is one comparison. It evaluates its left operand
+first, then its right operand. The comparison is a predicate. The value of the
+`if` comes from the selected branch, and each branch fits the type expected at
+the `if` expression. Conditions are checked in order, and the final `else` is
+required to supply a value when every condition fails. Boolean values and
+predicate combinations are outside the first version.
+Branch blocks have the same local bindings and platform-call rules as match
+arms. A branch ends with its value expression.
+
+```bm unread
+type CommitSha: string
+op CommitSha: ==, !=
+type RefreshPlan: defer | fetchDelta | rebuild
+
+fn plan(publishedTip: CommitSha, base: CommitSha, mergeBase: CommitSha): RefreshPlan {
+  return if base != publishedTip {
+    defer
+  } else if mergeBase == publishedTip {
+    fetchDelta
+  } else {
+    rebuild
+  }
+}
+```
 
 ## Values from other values
 

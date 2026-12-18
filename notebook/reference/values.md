@@ -45,6 +45,8 @@ When an expression has several pieces to evaluate, each piece finishes before
 the next begins, from left to right as written. This applies to function
 arguments, list items, named parts, and operator operands. A
 [match](./match) evaluates only the selected arm.
+The planned [conditional expression](./operations#string-comparisons-and-conditionals)
+also evaluates only the selected branch.
 
 ## Value names
 
