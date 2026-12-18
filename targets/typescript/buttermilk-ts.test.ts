@@ -28,6 +28,7 @@ const lines = (text: string) => text.split("\n");
 test("a match step runs only the selected arm and binds its result", async () => {
   const mode = ref("mode", "param", "Mode");
   const text = { part: "text", of: mode, type: "Message" };
+  const skipped = { text: "skipped", type: "Message" };
   const out = typescript(program({
     types: [
       { name: "Message", builtin: false, at, stored: "string" },
@@ -40,12 +41,17 @@ test("a match step runs only the selected arm and binds its result", async () =>
       name: "message", entry: true, at, params: [{ name: "mode", type: "Mode" }],
       result: "Message", needs: ["Console"],
       steps: [{ let: "message", type: "Message", at, match: mode, arms: [
-        { tag: "enabled", steps: [print(text)], result: text },
-        { tag: "disabled", steps: [], result: { text: "skipped", type: "Message" } },
+        { tag: "enabled", steps: [{ let: "nested", type: "Message", at, match: mode, arms: [
+          { tag: "enabled", steps: [print(text)], result: text },
+          { tag: "disabled", steps: [], result: skipped },
+        ] }], result: ref("nested", "local", "Message") },
+        { tag: "disabled", steps: [], result: skipped },
       ] }],
       returnValue: ref("message", "local", "Message"),
     }],
   }));
+  assert.ok(out.includes("const _subject_nested = (_subject_message) as Mode;"));
+  assert.ok(out.includes("Console.print(_subject_nested.text);"));
   const generated = await import(`data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(out))}`);
   const calls: unknown[] = [];
   const recorder = { print: (value: unknown) => calls.push(value) };

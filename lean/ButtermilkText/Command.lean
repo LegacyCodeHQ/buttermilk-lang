@@ -1,4 +1,5 @@
 import Buttermilk.Check
+import Buttermilk.MatchLower
 import Buttermilk.TestRun
 import Buttermilk.FileName
 import ButtermilkText.Parse
@@ -67,7 +68,7 @@ def irCommand (name text : String) (sources : List (String × String) := []) : O
     match program.errors with
     | [] =>
       let main := stemOf name
-      { stdout := (programJson (IR.lower name program.forIR) (program.fileOf main) (program.files main)).pretty,
+      { stdout := (programJson (IR.lowerSource name program.forIR) (program.fileOf main) (program.files main)).pretty,
         stderr := "", exit := 0 }
     | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
 -- #endregion commands

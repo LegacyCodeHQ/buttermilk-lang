@@ -27,7 +27,7 @@ def main (args : List String) : IO UInt32 := do
       if !p.errors.isEmpty then
         IO.eprintln (renderAll p.errors); pure 2
       else
-        let program := IR.lower ((System.FilePath.mk path).fileName.getD path) p.forIR
+        let program := IR.lowerSource ((System.FilePath.mk path).fileName.getD path) p.forIR
         let mut ok := true
         for (name, record) in IR.runTestsIR program do
           match record with

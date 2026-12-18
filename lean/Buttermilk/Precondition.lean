@@ -44,16 +44,25 @@ def calls (file : File) (s : Scope) : Value → List Obligation
   | .binary _ a b => calls file s a ++ calls file s b
   | .tag _ fields | .parts fields _ => fieldCalls file s fields
   | .list vs _ => argCalls file s vs
+  | .matchValue _ arms _ => armCalls file s arms
   | _ => []
+termination_by value => sizeOf value
 
 def argCalls (file : File) (s : Scope) : List Value → List Obligation
   | [] => []
   | v :: vs => calls file s v ++ argCalls file s vs
+termination_by values => sizeOf values
 
 def fieldCalls (file : File) (s : Scope) : List (Name × Value) → List Obligation
   | [] => []
   | (_, v) :: vs => calls file s v ++ fieldCalls file s vs
-end
+termination_by fields => sizeOf fields
+
+def armCalls (file : File) (s : Scope) : List (MatchArm Value) → List Obligation
+  | [] => []
+  | ⟨_, none, ret⟩ :: rest => calls file s ret ++ armCalls file s rest
+  | ⟨_, some steps, ret⟩ :: rest => bodyCalls file ret s steps ++ armCalls file s rest
+termination_by arms => sizeOf arms
 
 def bodyCalls (file : File) (ret : Value) : Scope → List Step → List Obligation
   | s, [] => calls file s ret
@@ -62,6 +71,8 @@ def bodyCalls (file : File) (ret : Value) : Scope → List Step → List Obligat
   | s, .call _ _ args :: rest => argCalls file s args ++ bodyCalls file ret s rest
   | s, .ask n _ _ _ args :: rest =>
     argCalls file s args ++ bodyCalls file ret ((n.text, none) :: s) rest
+termination_by _ steps => sizeOf ret + sizeOf steps
+end
 
 def testCalls (file : File) : Scope → List TestLine → List Obligation
   | _, [] => []

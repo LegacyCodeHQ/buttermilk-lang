@@ -161,6 +161,21 @@ theorem ValueScope.follow_empty (file : File) (env : List (String × String)) (h
       (nameType file env head.text).bind (followParts file · parts) := by
   cases parts <;> rfl
 
+/-- Selecting a choice leaves the subject's declared type in scope. -/
+theorem ValueScope.select_subject_type (scope : ValueScope) (file : File) (subject tag : Name) :
+    (scope.select file subject tag).follow file subject [] = scope.follow file subject [] := by
+  simp only [ValueScope.follow]
+  unfold ValueScope.select
+  split <;> rfl
+
+/-- After selection, a subject's path must start in the selected choice's parts. -/
+theorem ValueScope.select_follow (scope : ValueScope) (file : File) (subject tag part : Name)
+    (rest : List Name) (choice : ChoiceDecl)
+    (found : (nameType file scope.values subject.text).bind (choiceOf? file · tag.text) = some choice) :
+    (scope.select file subject tag).follow file subject (part :: rest) =
+      (choice.parts.find? (·.name.text == part.text)).bind (fun field => followParts file field.type.text rest) := by
+  simp [ValueScope.select, found, ValueScope.follow, List.lookup_cons]
+
 /-- O4: the type declares this operation, on some `op` line. -/
 def Declares (file : File) (type : String) (op : Op) : Prop :=
   ∃ d ∈ file.ops, d.type.text = type ∧ op ∈ d.symbols.map (·.op)
@@ -396,7 +411,10 @@ def Value.deps (file : File) (params : List String) : Value → String → List 
   | .method target fn arguments receiver, _ =>
     .fn (methodKey receiver fn.text) :: (Value.deps file params target receiver ++
       Value.argDeps file params arguments ((file.paramTypes (methodKey receiver fn.text)).drop 1))
-  | .matchValue subject _ _, _ => if params.contains subject.text then [] else [.value subject.text]
+  | .matchValue subject arms _, type =>
+    (if params.contains subject.text then [] else [.value subject.text]) ++
+      Value.armDeps file params arms type
+termination_by value _ => sizeOf value
 
 /-- What given parts depend on, each at the type of the part in its place. -/
 def Value.fieldDeps (file : File) (params : List String) :
@@ -406,6 +424,7 @@ def Value.fieldDeps (file : File) (params : List String) :
     Value.deps file params value type ++ Value.fieldDeps file params fields types
   | (_, value) :: fields, [] =>
     Value.deps file params value "" ++ Value.fieldDeps file params fields []
+termination_by fields _ => sizeOf fields
 
 /-- What a call's values depend on, each at its parameter's type. -/
 def Value.argDeps (file : File) (params : List String) : List Value → List String → List Node
@@ -413,7 +432,16 @@ def Value.argDeps (file : File) (params : List String) : List Value → List Str
   | value :: values, type :: types =>
     Value.deps file params value type ++ Value.argDeps file params values types
   | value :: values, [] => Value.deps file params value "" ++ Value.argDeps file params values []
-end
+termination_by values _ => sizeOf values
+
+/-- Every arm contributes its dependencies, with its own local bindings. -/
+def Value.armDeps (file : File) (scope : List String) : List (MatchArm Value) → String → List Node
+  | [], _ => []
+  | ⟨_, none, value⟩ :: arms, type =>
+    Value.deps file scope value type ++ Value.armDeps file scope arms type
+  | ⟨_, some steps, value⟩ :: arms, type =>
+    stepsDeps file value type scope steps ++ Value.armDeps file scope arms type
+termination_by arms _ => sizeOf arms
 
 /-- What a function's steps and its `return` depend on, with `scope` the names in
 scope that are no top-level values: its parameters and the values declared so far. -/
@@ -423,9 +451,11 @@ def stepsDeps (file : File) (returnValue : Value) (result : String) :
   | scope, .bind name type value :: steps =>
     value.deps file scope type.text ++ stepsDeps file returnValue result (name.text :: scope) steps
   | scope, .call _ _ arguments :: steps =>
-    arguments.flatMap (·.deps file scope "") ++ stepsDeps file returnValue result scope steps
+    Value.argDeps file scope arguments [] ++ stepsDeps file returnValue result scope steps
   | scope, .ask name _ _ _ arguments :: steps =>
-    arguments.flatMap (·.deps file scope "") ++ stepsDeps file returnValue result (name.text :: scope) steps
+    Value.argDeps file scope arguments [] ++ stepsDeps file returnValue result (name.text :: scope) steps
+termination_by _ steps => sizeOf returnValue + sizeOf steps
+end
 
 /-- What a node depends on: the value's own, the defined operation's result's, or
 the function's body's. A node that nothing declares depends on nothing. -/

@@ -136,22 +136,24 @@ function takeNames(p: Program): void {
 const object = (members: string[]): string => (members.length === 0 ? "{}" : `{ ${members.join(", ")} }`);
 
 /** A value as a TypeScript expression. */
-function expr(e: Expr): string {
+function expr(e: Expr, matched: ReadonlyMap<string, string> = new Map()): string {
+  const render = (value: Expr) => expr(value, matched);
   if ("number" in e) return `${e.number} as ${qual}${ty(e.type)}`;
   if ("text" in e) return `${JSON.stringify(e.text)} as ${qual}${ty(e.type)}`;
-  if ("tag" in e) return object([`$tag: "${e.tag}"`, ...e.parts.map((f) => `${f.name}: ${expr(f.value)}`)]);
-  if ("parts" in e) return object(e.parts.map((f) => `${f.name}: ${expr(f.value)}`));
-  if ("ref" in e) return e.kind === "value" ? `${qual}${tsName(e.ref)}` : tsName(e.ref);
+  if ("tag" in e) return object([`$tag: "${e.tag}"`, ...e.parts.map((f) => `${f.name}: ${render(f.value)}`)]);
+  if ("parts" in e) return object(e.parts.map((f) => `${f.name}: ${render(f.value)}`));
+  if ("ref" in e) return matched.get(`${e.kind}:${e.ref}`) ??
+    (e.kind === "value" ? `${qual}${tsName(e.ref)}` : tsName(e.ref));
   if ("part" in e) {
-    if (lists.has(e.of.type) && e.part === "count") return `(${expr(e.of)}.length as ${qual}Count)`;
-    if (lists.has(e.of.type) && e.part === "first") return `${expr(e.of)}[0]!`;
-    return `${expr(e.of)}.${e.part}`;
+    if (lists.has(e.of.type) && e.part === "count") return `(${render(e.of)}.length as ${qual}Count)`;
+    if (lists.has(e.of.type) && e.part === "first") return `${render(e.of)}[0]!`;
+    return `${render(e.of)}.${e.part}`;
   }
   if ("list" in e) {
-    return `[${e.list.map(expr).join(", ")}] as readonly ${qual}${ty(lists.get(e.type) ?? "")}[] as ${qual}${ty(e.type)}`;
+    return `[${e.list.map(render).join(", ")}] as readonly ${qual}${ty(lists.get(e.type) ?? "")}[] as ${qual}${ty(e.type)}`;
   }
-  if ("apply" in e) return `${qual}${tsName(e.apply)}(${e.arguments.map(expr).join(", ")})`;
-  return `${qual}${opName(e.type, e.call)}(${expr(e.left)}, ${expr(e.right)})`;
+  if ("apply" in e) return `${qual}${tsName(e.apply)}(${e.arguments.map(render).join(", ")})`;
+  return `${qual}${opName(e.type, e.call)}(${render(e.left)}, ${render(e.right)})`;
 }
 
 /** A type's parts as object members. */
@@ -192,19 +194,25 @@ function operation(o: Operation): string {
 }
 
 /** An IR step, with a separate block for each selected arm. */
-function stepLines(step: Step, indent: string): string[] {
+function stepLines(step: Step, indent: string, matched: ReadonlyMap<string, string> = new Map()): string[] {
+  const render = (value: Expr) => expr(value, matched);
   if ("value" in step) {
-    return [`${indent}const ${tsName(step.let)}: ${ty(step.type)} = ${expr(step.value)};`];
+    return [`${indent}const ${tsName(step.let)}: ${ty(step.type)} = ${render(step.value)};`];
   }
   if ("match" in step) {
     const armIndent = indent + "    ";
+    const subject = `_subject_${tsName(step.let)}`;
+    const armMatches = new Map(matched);
+    if ("ref" in step.match) armMatches.set(`${step.match.kind}:${step.match.ref}`, subject);
     return [
       `${indent}const ${tsName(step.let)}: ${ty(step.type)} = ((): ${ty(step.type)} => {`,
-      `${indent}  switch ((${expr(step.match)}).$tag) {`,
+      // Each match tests the declared union, even inside an arm of an earlier match.
+      `${indent}  const ${subject} = (${render(step.match)}) as ${ty(step.match.type)};`,
+      `${indent}  switch (${subject}.$tag) {`,
       ...step.arms.flatMap((arm) => [
         `${armIndent}case ${JSON.stringify(arm.tag)}: {`,
-        ...arm.steps.flatMap((inner) => stepLines(inner, armIndent + "  ")),
-        `${armIndent}  return ${expr(arm.result)};`,
+        ...arm.steps.flatMap((inner) => stepLines(inner, armIndent + "  ", armMatches)),
+        `${armIndent}  return ${expr(arm.result, armMatches)};`,
         `${armIndent}}`,
       ]),
       `${indent}  }`,
@@ -212,7 +220,7 @@ function stepLines(step: Step, indent: string): string[] {
       `${indent}})();`,
     ];
   }
-  const call = `${ty(step.contract)}.${step.operation}(${step.arguments.map(expr).join(", ")})`;
+  const call = `${ty(step.contract)}.${step.operation}(${step.arguments.map(render).join(", ")})`;
   return ["let" in step && step.let !== "_"
     ? `${indent}const ${tsName(step.let)}: ${ty(step.type)} = ${call};`
     : `${indent}${call};`];
@@ -384,7 +392,7 @@ export function testRunner(p: Program): string {
     methods.push([
       `  ${JSON.stringify(t.name)}(answers: Map<string, unknown>): [${types.join(", ")}] {`,
       ...lines,
-      `    return [${call.arguments.map(expr).join(", ")}];`,
+      `    return [${call.arguments.map((argument) => expr(argument)).join(", ")}];`,
       "  },",
     ].join("\n"));
     const params = f.params.map((q, i) => `${tsName(q.name)}: ${types[i]}`);

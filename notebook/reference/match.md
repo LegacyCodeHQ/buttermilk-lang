@@ -2,8 +2,9 @@
 
 **Status:** Decided for the first version. Lean reads the syntax and checks the
 subject, arm tags, local bindings, result types, and platform calls inside arms.
-The Lean IR runner and the TypeScript, Go, and Java targets can run selected
-arms from IR. Source lowering is in progress.
+Lean can lower matches in function bodies to IR. The Lean IR runner and the
+TypeScript, Go, and Java targets can run selected arms from IR. The public
+source checker still reports MA0 for a well-formed match.
 
 A match chooses a value by looking at the tag of a [value with choices](./types#types-with-choices). Each arm starts with a tag. Inside the arm, ordinary dot access reads the parts declared by that tag.
 
@@ -40,6 +41,10 @@ A block has the same value as its final expression with its preceding steps in e
 
 A platform call in a selected arm happens while the match is being evaluated.
 The enclosing expression follows the usual [left-to-right evaluation order](./values#evaluation-order).
+The program's dependency check includes every arm and respects the local names
+introduced by each arm's steps.
+Calls in each arm are checked against their contracts in the scope of that arm.
+An arm's local binding must be read by a later step or by its final expression.
 
 ## Where the tags come from
 

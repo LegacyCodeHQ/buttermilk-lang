@@ -74,7 +74,12 @@ A match step has `{ "let", "type", "at", "match", "arms" }`. Each arm holds
 selected arm's steps in a local scope, and binds its result for the following
 steps. Calls from the selected arm precede calls in the following steps. The
 Lean runner and the TypeScript, Go, and Java targets support this IR form.
-Lowering source matches to it is in progress.
+The lowering pass supports matches in function bodies. The source checker
+still reports MA0 before the compiler can emit them.
+
+In a function body, lowering stores each operand's value before moving to the
+next operand when a nested match can introduce steps. Each arm keeps its own
+steps, and only the arm's result is visible afterward.
 
 The reference runner, `buttermilk-reference`, lowers a file and runs each of its
 IR's tests with the Lean evaluator, `runTestsIR`, which is proved sound against

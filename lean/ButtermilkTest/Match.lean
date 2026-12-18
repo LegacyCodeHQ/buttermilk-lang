@@ -1,5 +1,6 @@
 import Buttermilk.Match
 import Buttermilk.IR
+import Buttermilk.MatchLower
 import Buttermilk.TestRun
 import Buttermilk.Check
 import ButtermilkText.Parse
@@ -40,6 +41,29 @@ private def matchErrors (source : String) : List ErrorId :=
 #guard matchErrors (reporterSource.replace "compared => {" "inconclusive => {") == [.MA2]
 #guard matchErrors (reporterSource.replace "compared => {" "unexpected => {") == [.MA2]
 
+-- A call inside an arm is subject to the same cycle check as any other call.
+#guard match ButtermilkText.parseProgram
+    ("type Mode: enabled | disabled\ntype Message: string\n" ++
+     "fn message(mode: Mode): Message {\n" ++
+     "  return match mode { enabled => message(mode) disabled => \"skipped\" }\n}\n") with
+  | .ok file => (check file).any (·.id == .O8)
+  | .error _ => false
+
+-- Contract checks see the value bound in the same arm as the call.
+private def contractSource : String :=
+  "type Mode: enabled | disabled\ntype Amount: int\n" ++
+  "fn positive(value: Amount): Amount requires value > 0 { return value }\n" ++
+  "entry fn amount(mode: Mode): Amount {\n" ++
+  "  return match mode { enabled => { let local: Amount = 0 positive(local) } disabled => 1 }\n}\n"
+
+private def contractErrors (source : String) : List ErrorId :=
+  match ButtermilkText.parseProgram source with
+  | .ok file => (verify file).map (·.id)
+  | .error error => [error.id]
+
+#guard contractErrors contractSource == [.K4]
+#guard contractErrors (contractSource.replace "Amount = 0" "Amount = 1") == []
+
 -- A read through the compared arm counts as reading the tagged head part.
 #guard match ButtermilkText.parseProgram reporterSource with
   | .ok file => !(check file).any (fun error => error.id == .U3 && error.found == .text "head")
@@ -54,6 +78,14 @@ private def armTypeErrors (source : String) : List ErrorId :=
 #guard armTypeErrors (reporterSource.replace "inconclusive => unknown"
   "inconclusive => known(sha = comparison.head)") == [.O7]
 #guard armTypeErrors (reporterSource.replace "inconclusive => unknown" "inconclusive => 0") == [.V5]
+
+-- Reading a same-named binding in another arm does not use this one.
+#guard match ButtermilkText.parseProgram
+    (reporterSource.replace "inconclusive => unknown"
+      "inconclusive => { let sha: CommitSha = \"unused\" unknown }") with
+  | .ok file => ((check file).filter (·.id == .U6)).map (·.found) == [.text "sha"]
+  | .error _ => false
+
 #guard armTypeErrors (reporterSource.replace "known(sha = sha)"
   ("let older: TipComparison = comparison\n      match older {\n" ++
     "        inconclusive => known(sha = comparison.head)\n" ++
@@ -243,6 +275,61 @@ example : (Result.tag "inconclusive" []).project [name "head"] = none := rfl
 private def emptyIR : IR.Program :=
   { source := "match.bm", types := [], operations := [], contracts := [], values := [],
     functions := [] }
+
+private def orderedSource : String :=
+  "platform Console { fn print(value: any): unit }\n" ++
+  "type Message: string\ntype Mode: disabled | enabled(text: Message)\n" ++
+  "type Pair: (first: Message, second: Message)\n" ++
+  "fn pair(first: Message, second: Message): Pair { return (first = first, second = second) }\n" ++
+  "entry fn combine(first: Mode, second: Mode): Pair needs { Console } {\n" ++
+  "  return pair(match first {\n" ++
+  "    disabled => \"skipped\" enabled => { Console.print(first.text) first.text }\n" ++
+  "  }, match second {\n" ++
+  "    disabled => \"skipped\" enabled => { Console.print(second.text) second.text }\n" ++
+  "  })\n}\n"
+
+-- Lowering a match in a list preserves its place in the list.
+#guard match ButtermilkText.parseProgram listSource with
+  | .ok file =>
+    let program := IR.lowerSource "list.bm" file
+    match program.functions.find? (·.name == "messages") with
+    | some f => decide (IR.evalBodyIR program 20 [("mode", .tag "disabled" [])] f.steps f.returnValue =
+        some (.list [.text "skipped", .text "done"]))
+    | none => false
+  | .error _ => false
+
+-- The selected choice supplies the type and value of its part.
+#guard match ButtermilkText.parseProgram reporterSource with
+  | .ok file =>
+    let program := IR.lowerSource "reporter.bm" file
+    match program.functions.find? (·.name == "comparedHead") with
+    | some f =>
+      let env := [("comparison", Result.tag "compared" [("head", .text "abc")])]
+      let expected := some (Result.tag "known" [("sha", .text "abc")])
+      decide (IR.evalBodyIR program 20 env f.steps f.returnValue = expected)
+    | none => false
+  | .error _ => false
+
+-- Read actual source, then lower its function instead of constructing select
+-- steps manually. Nested function arguments retain their effect order.
+#guard match ButtermilkText.parseProgram orderedSource with
+  | .ok file =>
+    match file.fnNamed? "combine" with
+    | some f =>
+      let program := IR.lowerSource "match.bm" file
+      match program.functions.find? (·.name == f.name.text) with
+      | some lowered =>
+        decide (IR.runBodyIR program [] lowered.returnValue
+          [("first", .tag "enabled" [("text", .text "first")]), ("second", .tag "enabled" [("text", .text "second")])]
+          lowered.steps = some ([⟨"Console", "print", [.text "first"]⟩, ⟨"Console", "print", [.text "second"]⟩],
+            .parts [("first", .text "first"), ("second", .text "second")])) &&
+        decide (IR.runBodyIR program [] lowered.returnValue
+          [("first", .tag "disabled" []), ("second", .tag "enabled" [("text", .text "second")])]
+          lowered.steps = some ([⟨"Console", "print", [.text "second"]⟩],
+            .parts [("first", .text "skipped"), ("second", .text "second")]))
+      | none => false
+    | none => false
+  | .error _ => false
 
 private def selectAt : IR.At := ⟨1, 1⟩
 

@@ -329,9 +329,9 @@ theorem madeInErrors_eq_nil_iff (file : File) (test : Bool) (name : String) (pos
   cases test <;> by_cases h : file.platformDir? name = some .in <;> simp [h]
 
 /-- Check the subject and tags before checking the arm bodies. -/
-def matchFormError (file : File) (env : List (String × String)) (subject : Name)
-    (arms : List (MatchArm Value)) (position : Position) : Error :=
-  let subjectError := fun message => {
+def matchFormError? (file : File) (env : List (String × String)) (subject : Name)
+    (arms : List (MatchArm Value)) (position : Position) : Option Error :=
+  let subjectError := fun message => some {
     id := .MA1, message, position := subject.position, found := .text subject.text,
     fix := "a name whose type has choices" }
   match nameType file env subject.text with
@@ -340,29 +340,53 @@ def matchFormError (file : File) (env : List (String × String)) (subject : Name
     match file.typeNamed? type with
     | some { body := .choices choices, .. } =>
       let tags := arms.map (·.tag)
-      if Match.Exhaustive choices tags then {
-        id := .MA0
-        message := "match expressions are not available for execution yet"
-        position
-        found := .text "match"
-        fix := "use a value from this version of Buttermilk" }
+      if Match.Exhaustive choices tags then none
       else
         let unknown := tags.find? (fun armTag => (Match.choiceFor choices armTag.text).isNone)
         match unknown with
-        | some armTag => {
+        | some armTag => some {
           id := .MA2, message := s!"`{armTag.text}` is not a choice of `{type}`",
           position := armTag.position, found := .text armTag.text,
           fix := "use a tag declared by the matched type" }
         | none =>
           let repeats := walk id (fun _ => []) .MA2 "arm" [] tags
           match repeats with
-          | error :: _ => error
+          | error :: _ => some error
           | [] =>
             let missing := choices.filter (fun choice => !tags.any (·.text == choice.tag.text))
             let names := ", ".intercalate (missing.map (fun choice => s!"`{choice.tag.text}`"))
-            { id := .MA2, message := s!"missing match arms for {names}", position, found := .text "match",
+            some {
+              id := .MA2, message := s!"missing match arms for {names}", position, found := .text "match",
               fix := "add one arm for each missing tag" }
     | _ => subjectError s!"`{type}` has no choices to match"
+
+/-- The shape checker accepts exactly a named sum value with exhaustive arms. -/
+theorem matchFormError?_eq_none_iff (file : File) (env : List (String × String))
+    (subject : Name) (arms : List (MatchArm Value)) (position : Position) :
+    matchFormError? file env subject arms position = none ↔
+      ∃ type decl choices, nameType file env subject.text = some type ∧
+        file.typeNamed? type = some decl ∧ decl.body = .choices choices ∧
+        Match.Exhaustive choices (arms.map (·.tag)) := by
+  cases ht : nameType file env subject.text with
+  | none => simp [matchFormError?, ht]
+  | some type =>
+    cases hd : file.typeNamed? type with
+    | none => simp [matchFormError?, ht, hd]
+    | some decl =>
+      obtain ⟨name, body⟩ := decl
+      cases body with
+      | choices choices =>
+        by_cases exhaustive : Match.Exhaustive choices (arms.map (·.tag))
+        · simp [matchFormError?, ht, hd, exhaustive]
+        · simp [matchFormError?, ht, hd, exhaustive]
+          split
+          · simp
+          · split <;> simp
+      | _ => simp [matchFormError?, ht, hd]
+
+private def matchUnavailable (position : Position) : Error :=
+  { id := .MA0, message := "match expressions are not available for execution yet", position,
+    found := .text "match", fix := "use a value from this version of Buttermilk" }
 
 local instance : Coe (List (String × String)) ValueScope where
   coe values := ⟨values, []⟩
@@ -546,6 +570,20 @@ def askErrors (file : File) (contract operation type : Name) : List Error :=
     | none => []
   | none => []
 
+/-- An error for a declaration that nothing uses (U1–U7). -/
+def unusedError (id : ErrorId) (message : String) (name : Name)
+    (fix : String := "use it, or remove it") : Error :=
+  { id, message, position := name.position, found := .text name.text, fix }
+
+private def armLocalErrors (file : File) (scope : ValueScope) (name : Name) (steps : List Step)
+    (result : Value) (resultType : String) : List Error :=
+  if name.text == "_" then []
+  else
+    let (uses, out) := stepsUses file scope steps
+    let use := Use.inScope name.text
+    if uses.contains use || (result.uses file out resultType).contains use then []
+    else [unusedError .U6 s!"`{name.text}` is never used" name]
+
 mutual
 /-- The errors in a value given the type of this name and the parameters in scope
 (V3, V5, O4, O6, O7, O9). -/
@@ -711,9 +749,9 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
               else fitErrors file test env needs target receiver ++ callArgsErrors file test env needs fn arguments params
 
   | .matchValue subject arms position, type =>
-    let formError := matchFormError file env.values subject arms position
-    if formError.id == .MA0 then matchArmErrors file test env needs subject type arms ++ [formError]
-    else [formError]
+    match matchFormError? file env.values subject arms position with
+    | none => matchArmErrors file test env needs subject type arms ++ [matchUnavailable position]
+    | some error => [error]
   | .list items position, name =>
     madeInErrors file test name position "[" ++
     match file.typeNamed? name with
@@ -740,28 +778,31 @@ def matchArmErrors (file : File) (test : Bool) (env : ValueScope) (needs : List 
     fitErrors file test (env.select file subject armTag) needs value type ++
       matchArmErrors file test env needs subject type arms
   | ⟨armTag, some steps, value⟩ :: arms =>
-    let (errors, bodyScope) := matchStepErrors file test (env.select file subject armTag) needs steps
+    let (errors, bodyScope) := matchStepErrors file test (env.select file subject armTag) needs value type steps
     errors ++ fitErrors file test bodyScope needs value type ++ matchArmErrors file test env needs subject type arms
 termination_by arms => sizeOf arms
 
 /-- Check an arm's steps under the enclosing function's needs and return the
 scope of the arm's final expression. -/
-def matchStepErrors (file : File) (test : Bool) (env : ValueScope) (needs : List String) : List Step → List Error × ValueScope
+def matchStepErrors (file : File) (test : Bool) (env : ValueScope) (needs : List String)
+    (result : Value) (resultType : String) : List Step → List Error × ValueScope
   | [] => ([], env)
   | .bind name type value :: steps =>
-    let (errors, out) := matchStepErrors file test (env.bind name.text type.text) needs steps
+    let scope := env.bind name.text type.text
+    let (errors, out) := matchStepErrors file test scope needs result resultType steps
     let typeErrors := letTypeErrors file type
     ((lowerNameError? .V1 "a value name" name.text name.position).toList ++
       dupErrors env.values name ++ typeErrors ++
-      (if typeErrors.isEmpty then fitErrors file test env needs value type.text else []) ++ errors, out)
+      (if typeErrors.isEmpty then fitErrors file test env needs value type.text else []) ++
+      armLocalErrors file scope name steps result resultType ++ errors, out)
   | .ask name type platform operation arguments :: steps =>
     let scope := if name.text == "_" then env else env.bind name.text type.text
-    let (errors, out) := matchStepErrors file test scope needs steps
+    let (errors, out) := matchStepErrors file test scope needs result resultType steps
     (askNameErrors env.values name ++ letTypeErrors file type ++
       needCallErrors file needs platform operation ++ callErrors file env platform operation arguments ++
-      askErrors file platform operation type ++ errors, out)
+      askErrors file platform operation type ++ armLocalErrors file scope name steps result resultType ++ errors, out)
   | .call platform operation arguments :: steps =>
-    let (errors, out) := matchStepErrors file test env needs steps
+    let (errors, out) := matchStepErrors file test env needs result resultType steps
     (needCallErrors file needs platform operation ++ callErrors file env platform operation arguments ++
       dropErrors file platform operation ++ errors, out)
 termination_by steps => sizeOf steps
@@ -1542,11 +1583,6 @@ def checkDecls (file : File) (writableNames : List String) :
     checkDecls file writableNames types values fns contracts decls
 
 -- #region unused
-/-- An error for a declaration that nothing uses (U1–U7). -/
-def unusedError (id : ErrorId) (message : String) (name : Name)
-    (fix : String := "use it, or remove it") : Error :=
-  { id, message, position := name.position, found := .text name.text, fix }
-
 /-- The errors for what one declaration declares and nothing uses, given what the
 file uses: a type, then its choices, then its parts (U1–U3); a value (U4); an
 `op` line's operations, then its parameters (U5, U7); the values `main` declares

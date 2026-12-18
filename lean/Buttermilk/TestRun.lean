@@ -1,4 +1,5 @@
 import Buttermilk.IR
+import Buttermilk.MatchLower
 import Buttermilk.Verification
 
 /-!
@@ -96,7 +97,7 @@ def runTestErrors (p : Program) (test : Test) :
 
 /-- The errors running a valid file's tests finds (X4, X6, U12). -/
 def runErrors (file : File) : List Error :=
-  let p := lower "" file
+  let p := lowerSource "" file
   p.tests.flatMap fun t => runTestErrors p t [] [] t.steps t.call
 
 end Buttermilk.IR
