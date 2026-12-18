@@ -96,7 +96,8 @@ inductive RunBody (file : File) (answers : List Answer) :
   | ret :
       RunValue file answers env ret type calls result →
       RunBody file answers env [] ret type calls result
-  | bind :
+  | bind {name : Name} :
+      ValidLowerName name.text →
       RunValue file answers env value t.text firstCalls bound →
       RunBody file answers ((name.text, bound) :: env) steps ret type restCalls result →
       RunBody file answers env (.bind name t value :: steps) ret type (firstCalls ++ restCalls) result
@@ -106,6 +107,7 @@ inductive RunBody (file : File) (answers : List Answer) :
       RunBody file answers env (.call contract operation arguments :: steps) ret type
         (⟨contract.text, operation.text, args⟩ :: calls) result
   | ask {contract operation name : Name} :
+      (name.text = "_" ∨ ValidLowerName name.text) →
       ReadArgs file answers env arguments args →
       answers.find? (·.call == ⟨contract.text, operation.text, args⟩) =
         some ⟨⟨contract.text, operation.text, args⟩, bound⟩ →

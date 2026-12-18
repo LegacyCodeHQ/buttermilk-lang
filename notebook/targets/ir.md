@@ -109,6 +109,10 @@ list, function argument list, or binary expression finishes each operand before
 the next operand starts. A match adds the selected arm's calls at the point
 where its value is needed. The whole-program proof compares these ordered
 source calls and the source result with the calls and result of the emitted IR.
+The body preservation theorem composes the rules for nested expressions. It
+assumes that global values, called functions, and defined operations agree with
+their IR. A temporary that holds an operand's result is preserved while later
+operands run.
 
 ## Not decided yet
 
