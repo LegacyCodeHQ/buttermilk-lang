@@ -1,0 +1,85 @@
+================================================================================
+A match: an arm with a value, and an arm with a block of steps and a value
+================================================================================
+
+fn head(comparison: TipComparison): ComparedHead {
+  return match comparison {
+    inconclusive => unknown
+    compared => {
+      let sha: CommitSha = comparison.head
+      Console.print(sha)
+      known(sha = sha)
+    }
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (fn_decl
+    name: (name)
+    params: (params
+      (param
+        name: (name)
+        type: (name)))
+    result: (name)
+    body: (body
+      (return_step
+        value: (match_value
+          subject: (name)
+          (match_arm
+            tag: (name)
+            value: (name))
+          (match_arm
+            tag: (name)
+            value: (match_block
+              (let_step
+                name: (name)
+                type: (name)
+                value: (path
+                  (name)
+                  part: (name)))
+              (call_step
+                platform: (name)
+                operation: (name)
+                argument: (name))
+              value: (tag_value
+                tag: (name)
+                fields: (fields
+                  (field
+                    name: (name)
+                    value: (name)))))))))))
+
+================================================================================
+A match as a let's value; in a block, a lowercase call is the value
+================================================================================
+
+let size: Size = match shape {
+  circle => {
+    let r: Radius = shape.radius - 1
+    r.doubled()
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (value_decl
+    name: (name)
+    type: (name)
+    value: (match_value
+      subject: (name)
+      (match_arm
+        tag: (name)
+        value: (match_block
+          (let_step
+            name: (name)
+            type: (name)
+            value: (binary
+              left: (path
+                (name)
+                part: (name))
+              right: (number)))
+          value: (method_call
+            target: (name)
+            name: (name)))))))

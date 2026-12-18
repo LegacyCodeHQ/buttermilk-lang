@@ -24,6 +24,10 @@
             "named": true
           },
           {
+            "type": "match_value",
+            "named": true
+          },
+          {
             "type": "method_call",
             "named": true
           },
@@ -94,6 +98,10 @@
             "named": true
           },
           {
+            "type": "match_value",
+            "named": true
+          },
+          {
             "type": "method_call",
             "named": true
           },
@@ -147,6 +155,10 @@
           },
           {
             "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "match_value",
             "named": true
           },
           {
@@ -246,6 +258,10 @@
             "named": true
           },
           {
+            "type": "match_value",
+            "named": true
+          },
+          {
             "type": "method_call",
             "named": true
           },
@@ -303,6 +319,10 @@
           },
           {
             "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "match_value",
             "named": true
           },
           {
@@ -397,6 +417,10 @@
             "named": true
           },
           {
+            "type": "match_value",
+            "named": true
+          },
+          {
             "type": "method_call",
             "named": true
           },
@@ -460,6 +484,10 @@
           },
           {
             "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "match_value",
             "named": true
           },
           {
@@ -587,6 +615,10 @@
           },
           {
             "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "match_value",
             "named": true
           },
           {
@@ -837,6 +869,10 @@
             "named": true
           },
           {
+            "type": "match_value",
+            "named": true
+          },
+          {
             "type": "method_call",
             "named": true
           },
@@ -919,6 +955,10 @@
             "named": true
           },
           {
+            "type": "match_value",
+            "named": true
+          },
+          {
             "type": "method_call",
             "named": true
           },
@@ -951,6 +991,184 @@
     }
   },
   {
+    "type": "match_arm",
+    "named": true,
+    "fields": {
+      "tag": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "binary",
+            "named": true
+          },
+          {
+            "type": "call",
+            "named": true
+          },
+          {
+            "type": "fields",
+            "named": true
+          },
+          {
+            "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "match_block",
+            "named": true
+          },
+          {
+            "type": "match_value",
+            "named": true
+          },
+          {
+            "type": "method_call",
+            "named": true
+          },
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "path",
+            "named": true
+          },
+          {
+            "type": "tag_value",
+            "named": true
+          },
+          {
+            "type": "text",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "match_block",
+    "named": true,
+    "fields": {
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "binary",
+            "named": true
+          },
+          {
+            "type": "call",
+            "named": true
+          },
+          {
+            "type": "fields",
+            "named": true
+          },
+          {
+            "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "match_value",
+            "named": true
+          },
+          {
+            "type": "method_call",
+            "named": true
+          },
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "path",
+            "named": true
+          },
+          {
+            "type": "tag_value",
+            "named": true
+          },
+          {
+            "type": "text",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "ask_step",
+          "named": true
+        },
+        {
+          "type": "call_step",
+          "named": true
+        },
+        {
+          "type": "let_step",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "match_value",
+    "named": true,
+    "fields": {
+      "subject": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "match_arm",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "method_call",
     "named": true,
     "fields": {
@@ -972,6 +1190,10 @@
           },
           {
             "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "match_value",
             "named": true
           },
           {
@@ -1098,6 +1320,10 @@
           },
           {
             "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "match_value",
             "named": true
           },
           {
@@ -1596,6 +1822,10 @@
             "named": true
           },
           {
+            "type": "match_value",
+            "named": true
+          },
+          {
             "type": "method_call",
             "named": true
           },
@@ -1649,6 +1879,10 @@
           },
           {
             "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "match_value",
             "named": true
           },
           {
@@ -1843,6 +2077,10 @@
             "named": true
           },
           {
+            "type": "match_value",
+            "named": true
+          },
+          {
             "type": "method_call",
             "named": true
           },
@@ -1968,6 +2206,10 @@
   },
   {
     "type": "list",
+    "named": false
+  },
+  {
+    "type": "match",
     "named": false
   },
   {

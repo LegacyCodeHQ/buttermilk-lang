@@ -22,11 +22,11 @@ export default grammar({
 
   // Where a `let` step's value starts, a word may be a call's target, a path's head
   // or a platform's name until `.name` and what follows it tell.
-  conflicts: ($) => [[$._lead_method_call, $._word], [$.ask_step, $._word]],
+  conflicts: ($) => [[$._lead_method_call, $._word], [$.ask_step, $._word], [$._arm_call_step, $._word], [$._lead_method_call, $._path_prefix], [$.method_call, $._path_prefix]],
 
   // No name may be a keyword, wherever it is.
   reserved: {
-    global: () => ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "import", "requires", "ensures"],
+    global: () => ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "import", "requires", "ensures", "match"],
   },
 
   rules: {
@@ -247,7 +247,34 @@ export default grammar({
     _term: ($) =>
       choice(
         $.number, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.list_value,
-        $.method_call,
+        $.method_call, $.match_value,
+      ),
+
+    // term = "match" name "{" { arm } "}"   -- a value chosen by a choice's tag
+    match_value: ($) => seq("match", field("subject", $._word), "{", repeat($.match_arm), "}"),
+
+    // arm = name "=>" ( value | "{" { step } value "}" )
+    match_arm: ($) =>
+      seq(field("tag", $._word), "=", ">", field("value", choice($.match_block, $._value))),
+
+    // An arm's block: its steps, then its value. `Upper.word(` starts a platform call,
+    // as at the start of a test line; anything else is the block's value.
+    match_block: ($) =>
+      seq(
+        "{",
+        repeat(choice($.let_step, $.ask_step, alias($._arm_call_step, $.call_step))),
+        field("value", $._lead_value),
+        "}",
+      ),
+
+    _arm_call_step: ($) =>
+      seq(
+        field("platform", alias($._upper_name, $.name)),
+        ".",
+        field("operation", $.name),
+        "(",
+        optional(commaSep1(field("argument", $._value))),
+        ")",
       ),
 
     // A call of a type's function, on a name, a path or a call, chained.
@@ -265,13 +292,15 @@ export default grammar({
     // platform's operation, so no call of a type's function is on a bare capitalized name.
     _lead_value: ($) => choice(alias($._lead_binary, $.binary), $._lead_term),
 
+    // In an arm's block, `let a: T = x - 1` keeps `- 1`, as Lean reads it, and is not
+    // followed by the block's value `-1`.
     _lead_binary: ($) =>
-      prec.left(seq(field("left", $._lead_value), field("operator", $._op_sym), field("right", $._term))),
+      prec.left(1, seq(field("left", $._lead_value), field("operator", $._op_sym), field("right", $._term))),
 
     _lead_term: ($) =>
       choice(
         $.number, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.list_value,
-        alias($._lead_method_call, $.method_call),
+        alias($._lead_method_call, $.method_call), $.match_value,
       ),
 
     _lead_method_call: ($) =>
@@ -295,8 +324,10 @@ export default grammar({
 
     // A call is told from a tag with parts as Lean tells them: after `name(`, a
     // word then `=` is a part; anything else is a value.
+    // Precedence: in an arm's block, `let a: T = f(x)` is a call, as Lean reads it,
+    // and not `f` followed by the block's value `(x)`; so for a tag with parts.
     call: ($) =>
-      seq(field("function", $._word), "(", optional(commaSep1(field("argument", $._value))), ")"),
+      prec(1, seq(field("function", $._word), "(", optional(commaSep1(field("argument", $._value))), ")")),
 
     // A negative number: `-` where a term starts, then a number. After a term, `-`
     // is subtraction, so `a - -3` is `a` minus negative 3.
@@ -312,7 +343,7 @@ export default grammar({
     // reports it as missing instead of passing over it.
     never: () => token(/[^\s\S]/),
 
-    tag_value: ($) => seq(field("tag", $._word), field("fields", $.fields)),
+    tag_value: ($) => prec(1, seq(field("tag", $._word), field("fields", $.fields))),
 
     // A path stops before `.name(`, a call of a type's function: read left to right,
     // so that after each part the parser can still take that call.

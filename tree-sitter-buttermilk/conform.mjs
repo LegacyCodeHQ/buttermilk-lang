@@ -130,10 +130,12 @@ function value(r, depth) {
 
 // term = number | text | name "(" field { "," field } ")" | name { "." name }
 //      | name "(" [ value { "," value } ] ")" | "(" field { "," field } ")"
+//      | "match" name "{" { arm } "}"
 // field = name "=" value
 function term(r, depth) {
   const fields = () => ["(", ...sep(r, ",", () => [name(r), "=", ...value(r, depth - 1)]), ")"];
-  const kind = depth > 0 ? r.int(5) : r.int(3);
+  const kind = depth > 0 ? r.int(6) : r.int(3);
+  if (kind === 5) return ["match", name(r), "{", ...Array.from({ length: r.int(3) }, () => arm(r, depth - 1)).flat(), "}"];
   if (kind === 0) {
     if (!r.int(4)) return [r.pick(['"hi"', '""', '"a \\"b\\" \\\\ \\n\\t"', '"café ☕"', '"\\q"', '"open'])];
     return r.int(3) ? [r.pick(["0", "25", "256", "007"])] : ["-", r.pick(["0", "5", "256"])];
@@ -146,6 +148,14 @@ function term(r, depth) {
     return methods(r, depth, [name(r), "(", ...args, ")"]);
   }
   return fields();
+}
+
+// arm = name "=>" ( value | "{" { step } value "}" )
+function arm(r, depth) {
+  const result = r.int(2)
+    ? value(r, depth)
+    : ["{", ...Array.from({ length: r.int(3) }, () => step(r)).flat(), ...value(r, depth), "}"];
+  return [name(r), "=", ">", ...result];
 }
 
 // After a name, a path or a call, sometimes calls of a type's functions:
@@ -172,7 +182,7 @@ function sep(r, mark, one) {
 }
 
 // Every word and mark the constructs write, and some they never do, for mutations.
-const tokens = ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "import", "requires", "ensures", "result", "list", "first", "count", "_", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", "[", "]", "<", ">", '"', '"a"', '"\\"', '"\\\\"'];
+const tokens = ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "import", "requires", "ensures", "match", "result", "list", "first", "count", "_", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", "[", "]", "<", ">", '"', '"a"', '"\\"', '"\\\\"'];
 
 // What goes between tokens. An empty one joins two words into one.
 const gaps = [" ", " ", " ", "\n", "\t", "\r\n", "  ", ""];
