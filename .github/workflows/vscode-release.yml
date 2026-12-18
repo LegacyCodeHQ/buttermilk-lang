@@ -1,0 +1,96 @@
+name: Publish Buttermilk for VS Code
+
+# The legacycodehq Marketplace publisher trusts this workflow file and the
+# vscode-marketplace environment. Only pushing a vscode/v* tag publishes a release.
+on:
+  push:
+    tags: ['vscode/v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    if: github.repository == 'LegacyCodeHQ/buttermilk-lang'
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    if: github.repository == 'LegacyCodeHQ/buttermilk-lang'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Read the VSIX version and check the tag
+        id: version
+        shell: bash
+        run: |
+          version=$(node -p 'require("./editors/vscode/package.json").version')
+          if [[ "$GITHUB_REF" == refs/tags/vscode/v* ]]; then
+            test "$version" = "${GITHUB_REF_NAME#vscode/v}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+      - run: npm run vscode:package
+      - name: Verify the artwork in the packaged VSIX
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          vsix="buttermilk-$VERSION.vsix"
+          mv editors/vscode/dist/buttermilk.vsix "$vsix"
+          for icon in icon.png buttermilk-light.png buttermilk-dark.png; do
+            unzip -p "$vsix" "extension/images/$icon" | cmp - "editors/vscode/images/$icon"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: buttermilk-vsix
+          path: buttermilk-${{ steps.version.outputs.version }}.vsix
+          if-no-files-found: error
+
+  publish-marketplace:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/vscode/v')
+    needs: [checks, package]
+    runs-on: ubuntu-latest
+    environment:
+      name: vscode-marketplace
+      url: https://marketplace.visualstudio.com/items?itemName=legacycodehq.buttermilk
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: buttermilk-vsix
+      - name: Publish the tested VSIX
+        env:
+          VERSION: ${{ needs.package.outputs.version }}
+        run: npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath "buttermilk-$VERSION.vsix"
+
+  github-release:
+    needs: [package, publish-marketplace]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: buttermilk-vsix
+      - name: Publish the tested VSIX on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "buttermilk-$VERSION.vsix" --verify-tag \
+            --title "Buttermilk for VS Code $VERSION — Public Preview" --latest=false \
+            --notes 'Install from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=legacycodehq.buttermilk) or use the attached VSIX.'

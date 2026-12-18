@@ -1,6 +1,7 @@
 {
   "name": "buttermilk",
   "displayName": "Buttermilk",
+  "icon": "images/icon.png",
   "description": "Buttermilk language support: coloring from the tree-sitter grammar, and errors, formatting, navigation, rename and hover from buttermilk lsp.",
   "version": "0.0.1",
   "publisher": "legacycodehq",
@@ -29,7 +30,11 @@
         "extensions": [
           ".bm"
         ],
-        "configuration": "./language-configuration.json"
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/buttermilk-light.png",
+          "dark": "./images/buttermilk-dark.png"
+        }
       }
     ],
     "configurationDefaults": {

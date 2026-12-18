@@ -15,8 +15,10 @@ const runtime = dirname(createRequire(import.meta.url).resolve("web-tree-sitter/
 for (const [from, to] of [
   [join(runtime, "web-tree-sitter.cjs"), "web-tree-sitter.cjs"],
   [join(runtime, "web-tree-sitter.wasm"), "web-tree-sitter.wasm"],
+  [join(runtime, "LICENSE"), "web-tree-sitter.LICENSE"],
   [join(root, "tree-sitter-buttermilk/tree-sitter-buttermilk.wasm"), "tree-sitter-buttermilk.wasm"],
   [join(root, "tree-sitter-buttermilk/queries/highlights.scm"), "highlights.scm"],
+  [join(root, "tree-sitter-buttermilk/LICENSE"), "tree-sitter-buttermilk.LICENSE"],
 ]) {
   copyFileSync(from, join(dist, to));
 }

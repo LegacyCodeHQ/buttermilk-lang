@@ -1,5 +1,10 @@
 # Buttermilk for Cursor and VS Code
 
+**Public Preview.** Open a `.bm` file to see Buttermilk syntax coloring.
+For language-server features, install the
+[Buttermilk CLI](https://github.com/LegacyCodeHQ/buttermilk-lang/releases/tag/buttermilk%2Fv0.0.1)
+and add it to your PATH or set `buttermilk.path` to its executable.
+
 - **Coloring** from Buttermilk's tree-sitter grammar and its highlighting queries
   (`tree-sitter-buttermilk/`), through semantic tokens, so there is no second
   grammar to keep in step with the language.
