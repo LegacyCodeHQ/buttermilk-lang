@@ -31,6 +31,7 @@ try {
   cpSync(join(lean, ".lake", "build", "bin", executable), join(staged, executable));
   cpSync(join(root, "std"), join(staged, "std"), { recursive: true });
   cpSync(join(lean, "INSTALL.md"), join(staged, "README.md"));
+  cpSync(join(root, "LICENSE"), join(staged, "LICENSE"));
   cpSync(join(prefix, "LICENSE"), join(staged, "LEAN-LICENSE"));
   cpSync(join(prefix, "LICENSES"), join(staged, "LEAN-THIRD-PARTY-LICENSES"));
 

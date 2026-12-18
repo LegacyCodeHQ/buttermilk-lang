@@ -3,6 +3,16 @@
 The Buttermilk language: its design notebook, its Lean specification, and the
 tree-sitter grammar that follows it.
 
+## License
+
+Buttermilk's source code, documentation and artwork are available under the
+[Apache License, Version 2.0](LICENSE). Third-party components retain their own
+licenses. The grammar includes [Tree-sitter's MIT license](tree-sitter-buttermilk/LICENSE.tree-sitter)
+for the bundled C headers. The VSIX ships licenses for its bundled grammar and
+WebAssembly runtime, and the CLI archive ships Lean's license and third-party
+notices. The Gradle Wrapper scripts carry their upstream notices, and the
+wrapper JAR includes its license in `META-INF/LICENSE`.
+
 ## Setup
 
 Use Lean selected by `lean/lean-toolchain` (install [elan](https://github.com/leanprover/elan))

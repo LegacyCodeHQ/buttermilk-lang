@@ -1,5 +1,6 @@
 {
   "name": "buttermilk-notebook",
+  "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "description": "The Buttermilk design notebook.",

@@ -5,7 +5,7 @@
   "description": "Buttermilk language support: coloring from the tree-sitter grammar, and errors, formatting, navigation, rename and hover from buttermilk lsp.",
   "version": "0.0.1",
   "publisher": "legacycodehq",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "private": true,
   "repository": {
     "type": "git",
@@ -72,7 +72,7 @@
   "scripts": {
     "build": "npm run wasm -w @legacycodehq/tree-sitter-buttermilk && node scripts/build.mjs",
     "test": "npm run build && node --test 'test/*.test.mjs'",
-    "package": "npm run test && vsce package --no-dependencies --skip-license --out dist/buttermilk.vsix"
+    "package": "npm run test && vsce package --no-dependencies --out dist/buttermilk.vsix"
   },
   "devDependencies": {
     "@vscode/vsce": "4.1.1",

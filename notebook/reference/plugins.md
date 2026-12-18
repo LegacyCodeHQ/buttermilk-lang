@@ -17,7 +17,7 @@ declarations.
 
 1. Build `buttermilk`: `make lean`.
 2. In Zed, run **zed: install dev extension** and choose `editors/zed`. Zed needs
-   Rust (rustup) with the `wasm32-wasip2` target, and SSH access to the repository.
+   Rust (rustup) with the `wasm32-wasip2` target and HTTPS access to GitHub.
 3. Open the `buttermilk-lang` folder, then any `.bm` file.
 
 After the grammar changes, uninstall the extension and install it again.

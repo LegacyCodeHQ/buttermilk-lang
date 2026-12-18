@@ -15,3 +15,6 @@ buttermilk ir example.bm
 
 Editor clients start the same executable with `buttermilk lsp` and communicate
 using the Language Server Protocol over standard input and output.
+
+Buttermilk is licensed under Apache-2.0. Release archives include the project
+license and separate Lean and third-party license notices.

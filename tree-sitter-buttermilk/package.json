@@ -13,6 +13,7 @@
   "main": "bindings/node/index.cjs",
   "types": "bindings/node/index.d.cts",
   "files": [
+    "LICENSE.tree-sitter",
     "binding.gyp",
     "bindings/node/",
     "grammar.js",

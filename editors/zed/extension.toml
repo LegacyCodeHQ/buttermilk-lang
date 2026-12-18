@@ -7,10 +7,10 @@ description = "Buttermilk language support: coloring from its tree-sitter gramma
 repository = "https://github.com/LegacyCodeHQ/buttermilk-lang"
 
 # Zed builds the grammar from its generated src/ at this commit. make editors
-# reports when the grammar has changed since. The repository is private, so Zed
-# fetches it over SSH, with the git credentials of the machine it runs on.
+# reports when the grammar has changed since. Zed fetches the public repository
+# over HTTPS.
 [grammars.buttermilk]
-repository = "git@github.com:LegacyCodeHQ/buttermilk-lang.git"
+repository = "https://github.com/LegacyCodeHQ/buttermilk-lang.git"
 commit = "e5f7d1fcb1cbd32ce3ee7b4cb0b513d9328004e2"
 path = "tree-sitter-buttermilk"
 

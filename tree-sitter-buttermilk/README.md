@@ -45,3 +45,4 @@ workflow `tree-sitter-npm-release.yml` and environment
 ## License
 
 The grammar package is licensed under [Apache-2.0](LICENSE).
+The bundled Tree-sitter C headers are licensed under [MIT](LICENSE.tree-sitter).

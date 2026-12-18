@@ -1,5 +1,6 @@
 {
   "name": "buttermilk-conformance",
+  "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "description": "Checks that the IR of every example matches targets/ir.schema.json.",
