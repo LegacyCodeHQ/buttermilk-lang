@@ -1,0 +1,156 @@
+name: Publish Buttermilk Targets
+
+on:
+  push:
+    tags: ['buttermilk-targets/v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to package for inspection
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    if: github.repository == 'LegacyCodeHQ/buttermilk-lang'
+    uses: ./.github/workflows/ci.yml
+
+  portable:
+    if: github.repository == 'LegacyCodeHQ/buttermilk-lang'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.fixture.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: lean
+          build: 'true'
+          build-args: buttermilk buttermilk-reference
+          test: 'false'
+          use-mathlib-cache: 'false'
+      - name: Prepare the checked IR and reference output
+        id: fixture
+        shell: bash
+        env:
+          PREVIEW_VERSION: ${{ inputs.version }}
+        run: |
+          version="$PREVIEW_VERSION"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            version="${GITHUB_REF_NAME#buttermilk-targets/v}"
+          fi
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          mkdir target-fixture
+          example=targets/conformance/examples/greeting.bm
+          lean/.lake/build/bin/buttermilk ir "$example" > target-fixture/example.json
+          lean/.lake/build/bin/buttermilk-reference "$example" > target-fixture/expected.txt
+      - run: npm ci
+      - name: Build and test the portable downloads
+        env:
+          VERSION: ${{ steps.fixture.outputs.version }}
+        run: node scripts/package-targets.mjs portable "$VERSION" release-assets target-fixture
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: targets-fixture
+          path: target-fixture/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: targets-release-portable
+          path: release-assets/*
+          if-no-files-found: error
+
+  go:
+    needs: portable
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel, ubuntu-24.04-arm, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: targets/go/go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: targets-fixture
+          path: target-fixture
+      - name: Build and test the native Go download
+        env:
+          VERSION: ${{ needs.portable.outputs.version }}
+        run: node scripts/package-targets.mjs go "$VERSION" release-assets target-fixture
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: targets-release-go-${{ matrix.runner }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/buttermilk-targets/v')
+    needs: [checks, portable, go]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: targets-release-*
+          path: release-assets
+          merge-multiple: true
+      - name: Verify downloads and publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.portable.outputs.version }}
+        run: |
+          assets=("buttermilk-ts-$VERSION.tar.gz" "buttermilk-java-$VERSION.jar")
+          for platform in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
+            assets+=("buttermilk-go-$VERSION-$platform.tar.gz")
+          done
+          downloads=()
+          for asset in "${assets[@]}"; do
+            (cd release-assets && sha256sum --check "$asset.sha256")
+            downloads+=("release-assets/$asset" "release-assets/$asset.sha256")
+          done
+          notes="$RUNNER_TEMP/buttermilk-targets-release.md"
+          download_url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          {
+            echo 'Download the generator you want to run.'
+            echo
+            printf -- '- [TypeScript for Node.js](%s/%s)\n' "$download_url" "${assets[0]}"
+            printf -- '- [Java 21+ JAR](%s/%s)\n' "$download_url" "${assets[1]}"
+            printf -- '- [Go for Apple Silicon](%s/%s)\n' "$download_url" "${assets[2]}"
+            printf -- '- [Go for Intel Mac](%s/%s)\n' "$download_url" "${assets[3]}"
+            printf -- '- [Go for ARM64 Linux](%s/%s)\n' "$download_url" "${assets[4]}"
+            printf -- '- [Go for x64 Linux](%s/%s)\n\n' "$download_url" "${assets[5]}"
+            sed "s/buttermilk-java-VERSION.jar/buttermilk-java-$VERSION.jar/g" targets/INSTALL.md
+          } > "$notes"
+          gh release create "$GITHUB_REF_NAME" "${downloads[@]}" --verify-tag --latest=false \
+            --title "Buttermilk Targets $VERSION — Public Preview" --notes-file "$notes"

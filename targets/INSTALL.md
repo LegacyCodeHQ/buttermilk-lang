@@ -1,0 +1,27 @@
+# Buttermilk Targets
+
+Install the [Buttermilk CLI](https://github.com/LegacyCodeHQ/buttermilk-lang/releases/latest)
+or run `brew install legacycodehq/tap/buttermilk`. Use the CLI to write checked IR
+from a Buttermilk file.
+
+```sh
+buttermilk ir example.bm > example.json
+```
+
+Download the generator you want to use. Extract an archive before running its
+command. For Java, replace `VERSION` below with the version in the JAR filename.
+
+| Generator | Requirements | Command |
+| --- | --- | --- |
+| TypeScript | Node.js 22.18+ on the 22.x line, or 24.2+ | `node buttermilk-ts.mjs example.json out` |
+| Go | Choose the binary for your OS and CPU | `./buttermilk-go example.json out` |
+| Java | Java 21 or later | `java -jar buttermilk-java-VERSION.jar example.json out` |
+
+Each generator writes domain code to `out/generated/`, a test runner to
+`out/tests/`, and initial platform implementations to `out/agent/`. Later runs
+preserve your existing implementation files in `out/agent/`.
+
+The SHA-256 files in the GitHub Release let you verify your download. Place the
+download and its `.sha256` file in the same directory, then run
+`shasum -a 256 -c <filename>.sha256` on macOS or
+`sha256sum -c <filename>.sha256` on Linux.

@@ -31,3 +31,25 @@ application {
 tasks.test {
     useJUnitPlatform()
 }
+
+tasks.register<Jar>("releaseJar") {
+    archiveFileName = "buttermilk-java-release.jar"
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    manifest {
+        attributes("Main-Class" to application.mainClass.get(), "Multi-Release" to "true")
+    }
+    from(sourceSets.main.get().output)
+    from(rootProject.file("../../LICENSE"))
+    from(rootProject.file("../INSTALL.md")) { rename { "README.md" } }
+
+    for (dependency in configurations.runtimeClasspath.get()) {
+        from(zipTree(dependency)) {
+            exclude("META-INF/MANIFEST.MF", "META-INF/LICENSE*", "META-INF/NOTICE*",
+                    "META-INF/*.SF", "META-INF/*.RSA", "META-INF/*.DSA", "**/module-info.class")
+        }
+        from(zipTree(dependency)) {
+            include("META-INF/LICENSE*", "META-INF/NOTICE*")
+            into("third-party/${dependency.nameWithoutExtension}")
+        }
+    }
+}

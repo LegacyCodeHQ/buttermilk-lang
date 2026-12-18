@@ -82,6 +82,13 @@ From the root, `npm run <script> -w <project>` runs one project's script, and
 | `make editors`     | The extension's tests; `npm run vscode:package` builds `editors/vscode/dist/buttermilk.vsix` |
 | `make check`       | All of them                                                 |
 
+## Target downloads
+
+Download a TypeScript, Go, or Java generator from the [GitHub Releases page](https://github.com/LegacyCodeHQ/buttermilk-lang/releases).
+See the [target installation guide](targets/INSTALL.md) for runtime requirements
+and commands. The `buttermilk-targets/v<version>` tag builds and publishes these
+downloads together. A manual run builds the packages for inspection.
+
 ## Homebrew releases
 
 Install the CLI and language server with `brew install legacycodehq/tap/buttermilk`.
