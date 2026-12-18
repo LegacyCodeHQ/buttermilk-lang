@@ -63,6 +63,17 @@ bound.
 - A match covers every declared tag, including a tag that has no source. The
   source check applies to the program as a whole.
 
+## Reporter refresh example
+
+`targets/conformance/examples/plan_refresh.bm` implements Reporter's refresh
+decision. An inconclusive comparison or a comparison for a different base or
+head defers the refresh. A merge base equal to the published tip fetches the
+delta. A different merge base rebuilds the history.
+
+The example asks `Git.sameCommit` to compare two SHA strings for exact equality.
+The tests supply those answers and check the decisions against Reporter's
+TypeScript implementation.
+
 ## Deferred
 
 - Matching directly on an expression. Bind it to a name first.
