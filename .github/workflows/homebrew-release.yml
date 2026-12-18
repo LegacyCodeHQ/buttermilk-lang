@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Published CLI version to preview without opening a PR
+        description: Published CLI version to preview without updating the tap
         required: true
         type: string
 
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: homebrew-buttermilk-${{ github.ref_name }}
+  group: homebrew-buttermilk-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:
@@ -64,44 +64,22 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Get a token scoped to the Homebrew tap
-        id: tap-token
-        if: github.event_name == 'push' && steps.formula.outputs.changed == 'true'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
-        with:
-          client-id: ${{ vars.HOMEBREW_TAP_APP_CLIENT_ID }}
-          private-key: ${{ secrets.HOMEBREW_TAP_APP_PRIVATE_KEY }}
-          owner: LegacyCodeHQ
-          repositories: homebrew-tap
-          permission-contents: write
-          permission-pull-requests: write
-      - name: Open the Homebrew tap pull request
+      - name: Push the formula to the Homebrew tap
         if: github.event_name == 'push' && steps.formula.outputs.changed == 'true'
         working-directory: homebrew-tap
         shell: bash
         env:
-          GH_TOKEN: ${{ steps.tap-token.outputs.token }}
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           VERSION: ${{ steps.formula.outputs.version }}
         run: |
-          branch="release/buttermilk-v$VERSION"
+          : "${GH_TOKEN:?Set the HOMEBREW_TAP_TOKEN Actions secret in buttermilk-lang}"
+          gh api --silent "repos/$TAP_REPO"
           gh auth setup-git --hostname github.com
-          existing_branch=$(git ls-remote --heads origin "refs/heads/$branch")
-          if [[ -n "$existing_branch" ]]; then
-            git fetch --no-tags origin "refs/heads/$branch"
-            git show FETCH_HEAD:Formula/buttermilk.rb | cmp - Formula/buttermilk.rb
-          else
-            git config user.name 'github-actions[bot]'
-            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git add Formula/buttermilk.rb
-            git commit -m "build: update Buttermilk to $VERSION"
-            git push origin "HEAD:refs/heads/$branch"
-          fi
-
-          pr=$(gh pr list --repo "$TAP_REPO" --head "$branch" --base trunk --state open --json url --jq '.[0].url // empty')
-          if [[ -z "$pr" ]]; then
-            notes="$RUNNER_TEMP/buttermilk-homebrew-pr.md"
-            printf 'Update the Homebrew formula to Buttermilk %s using the macOS and Linux archives and SHA-256 digests from the [published CLI release](https://github.com/LegacyCodeHQ/buttermilk-lang/releases/tag/buttermilk/v%s).\n' "$VERSION" "$VERSION" > "$notes"
-            pr=$(gh pr create --repo "$TAP_REPO" --head "$branch" --base trunk \
-              --title "Update Buttermilk to $VERSION" --body-file "$notes")
-          fi
-          echo "$pr" >> "$GITHUB_STEP_SUMMARY"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Formula/buttermilk.rb
+          git commit -m "Update buttermilk to v$VERSION"
+          git push --no-follow-tags origin HEAD:refs/heads/trunk
+          commit=$(git rev-parse HEAD)
+          printf 'Updated [the Homebrew formula](https://github.com/%s/commit/%s) to Buttermilk %s.\n' \
+            "$TAP_REPO" "$commit" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
