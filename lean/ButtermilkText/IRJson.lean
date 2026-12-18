@@ -24,6 +24,8 @@ def opJson : Op → Json
   | .minus => "-"
   | .count => "count"
   | .first => "first"
+  | .equal => "=="
+  | .notEqual => "!="
 
 /-- What a name refers to. -/
 def refKindJson : RefKind → String

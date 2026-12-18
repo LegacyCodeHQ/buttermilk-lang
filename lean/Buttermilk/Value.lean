@@ -24,6 +24,10 @@ inductive Op where
   | plus
   /-- `-` -/
   | minus
+  /-- `==`, equality in a predicate. -/
+  | equal
+  /-- `!=`, inequality in a predicate. -/
+  | notEqual
   /-- `count`: how many items a list holds (notebook: reference/lists). -/
   | count
   /-- `first`: a one-or-more list's first item. -/
@@ -34,12 +38,19 @@ inductive Op where
 def Op.symbol : Op → String
   | .plus => "+"
   | .minus => "-"
+  | .equal => "=="
+  | .notEqual => "!="
   | .count => "count"
   | .first => "first"
 
 /-- Whether an operation is a list's: `count` or `first`. -/
 def Op.onList : Op → Bool
   | .count | .first => true
+  | _ => false
+
+/-- Whether an operation compares two values in a predicate. -/
+def Op.isComparison : Op → Bool
+  | .equal | .notEqual => true
   | _ => false
 
 /-- An operation as written, and where. -/
@@ -61,6 +72,13 @@ inductive StepOf (α : Type) where
 /-- A tag and the expression it selects. A block keeps its steps, even if empty. -/
 structure MatchArm (α : Type) where
   tag : Name
+  steps : Option (List (StepOf α))
+  result : α
+  deriving Repr
+
+/-- A conditional branch. A braced branch keeps its steps, even when empty.
+A chained `else if` is an expression without a second pair of braces. -/
+structure ConditionalBranch (α : Type) where
   steps : Option (List (StepOf α))
   result : α
   deriving Repr
@@ -90,6 +108,8 @@ inductive Value where
   (notebook: reference/functions#a-type-s-functions). -/
   | method (target : Value) (fn : Name) (arguments : List Value) (receiver : String)
   | matchValue (subject : Name) (arms : List (MatchArm Value)) (position : Position)
+  | ifValue (operator : OpSym) (left right : Value) (operandType : String)
+      (yes no : ConditionalBranch Value) (position : Position)
   deriving Repr
 
 /-- Where a value starts. -/
@@ -104,6 +124,7 @@ def Value.position : Value → Position
   | .list _ position => position
   | .method target _ _ _ => target.position
   | .matchValue _ _ position => position
+  | .ifValue _ _ _ _ _ _ position => position
 
 /-- A value declaration, `let name: Type = value`, as written. -/
 structure ValueDecl where

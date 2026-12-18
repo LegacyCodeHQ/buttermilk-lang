@@ -748,6 +748,9 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
               if recv.type.text != receiver then noSuch
               else fitErrors file test env needs target receiver ++ callArgsErrors file test env needs fn arguments params
 
+  | .ifValue _ _ _ _ _ _ position, _ =>
+    [{ id := .IF0, message := "if expressions are not enabled yet", position,
+       found := .text "if", fix := "use a match for now" }]
   | .matchValue subject arms position, type =>
     match matchFormError? file env.values subject arms position with
     | none => matchArmErrors file test env needs subject type arms ++ [matchUnavailable position]
@@ -2365,6 +2368,10 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
         intro h; cases h with
         | method ht' _ _ _ _ _ _ _ _ => rw [ht] at ht'; cases ht'; exact htr rfl
 
+  | .ifValue .., _ => by
+    simp only [fitErrors, reduceCtorEq, false_iff]
+    intro h
+    cases h
   | .matchValue _ _ _, _ => by
     simp only [fitErrors]
     split <;> simp only [List.append_eq_nil_iff, reduceCtorEq, and_false, false_iff] <;>

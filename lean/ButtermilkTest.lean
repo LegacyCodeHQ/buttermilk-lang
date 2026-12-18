@@ -19,6 +19,7 @@ import ButtermilkTest.Unused
 import ButtermilkTest.Strings
 import ButtermilkTest.Functions
 import ButtermilkTest.Match
+import ButtermilkTest.Conditional
 import ButtermilkTest.ReporterPlan
 import ButtermilkTest.Platform
 import ButtermilkTest.Tests

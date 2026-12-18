@@ -158,6 +158,7 @@ def firstToken : Value → String
   | .parts .. => "("
   | .text .. => "\""
   | .matchValue .. => "match"
+  | .ifValue .. => "if"
 
 /-- No proof is a compile-time failure, distinct from a known false comparison. -/
 def argumentOutcome (file : File) (o : Obligation) : Outcome :=

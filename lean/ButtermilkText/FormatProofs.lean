@@ -39,6 +39,17 @@ theorem Value.mapPositions_comp (g h : Position → Position) :
     simp [Value.mapPositions, Value.mapPositions_comp g h target, Value.mapArgs_comp g h args]
   | .matchValue _ arms _ => by simp [Value.mapPositions, Value.mapArms_comp g h arms]
 
+  | .ifValue _ left right _ yes no _ => by
+    simp [Value.mapPositions, Value.mapPositions_comp g h left, Value.mapPositions_comp g h right,
+      Value.mapBranch_comp g h yes, Value.mapBranch_comp g h no]
+
+theorem Value.mapBranch_comp (g h : Position → Position) :
+    ∀ branch : ConditionalBranch Value, Value.mapBranch h (Value.mapBranch g branch) =
+      Value.mapBranch (h ∘ g) branch
+  | ⟨none, result⟩ => by simp [Value.mapBranch, Value.mapPositions_comp g h result]
+  | ⟨some steps, result⟩ => by
+    simp [Value.mapBranch, Value.mapSteps_comp g h steps, Value.mapPositions_comp g h result]
+
 theorem Value.mapArms_comp (g h : Position → Position) :
     ∀ arms : List (MatchArm Value), Value.mapArms h (Value.mapArms g arms) =
       Value.mapArms (h ∘ g) arms

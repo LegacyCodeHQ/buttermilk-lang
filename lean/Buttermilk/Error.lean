@@ -84,6 +84,7 @@ inductive ErrorId where
   | MA1
   /-- The arms must cover each choice exactly once. -/
   | MA2
+  | IF0
 
   /-- Malformed or repeated function clause. -/
   | P31
@@ -330,6 +331,7 @@ def ErrorId.code : ErrorId → String
   | .MA0 => "MA0"
   | .MA1 => "MA1"
   | .MA2 => "MA2"
+  | .IF0 => "IF0"
 
   | .P31 => "P31"
   | .K1 => "K1"

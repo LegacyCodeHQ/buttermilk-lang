@@ -67,7 +67,7 @@ def isKeyword (text : String) : Bool :=
   text == "type" || text == "let" || text == "op" || text == "fn" || text == "needs" ||
     text == "return" || text == "entry" || text == "platform" ||
     text == "in" || text == "out" || text == "test" || text == "returns" || text == "import" ||
-    text == "requires" || text == "ensures" || text == "match"
+    text == "requires" || text == "ensures" || text == "match" || text == "if" || text == "else"
 
 /-- A token's index, recorded as a position until `parseTokens` resolves it. -/
 def indexPos (i : Nat) : Position := ⟨0, i⟩
@@ -182,14 +182,24 @@ def unescape : List Char → Option (List Char)
 def textOf? (token : String) : Option String :=
   (unescape ((token.toList.drop 1).dropLast)).map String.ofList
 
-/-- An operation, `+` or `-`, at this index. -/
+/-- The comparison spelled by two significant tokens. -/
+def equalityAt? (i : Nat) : Option Op :=
+  if isAt ts .equals (i + 1) then
+    if isAt ts .equals i then some .equal
+    else if isAt ts .bang i then some .notEqual
+    else none
+  else none
+
+/-- An operation symbol in an `op` declaration. -/
 def opSymAt (i : Nat) : Except Error (OpSym × Nat) :=
   match ts[i]? with
   | some (.plus, _) => .ok (⟨.plus, indexPos i⟩, i + 1)
   | some (.minus, _) => .ok (⟨.minus, indexPos i⟩, i + 1)
   | some (.word, "count") => .ok (⟨.count, indexPos i⟩, i + 1)
   | some (.word, "first") => .ok (⟨.first, indexPos i⟩, i + 1)
-  | _ => .error (errorAt ts .P12 "expected an operation, `+`, `-`, `count` or `first`" "+" i)
+  | _ => match equalityAt? ts i with
+    | some op => .ok (⟨op, indexPos i⟩, i + 2)
+    | none => .error (errorAt ts .P12 "expected an operation, `+`, `-`, `count` or `first`" "+" i)
 
 /-- More operations, each after `,`. -/
 def moreOpsAt : Nat → Nat → List OpSym → Except Error (List OpSym × Nat)
@@ -276,6 +286,7 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
         if isNumber text then .ok (.number ("-" ++ text) (indexPos i), i + 2)
         else .error (errorAt ts .P6 "expected a number after `-`" "-1" (i + 1))
       | _ => .error (errorAt ts .P6 "expected a number after `-`" "-1" (i + 1))
+    | some (.word, "if") => conditionalAt depth i
     | some (.word, "match") => do
       let (subject, j) ← nameAt ts .P34 "expected a name after `match`" "match value { … }" (i + 1)
       let j ← expectAt ts .openBrace .P34 "expected `{` after the matched name" "{" j
@@ -302,6 +313,27 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
           "an escape: `\\\"`, `\\\\`, `\\n` or `\\t`" i)
     | _ => .error (errorAt ts .P6 "expected a value" "25" i)
 termination_by (8 * depth + 6, 0)
+
+/-- A condition followed by a braced branch and its mandatory alternative. -/
+def conditionalAt : Nat → Nat → Except Error (Value × Nat)
+  | 0, i => .error (errorAt ts .P34 "expected a conditional branch" "if left == right { value } else { value }" i)
+  | depth + 1, i => do
+    let (left, j) ← valueAt depth (i + 1)
+    let some op := equalityAt? ts j
+      | .error (errorAt ts .P34 "expected `==` or `!=` in the condition" "==" j)
+    let (right, j') ← valueAt depth (j + 2)
+    let j' ← expectAt ts .openBrace .P34 "expected `{` after the condition" "{" j'
+    let (yesSteps, yesValue, k) ← armBlockAt depth ts.size j' []
+    if ts[k]? != some (.word, "else") then
+      .error (errorAt ts .P34 "expected `else` after the first branch" "else { value }" k)
+    else if ts[k + 1]? == some (.word, "if") then do
+      let (noValue, next) ← conditionalAt depth (k + 1)
+      .ok (.ifValue ⟨op, indexPos j⟩ left right "" ⟨some yesSteps, yesValue⟩ ⟨none, noValue⟩ (indexPos i), next)
+    else do
+      let k ← expectAt ts .openBrace .P34 "expected `{` or `if` after `else`" "else { value }" (k + 1)
+      let (noSteps, noValue, next) ← armBlockAt depth ts.size k []
+      .ok (.ifValue ⟨op, indexPos j⟩ left right "" ⟨some yesSteps, yesValue⟩ ⟨some noSteps, noValue⟩ (indexPos i), next)
+termination_by depth _ => (8 * depth + 5, 0)
 
 /-- The arms of a match, followed by its closing brace. -/
 def matchArmsAt (depth : Nat) : Nat → Nat → List (MatchArm Value) →
@@ -687,7 +719,7 @@ def declAt (i : Nat) : Except Error (Decl × Nat) :=
     let (type, i) ← nameAt ts .P2 "expected the type's name after `op`" "op Meters: +" (i + 1)
     let i ← expectAt ts .colon .P3 "expected `:` after the type's name" s!"op {type.text}: +" i
     let (first, i) ← opSymAt ts i
-    if isAt ts .openParen i && first.op.onList then
+    if isAt ts .openParen i && (first.op.onList || first.op.isComparison) then
       .error (errorAt ts .P12 "expected `+` or `-` to define an operation" "+" (i - 1))
     else if isAt ts .openParen i then do
       let (left, i) ← nameAt ts .P13 "expected a parameter's name"

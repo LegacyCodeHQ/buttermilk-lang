@@ -164,6 +164,7 @@ private def compute (file : File) (kind : String → RefKind) (scope : ValueScop
     let recv ← save target.position receiver (← compute file kind scope target receiver)
     let (steps, arguments) ← computeArgs file kind scope arguments ((file.paramTypes key).drop 1)
     pure ⟨recv.steps ++ steps, .apply key (recv.value :: arguments) type⟩
+  | .ifValue .., type => pure ⟨[], .ref .value "" type⟩
   | .matchValue subject arms position, type => do
     let arms ← computeArms file kind scope subject type arms
     let name ← freshName

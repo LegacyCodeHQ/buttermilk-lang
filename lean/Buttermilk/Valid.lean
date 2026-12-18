@@ -324,6 +324,7 @@ def Value.heads : Value → List Name
   | .list items _ => Value.argHeads items
   | .method target _ arguments _ => Value.heads target ++ Value.argHeads arguments
   | .matchValue subject _ _ => [subject]
+  | .ifValue _ left right _ _ _ _ => Value.heads left ++ Value.heads right
 
 /-- The names the given parts' values start paths with. -/
 def Value.fieldHeads : List (Name × Value) → List Name
@@ -411,6 +412,7 @@ def Value.deps (file : File) (params : List String) : Value → String → List 
   | .method target fn arguments receiver, _ =>
     .fn (methodKey receiver fn.text) :: (Value.deps file params target receiver ++
       Value.argDeps file params arguments ((file.paramTypes (methodKey receiver fn.text)).drop 1))
+  | .ifValue _ _ _ _ _ _ _, _ => []
   | .matchValue subject arms _, type =>
     (if params.contains subject.text then [] else [.value subject.text]) ++
       Value.armDeps file params arms type
@@ -803,6 +805,7 @@ def Value.uses (file : File) (scope : ValueScope) : Value → String → List Us
       | some type => arms.map (fun arm => Use.handles type arm.tag.text)
       | none => []
     subjectUse :: tagUses ++ Value.armUses file scope subject type arms
+  | .ifValue _ _ _ _ _ _ _, _ => []
 termination_by value _ => (sizeOf value, 0)
 
 /-- Each arm uses its steps and result, in a scope local to that arm. -/

@@ -173,6 +173,13 @@ def Value.mapPositions (f : Position → Position) : Value → Value
     .method (Value.mapPositions f target) ⟨fn.text, f fn.position⟩ (Value.mapArgs f arguments) receiver
   | .matchValue subject arms position =>
     .matchValue ⟨subject.text, f subject.position⟩ (Value.mapArms f arms) (f position)
+  | .ifValue op left right type yes no position =>
+    .ifValue ⟨op.op, f op.position⟩ (Value.mapPositions f left) (Value.mapPositions f right) type
+      (Value.mapBranch f yes) (Value.mapBranch f no) (f position)
+
+def Value.mapBranch (f : Position → Position) : ConditionalBranch Value → ConditionalBranch Value
+  | ⟨none, result⟩ => ⟨none, Value.mapPositions f result⟩
+  | ⟨some steps, result⟩ => ⟨some (Value.mapSteps f steps), Value.mapPositions f result⟩
 
 def Value.mapArms (f : Position → Position) : List (MatchArm Value) → List (MatchArm Value)
   | [] => []
