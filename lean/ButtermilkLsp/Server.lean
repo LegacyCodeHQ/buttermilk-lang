@@ -337,6 +337,28 @@ def inlayHint (text : String) (h : Hint) : Json :=
   | .parameter => Json.mkObj [("position", lspPosition text h.position), ("label", toJson h.label),
       ("kind", toJson 2), ("paddingRight", toJson true)]
 
+/-- The range a check's evidence gives, in words: `at least 1`, `between 1 and 9`. -/
+def evidenceText (e : Verification.Evidence) : String :=
+  match e.hi with
+  | some hi => if hi == e.lo then s!"{e.lo}" else s!"between {e.lo} and {hi}"
+  | none => s!"at least {e.lo}"
+
+/-- A mark for each check the verifier proved: after a return guarantee's clause,
+and at the end of the line of a call whose requirement holds. A failed check has an
+error instead. -/
+def provedHint (text : String) (c : Verification.Check) : Option Json := do
+  let .proved e := c.outcome | none
+  let clause := Verification.describe c.clause
+  let (at_, label, tooltip) := match c.kind with
+    | .ensures =>
+      ({ c.clause.position with column := c.clause.position.column + c.clause.literal.length },
+        "✓ proved", s!"`{c.function}` guarantees `{clause}`: its result is {evidenceText e}")
+    | .requiresAtCall =>
+      (⟨c.position.line, ((lines text)[c.position.line - 1]?.getD "").length + 1⟩,
+        s!"✓ {clause}", s!"`{c.function}` requires `{clause}`: the argument is {evidenceText e}")
+  return Json.mkObj [("position", lspPosition text at_), ("label", toJson label),
+    ("tooltip", toJson tooltip), ("paddingLeft", toJson true)]
+
 /-- The answer to a request, given the open documents. -/
 def answer (docs : Documents) (method : String) (params : Json) : IO Json := do
   let uri := (params.getObjValD "textDocument").getObjValD "uri" |>.getStr?.toOption.getD ""
@@ -389,8 +411,9 @@ def answer (docs : Documents) (method : String) (params : Json) : IO Json := do
       | some o => hover text o
       | none => Json.null
   | "textDocument/inlayHint" =>
+    let proved := (verifierChecks text (← sourcesFor (← docs.get) uri text)).filterMap (provedHint text)
     return match parseProgram text with
-      | .ok file => Json.arr (file.inlayHints.map (inlayHint text)).toArray
+      | .ok file => Json.arr ((file.inlayHints.map (inlayHint text)) ++ proved).toArray
       | .error _ => Json.arr #[]
   | _ => throw (IO.userError s!"unknown method {method}")
 

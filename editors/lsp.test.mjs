@@ -339,6 +339,34 @@ test("a failed requirement highlights the actual argument, including a named zer
   assert.equal(related.message, "`removeOne` requires `x > 0`");
 });
 
+test("a proved check is marked: after its guarantee, and at the end of a call's line", async () => {
+  const sent = lsp.nextNotification();
+  const doc = { uri: "file:///proved.bm", languageId: "buttermilk", version: 1, text: [
+    "type Stock: int",
+    "op Stock: -",
+    "fn removeOne(x: Stock): Stock",
+    "  requires x > 0",
+    "  ensures result >= 0",
+    "{",
+    "  return x - 1",
+    "}",
+    "entry fn run(): Stock {",
+    "  return removeOne(5)",
+    "}",
+  ].join("\n") };
+  lsp.notify("textDocument/didOpen", { textDocument: doc });
+  assert.deepEqual((await sent).params.diagnostics, []);
+  const hints = await lsp.request("textDocument/inlayHint", {
+    textDocument: { uri: doc.uri },
+    range: { start: { line: 0, character: 0 }, end: { line: 11, character: 0 } },
+  });
+  assert.deepEqual(hints.result.map((h) => [h.position.line, h.position.character, h.label, h.tooltip]), [
+    [9, 19, "x:", undefined],
+    [9, 21, "✓ x > 0", "`removeOne` requires `x > 0`: the argument is 5"],
+    [4, 21, "✓ proved", "`removeOne` guarantees `result >= 0`: its result is between 0 and 2147483646"],
+  ]);
+});
+
 test("a document's imports load from its folder, an open one as it stands", async () => {
   const dir = mkdtempSync(join(tmpdir(), "buttermilk-lsp-"));
   writeFileSync(join(dir, "shapes.bm"), "type Side: int\ntype Square: (side: Side)\n");

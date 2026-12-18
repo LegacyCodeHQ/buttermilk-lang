@@ -81,6 +81,17 @@ A value written as exactly the parameter's name, `echo(request)` for the paramet
 written next to it already, `let a: Meters = 3`, or a part's name, `(x = 0)`, and takes
 none. A file that cannot be read has no hints.
 
+Each check the [verifier](./verification) proves is marked too. Its tooltip gives the
+range that proved it:
+
+| Where                                     | Hint                                      |
+| ----------------------------------------- | ----------------------------------------- |
+| After a return guarantee, `ensures result >= 0` | `✓ proved`; tooltip: the result's range |
+| At the end of a line whose call meets its requirement, `removeOne(5)` | `✓ x > 0`; tooltip: the argument's range |
+
+A check that fails has an error instead, and a file that does not type-check has no
+marks. "Proved" is the verifier's: Lean proves that a check it accepts holds.
+
 ## Errors
 
 A saved `.bm` file's [name](./files) is checked as well (N1), and its error is
