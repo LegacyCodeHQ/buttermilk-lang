@@ -95,6 +95,11 @@ open in the editor is read as it stands there, saved or not, so a change to it s
 at once in every open file that imports it. A document not yet saved has no folder,
 so only its `std.` imports can be found.
 
+A call that cannot be shown to meet its function's [requirement](./verification)
+(K4) also points at the clause it broke: `removeOne`'s `requires x > 0`, as related
+information on the error. The verifier gives the clause; a clause in an imported
+file is not pointed at, since that file is not the document.
+
 ## In Lean
 
 `Buttermilk/Names.lean` lists every name in a file with the declaration it refers

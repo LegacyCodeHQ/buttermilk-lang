@@ -333,6 +333,10 @@ test("a failed requirement highlights the actual argument, including a named zer
   const { params } = await sent;
   assert.deepEqual(params.diagnostics.map((d) => [d.code, ...where(d.range)]), [["K4", 4, 41, 46]]);
   assert.match(params.diagnostics[0].message, /x > 0/);
+  const [related] = params.diagnostics[0].relatedInformation;
+  assert.equal(related.location.uri, "file:///stock.bm");
+  assert.deepEqual(where(related.location.range), [2, 39, 44]);
+  assert.equal(related.message, "`removeOne` requires `x > 0`");
 });
 
 test("a document's imports load from its folder, an open one as it stands", async () => {

@@ -72,6 +72,30 @@ def errors (text : String) (sources : List (String × String) := []) : List Erro
   | .error es => es
   | .ok program => program.errors
 
+/-- The verifier's checks in this file, when the text reads and type-checks: each
+call's requirement and each return guarantee, with its outcome. -/
+def verifierChecks (text : String) (sources : List (String × String) := []) :
+    List Verification.Check :=
+  match readProgram text sources with
+  | .error _ => []
+  | .ok p =>
+    let file := p.combined p.main
+    -- Imported declarations keep no positions (line 0): their checks are their file's.
+    if (check file).isEmpty then (Verification.checks file).filter (·.position.line != 0) else []
+
+/-- The range a clause covers, from its subject to its bound: `stock > 0`. -/
+def clauseRange (text : String) (c : Predicate) : Json :=
+  Json.mkObj [("start", lspPosition text c.subject.position),
+    ("end", lspPosition text { c.position with column := c.position.column + c.literal.length })]
+
+/-- The clause a failed call check broke, for an error at that call: where it is
+written, when it is in this file. -/
+def brokenClause? (checks : List Verification.Check) (e : Error) : Option Verification.Check :=
+  checks.find? fun c => c.kind == .requiresAtCall && c.clause.position.line != 0 &&
+    match c.outcome with
+    | .failed f => f.id == e.id && f.position == e.position
+    | .proved _ => false
+
 /-- A hexadecimal digit's value. -/
 def hexValue? (c : Char) : Option Nat :=
   if c.isDigit then some (c.toNat - '0'.toNat)
@@ -141,10 +165,16 @@ def documentErrors (uri text : String) (sources : List (String × String) := [])
 
 /-- The document's errors as the protocol's diagnostics. -/
 def diagnostics (uri text : String) (sources : List (String × String) := []) : Json :=
+  let checks := verifierChecks text sources
   Json.arr ((documentErrors uri text sources).map fun (e, length) =>
-    Json.mkObj [("range", lspRange text e.position length), ("severity", toJson 1),
+    let related := match brokenClause? checks e with
+      | some c => [("relatedInformation", Json.arr #[Json.mkObj [
+          ("location", Json.mkObj [("uri", toJson uri), ("range", clauseRange text c.clause)]),
+          ("message", toJson s!"`{c.function}` requires `{Verification.describe c.clause}`")]])]
+      | none => []
+    Json.mkObj ([("range", lspRange text e.position length), ("severity", toJson 1),
       ("code", toJson e.id.code), ("source", toJson "buttermilk"),
-      ("message", toJson s!"{e.message}\nwrite: {e.fix}")]).toArray
+      ("message", toJson s!"{e.message}\nwrite: {e.fix}")] ++ related)).toArray
 
 /-- The names related to the one at a protocol position, if the text reads. -/
 def related (text : String) (line character : Nat) : List Buttermilk.Name :=
