@@ -272,3 +272,26 @@ The `Activity` output choice has an `unavailable` variant with an empty
 caller reads the fields of whichever variant is returned. The platform supplies
 the `TipVerification` input choice. Buttermilk matches both tags and reads the
 tip and check time when verification is available.
+
+## Reporter calendar windows
+
+`targets/conformance/examples/calendar_activity.bm` ports Reporter's
+`activityDateWindow` and `countedActivityWindow`. The platform supplies a typed
+period. A rolling period uses the 30-day activity window. A month period
+supplies its already-resolved inclusive UTC endpoints.
+
+The counted window keeps the display window's start and takes the earlier
+of its last day and the UTC day of the cutoff. If the cutoff is before the
+first day, the counted window has its end before its start, as in Reporter.
+The full display window stays available separately.
+
+The TypeScript comparison lets Reporter's month parser build the inputs at
+the boundary. It checks the selected window and the counted window, including
+a leap February, a year boundary, and cutoffs before and after the month.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/examples/calendar_activity.bm > /tmp/calendar_activity.json
+node targets/typescript/buttermilk-ts.ts /tmp/calendar_activity.json /tmp/calendar_activity
+node targets/conformance/compare-reporter-calendar-windows.mjs \
+  ../legacy-code/apps/reporter /tmp/calendar_activity/generated/calendar_activity.ts
+```
