@@ -91,6 +91,21 @@ def perimeter (pre : String := "requires square.side >= 0 requires square.side <
   "ensures result.side >= 1 { return (side = square.side + 1) } " ++ perimeter ++
   "entry fn build(): Meters { let a: Square = grown((side = 100)) return a.perimeter() }") == ["K4", "K4", "K4"]
 
+def growthMethod (maximum amount : String) :=
+  square ++ "fn (square: Square) grow(): Square requires square.side >= 0 requires square.side <= " ++
+  maximum ++ " ensures result.side >= 1 { return (side = square.side + 1) } " ++ perimeter ++
+  "entry fn build(): Meters { let small: Square = (side = " ++ amount ++
+  ") let bigger: Square = small.grow() return bigger.perimeter() }"
+
+#guard ids (growthMethod "99" "5") == []
+#guard (errors (growthMethod "100" "5")).map (·.message) ==
+  ["cannot establish `square.side <= 100` for `Square.perimeter`: the known range is 1 to 101"]
+#guard (errors (growthMethod "99" "100")).any (fun e =>
+  (e.message.splitOn "for `Square.grow`: the known range is 100 to 100").length == 2)
+#guard ids ((growthMethod "99" "5").replace "grow(): Square"
+  "grow(increment: Meters): Square requires increment >= 1 requires increment <= 1" |>.replace
+  "square.side + 1" "square.side + increment" |>.replace "small.grow()" "small.grow(1)") == []
+
 -- A record from a platform, read in its type's range, has each ranged field in
 -- that field type's range, as the boundary checks it.
 def order (range : String) (pre : String := "requires square.side >= 0 ") :=

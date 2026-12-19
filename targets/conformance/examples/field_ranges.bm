@@ -7,7 +7,7 @@ op Meters: +
 
 type Square: (side: Meters)
 
-fn grown(square: Square): Square
+fn (square: Square) grow(): Square
   requires square.side >= 0
   requires square.side <= 99
   ensures result.side >= 1
@@ -26,7 +26,7 @@ fn (square: Square) perimeter(): Meters
 let small: Square = (side = 5)
 
 entry fn measure(): Meters needs { Console } {
-  let bigger: Square = grown(small)
+  let bigger: Square = small.grow()
   let around: Meters = bigger.perimeter()
   Console.print(around)
   return around

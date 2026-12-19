@@ -672,7 +672,10 @@ entry fn measure(): Meters {
   entry point can pass a platform's `order.square` to a function requiring
   `square.side >= 0`. A local bound to a call knows the ranges the callee's body gives
   every input it accepts, when the call meets the callee's requirements: above,
-  `bigger.side` is 1 to 100, so `bigger.perimeter()` passes.
+  `bigger.side` is 1 to 100, so `bigger.perimeter()` passes. The same bounds
+  are available when the initializer is a method call, such as
+  `let bigger: Square = small.grow()`. The receiver is checked along with the
+  other arguments before the verifier uses the result's bounds.
 - **A field of the result** is proven when the body, through its integer `let`s,
   returns a record literal or a parameter with known field ranges.
 
@@ -685,8 +688,6 @@ Not built yet:
 
 - **A field of the result through `if` or `match`**, or through a `let` bound to
   a record.
-- **A local bound to a method call** knows only the field-sum guarantees, not a
-  field's range.
 
 ### Contracts as expressions
 

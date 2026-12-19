@@ -299,46 +299,54 @@ private theorem fieldArgs_of_met {file : File} {g : FnDecl} {rs : List Result}
     simp only [beq_iff_eq] at named
     exact List.any_eq_true.mpr ⟨q, List.mem_of_find?_eq_some hp, by simp [named, picked.1]⟩
 
-/-- A field of a function's result, when every argument meets its requirements. -/
+/-- A field of a callee's result, when every argument meets its requirements. -/
 private def callFieldEstimate (file : File) (s : Scope) (records : RecordScope) (field : Name)
-    (name : Name) (args : List Value) : Estimate :=
-  match file.fnNamed? name.text with
-  | some g =>
-    if usesFieldRanges file g && argsMeet file s records g g.params args then
-      resultFieldBody file g.result.text field g.returnValue (paramFields file g) (contractScope file g) g.steps
-    else .unknown
-  | none => .unknown
+    (g : FnDecl) (args : List Value) : Estimate :=
+  if usesFieldRanges file g && argsMeet file s records g g.params args then
+    resultFieldBody file g.result.text field g.returnValue (paramFields file g) (contractScope file g) g.steps
+  else .unknown
 
 private theorem callFieldEstimate_sound {file : File} {s : Scope} {records : RecordScope} {env : Env}
-    {field name : Name} {args : List Value} {ty : String} {b : Bounds} {r : Result} {withMatch : Bool}
-    (known : callFieldEstimate file s records field name args = .known b)
+    {field : Name} {g : FnDecl} {args : List Value} {actual : List Result} {b : Bounds}
+    {r : Result} {withMatch : Bool}
+    (known : callFieldEstimate file s records field g args = .known b)
     (hs : Models s env) (hr : RecordModels records env)
-    (ev : SourceEvaluates file withMatch env (.call name args) ty r) :
+    (argsEv : SourceEvaluatesArgs file withMatch env args (g.params.map (·.type.text)) actual)
+    (body : SourceEvaluatesBody file withMatch (bindParams g.params actual)
+      g.steps g.returnValue g.result.text r) :
     ∃ x, r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
   unfold callFieldEstimate at known
   split at known <;> try contradiction
-  rename_i g found
-  split at known <;> try contradiction
   rename_i accepted
   simp only [Bool.and_eq_true] at accepted
-  cases ev with
-  | call found' argsEv body =>
-    rw [found] at found'
-    cases found'
-    obtain ⟨admitted, met⟩ := argsMeet_sound hs hr accepted.2 argsEv
-    exact resultFieldBody_sound (contractScope_sound admitted) (paramFields_sound (fieldArgs_of_met met)) known body
+  obtain ⟨admitted, met⟩ := argsMeet_sound hs hr accepted.2 argsEv
+  exact resultFieldBody_sound (contractScope_sound admitted) (paramFields_sound (fieldArgs_of_met met)) known body
+
+private def methodSumEstimate (file : File) (s : Scope) (records : RecordScope) (field : Name)
+    (f : FnDecl) (receiver : String) (target : Value) : List Value → Estimate
+  | [arg] =>
+    match f.params with
+    | [p, q] =>
+      ((f.post.findSome? (methodFieldBounds file s records receiver target arg f p q field)).map
+        Estimate.known).getD .unknown
+    | _ => .unknown
+  | _ => .unknown
 
 private def initializerFieldEstimate (file : File) (s : Scope) (records : RecordScope) (ty : String)
     (field : Name) : Value → Estimate
-  | .method target fn [arg] receiver =>
+  | .method target fn args receiver =>
     match file.fnNamed? (methodKey receiver fn.text) with
     | some f =>
-      match f.params with
-      | [p, q] => ((f.post.findSome? (methodFieldBounds file s records receiver target arg f p q field)).map
-          Estimate.known).getD .unknown
-      | _ => .unknown
+      if usesFieldRanges file f then
+        if f.params.head?.any (·.type.text == receiver) then
+          callFieldEstimate file s records field f (target :: args)
+        else .unknown
+      else methodSumEstimate file s records field f receiver target args
     | none => .unknown
-  | .call name args => callFieldEstimate file s records field name args
+  | .call name args =>
+    match file.fnNamed? name.text with
+    | some f => callFieldEstimate file s records field f args
+    | none => .unknown
   | v => literalFieldEstimate file s ty field v
 
 private theorem methodFieldBounds_sound {file : File} {s : Scope} {records : RecordScope} {env : Env}
@@ -408,33 +416,47 @@ private theorem initializerFieldEstimate_sound {file : File} {s : Scope} {record
     ∃ x, r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
   cases v <;> try exact literalFieldEstimate_sound (by simpa only [initializerFieldEstimate] using known) hs ev
   case call name args =>
-    exact callFieldEstimate_sound (by simpa only [initializerFieldEstimate] using known) hs hr ev
+    cases ev with
+    | call found argsEv body =>
+      exact callFieldEstimate_sound (by simpa only [initializerFieldEstimate, found] using known) hs hr argsEv body
   case method target fn args receiver =>
-    cases args with
-    | nil => simp [initializerFieldEstimate, literalFieldEstimate] at known
-    | cons arg tail =>
-      cases tail with
-      | cons arg2 rest => simp [initializerFieldEstimate, literalFieldEstimate] at known
-      | nil =>
-        cases ev with
-        | method found nonempty targetEv argsEv body =>
-          simp only [initializerFieldEstimate, found] at known
-          split at known <;> try contradiction
-          rename_i p q params
-          generalize result : List.findSome? (methodFieldBounds file s records receiver target arg _ p q field) _ = value at known
-          cases value with
-          | none => simp at known
-          | some bounds =>
-            simp at known
-            subst bounds
-            obtain ⟨clause, _, selected⟩ := List.exists_of_findSome?_eq_some result
-            rw [params] at argsEv body
-            cases argsEv with
-            | cons argEv restEv =>
-              cases restEv with
-              | nil =>
-                exact methodFieldBounds_sound selected hs hr targetEv argEv
-                  (by simpa [bindParams] using body)
+    cases ev with
+    | @method _ _ _ _ _ _ callee _ _ _ found nonempty targetEv argsEv body =>
+      simp only [initializerFieldEstimate, found] at known
+      split at known
+      · split at known <;> try contradiction
+        rename_i acceptsReceiver
+        apply callFieldEstimate_sound known hs hr _ body
+        cases params : callee.params with
+        | nil => exact False.elim (nonempty params)
+        | cons p rest =>
+          have same : p.type.text = receiver := by simpa [params] using acceptsReceiver
+          exact .cons (by simpa only [same] using targetEv) (by simpa [params] using argsEv)
+      · cases args with
+        | nil => simp [methodSumEstimate] at known
+        | cons arg tail =>
+          cases tail with
+          | cons arg2 rest => simp [methodSumEstimate] at known
+          | nil =>
+            simp only [methodSumEstimate] at known
+            split at known <;> try contradiction
+            rename_i p q params
+            generalize result :
+              List.findSome? (methodFieldBounds file s records receiver target arg callee p q field)
+                callee.post = value at known
+            cases value with
+            | none => simp at known
+            | some bounds =>
+              simp at known
+              subst bounds
+              obtain ⟨clause, _, selected⟩ := List.exists_of_findSome?_eq_some result
+              rw [params] at argsEv body
+              cases argsEv with
+              | cons argEv restEv =>
+                cases restEv with
+                | nil =>
+                  exact methodFieldBounds_sound selected hs hr targetEv argEv
+                    (by simpa [bindParams] using body)
 
 def bindRecord (file : File) (scope : Scope) (records : RecordScope) (n t : Name) (v : Value) :
     RecordScope :=
