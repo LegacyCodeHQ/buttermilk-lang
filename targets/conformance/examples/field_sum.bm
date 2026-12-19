@@ -35,10 +35,18 @@ fn (invoice: Money) addServiceTip(service: Cents): Money
   return tipped
 }
 
+fn (invoice: Money) checkout(tip: Cents): Money
+  requires tip >= 0
+  requires invoice.amount + tip <= 2147483647
+  ensures result.amount == invoice.amount + tip
+{
+  return invoice.addServiceTip(tip)
+}
+
 entry fn tip(): Money {
   let price: Money = (amount = 500)
   let tipped: Money = price.withTip(50)
-  return tipped.addServiceTip(10)
+  return tipped.checkout(10)
 }
 
 test ordinaryTip {

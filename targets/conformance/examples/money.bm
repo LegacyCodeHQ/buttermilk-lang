@@ -26,10 +26,16 @@ fn (invoice: Money) addServiceTip(service: Cents): Money
   return tipped
 }
 
+fn (invoice: Money) checkout(tip: Cents): Money
+  ensures result.currency == invoice.currency
+{
+  return invoice.addServiceTip(tip)
+}
+
 let price: Money = (amount = 500, currency = "EUR")
 
 entry fn pay(): Money needs { Console } {
-  let total: Money = price.doubled().addServiceTip(50)
+  let total: Money = price.doubled().checkout(50)
   Console.print(total)
   return total
 }

@@ -468,4 +468,24 @@ def returnBoundTip (program : String) :=
 #guard ids (returnBoundTip ((forwardingGuarantee "service").replace "return price.addServiceTip(50)"
   "let tipped: Money = price.addServiceTip(50) return tipped.withTip(10)")) == []
 
+def checkoutGuarantees (program : String) :=
+  program
+    |>.replace "entry fn run(): Money"
+      ("fn (invoice: Money) checkout(tip: Cents): Money requires tip >= 0 " ++
+        "requires invoice.amount + tip <= 2147483647 " ++
+        "ensures result.amount == invoice.amount + tip ensures result.currency == invoice.currency " ++
+        "{ return invoice.addServiceTip(tip) } entry fn run(): Money")
+    |>.replace "return price.addServiceTip(50)" "return price.checkout(50)"
+
+def checkoutProgram (middleCurrency : String) :=
+  checkoutGuarantees (returnBoundTip (forwardingCurrency
+    "ensures result.currency == money.currency" middleCurrency))
+
+#guard ids (checkoutProgram "ensures result.currency == invoice.currency") == []
+#guard (errors (checkoutProgram "")).map (·.message) ==
+  ["cannot prove `result.currency == invoice.currency` for `Money.checkout`"]
+#guard (errors ((checkoutProgram "ensures result.currency == invoice.currency").replace
+  " ensures result.amount == invoice.amount + service" "")).map (·.message) ==
+  ["cannot prove `result.amount == invoice.amount + tip` for `Money.checkout`"]
+
 end ButtermilkTest.Verification

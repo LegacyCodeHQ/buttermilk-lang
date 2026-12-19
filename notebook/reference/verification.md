@@ -455,9 +455,8 @@ The same wrapper can declare `ensures result.amount == invoice.amount + service`
 It returns the callee's result directly, so a matching, verified field sum
 guarantee on the callee establishes the wrapper's guarantee. The receiver,
 argument and two fields must match after substituting the caller's names.
-The verifier still checks the callee's requirements at the call. This rule
-covers one direct delegation to a method that constructs the record. A
-guarantee about a different amount fails at the wrapper's `ensures`.
+The verifier still checks the callee's requirements at the call. A guarantee
+about a different amount fails at the wrapper's `ensures`.
 
 ### Forwarding a field-preservation guarantee
 
@@ -487,6 +486,16 @@ fn (invoice: Money) addServiceTip(service: Cents): Money
 The call runs at the binding. Returning that same value preserves both
 guarantees. This rule covers one binding whose initializer is the call and
 whose name is returned directly.
+
+### Forwarding through two wrappers
+
+A wrapper may rely on a matching field sum or field-preservation guarantee
+that its callee forwards from another method. For example, `checkout` can use
+the amount and currency guarantees declared by `addServiceTip`, which gets
+them from `withTip`. Every link must declare and establish the guarantee it
+passes on. If the middle method omits a clause, the outer method cannot
+establish that clause by skipping the middle method. The checker follows at
+most the number of functions in the file, so a cycle cannot serve as proof.
 
 ### Deferred
 

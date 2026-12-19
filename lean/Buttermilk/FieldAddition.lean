@@ -222,7 +222,9 @@ private def guaranteedSumBounds (file : File) (f : FnDecl) (c : Predicate) (inpu
   let right := requiredAddendBounds (file.integerStorage ty) a f.pre
   sumBounds file ty right requirements
 
-private def forwardedCalleeAddition (file : File) (callee : FnDecl) (p q : ParamDecl) (out input : Name)
+private abbrev AdditionSearch := FnDecl → Predicate → Name → Name → FieldAddend → Option (String × OpSym)
+
+private def forwardedCalleeAddition (file : File) (check : AdditionSearch) (callee : FnDecl) (p q : ParamDecl) (out input : Name)
     (post : Predicate) : Option (String × OpSym) := do
   let some (calleeOut, calleeInput) := post.fields | none
   let some root := post.parameter | none
@@ -230,11 +232,11 @@ private def forwardedCalleeAddition (file : File) (callee : FnDecl) (p q : Param
   if calleeOut.text != out.text || calleeInput.text != input.text ||
       root.text != p.name.text || arg.text != q.name.text then none else do
     let a := FieldAddend.parameter q.name
-    let (ty, op) ← fieldAddition file callee post out input a
+    let (ty, op) ← check callee post out input a
     if sumFits file ty (guaranteedSumBounds file callee post input a ty) then some (ty, op) else none
 
 /-- A returned method call may carry the same field sum through its own guarantee. -/
-def forwardedFieldAddition (file : File) (f : FnDecl) (c : Predicate) (out input : Name)
+private def forwardedFieldAddition (file : File) (check : AdditionSearch) (f : FnDecl) (c : Predicate) (out input : Name)
     (a : FieldAddend) : Option (String × OpSym) := do
   let some root := c.parameter | none
   let some (.method (.path receiver []) method [arg] receiverType) :=
@@ -243,11 +245,17 @@ def forwardedFieldAddition (file : File) (f : FnDecl) (c : Predicate) (out input
     let callee ← file.fnNamed? (methodKey receiverType method.text)
     let [p, q] := callee.params | none
     if p.name.text == q.name.text || !(matchesAddend file q.type.text a arg) then none
-    else callee.post.findSome? (forwardedCalleeAddition file callee p q out input)
+    else callee.post.findSome? (forwardedCalleeAddition file check callee p q out input)
+
+private def checkedFieldAdditionAt (file : File) : Nat → AdditionSearch
+  | 0 => fieldAddition file
+  | fuel + 1 => fun f c out input a =>
+    (fieldAddition file f c out input a).orElse fun _ =>
+      forwardedFieldAddition file (checkedFieldAdditionAt file fuel) f c out input a
 
 def checkedFieldAddition (file : File) (f : FnDecl) (c : Predicate) (out input : Name)
     (a : FieldAddend) : Option (String × OpSym) :=
-  (fieldAddition file f c out input a).orElse fun _ => forwardedFieldAddition file f c out input a
+  checkedFieldAdditionAt file file.fns.length f c out input a
 
 def fieldAdditionCheck (file : File) (f : FnDecl) (c : Predicate) (out input : Name)
     (a : FieldAddend) : Check :=
@@ -304,10 +312,23 @@ theorem fieldAddition_exact {file : File} {f : FnDecl} {c : Predicate}
           have sum := matchingSum_sound hm evaluated source left right lo hi
           simp [Result.project, output, sum]
 
+private def AdditionSearchSound (file : File) (check : AdditionSearch) : Prop :=
+  ∀ {f c out input root a withMatch env original returned x y ty op},
+    check f c out input a = some (ty, op) →
+    c.parameter = some root →
+    SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text returned →
+    env.lookup root.text = some original →
+    original.project [input] = some (.number x) →
+    addendValue env a = some (.number y) →
+    (if file.isLong ty then longMin else intMin) ≤ x + y →
+    x + y ≤ (if file.isLong ty then longMax else intMax) →
+    returned.project [out] = some (.number (x + y))
+
 private theorem forwardedCalleeAddition_exact {file : File} {f : FnDecl} {p q : ParamDecl}
     {post : Predicate} {out input : Name} {ty : String} {op : OpSym} {withMatch : Bool}
     {original returned : Result} {x y : Int}
-    (selected : forwardedCalleeAddition file f p q out input post = some (ty, op))
+    {check : AdditionSearch} (sound : AdditionSearchSound file check)
+    (selected : forwardedCalleeAddition file check f p q out input post = some (ty, op))
     (distinct : (q.name.text == p.name.text) = false)
     (body : SourceEvaluatesBody file withMatch [(p.name.text, original), (q.name.text, .number y)]
       f.steps f.returnValue f.result.text returned)
@@ -335,20 +356,21 @@ private theorem forwardedCalleeAddition_exact {file : File} {f : FnDecl} {p q : 
               ((calleeOut.text = out.text ∧ calleeInput.text = input.text) ∧ root.text = p.name.text) ∧
                 arg.text = q.name.text := by
             simpa only [Bool.or_eq_true, bne_iff_ne, not_or, Decidable.not_not] using mismatch
-          cases callee : fieldAddition file f post out input (.parameter q.name) with
+          cases callee : check f post out input (.parameter q.name) with
           | none => simp [callee, Bind.bind, Option.bind] at selected
           | some candidate =>
             obtain ⟨kind, symbol⟩ := candidate
             simp only [callee, Bind.bind, Option.bind] at selected
             split at selected <;> try contradiction
             cases selected
-            exact fieldAddition_exact callee param body (by simp [rootName]) left
+            exact sound callee param body (by simp [rootName]) left
               (by simp [addendValue, List.lookup_cons, distinct]) lo hi
 
 private theorem forwardedFieldAddition_exact {file : File} {f : FnDecl} {c : Predicate}
     {out input root : Name} {a : FieldAddend} {withMatch : Bool}
     {env : Env} {original returned : Result} {x y : Int} {ty : String} {op : OpSym}
-    (selected : forwardedFieldAddition file f c out input a = some (ty, op))
+    {check : AdditionSearch} (sound : AdditionSearchSound file check)
+    (selected : forwardedFieldAddition file check f c out input a = some (ty, op))
     (param : c.parameter = some root)
     (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text returned)
     (source : env.lookup root.text = some original)
@@ -387,8 +409,22 @@ private theorem forwardedFieldAddition_exact {file : File} {f : FnDecl} {c : Pre
       | nil =>
         have same := matchesAddend_sound argMatches argEv right
         cases same
-        exact forwardedCalleeAddition_exact guarantee different
+        exact forwardedCalleeAddition_exact sound guarantee different
           (by simpa [bindParams] using calleeEv) left lo hi
+
+private theorem checkedFieldAdditionAt_exact (file : File) (fuel : Nat) :
+    AdditionSearchSound file (checkedFieldAdditionAt file fuel) := by
+  induction fuel with
+  | zero => exact fieldAddition_exact
+  | succ fuel ih =>
+    intro f c out input root a withMatch env original returned x y ty op selected param ev source left right lo hi
+    cases direct : fieldAddition file f c out input a with
+    | none =>
+      exact forwardedFieldAddition_exact ih (by simpa [checkedFieldAdditionAt, direct] using selected)
+        param ev source left right lo hi
+    | some _ =>
+      exact fieldAddition_exact (by simpa [checkedFieldAdditionAt, direct] using selected)
+        param ev source left right lo hi
 
 theorem checkedFieldAddition_exact {file : File} {f : FnDecl} {c : Predicate}
     {out input root : Name} {a : FieldAddend} {withMatch : Bool}
@@ -401,14 +437,8 @@ theorem checkedFieldAddition_exact {file : File} {f : FnDecl} {c : Predicate}
     (right : addendValue env a = some (.number y))
     (lo : (if file.isLong ty then longMin else intMin) ≤ x + y)
     (hi : x + y ≤ (if file.isLong ty then longMax else intMax)) :
-    returned.project [out] = some (.number (x + y)) := by
-  cases direct : fieldAddition file f c out input a with
-  | none =>
-    exact forwardedFieldAddition_exact (by simpa [checkedFieldAddition, direct] using selected)
-      param ev source left right lo hi
-  | some _ =>
-    exact fieldAddition_exact (by simpa [checkedFieldAddition, direct] using selected)
-      param ev source left right lo hi
+    returned.project [out] = some (.number (x + y)) :=
+  checkedFieldAdditionAt_exact file file.fns.length selected param ev source left right lo hi
 
 /-- For an admitted input, a proved field sum equals mathematical addition. -/
 theorem fieldAdditionCheck_sound {file : File} {f : FnDecl} {c : Predicate}

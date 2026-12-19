@@ -71,28 +71,44 @@ theorem fieldCopies_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : E
       obtain ⟨v, hv, hi⟩ := copiesField_sound passed ev bound
       exact ⟨v, by simpa [Result.project, hv], hi⟩
 
-private def calleeCopies (callee : FnDecl) (receiver : ParamDecl) (out input : Name)
+private abbrev CopySearch := FnDecl → Name → Name → Name → Bool
+
+private def calleeCopies (check : CopySearch) (callee : FnDecl) (receiver : ParamDecl) (out input : Name)
     (post : Predicate) : Bool :=
   (post.fields.map (fun (o, i) => (o.text, i.text))) == some (out.text, input.text) &&
     (post.parameter.map (·.text)) == some receiver.name.text && post.addend.isNone &&
-    fieldCopies callee out.text receiver.name.text input.text
+    check callee out receiver.name input
 
 /-- A returned call can preserve the receiver field through a checked callee guarantee. -/
-def forwardedFieldCopies (file : File) (f : FnDecl) (out root input : Name) : Bool :=
+private def forwardedFieldCopies (file : File) (check : CopySearch) (f : FnDecl) (out root input : Name) : Bool :=
   match returnedInitializer file f.result.text f.steps f.returnValue with
   | some (.method (.path receiver []) method _ ty) =>
     receiver.text == root.text && (choiceOf? file ty receiver.text).isNone &&
       match file.fnNamed? (methodKey ty method.text) with
       | some callee =>
         match callee.params with
-        | p :: _ => callee.post.any (calleeCopies callee p out input)
+        | p :: _ => callee.post.any (calleeCopies check callee p out input)
         | [] => false
       | none => false
   | _ => false
 
-theorem forwardedFieldCopies_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : Env}
+private def checkedFieldCopies (file : File) : Nat → CopySearch
+  | 0 => fun f out root input => fieldCopies f out.text root.text input.text
+  | fuel + 1 => fun f out root input =>
+    fieldCopies f out.text root.text input.text ||
+      forwardedFieldCopies file (checkedFieldCopies file fuel) f out root input
+
+private def CopySearchSound (file : File) (check : CopySearch) : Prop :=
+  ∀ {f withMatch env out input root original r},
+    check f out root input = true →
+    SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r →
+    env.lookup root.text = some original →
+    ∃ v, r.project [out] = some v ∧ original.project [input] = some v
+
+private theorem forwardedFieldCopies_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : Env}
     {out input root : Name} {original r : Result}
-    (passed : forwardedFieldCopies file f out root input = true)
+    {check : CopySearch} (sound : CopySearchSound file check)
+    (passed : forwardedFieldCopies file check f out root input = true)
     (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r)
     (bound : env.lookup root.text = some original) :
     ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
@@ -113,12 +129,22 @@ theorem forwardedFieldCopies_sound {file : File} {f : FnDecl} {withMatch : Bool}
     have actual := evaluatedBoundName noTag (by simpa [receiverName] using bound) receiverEv
     cases actual
     rw [params] at calleeEv
-    exact fieldCopies_sound copy calleeEv (by simp [bindParams])
+    exact sound copy calleeEv (by simp [bindParams])
+
+private theorem checkedFieldCopies_sound (file : File) (fuel : Nat) :
+    CopySearchSound file (checkedFieldCopies file fuel) := by
+  induction fuel with
+  | zero => exact fun passed ev bound => fieldCopies_sound passed ev bound
+  | succ fuel ih =>
+    intro f withMatch env out input root original r passed ev bound
+    simp only [checkedFieldCopies, Bool.or_eq_true] at passed
+    rcases passed with direct | forwarded
+    · exact fieldCopies_sound direct ev bound
+    · exact forwardedFieldCopies_sound ih forwarded ev bound
 
 def fieldPostCheck (file : File) (f : FnDecl) (c : Predicate) (out input : Name) : Check :=
   let outcome :=
-    if c.parameter.any (fun p => fieldCopies f out.text p.text input.text ||
-        forwardedFieldCopies file f out p input) then
+    if c.parameter.any (fun p => checkedFieldCopies file file.fns.length f out p input) then
       Outcome.proved { lo := none, hi := none }
     else Outcome.failed {
       id := .K5, position := c.subject.position, found := .text c.subject.text
@@ -134,10 +160,6 @@ theorem fieldPostCheck_sound {file : File} {f : FnDecl} {c : Predicate} {out inp
     ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
   simp only [fieldPostCheck, Check.error?, param, Option.any] at ok
   split at ok <;> try contradiction
-  rename_i checked
-  simp only [Bool.or_eq_true] at checked
-  rcases checked with direct | forwarded
-  · exact fieldCopies_sound direct ev bound
-  · exact forwardedFieldCopies_sound forwarded ev bound
+  exact checkedFieldCopies_sound file file.fns.length (by assumption) ev bound
 
 end Buttermilk.Verification
