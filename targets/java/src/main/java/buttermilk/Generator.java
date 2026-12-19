@@ -346,6 +346,7 @@ final class Generator {
     return switch (op) {
       case "+" -> "plus";
       case "/" -> "divide";
+      case "*" -> "times";
       default -> "minus";
     };
   }
@@ -504,7 +505,7 @@ final class Generator {
    */
   private String methodName(String key) {
     String m = key.substring(key.indexOf('.') + 1);
-    return m.equals("value") || m.equals("plus") || m.equals("minus") || m.equals("divide") ? m + "_" : name(m);
+    return m.equals("value") || m.equals("plus") || m.equals("minus") || m.equals("divide") || m.equals("times") ? m + "_" : name(m);
   }
 
   /** A type's function as a method of its type, its first parameter `this`. */
@@ -533,7 +534,7 @@ final class Generator {
       }
     }
     for (Operation o : program.operations()) {
-      if (o.type().equals(t.name()) && (o.op().equals("+") || o.op().equals("-") || o.op().equals("/"))) {
+      if (o.type().equals(t.name()) && (o.op().equals("+") || o.op().equals("-") || o.op().equals("/") || o.op().equals("*"))) {
         b.append(inInterface
             ? operation(o, indent).replaceFirst("^" + indent, indent + "default ")
             : operation(o, indent).replaceFirst("^" + indent, indent + "public "));

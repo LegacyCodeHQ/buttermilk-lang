@@ -37,6 +37,7 @@ inductive LexKind where
   /-- `-` -/
   | minus
   | slash
+  | star
   /-- `.` -/
   | dot
   /-- `{` -/
@@ -79,6 +80,7 @@ def LexKind.of (c : Char) : LexKind :=
   else if c == '+' then .plus
   else if c == '-' then .minus
   else if c == '/' then .slash
+  else if c == '*' then .star
   else if c == '.' then .dot
   else if c == '{' then .openBrace
   else if c == '}' then .closeBrace

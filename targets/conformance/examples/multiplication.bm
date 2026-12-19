@@ -1,0 +1,41 @@
+type SmallCount: int
+op SmallCount: +, -, /, *
+
+type LargeCount: long
+op LargeCount: *
+
+entry fn slotOf(minute: SmallCount, length: SmallCount): SmallCount {
+  return minute / length * length
+}
+
+entry fn group(value: SmallCount): SmallCount {
+  return value - 2 * 3 * 4 + 1
+}
+
+entry fn product(a: SmallCount, b: SmallCount): SmallCount {
+  return a * b
+}
+
+entry fn wideProduct(a: LargeCount, b: LargeCount): LargeCount {
+  return a * b
+}
+
+test roundsDownToASlot {
+  slotOf(37, 15)
+}
+
+test multiplicationBindsFirst {
+  group(30)
+}
+
+test negativeFactor {
+  product(-7, 6)
+}
+
+test wrapsSmallCount {
+  product(65536, 65536)
+}
+
+test wrapsLargeCount {
+  wideProduct(4294967296, 4294967296)
+}

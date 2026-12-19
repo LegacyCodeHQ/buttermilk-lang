@@ -204,6 +204,7 @@ def opSymAt (i : Nat) : Except Error (OpSym × Nat) :=
   | some (.plus, _) => .ok (⟨.plus, indexPos i⟩, i + 1)
   | some (.minus, _) => .ok (⟨.minus, indexPos i⟩, i + 1)
   | some (.slash, _) => .ok (⟨.divide, indexPos i⟩, i + 1)
+  | some (.star, _) => .ok (⟨.times, indexPos i⟩, i + 1)
   | some (.word, "count") => .ok (⟨.count, indexPos i⟩, i + 1)
   | some (.word, "first") => .ok (⟨.first, indexPos i⟩, i + 1)
   | some (.word, "append") => .ok (⟨.append, indexPos i⟩, i + 1)
@@ -287,13 +288,14 @@ def chainAt (depth : Nat) : Nat → Value → Nat → Except Error (Value × Nat
     | none => .ok (left, i)
 termination_by count _ _ => (8 * depth + 7, count)
 
-/-- Division groups to the left, before the additive chain. -/
+/-- Division and multiplication group to the left, before the additive chain. -/
 def divideAt (depth : Nat) : Nat → Value → Nat → Except Error (Value × Nat)
   | 0, left, i => .ok (left, i)
   | count + 1, left, i =>
-    if isAt ts .slash i then do
+    if isAt ts .slash i || isAt ts .star i then do
+      let op := if isAt ts .slash i then Op.divide else Op.times
       let (right, j) ← termAt depth (i + 1)
-      divideAt depth count (.binary ⟨.divide, indexPos i⟩ left right) j
+      divideAt depth count (.binary ⟨op, indexPos i⟩ left right) j
     else .ok (left, i)
 termination_by count _ _ => (8 * depth + 6, count)
 

@@ -26,6 +26,8 @@ inductive Op where
   /-- `-` -/
   | minus
   | divide
+  /-- `*` -/
+  | times
   /-- `==`, equality in a predicate. -/
   | equal
   /-- `!=`, inequality in a predicate. -/
@@ -47,6 +49,7 @@ def Op.symbol : Op → String
   | .plus => "+"
   | .minus => "-"
   | .divide => "/"
+  | .times => "*"
   | .equal => "=="
   | .notEqual => "!="
   | .less => "<"
@@ -88,6 +91,7 @@ def Op.arithmetic (op : Op) (wide : Bool) (a b : Int) : Int :=
   | .divide =>
     let quotient := (integerQuotient a b).getD 0
     if wide then wrapInteger true quotient else (Int32.ofInt quotient).toInt
+  | .times => if wide then wrapInteger true (a * b) else (Int32.ofInt (a * b)).toInt
   | _ => wrapInteger wide a
 
 /-- An arithmetic evaluation has a result unless it divides by zero. -/

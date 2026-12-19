@@ -18,7 +18,7 @@ import { join } from "node:path";
 const VERSION = "0.0.0";
 
 type At = { line: number; column: number };
-type Op = "+" | "-" | "/" | "count" | "first" | "append";
+type Op = "+" | "-" | "/" | "*" | "count" | "first" | "append";
 type PartType = { name: string; type: string };
 type Field = { name: string; value: Expr };
 type Expr =
@@ -129,10 +129,10 @@ let qual = "";
 
 /** The function for a type's operation: `plusMeters`. */
 const opWords: Record<Op, string> = {
-  "+": "plus", "-": "minus", "/": "divide", count: "count", first: "first", append: "append",
+  "+": "plus", "-": "minus", "/": "divide", "*": "times", count: "count", first: "first", append: "append",
 };
 const opName = (type: string, op: Op): string => `${opWords[op]}${ty(type)}`;
-const isArithmetic = (op: Op): boolean => op === "+" || op === "-" || op === "/";
+const isArithmetic = (op: Op): boolean => op === "+" || op === "-" || op === "/" || op === "*";
 
 /** The program's types, by name, and those whose values hold a value of a type with a range. */
 let typesByName = new Map<string, TypeDecl>();
@@ -289,7 +289,7 @@ function operation(o: Operation): string {
     const wide = longTypes.has(o.type);
     const zeroCheck = o.op === "/" && !wide ? 'if (b === 0) throw new RangeError("division by zero"); ' : "";
     const arithmetic = wide ? `BigInt.asIntN(64, a ${o.op} b)`
-      : o.op === "/" ? "(Math.trunc(a / b) | 0)" : `(a ${o.op} b)`;
+      : o.op === "/" ? "(Math.trunc(a / b) | 0)" : o.op === "*" ? "Math.imul(a, b)" : `(a ${o.op} b)`;
     return `export function ${name}(a: ${t}, b: ${t}): ${t} { ${zeroCheck}return ${arithmetic} as ${t}; }`;
   }
   // `_` is a parameter the result never reads; TypeScript allows each name once.

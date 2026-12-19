@@ -275,6 +275,8 @@ func method(op string) string {
 		return "Plus"
 	case "/":
 		return "Divide"
+	case "*":
+		return "Times"
 	default:
 		return "Minus"
 	}
@@ -558,7 +560,7 @@ func (w writer) section(p Program, in func(file string) bool) string {
 		}
 	}
 	for _, o := range p.Operations {
-		if in(o.File) && (o.Op == "+" || o.Op == "-" || o.Op == "/") {
+		if in(o.File) && (o.Op == "+" || o.Op == "-" || o.Op == "/" || o.Op == "*") {
 			b.WriteString(w.operation(o) + "\n\n")
 		}
 	}

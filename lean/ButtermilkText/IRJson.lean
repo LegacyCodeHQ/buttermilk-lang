@@ -23,6 +23,7 @@ def opJson : Op → Json
   | .plus => "+"
   | .minus => "-"
   | .divide => "/"
+  | .times => "*"
   | .count => "count"
   | .first => "first"
   | .append => "append"

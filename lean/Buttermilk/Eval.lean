@@ -1176,7 +1176,7 @@ theorem shape_admits {file : File} {r : Result} {type : String} (h : HasShape fi
 
 /-- In a valid file, a type that declares `+` or `-` has no range (O2). -/
 theorem arithmetic_unranged (file : File) (hv : Valid file) {type : String} {op : Op} {t : TypeDecl}
-    (hd : Declares file type op) (leaves : op = .plus ∨ op = .minus ∨ op = .divide) (ht : file.typeNamed? type = some t) :
+    (hd : Declares file type op) (leaves : op = .plus ∨ op = .minus ∨ op = .divide ∨ op = .times) (ht : file.typeNamed? type = some t) :
     t.limits = none := by
   obtain ⟨hmem, hname⟩ := typeNamed?_mem ht
   have hvt := hv.1 t (by simpa [File.allTypes, builtinTypes] using hmem)
@@ -1207,7 +1207,7 @@ theorem arithmetic_unranged (file : File) (hv : Valid file) {type : String} {op 
       simp only [OpDecl.symbols, hf, List.mem_map] at hop
       obtain ⟨o, ho, hoop⟩ := hop
       have := List.all_eq_true.mp hd' o ho
-      rcases leaves with h | h | h <;> simp [leavesRange, hoop, h] at this
+      rcases leaves with h | h | h | h <;> simp [leavesRange, hoop, h] at this
 
 /-- A type a valid file declares an operation for has a defined operation, when it
 has parts; and it has no choices. -/
@@ -1355,7 +1355,7 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
     | @number n _ t rep hn hbody _ =>
       cases hsb with
       | @number divisor _ _ _ hn' _ _ =>
-        have leaves : op.op = .plus ∨ op.op = .minus ∨ op.op = .divide := by
+        have leaves : op.op = .plus ∨ op.op = .minus ∨ op.op = .divide ∨ op.op = .times := by
           cases h : op.op <;> simp_all [Op.onList, Op.isComparison, Op.isEquality, Op.isOrdering]
         have unranged := arithmetic_unranged file hv hd leaves hn
         have permitted : op.op.canEvaluate divisor = true := by

@@ -120,7 +120,7 @@ export default grammar({
         ":",
         choice(
           seq(field("operator", $._granted), repeat(seq(",", field("operator", $._granted)))),
-          seq(field("operator", choice($._op_sym, "/")), field("params", $.params), "=", field("body", $._value)),
+          seq(field("operator", choice($._op_sym, "/", "*")), field("params", $.params), "=", field("body", $._value)),
         ),
       ),
 
@@ -251,7 +251,7 @@ export default grammar({
 
     // What a short op line grants: a symbol, or a list's `first` or `count`.
     // A short op line can grant predicate operators.
-    _granted: ($) => choice($._op_sym, "/", "first", "count", "append", alias($._predicate_op, $.comparison)),
+    _granted: ($) => choice($._op_sym, "/", "*", "first", "count", "append", alias($._predicate_op, $.comparison)),
 
     // A comparison uses one or two punctuation tokens.
     _predicate_op: () => choice(seq(choice("=", "!"), "="), seq(choice("<", ">"), optional("="))),
@@ -267,7 +267,7 @@ export default grammar({
       prec.left(seq(field("left", $._arith_value), field("operator", $._op_sym), field("right", $._quotient))),
 
     _division: ($) =>
-      prec.left(2, seq(field("left", $._quotient), field("operator", "/"), field("right", $._term))),
+      prec.left(2, seq(field("left", $._quotient), field("operator", choice("/", "*")), field("right", $._term))),
 
     // term = [ "-" ] number
     //      | name "(" field { "," field } ")"   -- a tag with parts
@@ -362,7 +362,7 @@ export default grammar({
       prec.left(1, seq(field("left", $._lead_arith_value), field("operator", $._op_sym), field("right", $._quotient))),
 
     _lead_division: ($) =>
-      prec.left(2, seq(field("left", $._lead_quotient), field("operator", "/"), field("right", $._term))),
+      prec.left(2, seq(field("left", $._lead_quotient), field("operator", choice("/", "*")), field("right", $._term))),
 
     _lead_term: ($) =>
       choice(
@@ -385,7 +385,7 @@ export default grammar({
 
     // A word that starts with an ASCII capital. Only where a capital matters, the
     // start of a `let` step's value and of a test line, is it told from a name.
-    _upper_name: () => token(prec(1, /[A-Z][^ \t\r\n:,()|=+\/\-.{}"<>!\[\]]*/)),
+    _upper_name: () => token(prec(1, /[A-Z][^ \t\r\n:,()|=+*\/\-.{}"<>!\[\]]*/)),
 
     list_value: ($) => seq("[", optional(commaSep1(field("item", $._value))), "]"),
 
@@ -447,6 +447,6 @@ export default grammar({
     escape_sequence: () => token.immediate(/\\["\\nt]/),
 
     // A word: a run of characters that are not whitespace or punctuation.
-    name: () => /[^ \t\r\n:,()|=+\/\-.{}"<>!\[\]]+/,
+    name: () => /[^ \t\r\n:,()|=+*\/\-.{}"<>!\[\]]+/,
   },
 });

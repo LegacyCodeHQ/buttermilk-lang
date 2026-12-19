@@ -118,7 +118,7 @@ def pointPlus := "op Point: + (p, q) = (x = p.x + q.x, y = p.y + q.y)\n"
 -- Reading errors.
 #guard errors "op Meters:" == [(.P12, 1, 11, .endOfFile)]
 #guard errors "op Meters: +," == [(.P12, 1, 14, .endOfFile)]
-#guard errors "op Meters: * " == [(.P12, 1, 12, .text "*")]
+#guard errors "op Meters: % " == [(.P12, 1, 12, .text "%")]
 #guard errors "op Point: + (p q) = p" == [(.P14, 1, 16, .text "q")]
 #guard errors "op Point: + (p, q) p" == [(.P15, 1, 20, .text "p")]
 #guard errors "op Point: + (, q) = p" == [(.P13, 1, 14, .text ",")]
