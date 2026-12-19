@@ -108,6 +108,8 @@ def ordinaryGap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : Gap :=
   if c.sign && prev.1 == .minus && next.1 == .word && isNumber next.2 then .none
   else if c.rangeRight && prev.1 == .less then .none
   else if next.1 == .equals && (prev.1 == .equals || prev.1 == .bang || prev.1 == .less || prev.1 == .greater) then .none
+  -- A match arm's arrow, `=>`, is one operator.
+  else if next.1 == .greater && prev.1 == .equals then .none
   else if next.1 == .closeBrace then
     if c.needs then .space else .line (c.depth - 1)
   else if next == (.word, "else") || next == (.word, "with") ||
@@ -116,13 +118,13 @@ def ordinaryGap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : Gap :=
       (following.any fun f => f.1 == .minus || (f.1 == .word && isNumber f.2)) then .space
   else if prev.1 == .openBrace && c.depth > 0 && !c.needs then .line c.depth
   else if next.1 == .word && isKeyword next.2 && next.2 != "needs" && next.2 != "returns" &&
-      next.2 != "if" && next.2 != "for" && !leadsKeyword prev then
+      next.2 != "if" && next.2 != "for" && next.2 != "match" && !leadsKeyword prev then
     if c.depth > 0 then .line c.depth else if c.blankBefore next following then .blankLine else .line 0
   else if c.depth > 0 && next.1 == .word && next.2 != "returns" && next.2 != "if" && next.2 != "for" &&
       ((prev.1 == .word && !isKeyword prev.2) || prev.1 == .text || prev.1 == .closeParen ||
         prev.1 == .closeBrace || prev.1 == .closeBracket) then
     .line c.depth
-  else if c.depth == 0 && c.decl == "type" &&
+  else if ((c.depth == 0 && c.decl == "type") || c.decl == "platform") &&
       (next.1 == .less || next.1 == .greater || prev.1 == .less || (next.1 == .plus && prev.1 == .greater)) then .none
   else if prev.1 == .openBracket || next.1 == .closeBracket then .none
   else if next.1 == .colon || next.1 == .comma || next.1 == .closeParen then .none

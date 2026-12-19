@@ -107,4 +107,23 @@ def promisesHold (text : String) : Bool :=
 #guard formatsAs "type M: int\nop M: +, -\ntype P: (x: M, y: M)\nlet a: M = - 5\nlet b: M = a - -3"
   "type M: int\nop M: +, -\n\ntype P: (x: M, y: M)\n\nlet a: M = -5\nlet b: M = a - -3\n"
 
+-- A match is a value: it stays on the line of what it follows, `return`, `=` or `(`,
+-- and each arm's `=>` is one operator. After a block's steps it starts a line.
+def returnMatch := "type Mode: on | off\ntype N: int\nop N: <=\n\n" ++
+  "fn f(mode: Mode, n: N): N {\n  return match mode {\n    on => if 1 <= n {\n      1\n    } else {\n      0\n    }\n" ++
+  "    off => 0\n  }\n}\n\nentry fn run(mode: Mode, n: N): N {\n  return f(mode, n)\n}\n"
+#guard formatsAs returnMatch returnMatch
+#guard formatsAs "type Mode: on | off\ntype N: int\n\nfn f(mode: Mode): N {\n  return match mode {\n    on =>   1\n    off=>0\n  }\n}\n"
+  "type Mode: on | off\ntype N: int\n\nfn f(mode: Mode): N {\n  return match mode {\n    on => 1\n    off => 0\n  }\n}\n"
+def blockMatch := "type Mode: on | off\ntype N: int\n\nfn f(mode: Mode, other: Mode): N {\n  return match mode {\n" ++
+  "    on => {\n      let n: N = 1\n      match other {\n        on => n\n        off => 0\n      }\n    }\n    off => 0\n  }\n}\n"
+#guard formatsAs blockMatch blockMatch
+#guard formatsAs (blockMatch.replace "= 1\n      match" "= 1 match") blockMatch
+#guard promisesHold blockMatch
+#guard promisesHold returnMatch
+
+-- A platform's list type keeps `<` and `>` against its item, as a declaration's does.
+#guard formatsAs "type Name: string\nplatform Process {\n  in type Arguments: list < Name >\n}\n"
+  "type Name: string\n\nplatform Process {\n  in type Arguments: list<Name>\n}\n"
+
 end ButtermilkTest.Format
