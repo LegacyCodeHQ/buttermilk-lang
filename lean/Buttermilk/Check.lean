@@ -593,7 +593,7 @@ private def comparisonErrors (file : File) (op : OpSym) (type : String) : List E
     fix := s!"compare values of the same declared `{representation}`-backed type" }]
   match file.typeNamed? type with
   | some { body := .stored repr, .. } =>
-    if repr.text == representation && op.op.isComparison then
+    if (repr.text == representation || (op.op.isOrdering && repr.text == "long")) && op.op.isComparison then
       if file.declaredOps.contains (type, op.op) then [] else [{
         id := .O4, message := s!"`{type}` does not declare `{op.op.symbol}`",
         position := op.position, found := .text op.op.symbol,
@@ -955,6 +955,13 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
           position := o.position
           found := .text o.op.symbol
           fix := "+, -, <, <=, >, or >=" }
+      else if r.text == "long" then
+        (ops.filter (fun o => !(o.op == .plus || o.op.isOrdering))).map fun o => {
+          id := .O2
+          message := s!"`{o.op.symbol}` is unavailable for a long-backed type"
+          position := o.position
+          found := .text o.op.symbol
+          fix := "+, <, <=, >, or >=" }
       else if r.text == "string" then
         (ops.filter (!·.op.isEquality)).map fun o => {
           id := .O2
@@ -1299,21 +1306,22 @@ def fnNameErrors (file : File) (f : FnDecl) : List Error :=
   else (lowerNameError? .V1 "a function name" f.name.text f.name.position).toList
 
 /-- Check each literal at its source position. -/
-def clauseLiteralErrors (n : Name) : List Error :=
-  if isNumeral n.text && decide (intMin ≤ n.text.toInt!) && decide (n.text.toInt! ≤ intMax)
+def clauseLiteralErrors (representation : String) (n : Name) : List Error :=
+  if isNumeral n.text && decide (integerMin representation ≤ n.text.toInt!) && decide (n.text.toInt! ≤ integerMax representation)
   then [] else
     [{ id := .K3, position := n.position, found := .text n.text,
-       message := "the comparison literal must fit an `int`", fix := "a number from -2147483648 to 2147483647" }]
+       message := s!"the comparison literal must fit `{representation}`",
+       fix := s!"a number from {integerMin representation} to {integerMax representation}" }]
 
-def clauseErrors (subject : String) (parameter : Option String) : Option Predicate → List Error
+def clauseErrors (representation subject : String) (parameter : Option String) : Option Predicate → List Error
   | none => []
   | some c =>
     (if c.subject.text == subject then [] else
       [{ id := .K2, position := c.subject.position, found := .text c.subject.text,
          message := s!"expected `{subject}` in this clause", fix := subject }]) ++
-    c.offsets.flatMap (fun o => clauseLiteralErrors o.amount) ++
+    c.offsets.flatMap (fun o => clauseLiteralErrors representation o.amount) ++
     (match c.parameter with
-     | none => clauseLiteralErrors ⟨c.literal, c.position⟩
+     | none => clauseLiteralErrors representation ⟨c.literal, c.position⟩
      | some n =>
        if parameter == some n.text then [] else
          [{ id := .K2, position := n.position, found := .text n.text,
@@ -1330,8 +1338,8 @@ def specificationErrors (file : File) (f : FnDecl) : List Error :=
     match f.params with
     | [p] =>
       if !f.entry && intBacked file p.type.text && intBacked file f.result.text then
-        clauseErrors p.name.text none f.pre ++
-          clauseErrors "result" (if p.type.text == f.result.text then some p.name.text else none) f.post
+        clauseErrors (file.integerStorage p.type.text) p.name.text none f.pre ++
+          clauseErrors (file.integerStorage f.result.text) "result" (if p.type.text == f.result.text then some p.name.text else none) f.post
       else bad
     | _ => bad
   else []
@@ -2542,7 +2550,14 @@ theorem opErrors_eq_nil_iff (file : File) (d : OpDecl) :
     obtain ⟨dtype, form⟩ := d
     cases body <;> cases form
     case stored.short r ops =>
-      by_cases hi : r.text = "int" <;> by_cases hs : r.text = "string" <;> simp_all [FormFits, List.filter_eq_nil_iff]
+      by_cases hi : r.text = "int" <;> by_cases hl : r.text = "long" <;> by_cases hs : r.text = "string" <;> simp_all [FormFits, List.filter_eq_nil_iff]
+      constructor
+      · intro ok o member
+        by_cases h : o.op = .plus
+        · exact .inl h
+        · exact .inr (ok o member h)
+      · intro ok o member different
+        exact (ok o member).resolve_left different
     case list.short item ne ops =>
       simp only [Option.some.injEq, exists_eq_left', FormFits, and_true, List.append_eq_nil_iff,
         List.map_eq_nil_iff, List.filter_eq_nil_iff]
@@ -3018,12 +3033,12 @@ theorem fnParamErrors_eq_nil_iff (file : File) (p : ParamDecl) :
     simp [hd, hs]
 
 /-- The operand checks accept exactly well-typed clauses. -/
-theorem clauseLiteralErrors_iff (n : Name) :
-    clauseLiteralErrors n = [] ↔ ValidClauseLiteral n.text := by
+theorem clauseLiteralErrors_iff (representation : String) (n : Name) :
+    clauseLiteralErrors representation n = [] ↔ ValidClauseLiteral representation n.text := by
   simp [clauseLiteralErrors, ValidClauseLiteral, isNumeral_iff, and_assoc]
 
-theorem clauseErrors_iff (name : String) (parameter : Option String) (c : Option Predicate) :
-    clauseErrors name parameter c = [] ↔ ValidClause name parameter c := by
+theorem clauseErrors_iff (representation name : String) (parameter : Option String) (c : Option Predicate) :
+    clauseErrors representation name parameter c = [] ↔ ValidClause representation name parameter c := by
   cases c with
   | none => simp [clauseErrors, ValidClause]
   | some c =>

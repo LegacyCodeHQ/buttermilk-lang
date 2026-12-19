@@ -13,13 +13,13 @@ def HoldsFor (c : Predicate) (input result : Int) : Prop :=
 /-- Known local values equal the original input plus a fixed offset. -/
 abbrev ShiftScope := List (String × Option Int)
 
-def ShiftModels (scope : ShiftScope) (env : Env) (x : Int) : Prop :=
-  ∀ n k, scope.lookup n = some (some k) → env.lookup n = some (.number (x + k))
+def ShiftModels (wide : Bool) (scope : ShiftScope) (env : Env) (x : Int) : Prop :=
+  ∀ n k, scope.lookup n = some (some k) → env.lookup n = some (.number (wrapInteger wide (x + k)))
 
-theorem ShiftModels.bind {scope : ShiftScope} {env : Env} {x : Int}
-    (h : ShiftModels scope env x) (name : String) {delta : Option Int} {r : Result}
-    (value : ∀ k, delta = some k → r = .number (x + k)) :
-    ShiftModels ((name, delta) :: scope) ((name, r) :: env) x := by
+theorem ShiftModels.bind {wide : Bool} {scope : ShiftScope} {env : Env} {x : Int}
+    (h : ShiftModels wide scope env x) (name : String) {delta : Option Int} {r : Result}
+    (value : ∀ k, delta = some k → r = .number (wrapInteger wide (x + k))) :
+    ShiftModels wide ((name, delta) :: scope) ((name, r) :: env) x := by
   intro n k known
   by_cases same : n = name
   · subst n
@@ -30,18 +30,20 @@ theorem ShiftModels.bind {scope : ShiftScope} {env : Env} {x : Int}
       h n k (by simpa only [List.lookup_cons, different] using known)
 
 /-- Recognize a return expression that shifts its input by a fixed integer. -/
-def shift (file : File) (ty : String) (scope : ShiftScope) : Value → Option Int
+def shift (file : File) (wide : Bool) (ty : String) (scope : ShiftScope) : Value → Option Int
   | .path n [] =>
     if (choiceOf? file ty n.text).isNone then (scope.lookup n.text).join else none
   | .binary op left (.number text _) =>
-    if op.op == .minus && (file.definedOp? ty op.op).isNone then
-      (shift file ty scope left).map (· - text.toInt!)
+    if (op.op == .plus || op.op == .minus) && (file.definedOp? ty op.op).isNone &&
+        file.isLong ty == wide then
+      (shift file wide ty scope left).map fun k =>
+        if op.op == .plus then k + text.toInt! else k - text.toInt!
     else none
   | _ => none
 
-theorem shift_sound {withMatch : Bool} {file : File} {ty : String} {scope : ShiftScope} {env : Env}
-    (v : Value) {x k : Int} {r : Result} (model : ShiftModels scope env x)
-    (hs : shift file ty scope v = some k) (he : SourceEvaluates file withMatch env v ty r) : r = .number (x + k) := by
+theorem shift_sound {withMatch : Bool} {file : File} {wide : Bool} {ty : String} {scope : ShiftScope} {env : Env}
+    (v : Value) {x k : Int} {r : Result} (model : ShiftModels wide scope env x)
+    (hs : shift file wide ty scope v = some k) (he : SourceEvaluates file withMatch env v ty r) : r = .number (wrapInteger wide (x + k)) := by
   cases v <;> rw [shift.eq_def] at hs <;> try (dsimp at hs) <;> try contradiction
   case path n parts =>
     cases parts with
@@ -67,33 +69,41 @@ theorem shift_sound {withMatch : Bool} {file : File} {ty : String} {scope : Shif
       try (dsimp at hs)
       split at hs <;> try contradiction
       rename_i hop
-      simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at hop
-      cases hk : shift file ty scope left with
+      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at hop
+      obtain ⟨⟨operator, primitive⟩, storage⟩ := hop
+      cases hk : shift file wide ty scope left with
       | none => simp [hk] at hs
       | some delta =>
         simp [hk] at hs
         subst k
         cases he with
-        | defined h _ _ _ => rw [hop.2] at h; contradiction
+        | defined h _ _ _ => rw [primitive] at h; contradiction
         | primitive _ _ hl hr =>
           have hl' := shift_sound left model hk hl
           cases hl'
           cases hr
-          simp [hop.1]
-          omega
+          rcases operator with ho | ho
+          · have assoc : x + delta + text.toInt! = x + (delta + text.toInt!) := by omega
+            rw [ho, storage]
+            simp only [Op.arithmetic, wrapInteger, ho, beq_self_eq_true, ↓reduceIte]
+            cases wide <;> simp [assoc]
+          · have assoc : x + delta - text.toInt! = x + (delta - text.toInt!) := by omega
+            rw [ho, storage]
+            simp only [Op.arithmetic, wrapInteger, ho, reduceCtorEq, ↓reduceIte]
+            cases wide <;> simp [assoc]
 termination_by v
 
 /-- Carry offsets through sequential local bindings before inspecting the return. -/
-def bodyShift (file : File) (ty : String) (ret : Value) : ShiftScope → List Step → Option Int
-  | scope, [] => shift file ty scope ret
+def bodyShift (file : File) (wide : Bool) (ty : String) (ret : Value) : ShiftScope → List Step → Option Int
+  | scope, [] => shift file wide ty scope ret
   | scope, .bind name t v :: rest =>
-    bodyShift file ty ret ((name.text, shift file t.text scope v) :: scope) rest
+    bodyShift file wide ty ret ((name.text, shift file wide t.text scope v) :: scope) rest
   | _, _ => none
 
-theorem bodyShift_sound {withMatch : Bool} {file : File} {ty : String} {ret : Value}
+theorem bodyShift_sound {withMatch wide : Bool} {file : File} {ty : String} {ret : Value}
     {scope : ShiftScope} {env : Env} {steps : List Step} {x k : Int} {r : Result}
-    (model : ShiftModels scope env x) (checked : bodyShift file ty ret scope steps = some k)
-    (eval : SourceEvaluatesBody file withMatch env steps ret ty r) : r = .number (x + k) := by
+    (model : ShiftModels wide scope env x) (checked : bodyShift file wide ty ret scope steps = some k)
+    (eval : SourceEvaluatesBody file withMatch env steps ret ty r) : r = .number (wrapInteger wide (x + k)) := by
   induction steps generalizing scope env with
   | nil =>
     cases eval with

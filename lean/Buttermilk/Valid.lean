@@ -310,6 +310,7 @@ with choices. -/
 def FormFits : TypeBody → OpForm → Prop
   | .stored r, .short ops =>
     (r.text = "int" ∧ ∀ o ∈ ops, (o.op.onList || o.op.isEquality) = false) ∨
+    (r.text = "long" ∧ ∀ o ∈ ops, (o.op == .plus || o.op.isOrdering) = true) ∨
     (r.text = "string" ∧ ∀ o ∈ ops, o.op.isEquality = true)
   | .list _ nonEmpty, .short ops => ∀ o ∈ ops, o.op.onList = true ∧ (o.op = .first → nonEmpty = true)
   | .parts _, .defined o .. => o.op.isComparison = false
@@ -665,19 +666,22 @@ def CountOK (file : File) : Prop :=
 /-- Comparisons apply to any named integer without requiring an operation. -/
 def intBacked (file : File) (type : String) : Bool :=
   match file.typeNamed? type with
-  | some { body := .stored r, .. } => r.text == "int"
+  | some { body := .stored r, .. } => r.text == "int" || r.text == "long"
   | _ => false
 
 /-- A clause must compare the expected subject with a representable bound. -/
-def ValidClauseLiteral (text : String) : Prop :=
-  IsNumeral text ∧ intMin ≤ text.toInt! ∧ text.toInt! ≤ intMax
+def File.integerStorage (file : File) (name : String) : String :=
+  if file.isLong name then "long" else "int"
 
-def ValidClause (subject : String) (parameter : Option String) : Option Predicate → Prop
+def ValidClauseLiteral (representation text : String) : Prop :=
+  IsNumeral text ∧ integerMin representation ≤ text.toInt! ∧ text.toInt! ≤ integerMax representation
+
+def ValidClause (representation subject : String) (parameter : Option String) : Option Predicate → Prop
   | none => True
   | some c => c.subject.text = subject ∧
-      (∀ o ∈ c.offsets, ValidClauseLiteral o.amount.text) ∧
+      (∀ o ∈ c.offsets, ValidClauseLiteral representation o.amount.text) ∧
       (match c.parameter with
-       | none => ValidClauseLiteral c.literal
+       | none => ValidClauseLiteral representation c.literal
        | some n => parameter = some n.text)
 
 /-- Only pure unary integer functions may carry clauses (K1–K3). -/
@@ -685,8 +689,8 @@ def ValidClauses (file : File) (f : FnDecl) : Prop :=
   if f.pre.isSome || f.post.isSome then
     match f.params with
     | [p] => f.entry = false ∧ intBacked file p.type.text ∧ intBacked file f.result.text ∧
-        ValidClause p.name.text none f.pre ∧
-        ValidClause "result" (if p.type.text == f.result.text then some p.name.text else none) f.post
+        ValidClause (file.integerStorage p.type.text) p.name.text none f.pre ∧
+        ValidClause (file.integerStorage f.result.text) "result" (if p.type.text == f.result.text then some p.name.text else none) f.post
     | _ => False
   else True
 

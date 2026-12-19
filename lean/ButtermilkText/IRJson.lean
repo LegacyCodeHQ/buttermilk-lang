@@ -164,9 +164,7 @@ name, `""` for a built-in; `files` lists the program's files, each after those i
 imports, with what each imports (notebook: reference/imports). -/
 def programJson (p : Program) (fileOf : String → String := fun _ => "")
     (files : List (String × List (String × List String)) := []) : Json :=
-  let wide := fun name => p.types.any fun t => t.name == name && match t.body with
-    | .stored "long" => true
-    | _ => false
+  let wide := p.isLong
   Json.mkObj [("version", p.version), ("source", p.source),
     ("files", Json.arr (files.map fun (name, imports) => Json.mkObj [("name", name),
       ("imports", Json.arr (imports.map fun (file, names) => Json.mkObj [("file", file),

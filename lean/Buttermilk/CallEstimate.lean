@@ -42,11 +42,11 @@ private def estimateCallWith (changes : FnDecl → Option Int) (file : File) (sc
       match estimate file scope p.type.text arg with
       | .known b =>
         if (f.pre.all b.evidence.proves) &&
-            decide (intMin ≤ b.lo + k ∧ b.hi + k ≤ intMax) then
+            decide (integerMin (file.integerStorage f.result.text) ≤ b.lo + k ∧ b.hi + k ≤ integerMax (file.integerStorage f.result.text)) then
           .known ⟨b.lo + k, b.hi + k⟩
         else .unknown
       | .unknown => .unknown
-      | .overflow pos => .overflow pos
+      | .overflow op rep => .overflow op rep
     | none => .unknown
   | v => estimate file scope ty v
 
@@ -84,7 +84,7 @@ private def estimateCallBodyWith (changes : FnDecl → Option Int) (file : File)
   | scope, .bind n t v :: rest =>
     match estimateCallWith changes file scope t.text v with
     | .known b => estimateCallBodyWith changes file ty ret ((n.text, some b) :: scope) rest
-    | .overflow p => .overflow p
+    | .overflow op rep => .overflow op rep
     | .unknown => .unknown
   | _, _ => .unknown
 
@@ -106,13 +106,13 @@ private theorem estimateCallBodyWith_sound {changes : FnDecl → Option Int} {fi
 private def composedShiftWith (changes : FnDecl → Option Int) (file : File) (ty : String) (scope : ShiftScope) : Value → Option Int
   | .call name [arg] =>
     match callSummary changes file name with
-    | some (_, p, k) => (shift file p.type.text scope arg).map (· + k)
+    | some (_, p, k) => (shift file false p.type.text scope arg).map (· + k)
     | none => none
-  | v => shift file ty scope v
+  | v => shift file false ty scope v
 
 private theorem composedShiftWith_sound {changes : FnDecl → Option Int} {file : File} {scope : ShiftScope} {env : Env}
     {ty : String} {withMatch : Bool} (v : Value) {x k : Int} {r : Result}
-    (valid : ChangeSound file changes) (model : ShiftModels scope env x) (h : composedShiftWith changes file ty scope v = some k)
+    (valid : ChangeSound file changes) (model : ShiftModels false scope env x) (h : composedShiftWith changes file ty scope v = some k)
     (e : SourceEvaluates file withMatch env v ty r) : r = .number (x + k) := by
   unfold composedShiftWith at h
   split at h
@@ -123,7 +123,7 @@ private theorem composedShiftWith_sound {changes : FnDecl → Option Int} {file 
       obtain ⟨f, p, d⟩ := summary
       obtain ⟨found, params, change⟩ := callSummary_spec hs
       simp only [hs] at h
-      cases ha : shift file p.type.text scope arg with
+      cases ha : shift file false p.type.text scope arg with
       | none => simp [ha] at h
       | some a =>
         simp [ha] at h
@@ -140,6 +140,7 @@ private theorem composedShiftWith_sound {changes : FnDecl → Option Int} {file 
             subst_vars
             rw [valid change body]
             congr 1
+            simp only [wrapInteger_false]
             omega
   · exact shift_sound _ model h e
 
@@ -151,7 +152,7 @@ private def composedBodyShiftWith (changes : FnDecl → Option Int) (file : File
 
 private theorem composedBodyShiftWith_sound {changes : FnDecl → Option Int} {file : File} {ty : String} {ret : Value}
     {scope : ShiftScope} {env : Env} {steps : List Step} {x k : Int} {r : Result} {withMatch : Bool}
-    (valid : ChangeSound file changes) (model : ShiftModels scope env x) (checked : composedBodyShiftWith changes file ty ret scope steps = some k)
+    (valid : ChangeSound file changes) (model : ShiftModels false scope env x) (checked : composedBodyShiftWith changes file ty ret scope steps = some k)
     (eval : SourceEvaluatesBody file withMatch env steps ret ty r) : r = .number (x + k) := by
   induction steps generalizing scope env with
   | nil =>
@@ -170,7 +171,7 @@ private def exactChangeWith (changes : FnDecl → Option Int) (file : File) (f :
   if f.entry || c.comparison != .eq || c.parameter.map (·.text) != some p.name.text ||
       c.subject.text != "result" then none else
     let k ← composedBodyShiftWith changes file f.result.text f.returnValue [(p.name.text, some 0)] f.steps
-    match estimateCallBodyWith changes file f.result.text f.returnValue [(p.name.text, some (input f.pre))] f.steps with
+    match estimateCallBodyWith changes file f.result.text f.returnValue [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))] f.steps with
     | .known _ => if k = threshold (relativeTarget c) then some k else none
     | _ => none
 
@@ -194,7 +195,7 @@ private theorem exactChangeWith_sound {changes : FnDecl → Option Int} {file : 
       split at h <;> try contradiction
       cases h
       rw [hp] at eval
-      have empty : ShiftModels [] [] x := by simp [ShiftModels]
+      have empty : ShiftModels false [] [] x := by simp [ShiftModels]
       exact composedBodyShiftWith_sound valid (empty.bind _ (by intro k hk; cases hk; simp)) hs eval
 
 
@@ -239,7 +240,7 @@ def composedBodyShift (file : File) := composedBodyShiftWith (changesAt file fil
 
 theorem composedBodyShift_sound {file : File} {ty : String} {ret : Value}
     {scope : ShiftScope} {env : Env} {steps : List Step} {x k : Int} {r : Result} {withMatch : Bool}
-    (model : ShiftModels scope env x) (checked : composedBodyShift file ty ret scope steps = some k)
+    (model : ShiftModels false scope env x) (checked : composedBodyShift file ty ret scope steps = some k)
     (eval : SourceEvaluatesBody file withMatch env steps ret ty r) : r = .number (x + k) :=
   composedBodyShiftWith_sound (changesAt_sound file _) model checked eval
 

@@ -126,9 +126,11 @@ const opName = (type: string, op: Op): string => `${op === "+" ? "plus" : "minus
 
 /** The program's list types, by name, each with its item type. */
 let lists = new Map<string, string>();
+let longTypes = new Set<string>();
 
 /** Set what the program names itself, for the program `p`. */
 function takeNames(p: Program): void {
+  longTypes = new Set(p.types.filter((t) => "stored" in t && t.stored === "long").map((t) => t.name));
   lists = new Map(p.types.flatMap((t) => ("list" in t ? [[t.name, t.list] as [string, string]] : [])));
   impls = new Set(p.contracts.map((c) => `${c.name}Impl`));
   taken = new Set(["show", ...p.operations.map((o) => opName(o.type, o.op))]);
@@ -193,7 +195,10 @@ function contract(c: Contract): string {
 function operation(o: Operation): string {
   const name = opName(o.type, o.op);
   const t = ty(o.type);
-  if ("primitive" in o) return `export function ${name}(a: ${t}, b: ${t}): ${t} { return (a ${o.op} b) as ${t}; }`;
+  if ("primitive" in o) {
+    const arithmetic = longTypes.has(o.type) ? `BigInt.asIntN(64, a ${o.op} b)` : `(a ${o.op} b)`;
+    return `export function ${name}(a: ${t}, b: ${t}): ${t} { return ${arithmetic} as ${t}; }`;
+  }
   // `_` is a parameter the result never reads; TypeScript allows each name once.
   const left = o.left === "_" ? "_left" : tsName(o.left);
   const right = o.right === "_" ? "_right" : tsName(o.right);

@@ -203,6 +203,12 @@ structure Program where
 
 -- #endregion ir
 
+/-- Whether a type has signed 64-bit storage in the target program. -/
+def Program.isLong (p : Program) (name : String) : Bool :=
+  p.types.any fun t => t.name == name && match t.body with
+    | .stored "long" => true
+    | _ => false
+
 -- #region lower
 /-- Where a name starts. -/
 def atOf (p : Position) : At := ⟨p.line, p.column⟩
@@ -434,6 +440,18 @@ def lower (source : String) (file : File) : Program :=
     values := (valueOrder file).map (lowerValueDecl file),
     functions := file.fns.map (lowerFn file),
     tests := file.tests.map (lowerTest file) }
+/-- Primitive representations survive lowering. -/
+theorem lower_isLong (source : String) (file : File) (type : String) :
+    (lower source file).isLong type = file.isLong type := by
+  simp only [Program.isLong, lower, File.isLong, File.allTypes, builtinTypes, List.append_nil, List.map_nil,
+    List.any_map]
+  apply List.any_congr <;> try rfl
+  intro t
+  obtain ⟨name, body⟩ := t
+  cases body <;> simp [lowerType, Function.comp_def, Bool.and_assoc]
+  rename_i rep
+  by_cases heq : rep.text = "long" <;> simp [heq]
+
 -- #endregion lower
 
 -- #region runs-ir
@@ -499,7 +517,7 @@ inductive EvalIR (p : Program) : List (String × Result) → Expr → Result →
       {a b : Int} :
       EvalIR p env left (.number a) → EvalIR p env right (.number b) →
       EvalIR p env (.call type op .primitive left right)
-        (.number (match op with | .plus => a + b | .minus => a - b | _ => a))
+        (.number (op.arithmetic (p.isLong type) a b))
   | comparison {env : List (String × Result)} {operator : Op} {left right : Expr} {a b : Result} :
       EvalIR p env left a → EvalIR p env right b →
       EvalIR p env (.comparison operator left right) (.tag (conditionTag operator a b) [])
@@ -628,12 +646,12 @@ def evalExpr (p : Program) : Nat → List (String × Result) → Expr → Option
       else if name = "first" then rs.head?
       else none
     | _ => none
-  | fuel + 1, env, .call _ op .primitive left right => do
+  | fuel + 1, env, .call type op .primitive left right => do
     let a ← evalExpr p fuel env left
     let b ← evalExpr p fuel env right
     match a, b with
     | .number a, .number b =>
-      some (.number (match op with | .plus => a + b | .minus => a - b | _ => a))
+      some (.number (op.arithmetic (p.isLong type) a b))
     | _, _ => none
   | fuel + 1, env, .call type op .defined left right => do
     let a ← evalExpr p fuel env left
@@ -1258,6 +1276,7 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
     have hstored : isStored file type = true := by
       unfold isStored; rw [ht]; obtain ⟨tn, body⟩ := t; simp only at hb; subst hb; rfl
     simp only [lowerValue, hstored, ↓reduceIte]
+    rw [← lower_isLong source file type]
     exact .primitive (evaluates_lower file hv hl kind names hk hs)
       (evaluates_lower file hv hr kind names hk hs)
   | _, .binary sym left right, type, _, .defined (p := p) (q := q) (body := body) hdef hl hr hbody,

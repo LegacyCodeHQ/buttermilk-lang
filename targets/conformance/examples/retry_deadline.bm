@@ -1,0 +1,33 @@
+type UnixSeconds: long
+op UnixSeconds: +
+
+fn retryAfterSecondFailure(now: UnixSeconds): UnixSeconds
+  requires now <= 9223372036854775777
+  ensures result - 30 == now
+{
+  return now + 30
+}
+
+entry fn retryAtHundred(): UnixSeconds {
+  return retryAfterSecondFailure(100)
+}
+
+entry fn retryAtLastSafeTime(): UnixSeconds {
+  return retryAfterSecondFailure(9223372036854775777)
+}
+
+entry fn addOne(value: UnixSeconds): UnixSeconds {
+  return value + 1
+}
+
+test addsThirtySeconds {
+  retryAtHundred()
+}
+
+test reachesLargestLong {
+  retryAtLastSafeTime()
+}
+
+test wrapsAsSignedLong {
+  addOne(9223372036854775807)
+}

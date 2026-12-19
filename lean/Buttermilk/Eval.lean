@@ -207,7 +207,7 @@ inductive SourceEvaluates (file : File) (withMatch : Bool) : List (String × Res
       file.typeNamed? type = some t → t.body = .stored representation →
       SourceEvaluates file withMatch env left type (.number a) → SourceEvaluates file withMatch env right type (.number b) →
       SourceEvaluates file withMatch env (.binary op left right) type
-        (.number (match op.op with | .plus => a + b | .minus => a - b | _ => a))
+        (.number (op.op.arithmetic (file.isLong type) a b))
   | defined {env : List (String × Result)} {op : OpSym} {left right : Value} {type : String}
       {p q : Name} {body : Value} {a b result : Result} :
       file.definedOp? type op.op = some (p, q, body) →
@@ -330,7 +330,7 @@ def evalSourceValue (file : File) (withMatch : Bool) : Nat → List (String × R
     let b ← evalSourceValue file withMatch fuel env right type
     match file.typeNamed? type, a, b with
     | some { body := .stored _, .. }, .number x, .number y =>
-      some (.number (match sym.op with | .plus => x + y | .minus => x - y | _ => x))
+      some (.number (sym.op.arithmetic (file.isLong type) x y))
     | some { body := .stored _, .. }, _, _ => none
     | _, _, _ =>
       match file.definedOp? type sym.op with
@@ -1020,7 +1020,7 @@ has parts; and it has no choices. -/
 theorem declares_form (file : File) (hv : Valid file) (type : String) (op : Op)
     (hd : Declares file type op) (ordinary : op.isComparison = false) (t : TypeDecl) (ht : file.typeNamed? type = some t) :
     (∀ ps, t.body = .parts ps → ∃ x, file.definedOp? type op = some x) ∧
-      (∀ cs, t.body ≠ .choices cs) ∧ (∀ r, t.body = .stored r → r.text = "int") ∧
+      (∀ cs, t.body ≠ .choices cs) ∧ (∀ r, t.body = .stored r → r.text = "int" ∨ r.text = "long") ∧
       ∀ item ne, t.body = .list item ne → op.onList = true := by
   obtain ⟨d, hdm, hdt, hop⟩ := hd
   obtain ⟨t', ht', hform, _⟩ := hv.2.2.2.2.2.1 d hdm
@@ -1045,8 +1045,9 @@ theorem declares_form (file : File) (hv : Valid file) (type : String) (op : Op)
   · rw [hr] at hform
     cases hf : d.form <;> rw [hf] at hform
     · rename_i ops
-      rcases hform with ⟨integer, _⟩ | ⟨_, comparisons⟩
-      · exact integer
+      rcases hform with ⟨integer, _⟩ | ⟨wide, _⟩ | ⟨_, comparisons⟩
+      · exact .inl integer
+      · exact .inr wide
       · have ho : ∃ o ∈ ops, o.op = op := by simpa [OpDecl.symbols, hf] using hop
         obtain ⟨o, member, rfl⟩ := ho
         have := comparisons o member
@@ -1164,7 +1165,7 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
       | text hn' hb' hs' =>
         rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
         have := (declares_form file hv type op.op hd (Bool.or_eq_false_iff.mp hno).2 t hn).2.2.1 rep hbody
-        rw [this] at hs'; exact absurd hs' (by decide)
+        rcases this with h | h <;> rw [h] at hs' <;> contradiction
       | parts hn' hb' _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
       | tag hn' hb' _ _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
       | list hn' hb' _ _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
@@ -1174,7 +1175,7 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
       rw [this] at notList; cases notList
     | @text _ _ t rep hn hbody hs =>
       have := (declares_form file hv type op.op hd (Bool.or_eq_false_iff.mp hno).2 t hn).2.2.1 rep hbody
-      rw [this] at hs; exact absurd hs (by decide)
+      rcases this with h | h <;> rw [h] at hs <;> contradiction
     | @parts fields _ t ps hn hbody _ =>
       obtain ⟨⟨p, q, body⟩, hdef⟩ := (declares_form file hv type op.op hd (Bool.or_eq_false_iff.mp hno).2 t hn).1 ps hbody
       obtain ⟨r, her, hsr⟩ := hdeps (.op type op.op) (Or.inl rfl) p q body hdef _ _

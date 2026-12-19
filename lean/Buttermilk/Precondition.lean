@@ -90,15 +90,15 @@ def testCalls (file : File) : Scope → List TestLine → List Obligation
     argCalls file s args ++ calls file s v ++ testCalls file s rest
 
 /-- A contracted function starts with all its permitted integer inputs. -/
-def callerScope (f : FnDecl) : Scope :=
+def callerScope (file : File) (f : FnDecl) : Scope :=
   match f.pre.isSome || f.post.isSome, f.params with
-  | true, [p] => [(p.name.text, some (input f.pre))]
+  | true, [p] => [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))]
   | _, _ => f.params.map fun p => (p.name.text, none)
 
 /-- Every admitted argument represents the bounds assumed inside its caller. -/
-theorem callerScope_sound {f : FnDecl} {p : ParamDecl} {c : Predicate}
-    (hp : f.params = [p]) (hc : f.pre = some c) {x : Int} (hx : Admitted f.pre x) :
-    Models (callerScope f) (bindParams f.params [.number x]) := by
+theorem callerScope_sound {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}
+    (hp : f.params = [p]) (hc : f.pre = some c) {x : Int} (hx : Admitted (file.integerStorage p.type.text) f.pre x) :
+    Models (callerScope file f) (bindParams f.params [.number x]) := by
   rw [hc] at hx
   simp only [callerScope, hp, hc, bindParams, Option.isSome_some, Bool.true_or]
   exact empty_models.bind _ (by intro i hi; cases hi; exact input_contains hx)
@@ -107,7 +107,7 @@ theorem callerScope_sound {f : FnDecl} {p : ParamDecl} {c : Predicate}
 def obligations (file : File) : List Obligation :=
   file.decls.flatMap fun
     | .value v => calls file [] v.value
-    | .fn f => bodyCalls file f.returnValue (callerScope f) f.steps
+    | .fn f => bodyCalls file f.returnValue (callerScope file f) f.steps
     | .op { form := .defined _ a b body, .. } => calls file [(a.text, none), (b.text, none)] body
     | .test t => testCalls file [] t.lines
     | _ => []
@@ -151,7 +151,7 @@ def testFacts (file : File) : Scope → List TestLine → List (Position × Scop
 Bindings and platform answers are anchored at the name they introduce. -/
 def facts (file : File) : List (Position × List (String × Bounds)) :=
   (file.decls.flatMap fun
-    | .fn f => bodyFacts file f.returnValue (callerScope f) f.steps
+    | .fn f => bodyFacts file f.returnValue (callerScope file f) f.steps
     | .test t => testFacts file [] t.lines
     | _ => []).map fun (pos, scope) => (pos, known scope)
 
@@ -175,10 +175,10 @@ def argumentOutcome (file : File) (o : Obligation) : Outcome :=
     fix := "pass a value known to meet the requirement or strengthen the caller’s requirement" }
   match estimateCall file o.scope o.type o.arg with
   | .unknown => bad "the argument has no known lower bound"
-  | .overflow pos => .failed {
-      id := .K6, position := pos, found := .text "-"
-      message := s!"subtraction in the argument to `{o.fn}` may exceed the range of `int`"
-      fix := "restrict the inputs or change the subtraction" }
+  | .overflow op rep => .failed {
+      id := .K6, position := op.position, found := .text op.op.symbol
+      message := s!"`{op.op.symbol}` in the argument to `{o.fn}` may exceed the range of `{rep}`"
+      fix := "restrict the inputs or change the arithmetic" }
   | .known b =>
     if b.evidence.proves o.pre then .proved b.evidence
     else bad s!"the known range is {b.lo} to {b.hi}"

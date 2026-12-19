@@ -50,7 +50,7 @@ A string-backed type opts into `==` and `!=` individually. The short form can
 list both with a comma. Each operator compares the exact strings held by two
 expressions of the same declared type. Custom comparison bodies are deferred.
 
-An integer-backed type can opt into each of `<`, `<=`, `>`, and `>=`
+A type stored as `int` or `long` can opt into each of `<`, `<=`, `>`, and `>=`
 individually, using the same short form. The operands have the same declared
 type and are compared in signed integer order. Strict comparisons exclude
 equality. Inclusive comparisons include it. The result is a predicate used
@@ -129,7 +129,7 @@ Values can be declared in any order, so a value can refer to one declared later.
 | ID  | Rule | Why | Write instead |
 | --- | ---- | --- | ------------- |
 | O1  | An `op` line names a declared type | A name that no declaration gives means nothing | Declare it, `type Kelvin: int`, or use a declared type |
-| O2  | The short form is for types stored as `int`, the defined form for types with parts, and a type with choices has no operations yet | A primitive brings its own operations; parts need to be told how to combine | `op Meters: +`; `op Point: + (p, q) = …` |
+| O2  | The short form grants operations on stored and list types. The defined form applies to types with parts | A primitive brings its own operations; parts need to be told how to combine | `op Meters: +`; `op Point: + (p, q) = …` |
 | O3  | A type declares each operation at most once | An operation must say which definition it means | Remove the second `+` |
 | O4  | `+` or `-` is used only on a type that declares it | Operations are opt-in | Add `op Meters: +` |
 | O5  | Parameter names are lowercase camel case and differ from each other, or `_` for one the result never uses, which it never reads; both may be `_`; a parameter may hide a top-level value of the same name | A name must say which value it means, in its own scope ([Scope](./effects#scope)); `_` says on purpose that the result does not use it ([Unused](./effects#unused)) | `op Point: + (p, q) = …` or `(p, _)`, not `(p, p)`; `_.x` is never read |

@@ -361,6 +361,7 @@ private theorem method_length (nonEmpty : params ≠ ([] : List ParamDecl))
   omega
 
 private structure Dependencies (file : File) (p : Program) (answers : List Answer) (depth : Nat) where
+  isLong : ∀ type, p.isLong type = file.isLong type
   globalValue : ∀ {decl : Buttermilk.ValueDecl} {key type : String} {env : RuntimeEnv} {r : Result} {below},
     below < depth → file.values.find? (·.name.text == key) = some decl →
     Source.RunValue file answers below [] decl.value decl.type.text [] r →
@@ -748,6 +749,7 @@ private theorem compute_value_lower (deps : Dependencies file p answers depth)
           subst body
           rfl
         simp only [primitive, ↓reduceIte]
+        rw [← deps.isLong type]
         exact .primitive a b)
   | _, .binary op left right, type, _, _, .defined found leftRun rightRun inner, scope, env, start, agrees =>
     compute_binary_computes file p answers kind scope left right op type start env _ _ _ _ _
@@ -997,6 +999,7 @@ private theorem legacy_value_lower (deps : Dependencies file p answers depth)
       subst body
       rfl
     simp only [lowerValue, primitive, ↓reduceIte]
+    rw [← deps.isLong type]
     exact .primitive (legacy_value_lower deps kind nonGlobal a leftFree leftQuiet names before agrees)
       (legacy_value_lower deps kind nonGlobal b rightFree rightQuiet names before agrees)
   | _, .binary op left right, type, _, _, .defined found a b inner, without, quiet, names, before, agrees => by
@@ -1319,6 +1322,11 @@ private theorem program_dependencies (file : File) (source : String) (answers : 
   induction depth using Nat.strongRecOn with
   | ind current ih =>
     constructor
+    · intro type
+      have original := lower_isLong source file type
+      unfold lowerSource Program.isLong
+      dsimp only
+      split <;> simp_all [Program.isLong, conditionType, List.any_append]
     · intro decl key type env result below smaller found sourceValue
       have valid := inputs.valuesFit decl (List.mem_of_find?_eq_some found)
       have lookup := lower_values_find (source := source) file inputs.uniqueValues key

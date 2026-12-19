@@ -34,7 +34,7 @@ inductive RunValue (file : File) (answers : List Answer) : Nat → Env → Value
       RunValue file answers depth env left type aCalls (.number a) →
       RunValue file answers depth env right type bCalls (.number b) →
       RunValue file answers depth env (.binary op left right) type (aCalls ++ bCalls)
-        (.number (match op.op with | .plus => a + b | .minus => a - b | _ => a))
+        (.number (op.op.arithmetic (file.isLong type) a b))
   | defined {op : OpSym} {l r : Name} :
       file.definedOp? type op.op = some (l, r, body) →
       RunValue file answers (depth + 1) env left type aCalls a →

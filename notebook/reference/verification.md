@@ -31,13 +31,13 @@ guarantee at one, even if every call in the file passes five.
 
 | ID | Rule |
 | --- | --- |
-| P31 | After the result type, write at most one `requires`, then at most one `ensures`. Either can be omitted. Compare with a signed integer literal using `>`, `>=`, `<`, `<=`, `==` or `!=`. |
+| P31 | After the result type, write at most one `requires`, then at most one `ensures`. Either can be omitted. Compare with a signed integer literal of the subject’s representation using `>`, `>=`, `<`, `<=`, `==` or `!=`. |
 | K1 | Only a pure function with one parameter can carry clauses. Its parameter and result must both be backed by `int`. A receiver counts as a parameter. |
 | K2 | The left side of `requires` names that parameter. The left side of `ensures` starts with `result`. See [Arithmetic in a clause](#arithmetic-in-a-clause) for comparing with the input. |
-| K3 | The literal takes the left side's type and must fit its signed 32-bit range. |
+| K3 | The literal takes the left side's type and must fit its signed integer range. |
 | K4 | Every call must establish the callee's precondition. An unknown argument cannot establish it. |
 | K5 | For every permitted input, the function must establish its postcondition. A result the verifier cannot bound fails this check. |
-| K6 | Each subtraction used to prove a postcondition must stay in range, including intermediate results. |
+| K6 | Each addition or subtraction used to prove a postcondition must stay in range, including intermediate results. |
 
 `requires` and `ensures` are reserved. Only the subject of `ensures` gives
 `result` its special meaning. Comparisons belong to the verifier. They need
@@ -100,8 +100,8 @@ the lower bound promised by the callee. Failures supply the existing diagnostics
 
 Before each function or test step, and before the return expression, the
 verifier reports the bounds of visible parameters and local names. Both checks
-and these facts use the same rules for literals, names and subtraction. When
-subtraction may overflow, it supplies no bounds to later steps. A direct
+and these facts use the same rules for literals, names and arithmetic. When
+arithmetic may overflow, it supplies no bounds to later steps. A direct
 argument that may overflow reports K6.
 
 Lean proves that a successful check establishes its clause, and that each
@@ -176,6 +176,13 @@ With `stock >= 3`, the second call can receive one item and fails.
 Revisit whether the two clauses should stay independently optional.
 Using a callee’s postcondition in larger expressions, multiple parameters or clauses,
 logical operators, other comparisons and platform contracts are outside V1.
+
+## Long deadlines
+
+`targets/conformance/examples/retry_deadline.bm` models the 30-second retry
+delay after Reporter's second page failure. The input bound leaves thirty seconds
+of room within `long`. The verifier checks the addition with signed 64-bit bounds
+and proves the result is exactly thirty seconds after the input.
 
 ## Earlier proposal
 

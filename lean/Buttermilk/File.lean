@@ -149,6 +149,12 @@ def File.allTypes (file : File) : List TypeDecl := file.types ++ builtinTypes
 /-- The first type declared with this name, if any. -/
 def File.typeNamed? (file : File) (name : String) : Option TypeDecl :=
   file.allTypes.find? (·.name.text == name)
+
+/-- Whether a declared type has signed 64-bit storage. -/
+def File.isLong (file : File) (name : String) : Bool :=
+  file.allTypes.any fun t => t.name.text == name && match t.body with
+    | .stored r => r.text == "long"
+    | _ => false
 -- #endregion file
 
 -- #region erase

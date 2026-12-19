@@ -48,9 +48,17 @@ value of it, or one of `main`'s own. There is no rule of its own for exit codes
 with 0 on Linux and macOS, and what range it keeps is the implementing
 application's.
 
+## Long addition
+
+A type stored as `long` opts into `+` with a short `op` declaration. The operands
+and result use that named type. Addition wraps at the signed 64-bit boundary,
+as Java's `long` does. The verifier requires each addition used in a proof to
+stay within the range, so a checked deadline computes the exact mathematical sum.
+
+
 ## Overflow
 
-Left to each target's language for now, to be revisited: Go's `int32` and Java's
+For `int`, left to each target's language for now: Go's `int32` and Java's
 `int` wrap, so
 `2147483647 + 1` is `-2147483648`, while TypeScript's `number` and the Lean
 evaluator's whole numbers give `2147483648`. The examples stay within the range of

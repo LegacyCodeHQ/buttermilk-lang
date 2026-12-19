@@ -92,15 +92,15 @@ theorem Bounds.evidence_contains {b : Bounds} {x : Int} (lo : b.lo ≤ x) (hi : 
   simpa [Bounds.evidence, Evidence.contains] using And.intro lo hi
 
 /-- Intersect the declared bounds with the signed integer range. -/
-def input (pre : Option Predicate) : Bounds :=
+def input (representation : String) (pre : Option Predicate) : Bounds :=
   let b := pre.map clauseEvidence |>.getD { lo := none, hi := none }
-  ⟨max intMin (b.lo.getD intMin), min intMax (b.hi.getD intMax)⟩
+  ⟨max (integerMin representation) (b.lo.getD (integerMin representation)), min (integerMax representation) (b.hi.getD (integerMax representation))⟩
 
-def Admitted (pre : Option Predicate) (x : Int) : Prop :=
-  intMin ≤ x ∧ x ≤ intMax ∧ ∀ c, pre = some c → Holds c x
+def Admitted (representation : String) (pre : Option Predicate) (x : Int) : Prop :=
+  (integerMin representation) ≤ x ∧ x ≤ (integerMax representation) ∧ ∀ c, pre = some c → Holds c x
 
-theorem input_contains {pre : Option Predicate} {x : Int} (h : Admitted pre x) :
-    (input pre).contains (.number x) := by
+theorem input_contains {representation : String} {pre : Option Predicate} {x : Int} (h : Admitted representation pre x) :
+    (input representation pre).contains (.number x) := by
   cases pre with
   | none => simpa [Admitted, Bounds.contains, input] using h
   | some p =>

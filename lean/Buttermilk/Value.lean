@@ -69,6 +69,15 @@ def Op.isOrdering : Op → Bool
 /-- Whether an operation compares two values in a predicate. -/
 def Op.isComparison (op : Op) : Bool := op.isEquality || op.isOrdering
 
+/-- A primitive arithmetic result. Long arithmetic uses signed 64-bit wraparound. -/
+def wrapInteger (wide : Bool) (value : Int) : Int :=
+  if wide then (Int64.ofInt value).toInt else value
+
+@[simp] theorem wrapInteger_false (value : Int) : wrapInteger false value = value := rfl
+
+def Op.arithmetic (op : Op) (wide : Bool) (a b : Int) : Int :=
+  wrapInteger wide (match op with | .plus => a + b | .minus => a - b | _ => a)
+
 /-- An operation as written, and where. -/
 structure OpSym where
   op : Op
