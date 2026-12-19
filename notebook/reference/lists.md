@@ -192,3 +192,33 @@ node targets/typescript/buttermilk-ts.ts /tmp/filter_commit_history.json /tmp/fi
 node targets/conformance/compare-reporter-history-cutoff.mjs \
   ../legacy-code/apps/reporter /tmp/filter_commit_history/generated/filter_commit_history.ts
 ```
+
+## Reporter publication
+
+`targets/conformance/examples/finish_import.bm` selects what to publish. Keep
+the previous history while pages remain or when the previous publication's
+cutoff is at least as recent as the checkpoint's cutoff. An incremental
+import also needs a previous publication with the same tip and cutoff as its
+recorded base. A replacement considers only the staged commits. An incremental
+import considers the previous commits followed by the staged commits.
+
+Once a candidate is ready, deduplicate first. Conflicting timestamps keep
+the previous publication, even when the history cutoff would discard the
+conflicting commits. Then apply the history cutoff and sort by SHA before
+publishing the new history. The pure functions select, deduplicate, and filter
+the candidate. The entry point asks `HistoryOrdering` to sort only a candidate
+that can be published.
+
+The TypeScript comparison uses the existing Buttermilk SHA sort as its
+`HistoryOrdering` adapter and checks the final publication against Reporter's
+`finishImport`.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/examples/finish_import.bm > /tmp/finish_import.json
+node targets/typescript/buttermilk-ts.ts /tmp/finish_import.json /tmp/finish_import
+lean/.lake/build/bin/buttermilk ir targets/conformance/examples/sort_commits.bm > /tmp/sort_commits.json
+node targets/typescript/buttermilk-ts.ts /tmp/sort_commits.json /tmp/sort_commits
+node targets/conformance/compare-reporter-publication.mjs \
+  ../legacy-code/apps/reporter /tmp/finish_import/generated/finish_import.ts \
+  /tmp/sort_commits/generated/sort_commits.ts
+```

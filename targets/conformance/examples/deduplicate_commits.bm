@@ -39,7 +39,7 @@ fn decideCommit(commits: Commits, commit: Commit): Decision {
   }
 }
 
-entry fn deduplicateCommits(input: Commits): Deduplication {
+fn deduplicate(input: Commits): Deduplication {
   let initial: Deduplication = deduplicated(commits = [])
   return for commit in input with result = initial {
     match result {
@@ -54,6 +54,10 @@ entry fn deduplicateCommits(input: Commits): Deduplication {
       }
     }
   }
+}
+
+entry fn deduplicateCommits(input: Commits): Deduplication {
+  return deduplicate(input)
 }
 
 test acceptsEmptyHistory {

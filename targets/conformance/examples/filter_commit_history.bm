@@ -15,7 +15,7 @@ fn appendIfInScope(commit: Commit, start: UtcDay, kept: Commits): Commits {
   }
 }
 
-entry fn filterCommitHistory(input: Commits, scope: HistoryScope): Commits {
+fn applyHistoryCutoff(input: Commits, scope: HistoryScope): Commits {
   let empty: Commits = []
   return for commit in input with kept = empty {
     match scope {
@@ -23,6 +23,10 @@ entry fn filterCommitHistory(input: Commits, scope: HistoryScope): Commits {
       fromDay => appendIfInScope(commit, scope.start, kept)
     }
   }
+}
+
+entry fn filterCommitHistory(input: Commits, scope: HistoryScope): Commits {
+  return applyHistoryCutoff(input, scope)
 }
 
 test keepsFullHistory {

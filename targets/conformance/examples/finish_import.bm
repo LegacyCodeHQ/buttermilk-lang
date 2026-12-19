@@ -1,0 +1,91 @@
+import utc_day { TimeCount }
+import deduplicate_commits { Commit, CommitSha, Commits, Deduplication, deduplicate }
+import filter_commit_history { HistoryScope, applyHistoryCutoff }
+
+type PageProgress: pagesRemaining | complete
+type ImportMode: replacement | incremental(baseTip: CommitSha, baseCutoff: TimeCount)
+type Publication: noPublication | published(tip: CommitSha, cutoff: TimeCount, commits: Commits)
+type ImportCheckpoint: (progress: PageProgress, mode: ImportMode, tip: CommitSha, cutoff: TimeCount, scope: HistoryScope, staged: Commits)
+type PublicationPlan: keepPrevious | consider(commits: Commits)
+
+platform HistoryOrdering {
+  fn sort(commits: Commits): Commits
+}
+
+fn selectByMode(mode: ImportMode, staged: Commits, previous: Publication): PublicationPlan {
+  return match mode {
+    replacement => consider(commits = staged)
+    incremental => match previous {
+      noPublication => keepPrevious
+      published => if previous.cutoff < mode.baseCutoff {
+        keepPrevious
+      } else if mode.baseCutoff < previous.cutoff {
+        keepPrevious
+      } else if previous.tip == mode.baseTip {
+        let merged: Commits = for commit in staged with commits = previous.commits {
+          commits.append(commit)
+        }
+        consider(commits = merged)
+      } else {
+        keepPrevious
+      }
+    }
+  }
+}
+
+fn planPublication(checkpoint: ImportCheckpoint, previous: Publication): PublicationPlan {
+  let progress: PageProgress = checkpoint.progress
+  return match progress {
+    pagesRemaining => keepPrevious
+    complete => match previous {
+      noPublication => selectByMode(checkpoint.mode, checkpoint.staged, previous)
+      published => if previous.cutoff >= checkpoint.cutoff {
+        keepPrevious
+      } else {
+        selectByMode(checkpoint.mode, checkpoint.staged, previous)
+      }
+    }
+  }
+}
+
+entry fn finishImport(checkpoint: ImportCheckpoint, previous: Publication): Publication needs { HistoryOrdering } {
+  let plan: PublicationPlan = planPublication(checkpoint, previous)
+  return match plan {
+    keepPrevious => previous
+    consider => {
+      let unique: Deduplication = deduplicate(plan.commits)
+      match unique {
+        timestampConflict => previous
+        deduplicated => {
+          let filtered: Commits = applyHistoryCutoff(unique.commits, checkpoint.scope)
+          let history: Commits = HistoryOrdering.sort(filtered)
+          published(tip = checkpoint.tip, cutoff = checkpoint.cutoff, commits = history)
+        }
+      }
+    }
+  }
+}
+
+test waitsForRemainingPages {
+  let checkpoint: ImportCheckpoint = (progress = pagesRemaining, mode = replacement, tip = "b", cutoff = 2, scope = full, staged = [])
+  finishImport(checkpoint, noPublication)
+}
+
+test rejectsDisplacedIncrementalBase {
+  let checkpoint: ImportCheckpoint = (progress = complete, mode = incremental(baseTip = "a", baseCutoff = 1), tip = "c", cutoff = 3, scope = full, staged = [(sha = "c", committedAt = 2)])
+  let previous: Publication = published(tip = "b", cutoff = 1, commits = [(sha = "b", committedAt = 1)])
+  finishImport(checkpoint, previous)
+}
+
+test keepsPublicationOnTimestampConflict {
+  let checkpoint: ImportCheckpoint = (progress = complete, mode = incremental(baseTip = "a", baseCutoff = 1), tip = "b", cutoff = 3, scope = fromDay(start = (value = 1)), staged = [(sha = "a", committedAt = 2)])
+  let previous: Publication = published(tip = "a", cutoff = 1, commits = [(sha = "a", committedAt = 1)])
+  finishImport(checkpoint, previous)
+}
+
+test publishesFilteredIncrementalHistory {
+  let checkpoint: ImportCheckpoint = (progress = complete, mode = incremental(baseTip = "a", baseCutoff = 86400), tip = "b", cutoff = 86402, scope = fromDay(start = (value = 1)), staged = [(sha = "b", committedAt = 86401)])
+  let previous: Publication = published(tip = "a", cutoff = 86400, commits = [(sha = "z", committedAt = 86399), (sha = "a", committedAt = 86400)])
+  HistoryOrdering.sort([(sha = "a", committedAt = 86400), (sha = "b", committedAt = 86401)]) returns [(sha = "a", committedAt = 86400), (sha = "b", committedAt = 86401)]
+  finishImport(checkpoint, previous)
+}
