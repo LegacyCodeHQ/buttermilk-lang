@@ -74,23 +74,26 @@ meant: a test names no expected result. A snapshot keeps the recording a person
 reviewed, so that any later difference fails.
 
 ```
-buttermilk test greet.bm            # compares each test's recording with greet.snapshot
-buttermilk test --update greet.bm   # writes greet.snapshot from the recordings
+buttermilk test greet.bm            # compares each test's recording with its snapshot file
+buttermilk test --update greet.bm   # writes the snapshot files from the recordings
 ```
 
-- **The snapshot file** is the program's name with `.snapshot` for `.bm`, next to
-  it, and holds the reference's recordings: for each test its call, each platform
-  call in order, those that return nothing included, and what the entry point
-  returns. It belongs in version control beside the program.
+- **Each test has its own snapshot file**, in its program's folder under
+  `snapshots/` next to it: the test `ada` of `greet.bm` is kept in
+  `snapshots/greet/ada.snapshot`. A folder for each program keeps the tests of
+  programs that share a folder apart. A snapshot file holds the reference's
+  recording of its test: its call, each platform call in order, those that return
+  nothing included, and what the entry point returns. The files belong in version
+  control beside the program.
 - **`buttermilk test`** prints nothing when every test records what its snapshot
   has. Otherwise it prints each test whose recording differs, with the lines that
   changed: `-` as kept, `+` as recorded now, and in a long line only the part that
-  changed and some of what surrounds it. A test the snapshot lacks, a test the
-  program no longer has, and a missing snapshot file fail too.
-- **`buttermilk test --update`** writes the snapshot file and names the tests it
-  recorded for the first time, changed or dropped. Run it after reviewing what
-  changed: a snapshot says a test does what it did when it was kept, so the review
-  is what makes it the behavior meant.
+  changed and some of what surrounds it. A test without a snapshot file, a snapshot
+  file whose test the program no longer has, and a missing folder fail too.
+- **`buttermilk test --update`** writes each test's snapshot file, removes those of
+  tests that are gone, and names the tests it recorded for the first time, changed
+  or dropped. Run it after reviewing what changed: a snapshot says a test does what
+  it did when it was kept, so the review is what makes it the behavior meant.
 
 ## Errors
 

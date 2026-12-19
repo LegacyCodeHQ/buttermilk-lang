@@ -77,9 +77,12 @@ def irCommand (name text : String) (sources : List (String × String) := []) : O
 /-- A test's recording: its name and the lines the reference records for it. -/
 abbrev Recording := String × List String
 
-/-- The snapshot file of a program: its name with `.snapshot` for `.bm`,
-`autopush.bm` gives `autopush.snapshot` (notebook: reference/tests#snapshots). -/
-def snapshotName (name : String) : String := s!"{stemOf name}.snapshot"
+/-- The folder of a program's snapshots, next to it: `autopush.bm` keeps each test's
+in `snapshots/autopush/<test>.snapshot` (notebook: reference/tests#snapshots). -/
+def snapshotFolder (name : String) : String := s!"snapshots/{stemOf name}"
+
+/-- A test's snapshot file in its program's folder. -/
+def snapshotFile (test : String) : String := s!"{test}.snapshot"
 
 /-- Each test's recording, as the reference runner makes it; or what
 `buttermilk check` prints, when the file is not valid. -/
@@ -96,18 +99,11 @@ def recordings (name text : String) (sources : List (String × String)) : Except
       | none => .ok (runs.filterMap fun (test, lines) => lines.map (test, ·))
     | errors => .error { stdout := "", stderr := renderAll errors, exit := 1 }
 
-/-- A snapshot file's text: each recording, one after another. -/
-def snapshotText (recorded : List Recording) : String :=
-  String.join (recorded.map fun (_, lines) => String.join (lines.map (· ++ "\n")))
+/-- A snapshot file's text: the test's recording, a line each. -/
+def snapshotText (lines : List String) : String := String.join (lines.map (· ++ "\n"))
 
-/-- The recordings a snapshot file holds: each starts at a line `test name`. -/
-def readSnapshot (text : String) : List Recording :=
-  let start := fun (line : String) => line.startsWith "test "
-  ((text.splitOn "\n").filter (· ≠ "")).foldl (fun (acc : List Recording) line =>
-    if start line then acc ++ [((line.drop 5).toString, [line])]
-    else match acc.reverse with
-      | (test, lines) :: earlier => (earlier.reverse) ++ [(test, lines ++ [line])]
-      | [] => acc) []
+/-- The recording a snapshot file holds, by the test its file is named for. -/
+def readSnapshot (test text : String) : Recording := (test, (text.splitOn "\n").filter (· ≠ ""))
 
 /-- How much of a changed line is kept on each side of what changed. -/
 def spanContext : Nat := 40
@@ -158,21 +154,23 @@ def snapshotDifferences (recorded kept : List Recording) : List String :=
     | some was => if was == lines then none
       else some (s!"test `{test}` differs from its snapshot:\n" ++ "\n".intercalate (lineDiff was lines))) ++
   (kept.filterMap fun (test, _) =>
-    if (recorded.lookup test).isSome then none else some s!"the snapshot has test `{test}`, which the file no longer has")
+    if (recorded.lookup test).isSome then none else some s!"test `{test}` has a snapshot but is no longer in the file")
 
-/-- `buttermilk test`: each test's recording, compared with the one kept in the
-program's snapshot file, `snapshot` when there is one. It prints nothing when every
-test records what its snapshot has; otherwise each difference. -/
-def testCommand (name text : String) (sources : List (String × String)) (snapshot : Option String) : Outcome :=
+/-- `buttermilk test`: each test's recording, compared with the one kept in its
+snapshot file, `kept` the snapshot folder's files when it exists, by test. It
+prints nothing when every test records what its snapshot has; otherwise each
+difference. -/
+def testCommand (name text : String) (sources : List (String × String))
+    (kept : Option (List (String × String))) : Outcome :=
   match recordings name text sources with
   | .error outcome => outcome
   | .ok recorded =>
-    let file := snapshotName name
-    let review := s!"review the recordings, then run `buttermilk test --update {name}` to keep them in `{file}`"
-    match snapshot with
-    | none => { stdout := "", stderr := s!"error: `{file}` does not exist: {review}", exit := 1 }
-    | some kept =>
-      match snapshotDifferences recorded (readSnapshot kept) with
+    let folder := snapshotFolder name
+    let review := s!"review the recordings, then run `buttermilk test --update {name}` to keep them in `{folder}`"
+    match kept with
+    | none => { stdout := "", stderr := s!"error: `{folder}` does not exist: {review}", exit := 1 }
+    | some files =>
+      match snapshotDifferences recorded (files.map fun (test, text) => readSnapshot test text) with
       | [] => { stdout := "", stderr := "", exit := 0 }
       | differences =>
         { stdout := "", stderr := "\n\n".intercalate differences ++ s!"\n\nif the change is meant: {review}", exit := 1 }
@@ -191,13 +189,24 @@ def updateSummary (file : String) (recorded kept : List Recording) : String :=
     (if dropped.isEmpty then [] else [s!"dropped {names dropped}"])
   if parts.isEmpty then "" else s!"{file}: " ++ "; ".intercalate parts
 
-/-- `buttermilk test --update`: the snapshot file's new text, and what changed in
-it; or what `buttermilk check` prints. -/
-def updateCommand (name text : String) (sources : List (String × String)) (snapshot : Option String) :
-    Except Outcome (String × Outcome) := do
+/-- What `buttermilk test --update` does to a program's snapshot folder: each test's
+file to write, by test, and the files of tests the program no longer has to
+remove. -/
+structure SnapshotUpdate where
+  write : List (String × String)
+  remove : List String
+  said : Outcome
+
+/-- `buttermilk test --update`, given the snapshot folder's files by test: what to
+write and remove, and what changed; or what `buttermilk check` prints. -/
+def updateCommand (name text : String) (sources : List (String × String))
+    (kept : List (String × String)) : Except Outcome SnapshotUpdate := do
   let recorded ← recordings name text sources
-  let said := updateSummary (snapshotName name) recorded (readSnapshot (snapshot.getD ""))
-  return (snapshotText recorded, { stdout := said, stderr := "", exit := 0 })
+  let was := kept.map fun (test, text) => readSnapshot test text
+  return {
+    write := recorded.map fun (test, lines) => (test, snapshotText lines)
+    remove := (was.filter fun (test, _) => (recorded.lookup test).isNone).map (·.1)
+    said := { stdout := updateSummary (snapshotFolder name) recorded was, stderr := "", exit := 0 } }
 -- #endregion snapshots
 
 end ButtermilkText

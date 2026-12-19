@@ -10,9 +10,9 @@ import ButtermilkLsp.Server
 - `buttermilk ir <file>` prints the file's IR as JSON, when it is valid: what each
   target reads.
 - `buttermilk test <file>` runs the file's tests and compares each test's recording
-  with the one kept in its snapshot file, `<name>.snapshot` next to it; it prints
-  nothing when they match, and each difference when they do not.
-  `buttermilk test --update <file>` writes the snapshot file from the recordings,
+  with the one kept in its snapshot file, `snapshots/<name>/<test>.snapshot` next to
+  it; it prints nothing when they match, and each difference when they do not.
+  `buttermilk test --update <file>` writes the snapshot files from the recordings,
   printing the tests whose recordings changed (notebook: reference/tests#snapshots).
 - `buttermilk lsp` is a language server for editors, on standard input and output
   (notebook: reference/editors).
@@ -94,18 +94,32 @@ def fmt (path : String) : IO UInt32 := do
           IO.eprintln s!"error: cannot write `{path}`: {cannotRead e}"
           pure 1
 
-/-- The snapshot file next to a program. -/
+/-- The snapshot folder of a program, next to it. -/
 def snapshotPath (path : String) : System.FilePath :=
-  ((System.FilePath.mk path).parent.getD ".") / snapshotName (fileNameOf path)
+  ((System.FilePath.mk path).parent.getD ".") / snapshotFolder (fileNameOf path)
 
-/-- The snapshot file's text, when there is one. -/
-def readSnapshotFile (path : System.FilePath) : IO (Option String) := do
-  match ← (IO.FS.readFile path).toBaseIO with
-  | .ok text => pure (some text)
+/-- The snapshot files in a folder, by test, when the folder exists. -/
+def readSnapshots (folder : System.FilePath) : IO (Option (List (String × String))) := do
+  match ← (folder.readDir).toBaseIO with
   | .error _ => pure none
+  | .ok entries =>
+    let mut kept := []
+    for entry in entries do
+      if entry.path.extension == some "snapshot" then
+        if let some test := entry.path.fileStem then
+          kept := kept ++ [(test, ← IO.FS.readFile entry.path)]
+    pure (some (kept.mergeSort fun a b => a.1 ≤ b.1))
 
-/-- `buttermilk test`: compare the tests' recordings with the snapshot file; with
-`update`, write the snapshot file from them. -/
+/-- Write a test's snapshot files and remove those of tests that are gone. -/
+def writeSnapshots (folder : System.FilePath) (update : SnapshotUpdate) : IO Unit := do
+  IO.FS.createDirAll folder
+  for (test, text) in update.write do
+    IO.FS.writeFile (folder / snapshotFile test) text
+  for test in update.remove do
+    IO.FS.removeFile (folder / snapshotFile test)
+
+/-- `buttermilk test`: compare the tests' recordings with their snapshot files; with
+`update`, write the snapshot files from them. -/
 def test (update : Bool) (path : String) : IO UInt32 := do
   match ← (IO.FS.readFile path).toBaseIO with
   | .error e =>
@@ -113,16 +127,16 @@ def test (update : Bool) (path : String) : IO UInt32 := do
     pure 1
   | .ok text =>
     let sources ← loadSources ((System.FilePath.mk path).parent.getD ".") text
-    let file := snapshotPath path
-    let snapshot ← readSnapshotFile file
+    let folder := snapshotPath path
+    let kept ← readSnapshots folder
     let outcome ← if update then
-        match updateCommand (fileNameOf path) text sources snapshot with
+        match updateCommand (fileNameOf path) text sources (kept.getD []) with
         | .error outcome => pure outcome
-        | .ok (written, outcome) =>
-          match ← (IO.FS.writeFile file written).toBaseIO with
-          | .ok () => pure outcome
-          | .error e => pure { stdout := "", stderr := s!"error: cannot write `{file}`: {cannotRead e}", exit := 1 }
-      else pure (testCommand (fileNameOf path) text sources snapshot)
+        | .ok change =>
+          match ← (writeSnapshots folder change).toBaseIO with
+          | .ok () => pure change.said
+          | .error e => pure { stdout := "", stderr := s!"error: cannot write `{folder}`: {cannotRead e}", exit := 1 }
+      else pure (testCommand (fileNameOf path) text sources kept)
     unless outcome.stdout.isEmpty do IO.println outcome.stdout
     unless outcome.stderr.isEmpty do IO.eprintln outcome.stderr
     pure outcome.exit
