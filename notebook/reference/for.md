@@ -15,11 +15,12 @@ fn countPages(pages: PageRange, initial: PageCount): PageCount {
 }
 ```
 
+- **FO0**. A `for` expression can appear inside a function body.
 - **FO1**. The collection has a named list or range type. A list visits its
   elements in order. A range visits the integers from its inclusive start to
   its exclusive end in ascending order. The item binding has the declared
   element or endpoint type.
-- **FO2**. The initial expression and the final expression of the body have the
+- **FO2**. The item and accumulator have distinct names. The initial expression and the final expression of the body have the
   loop's result type. Evaluate the collection and then the initial expression
   once, before the first iteration.
 - **FO3**. The item and accumulator are fresh immutable bindings on each
