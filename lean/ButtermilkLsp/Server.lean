@@ -380,10 +380,16 @@ def evidenceText (e : Verification.Evidence) : String :=
   | none, some hi => s!"at most {hi}"
   | none, none => e.excluded.map (fun n => s!"different from {n}") |>.getD "within the proven bounds"
 
-/-- What a requirement's range describes at a call: the argument, or for a
-requirement on a receiver field plus an argument, their sum. -/
+/-- What a requirement's range describes at a call: the argument, the field a
+requirement names, `square.side`, or for a receiver field plus an argument, their sum. -/
 def requiredValue (c : Predicate) : String :=
-  if c.sumField.isSome then "the sum" else "the argument"
+  if c.sumField.isSome then "the sum"
+  else if let some f := c.field then s!"`{c.subject.text}.{f.text}`"
+  else "the argument"
+
+/-- What a guarantee's range describes: the result, or the field it names, `result.side`. -/
+def guaranteedValue (c : Predicate) : String :=
+  if let some f := c.field then s!"`{c.subject.text}.{f.text}`" else "its result"
 
 /-- A mark at the end of a proved claim's line. -/
 def claimHint (text : String) (claim : String × Position) : Json :=
@@ -404,7 +410,7 @@ def provedHint (text : String) (c : Verification.Check) : Option Json := do
     | .ensures =>
       (clauseEnd c.clause,
         "✓ proved", if c.clause.fields.isSome && c.clause.addend.isNone then s!"`{c.function}` guarantees `{clause}` by copying the input field"
-        else s!"`{c.function}` guarantees `{clause}`: its result is {evidenceText e}")
+        else s!"`{c.function}` guarantees `{clause}`: {guaranteedValue c.clause} is {evidenceText e}")
     | .requiresAtCall =>
       (⟨c.position.line, ((lines text)[c.position.line - 1]?.getD "").length + 1⟩,
         s!"✓ {clause}", s!"`{c.function}` requires `{clause}`: {requiredValue c.clause} is {evidenceText e}")
@@ -470,7 +476,7 @@ def factsAt (text : String) (sources : List (String × String)) (cursor : Positi
         ("checks", Json.arr (checks.map fun c =>
           let clause := Verification.describe c.clause
           let (what, subject) := match c.kind with
-            | .ensures => (s!"`{c.function}` guarantees `{clause}`", "its result")
+            | .ensures => (s!"`{c.function}` guarantees `{clause}`", guaranteedValue c.clause)
             | .requiresAtCall => (s!"`{c.function}` requires `{clause}`", requiredValue c.clause)
           match c.outcome with
           | .proved e => Json.mkObj [("check", toJson what), ("proved", toJson true),

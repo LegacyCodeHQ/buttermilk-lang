@@ -491,6 +491,34 @@ test("a requirement on a field plus an argument reports their sum", async () => 
   assert.deepEqual(result.checks.map((c) => c.detail), ["the sum is 550", "the sum is 550"]);
 });
 
+test("a requirement on a field reports the field's value", async () => {
+  const uri = "file:///fields.bm";
+  lsp.notify("textDocument/didOpen", { textDocument: { uri, languageId: "buttermilk", version: 1, text: [
+    "type Meters: int",
+    "op Meters: +",
+    "type Square: (side: Meters)",
+    "fn grown(square: Square): Square",
+    "  requires square.side >= 0",
+    "  requires square.side <= 99",
+    "  ensures result.side >= 1",
+    "{",
+    "  return (side = square.side + 1)",
+    "}",
+    "let small: Square = (side = 5)",
+    "entry fn run(): Square {",
+    "  return grown(small)",
+    "}",
+  ].join("\n") } });
+  const result = await lsp.request("buttermilk/facts", {
+    textDocument: { uri }, position: { line: 12, character: 0 },
+  }).then((r) => r.result);
+  assert.deepEqual(result.checks.map((c) => c.detail), ["`square.side` is 5", "`square.side` is 5"]);
+  const guarantee = await lsp.request("buttermilk/facts", {
+    textDocument: { uri }, position: { line: 6, character: 0 },
+  }).then((r) => r.result);
+  assert.match(guarantee.checks[0].detail, /^`result\.side` is /);
+});
+
 test("facts on a long: a long's limits are no bound", async () => {
   const uri = "file:///deadline.bm";
   lsp.notify("textDocument/didOpen", { textDocument: { uri, languageId: "buttermilk", version: 1, text: [
