@@ -84,7 +84,7 @@ let reply: Response = echo(request.body)
   literal takes the parameter's type, as in `let a: Meters = 3`. A contract call
   takes only names and parts (M9), since its values leave Buttermilk.
 - No function calls itself, directly or through others (O8): every call
-  finishes. Recursion waits for a way to stop it, such as `if` or `match`.
+  finishes. A [`for` expression](./for) walks a list or a range instead.
 
 ## Rules
 
@@ -168,8 +168,7 @@ let total: Money = price.doubled().withTip(50)
   holds.
 - **Only the program's own types,** not platform types: domain logic belongs on
   domain types, after the agent's conversions.
-- **Used, as any function is (U10),** and not recursive for now: recursion comes
-  with `count` ([Imports and the standard library](./imports)).
+- **Used, as any function is (U10),** and not recursive (O8).
 
 | Buttermilk | TypeScript | Go | Java |
 | ---------- | ---------- | -- | ---- |
@@ -196,5 +195,4 @@ first.
 
 ## Not decided yet
 
-- Recursion, once there is a way to stop it.
 - Functions as values.

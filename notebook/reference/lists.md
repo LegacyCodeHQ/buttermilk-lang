@@ -60,8 +60,7 @@ list. Buttermilk follows Dafny: a sequence, which every target has as an array.
 ## The standard library
 
 `Count` is in the standard library, `std/lists.bm`, an ordinary declaration a
-program imports. The list operations stay built in until Buttermilk can define a
-list itself.
+program imports. The list operations are built in.
 
 - **Shown as written**, by the reference and by each target's own `show`, never a
   language's printing: `Console.print(["Ada", "Bo"])`, `Console.print([])`.
@@ -91,15 +90,11 @@ its arguments models them as its own type, usually a list, and takes it.
 | P29 | `,` or `]` after a list's item |
 | P30 | A list type is written `list<Name>`, or `list<Name>+` |
 
-## Moving to the standard library
+## Going over every item
 
-Lists are built in until Buttermilk can define them; then `List` moves to the
-standard library, beside `Count`, and the transpilers map them to each target's own list
-([Imports and the standard library](./imports)).
-
-## Not decided yet
-
-- Going over every item, which needs functions as values or a loop.
+A [`for` expression](./for) walks a list's items in order, carrying a value
+from one to the next. Lists stay built in: defining them in Buttermilk was
+dropped ([Imports and the standard library](./imports)).
 
 ## Reporter commit deduplication
 

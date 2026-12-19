@@ -1,6 +1,6 @@
 # Imports and the standard library
 
-**Status:** Decided; built, apart from `List` in Buttermilk
+**Status:** Decided and built
 
 ## The problem
 
@@ -102,34 +102,25 @@ be opened and read.
   stored as `int` of its own (L5); nothing is built in any more. `std/lists.bm`
   has an entry point only for its test, the stopgap above. `make check` checks
   every file in `std/`.
-- **`List` is defined in Buttermilk,** once the language can write it:
+- **Lists stay built in.** `list<Name>`, `count` and `first` are the language's,
+  and the transpilers map a list to each target's own: an array in TypeScript, a
+  slice in Go, a `java.util.List` in Java. `list`, `count` and `first` stay
+  unreserved, as `+` is: the reader knows them by where they are.
 
-  ```bm unread
-  type List<T>: empty | item(first: T, rest: List<T>)
-  ```
+## Dropped: `List` in Buttermilk
 
-  It needs two features Buttermilk does not have: type parameters, `<T>`, and
-  recursion, for `count` to walk a list to its end. Recursive choices it already
-  has: `type Path: step(rest: Path) | end`.
-- **The definition is what a list means,** checked in Lean. **The transpilers map
-  the library's `List`** to each target's own list, as they do today: an array in
-  TypeScript, a slice in Go, a `java.util.List` in Java. The generator writes that
-  mapping, so `generated/` still imports nothing; a runtime package per target can
-  come later, if the native parts grow beyond lists. The conformance tests check
-  that the native list behaves as the definition says.
-- **Then today's built-in lists go away:** `list<Name>`, `count` and `first` become
-  the library's. Until then they stay built in, and `list`, `count` and `first`
-  stay unreserved, as `+` is: the reader knows them by where they are.
+The plan was to write `List` itself in the standard library:
 
-## In order
+```bm unread
+type List<T>: empty | item(first: T, rest: List<T>)
+```
 
-1. Imports.
-2. Type parameters.
-3. Recursion, with a way to prove a recursive function ends.
-4. `List` and `Count` move to the standard library.
+That needed two features Buttermilk does not have: type parameters, `<T>`, and
+recursion, for `count` to walk a list to its end. A
+[`for` expression](./for) now walks any list or range and always ends, and no
+port has needed a list Buttermilk defines itself, so neither feature is planned.
+A port that needs one brings it back.
 
 ## Not decided yet
 
-- How a type parameter is written and checked.
-- How a recursive function is proved to end.
 - Renaming on import.
