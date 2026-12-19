@@ -155,7 +155,7 @@ theorem verified_field_addition {file : File} {f : FnDecl} {c : Predicate} {out 
     (right : addendValue env a = some (.number y))
     (admitted : ∀ pre ∈ f.pre, matchesSumRequirement root input a pre = true → Holds pre (x + y))
     (addendAdmitted : ∀ pre ∈ f.pre, matchesAddendRequirement a pre = true → Holds pre y)
-    (bounds : ∀ ty op, fieldAddition file f c out input a = some (ty, op) →
+    (bounds : ∀ ty op, checkedFieldAddition file f c out input a = some (ty, op) →
       (integerBounds (file.integerStorage ty)).contains (.number x) ∧
       (addendBounds (file.integerStorage ty) a).contains (.number y)) :
     r.project [out] = some (.number (x + y)) := by

@@ -447,6 +447,16 @@ to the same values at the call. A stronger bound also works. If the wrapper
 omits the upper bound, or supplies a weaker bound, the call fails. A binding
 that shadows either operand discards the assumption about that operand.
 
+### Forwarding a field sum guarantee
+
+The same wrapper can declare `ensures result.amount == invoice.amount + service`.
+It returns the callee's result directly, so a matching, verified field sum
+guarantee on the callee establishes the wrapper's guarantee. The receiver,
+argument and two fields must match after substituting the caller's names.
+The verifier still checks the callee's requirements at the call. This rule
+covers one direct delegation to a method that constructs the record. A
+guarantee about a different amount fails at the wrapper's `ensures`.
+
 ### Deferred
 
 Revisit whether the two clauses should stay independently optional.

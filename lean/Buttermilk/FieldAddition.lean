@@ -215,18 +215,60 @@ def fieldAddition (file : File) (f : FnDecl) (c : Predicate) (out input : Name)
   let op ← matchingSum file ty root.text input.text a value
   return (ty, op)
 
+theorem evaluatedBoundName {file : File} {withMatch : Bool} {env : Env}
+    {name : Name} {ty : String} {actual expected : Result}
+    (noTag : choiceOf? file ty name.text = none) (lookup : env.lookup name.text = some expected)
+    (ev : SourceEvaluates file withMatch env (.path name []) ty actual) : actual = expected := by
+  cases ev with
+  | tagAlone tag => rw [noTag] at tag; contradiction
+  | value _ missing _ _ _ _ => rw [lookup] at missing; contradiction
+  | param _ found projected _ =>
+    rw [lookup] at found
+    cases found
+    simpa [Result.project] using projected.symm
+
+private def guaranteedSumBounds (file : File) (f : FnDecl) (c : Predicate) (input : Name)
+    (a : FieldAddend) (ty : String) : Bounds :=
+  let requirements := f.pre.filter fun pre =>
+    c.parameter.any fun root => matchesSumRequirement root input a pre
+  let right := requiredAddendBounds (file.integerStorage ty) a f.pre
+  sumBounds file ty right requirements
+
+private def forwardedCalleeAddition (file : File) (callee : FnDecl) (p q : ParamDecl) (out input : Name)
+    (post : Predicate) : Option (String × OpSym) := do
+  let some (calleeOut, calleeInput) := post.fields | none
+  let some root := post.parameter | none
+  let some (.parameter arg) := post.addend | none
+  if calleeOut.text != out.text || calleeInput.text != input.text ||
+      root.text != p.name.text || arg.text != q.name.text then none else do
+    let a := FieldAddend.parameter q.name
+    let (ty, op) ← fieldAddition file callee post out input a
+    if sumFits file ty (guaranteedSumBounds file callee post input a ty) then some (ty, op) else none
+
+/-- A directly returned method call may carry the same field sum through its own guarantee. -/
+def forwardedFieldAddition (file : File) (f : FnDecl) (c : Predicate) (out input : Name)
+    (a : FieldAddend) : Option (String × OpSym) := do
+  let some root := c.parameter | none
+  let ([], .method (.path receiver []) method [arg] receiverType) := (f.steps, f.returnValue) | none
+  if receiver.text != root.text || (choiceOf? file receiverType receiver.text).isSome then none else do
+    let callee ← file.fnNamed? (methodKey receiverType method.text)
+    let [p, q] := callee.params | none
+    if p.name.text == q.name.text || !(matchesAddend file q.type.text a arg) then none
+    else callee.post.findSome? (forwardedCalleeAddition file callee p q out input)
+
+def checkedFieldAddition (file : File) (f : FnDecl) (c : Predicate) (out input : Name)
+    (a : FieldAddend) : Option (String × OpSym) :=
+  (fieldAddition file f c out input a).orElse fun _ => forwardedFieldAddition file f c out input a
+
 def fieldAdditionCheck (file : File) (f : FnDecl) (c : Predicate) (out input : Name)
     (a : FieldAddend) : Check :=
-  let outcome := match fieldAddition file f c out input a with
+  let outcome := match checkedFieldAddition file f c out input a with
     | none => Outcome.failed {
         id := .K5, position := c.subject.position, found := .text c.subject.text
         message := s!"cannot prove `{describe c}` for `{f.name.text}`"
-        fix := "return the field using the addition stated in the guarantee" }
+        fix := "return the stated sum or forward a call with the same guarantee" }
     | some (ty, op) =>
-      let requirements := f.pre.filter fun pre =>
-        c.parameter.any fun root => matchesSumRequirement root input a pre
-      let right := requiredAddendBounds (file.integerStorage ty) a f.pre
-      let b := sumBounds file ty right requirements
+      let b := guaranteedSumBounds file f c input a ty
       if sumFits file ty b then .proved b.evidence
       else .failed {
           id := .K6, position := op.position, found := .text "+"
@@ -273,6 +315,117 @@ theorem fieldAddition_exact {file : File} {f : FnDecl} {c : Predicate}
           have sum := matchingSum_sound hm evaluated source left right lo hi
           simp [Result.project, output, sum]
 
+private theorem forwardedCalleeAddition_exact {file : File} {f : FnDecl} {p q : ParamDecl}
+    {post : Predicate} {out input : Name} {ty : String} {op : OpSym} {withMatch : Bool}
+    {original returned : Result} {x y : Int}
+    (selected : forwardedCalleeAddition file f p q out input post = some (ty, op))
+    (distinct : (q.name.text == p.name.text) = false)
+    (body : SourceEvaluatesBody file withMatch [(p.name.text, original), (q.name.text, .number y)]
+      f.steps f.returnValue f.result.text returned)
+    (left : original.project [input] = some (.number x))
+    (lo : (if file.isLong ty then longMin else intMin) ≤ x + y)
+    (hi : x + y ≤ (if file.isLong ty then longMax else intMax)) :
+    returned.project [out] = some (.number (x + y)) := by
+  cases fields : post.fields with
+  | none => simp [forwardedCalleeAddition, fields] at selected
+  | some pair =>
+    obtain ⟨calleeOut, calleeInput⟩ := pair
+    cases param : post.parameter with
+    | none => simp [forwardedCalleeAddition, fields, param] at selected
+    | some root =>
+      cases addend : post.addend with
+      | none => simp [forwardedCalleeAddition, fields, param, addend] at selected
+      | some value =>
+        cases value with
+        | literal => simp [forwardedCalleeAddition, fields, param, addend] at selected
+        | parameter arg =>
+          simp only [forwardedCalleeAddition, fields, param, addend] at selected
+          split at selected <;> try contradiction
+          rename_i mismatch
+          have ⟨⟨⟨_, _⟩, rootName⟩, _⟩ :
+              ((calleeOut.text = out.text ∧ calleeInput.text = input.text) ∧ root.text = p.name.text) ∧
+                arg.text = q.name.text := by
+            simpa only [Bool.or_eq_true, bne_iff_ne, not_or, Decidable.not_not] using mismatch
+          cases callee : fieldAddition file f post out input (.parameter q.name) with
+          | none => simp [callee, Bind.bind, Option.bind] at selected
+          | some candidate =>
+            obtain ⟨kind, symbol⟩ := candidate
+            simp only [callee, Bind.bind, Option.bind] at selected
+            split at selected <;> try contradiction
+            cases selected
+            exact fieldAddition_exact callee param body (by simp [rootName]) left
+              (by simp [addendValue, List.lookup_cons, distinct]) lo hi
+
+private theorem forwardedFieldAddition_exact {file : File} {f : FnDecl} {c : Predicate}
+    {out input root : Name} {a : FieldAddend} {withMatch : Bool}
+    {env : Env} {original returned : Result} {x y : Int} {ty : String} {op : OpSym}
+    (selected : forwardedFieldAddition file f c out input a = some (ty, op))
+    (param : c.parameter = some root)
+    (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text returned)
+    (source : env.lookup root.text = some original)
+    (left : original.project [input] = some (.number x))
+    (right : addendValue env a = some (.number y))
+    (lo : (if file.isLong ty then longMin else intMin) ≤ x + y)
+    (hi : x + y ≤ (if file.isLong ty then longMax else intMax)) :
+    returned.project [out] = some (.number (x + y)) := by
+  simp only [forwardedFieldAddition, param] at selected
+  split at selected <;> try contradiction
+  rename_i body receiver fn arg receiverType shape
+  have steps := congrArg Prod.fst shape
+  have ret := congrArg Prod.snd shape
+  dsimp at steps ret
+  split at selected <;> try contradiction
+  rename_i mismatch
+  have ⟨receiverName, noTag⟩ :
+      receiver.text = root.text ∧ choiceOf? file receiverType receiver.text = none := by
+    simpa [Bool.or_eq_true] using mismatch
+  rw [steps, ret] at ev
+  cases ev with
+  | ret eval =>
+    cases eval with
+    | method lookup nonempty receiverEv argsEv calleeEv =>
+      simp only [lookup, Bind.bind, Option.bind] at selected
+      split at selected <;> try contradiction
+      rename_i p q params
+      split at selected <;> try contradiction
+      rename_i mismatchArg
+      have ⟨distinct, argMatches⟩ :
+          p.name.text ≠ q.name.text ∧ matchesAddend file q.type.text a arg = true := by
+        simpa using mismatchArg
+      have different : (q.name.text == p.name.text) = false := by simpa using Ne.symm distinct
+      obtain ⟨post, _, guarantee⟩ := List.exists_of_findSome?_eq_some selected
+      have actual := evaluatedBoundName noTag (by simpa [receiverName] using source) receiverEv
+      cases actual
+      rw [params] at argsEv calleeEv
+      cases argsEv with
+      | cons argEv restEv =>
+        cases restEv with
+        | nil =>
+          have same := matchesAddend_sound argMatches argEv right
+          cases same
+          exact forwardedCalleeAddition_exact guarantee different
+            (by simpa [bindParams] using calleeEv) left lo hi
+
+theorem checkedFieldAddition_exact {file : File} {f : FnDecl} {c : Predicate}
+    {out input root : Name} {a : FieldAddend} {withMatch : Bool}
+    {env : Env} {original returned : Result} {x y : Int} {ty : String} {op : OpSym}
+    (selected : checkedFieldAddition file f c out input a = some (ty, op))
+    (param : c.parameter = some root)
+    (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text returned)
+    (source : env.lookup root.text = some original)
+    (left : original.project [input] = some (.number x))
+    (right : addendValue env a = some (.number y))
+    (lo : (if file.isLong ty then longMin else intMin) ≤ x + y)
+    (hi : x + y ≤ (if file.isLong ty then longMax else intMax)) :
+    returned.project [out] = some (.number (x + y)) := by
+  cases direct : fieldAddition file f c out input a with
+  | none =>
+    exact forwardedFieldAddition_exact (by simpa [checkedFieldAddition, direct] using selected)
+      param ev source left right lo hi
+  | some _ =>
+    exact fieldAddition_exact (by simpa [checkedFieldAddition, direct] using selected)
+      param ev source left right lo hi
+
 /-- For an admitted input, a proved field sum equals mathematical addition. -/
 theorem fieldAdditionCheck_sound {file : File} {f : FnDecl} {c : Predicate}
     {out input root : Name} {a : FieldAddend} {withMatch : Bool}
@@ -285,7 +438,7 @@ theorem fieldAdditionCheck_sound {file : File} {f : FnDecl} {c : Predicate}
     (right : addendValue env a = some (.number y))
     (admitted : ∀ pre ∈ f.pre, matchesSumRequirement root input a pre = true → Holds pre (x + y))
     (addendAdmitted : ∀ pre ∈ f.pre, matchesAddendRequirement a pre = true → Holds pre y)
-    (bounds : ∀ ty op, fieldAddition file f c out input a = some (ty, op) →
+    (bounds : ∀ ty op, checkedFieldAddition file f c out input a = some (ty, op) →
       (integerBounds (file.integerStorage ty)).contains (.number x) ∧
       (addendBounds (file.integerStorage ty) a).contains (.number y)) :
     returned.project [out] = some (.number (x + y)) := by
@@ -299,7 +452,7 @@ theorem fieldAdditionCheck_sound {file : File} {f : FnDecl} {c : Predicate}
   obtain ⟨rightValue, rightEq, ly, hy⟩ := requiredAddendBounds_sound baseRight addendAdmitted
   cases Result.number.inj leftEq
   cases Result.number.inj rightEq
-  simp only [param, Option.any, sumFits, decide_eq_true_eq] at safe
+  simp only [guaranteedSumBounds, param, Option.any, sumFits, decide_eq_true_eq] at safe
   have within := sumBounds_contain
     ⟨(integerBounds (file.integerStorage ty)).lo + (requiredAddendBounds (file.integerStorage ty) a f.pre).lo,
       (integerBounds (file.integerStorage ty)).hi + (requiredAddendBounds (file.integerStorage ty) a f.pre).hi⟩
@@ -308,6 +461,6 @@ theorem fieldAdditionCheck_sound {file : File} {f : FnDecl} {c : Predicate}
   change _ ≤ (sumBounds file ty (requiredAddendBounds (file.integerStorage ty) a f.pre) _).lo ∧ (sumBounds file ty (requiredAddendBounds (file.integerStorage ty) a f.pre) _).hi ≤ _ at safe
   have lo := Int.le_trans safe.1 within.1
   have hi := Int.le_trans within.2 safe.2
-  exact fieldAddition_exact selected param ev source left right lo hi
+  exact checkedFieldAddition_exact selected param ev source left right lo hi
 
 end Buttermilk.Verification

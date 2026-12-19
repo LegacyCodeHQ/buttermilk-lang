@@ -29,6 +29,7 @@ fn (money: Money) withTip(tip: Cents): Money
 fn (invoice: Money) addServiceTip(service: Cents): Money
   requires service >= 0
   requires invoice.amount + service <= 2147483647
+  ensures result.amount == invoice.amount + service
 {
   return invoice.withTip(service)
 }

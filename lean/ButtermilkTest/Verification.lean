@@ -423,4 +423,15 @@ def forwardedTip (bound : String) (body : String := "return invoice.withTip(serv
 #guard ids (forwardedTip "requires invoice.amount + service <= 2147483647"
   "return invoice.withTip(service + 0)") == ["K4"]
 
+def forwardingGuarantee (addend : String) :=
+  (forwardedTip "requires invoice.amount + service <= 2147483647").replace
+    " { return invoice.withTip(service)"
+    (" ensures result.amount == invoice.amount + " ++ addend ++ " { return invoice.withTip(service)")
+
+#guard ids (forwardingGuarantee "service") == []
+#guard ids (forwardingGuarantee "0") == ["K5"]
+#guard ids ((forwardingGuarantee "service").replace " ensures result.amount == money.amount + tip" "") == ["K5"]
+#guard ids ((forwardingGuarantee "service").replace "return price.addServiceTip(50)"
+  "let tipped: Money = price.addServiceTip(50) return tipped.withTip(10)") == []
+
 end ButtermilkTest.Verification
