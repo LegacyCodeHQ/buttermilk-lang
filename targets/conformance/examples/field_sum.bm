@@ -20,7 +20,6 @@ test unchanged {
 
 fn (money: Money) withTip(tip: Cents): Money
   requires tip >= 0
-  requires money.amount + tip >= -2147483648
   requires money.amount + tip <= 2147483647
   ensures result.amount == money.amount + tip
 {

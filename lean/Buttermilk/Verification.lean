@@ -154,6 +154,7 @@ theorem verified_field_addition {file : File} {f : FnDecl} {c : Predicate} {out 
     (left : original.project [input] = some (.number x))
     (right : addendValue env a = some (.number y))
     (admitted : ∀ pre ∈ f.pre, matchesSumRequirement root input a pre = true → Holds pre (x + y))
+    (addendAdmitted : ∀ pre ∈ f.pre, matchesAddendRequirement a pre = true → Holds pre y)
     (bounds : ∀ ty op, fieldAddition file f c out input a = some (ty, op) →
       (integerBounds (file.integerStorage ty)).contains (.number x) ∧
       (addendBounds (file.integerStorage ty) a).contains (.number y)) :
@@ -162,7 +163,7 @@ theorem verified_field_addition {file : File} {f : FnDecl} {c : Predicate} {out 
   have perClause := List.flatMap_eq_nil_iff.mp
     (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) c hc
   simp [fields, addition] at perClause
-  exact fieldAdditionCheck_sound perClause param ev source left right admitted bounds
+  exact fieldAdditionCheck_sound perClause param ev source left right admitted addendAdmitted bounds
 
 end Verification
 end Buttermilk

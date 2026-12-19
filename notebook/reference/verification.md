@@ -408,6 +408,15 @@ tip that makes the sum too large fails the upper sum requirement. When using
 the method's guarantee at another call, the verifier checks the parameter
 requirement against the tip and the sum requirements against the sum.
 
+### Inferring a field sum's lower bound
+
+The verifier uses direct requirements on the argument to narrow its range
+before bounding the sum. For `withTip`, `tip >= 0` means the sum cannot be
+less than the smallest representable `money.amount`. The method can omit the
+explicit lower sum bound and keep `tip >= 0` and
+`money.amount + tip <= 2147483647`. Calls still have to meet both written
+requirements.
+
 ### Using a field sum at the next call
 
 A local initialized by a method call can carry the range promised by its field
