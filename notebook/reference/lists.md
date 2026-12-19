@@ -350,3 +350,9 @@ node targets/typescript/buttermilk-ts.ts /tmp/refresh_schedule.json /tmp/refresh
 node targets/conformance/compare-reporter-refresh-schedule.mjs \
   ../legacy-code/apps/reporter /tmp/refresh_schedule/generated/refresh_schedule.ts
 ```
+
+The same example ports push and tip-check transitions. A push queues work
+only for the tracked repository and branch. A failed or premature tip check
+leaves the state alone. A due check records the day and either verifies the
+existing tip or queues a refresh. The caller maps the counter limit outcome
+to the range error Reporter raises when another request cannot be represented.

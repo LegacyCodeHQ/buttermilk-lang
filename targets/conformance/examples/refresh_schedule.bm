@@ -71,3 +71,97 @@ test preservesPreviousOnIncompleteDiscovery {
 test preservesMissingDayOnFailedDiscovery {
   recordDiscovery(noCheck, (value = 87000), failed)
 }
+
+type RepositoryId: string
+op RepositoryId: ==
+
+type BranchRef: string
+op BranchRef: ==
+
+type CommitSha: string
+op CommitSha: ==
+
+type RefreshRequest: long
+op RefreshRequest: +, >=
+
+type TrackedBranch: noTrackedBranch | tracked(ref: BranchRef)
+type PublishedTip: noPublishedTip | published(sha: CommitSha)
+type RepositoryRefresh: (repositoryId: RepositoryId, branch: TrackedBranch, requested: RefreshRequest, completed: RefreshRequest, checked: LastUtcCheck, verification: LastVerification)
+
+platform ReporterRefresh {
+  in out type LastVerification: noVerification | verified(sha: CommitSha, checkedAt: UnixSeconds)
+  in type TipObservation: tipCheckFailed | observedTip(sha: CommitSha)
+  out type RefreshUpdate: stateUpdated(state: RepositoryRefresh) | requestOutsideRange
+}
+
+fn refreshState(current: RepositoryRefresh, requested: RefreshRequest, checked: LastUtcCheck, verification: LastVerification): RepositoryRefresh {
+  return (repositoryId = current.repositoryId, branch = current.branch, requested = requested, completed = current.completed, checked = checked, verification = verification)
+}
+
+fn queueRefresh(current: RepositoryRefresh, checked: LastUtcCheck): RefreshUpdate {
+  return if current.requested >= 9007199254740991 {
+    requestOutsideRange
+  } else {
+    stateUpdated(state = refreshState(current, current.requested + 1, checked, current.verification))
+  }
+}
+
+entry fn receivePush(current: RepositoryRefresh, repositoryId: RepositoryId, ref: BranchRef): RefreshUpdate {
+  let branch: TrackedBranch = current.branch
+  return match branch {
+    noTrackedBranch => stateUpdated(state = current)
+    tracked => if current.repositoryId == repositoryId {
+      if branch.ref == ref {
+        queueRefresh(current, current.checked)
+      } else {
+        stateUpdated(state = current)
+      }
+    } else {
+      stateUpdated(state = current)
+    }
+  }
+}
+
+fn applyObservedTip(current: RepositoryRefresh, now: UnixSeconds, checked: LastUtcCheck, tip: CommitSha, publishedTip: PublishedTip): RefreshUpdate {
+  return match publishedTip {
+    noPublishedTip => queueRefresh(current, checked)
+    published => if publishedTip.sha == tip {
+      stateUpdated(state = refreshState(current, current.requested, checked, verified(sha = tip, checkedAt = now)))
+    } else {
+      queueRefresh(current, checked)
+    }
+  }
+}
+
+entry fn recordTipCheck(current: RepositoryRefresh, now: UnixSeconds, publishedTip: PublishedTip, observation: TipObservation): RefreshUpdate {
+  return match observation {
+    tipCheckFailed => stateUpdated(state = current)
+    observedTip => {
+      let check: DailyCheck = dailyCheck(current.checked, now)
+      match check {
+        skipCheck => stateUpdated(state = current)
+        dueToday => applyObservedTip(current, now, checkedOn(day = check.day), observation.sha, publishedTip)
+      }
+    }
+  }
+}
+
+test matchingPushQueuesRefresh {
+  receivePush((repositoryId = "42", branch = tracked(ref = "refs/heads/main"), requested = 4, completed = 3, checked = noCheck, verification = noVerification), "42", "refs/heads/main")
+}
+
+test observationVerifiesPublishedTip {
+  recordTipCheck((repositoryId = "42", branch = tracked(ref = "refs/heads/main"), requested = 4, completed = 3, checked = noCheck, verification = noVerification), (value = 600), published(sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), observedTip(sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+}
+
+test observationQueuesUnpublishedTip {
+  recordTipCheck((repositoryId = "42", branch = tracked(ref = "refs/heads/main"), requested = 4, completed = 3, checked = noCheck, verification = noVerification), (value = 600), noPublishedTip, observedTip(sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+}
+
+test pushWithNoBranchStaysUnchanged {
+  receivePush((repositoryId = "42", branch = noTrackedBranch, requested = 4, completed = 3, checked = noCheck, verification = noVerification), "42", "refs/heads/main")
+}
+
+test pushAtRequestLimitReportsRange {
+  receivePush((repositoryId = "42", branch = tracked(ref = "refs/heads/main"), requested = 9007199254740991, completed = 3, checked = noCheck, verification = noVerification), "42", "refs/heads/main")
+}
