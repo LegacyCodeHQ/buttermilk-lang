@@ -100,3 +100,34 @@ standard library, beside `Count`, and the transpilers map them to each target's 
 ## Not decided yet
 
 - Going over every item, which needs functions as values or a loop.
+
+## Reporter commit deduplication
+
+`targets/conformance/examples/deduplicate_commits.bm` ports the deduplication
+step in Reporter's `finishImport`. The example takes the commits to merge.
+It keeps one copy of each SHA and rejects a SHA with inconsistent timestamps.
+On success it returns commits in first-appearance order. Reporter applies its
+date filter and SHA sort after deduplication.
+
+A pure fold can look up a commit in the list already accepted. Text equality
+compares the SHAs. Two ordered comparisons distinguish equal timestamps from
+a conflict. A lookup scans the accepted list, so this version can do quadratic
+work. A map would support direct lookup for larger histories.
+
+The new commit must be appended to the accepted list. In this example,
+`CommitLists.append` supplies that operation through a platform contract. Its
+test implementation returns a new list with the commit at the end. A native
+append is the collection operation needed to make this slice pure. The example
+does not require a native lookup operation.
+
+The optional comparison uses the generated TypeScript and Reporter's actual
+`finishImport`. It covers every list of up to four commits drawn from three
+SHAs and two timestamps. It compares the deduplicated rows before date
+filtering and checks that Reporter keeps the previous history on conflict.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/examples/deduplicate_commits.bm > /tmp/deduplicate_commits.json
+node targets/typescript/buttermilk-ts.ts /tmp/deduplicate_commits.json /tmp/deduplicate_commits
+node targets/conformance/compare-reporter-deduplication.mjs \\
+  ../legacy-code/apps/reporter /tmp/deduplicate_commits/generated/deduplicate_commits.ts
+```

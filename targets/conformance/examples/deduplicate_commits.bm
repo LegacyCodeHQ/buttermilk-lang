@@ -1,0 +1,96 @@
+type CommitSha: string
+op CommitSha: ==
+type UnixSeconds: long
+op UnixSeconds: <
+type Commit: (sha: CommitSha, committedAt: UnixSeconds)
+type Commits: list<Commit>
+
+type Lookup: missing | found(at: UnixSeconds)
+type Decision: addCommit | keepHistory | rejectHistory
+type Deduplication: deduplicated(commits: Commits) | timestampConflict
+
+platform CommitLists {
+  fn append(commits: Commits, commit: Commit): Commits
+}
+
+fn lookup(commits: Commits, sha: CommitSha): Lookup {
+  return for commit in commits with result = missing {
+    match result {
+      found => result
+      missing => if commit.sha == sha {
+        found(at = commit.committedAt)
+      } else {
+        missing
+      }
+    }
+  }
+}
+
+fn decideCommit(commits: Commits, commit: Commit): Decision {
+  let existing: Lookup = lookup(commits, commit.sha)
+  return match existing {
+    missing => addCommit
+    found => if existing.at < commit.committedAt {
+      rejectHistory
+    } else if commit.committedAt < existing.at {
+      rejectHistory
+    } else {
+      keepHistory
+    }
+  }
+}
+
+entry fn deduplicateCommits(input: Commits): Deduplication needs { CommitLists } {
+  let initial: Deduplication = deduplicated(commits = [])
+  return for commit in input with result = initial {
+    match result {
+      timestampConflict => result
+      deduplicated => {
+        let decision: Decision = decideCommit(result.commits, commit)
+        match decision {
+          addCommit => {
+            let appended: Commits = CommitLists.append(result.commits, commit)
+            deduplicated(commits = appended)
+          }
+          keepHistory => result
+          rejectHistory => timestampConflict
+        }
+      }
+    }
+  }
+}
+
+test acceptsEmptyHistory {
+  deduplicateCommits([])
+}
+
+test keepsFirstAppearanceOrder {
+  let first: Commit = (sha = "b", committedAt = 100)
+  let second: Commit = (sha = "a", committedAt = 100)
+  CommitLists.append([], first) returns [first]
+  CommitLists.append([first], second) returns [first, second]
+  deduplicateCommits([first, second])
+}
+
+test keepsOneCopyOfAnIdenticalCommit {
+  let first: Commit = (sha = "a", committedAt = 100)
+  let second: Commit = (sha = "b", committedAt = 101)
+  CommitLists.append([], first) returns [first]
+  CommitLists.append([first], second) returns [first, second]
+  deduplicateCommits([first, second, first])
+}
+
+test rejectsLaterTimestampForSameSha {
+  let first: Commit = (sha = "a", committedAt = 100)
+  let other: Commit = (sha = "a", committedAt = 101)
+  let later: Commit = (sha = "b", committedAt = 102)
+  CommitLists.append([], first) returns [first]
+  deduplicateCommits([first, other, later])
+}
+
+test rejectsEarlierTimestampForSameSha {
+  let first: Commit = (sha = "a", committedAt = 9007199254740991)
+  let other: Commit = (sha = "a", committedAt = 9007199254740990)
+  CommitLists.append([], first) returns [first]
+  deduplicateCommits([first, other])
+}
