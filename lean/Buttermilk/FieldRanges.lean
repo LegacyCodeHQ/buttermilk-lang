@@ -49,6 +49,139 @@ theorem paramFields_sound {file : File} {f : FnDecl} {env : Env} (h : FieldArgsA
       subst hn
       exact ⟨record, x, found, projected, lo, hi⟩
 
+/-- The range of a record type's field, when the field's type has one. -/
+def recordFieldRange (file : File) (ty field : String) : Option Bounds :=
+  match file.typeNamed? ty with
+  | some t =>
+    match t.body with
+    | .parts ps => (ps.find? (·.name.text == field)).bind fun p => typeRange file p.type.text
+    | _ => none
+  | none => none
+
+private theorem admitsParts_lookup {file : File} {field : String} {p : PartDecl} :
+    ∀ {ps : List PartDecl} {fields : List (String × Result)},
+      admitsParts file ps fields = true → ps.find? (·.name.text == field) = some p →
+      ∃ v, fields.lookup field = some v ∧ admitsResult file p.type.text v = true
+  | [], _, _, found => by simp at found
+  | _ :: _, [], admitted, _ => by simp [admitsParts] at admitted
+  | q :: qs, (n, r) :: rest, admitted, found => by
+    simp only [admitsParts, Bool.and_eq_true, beq_iff_eq] at admitted
+    obtain ⟨⟨named, here⟩, later⟩ := admitted
+    by_cases same : q.name.text = field
+    · simp only [List.find?_cons, same, beq_self_eq_true, Option.some.injEq] at found
+      subst found
+      exact ⟨r, by simp [named, same], here⟩
+    · have skip : (q.name.text == field) = false := beq_eq_false_iff_ne.mpr same
+      simp only [List.find?_cons, skip] at found
+      obtain ⟨v, lookup, admits⟩ := admitsParts_lookup later found
+      have other : (field == n) = false := beq_eq_false_iff_ne.mpr fun h => same (named ▸ h.symm)
+      exact ⟨v, by simpa only [List.lookup_cons, other] using lookup, admits⟩
+
+private theorem admits_number_range {file : File} {ty : String} {v : Result} {rb : Bounds}
+    (admitted : admitsResult file ty v = true) (ranged : typeRange file ty = some rb) :
+    ∃ x, v = .number x ∧ rb.lo ≤ x ∧ x ≤ rb.hi := by
+  unfold typeRange at ranged
+  cases ht : file.typeNamed? ty with
+  | none => simp [ht] at ranged
+  | some t =>
+    simp only [ht] at ranged
+    cases hb : t.body with
+    | stored rep =>
+      cases hl : t.limits with
+      | none => simp [hb, hl] at ranged
+      | some ends =>
+        obtain ⟨lo, hi⟩ := ends
+        simp only [hb, hl] at ranged
+        split at ranged
+        · contradiction
+        · rename_i notString
+          cases ranged
+          unfold admitsResult at admitted
+          simp only [ht, hb] at admitted
+          cases v with
+          | number n =>
+            simp only [TypeDecl.admits, hl, Bool.and_eq_true, decide_eq_true_eq] at admitted
+            exact ⟨n, rfl, by dsimp; omega, by dsimp; omega⟩
+          | _ => simp_all
+    | _ => simp [hb] at ranged
+
+/-- A record in its type's range has each ranged field in that field type's range. -/
+theorem recordFieldRange_sound {file : File} {ty field : String} {r : Result} {rb : Bounds}
+    (admitted : admitsResult file ty r = true) (ranged : recordFieldRange file ty field = some rb) :
+    ∃ x, (∀ part : Name, part.text = field → r.project [part] = some (.number x)) ∧ rb.lo ≤ x ∧ x ≤ rb.hi := by
+  unfold recordFieldRange at ranged
+  cases ht : file.typeNamed? ty with
+  | none => simp [ht] at ranged
+  | some t =>
+    simp only [ht] at ranged
+    cases hb : t.body with
+    | parts ps =>
+      simp only [hb] at ranged
+      cases hp : ps.find? (·.name.text == field) with
+      | none => simp [hp] at ranged
+      | some p =>
+        simp only [hp, Option.bind_some] at ranged
+        unfold admitsResult at admitted
+        simp only [ht, hb] at admitted
+        cases r with
+        | parts fields =>
+          obtain ⟨v, lookup, admits⟩ := admitsParts_lookup admitted hp
+          obtain ⟨x, rfl, lo, hi⟩ := admits_number_range admits ranged
+          exact ⟨x, fun part same => by simp [Result.project, same, lookup], lo, hi⟩
+        | _ => simp at admitted
+    | _ => simp [hb] at ranged
+
+/-- A name or part read at a record type is in its range. -/
+theorem path_admits {file : File} {withMatch : Bool} {env : Env} {head : Name} {parts : List Name}
+    {ty field : String} {r : Result} {rb : Bounds} (ranged : recordFieldRange file ty field = some rb)
+    (ev : SourceEvaluates file withMatch env (.path head parts) ty r) : admitsResult file ty r = true := by
+  cases ev with
+  | param _ _ _ admits => exact admits
+  | value _ _ _ _ _ admits => exact admits
+  | tagAlone choice =>
+    unfold recordFieldRange at ranged
+    unfold choiceOf? at choice
+    cases ht : file.typeNamed? ty with
+    | none => simp [ht] at ranged
+    | some t =>
+      obtain ⟨tn, body, limits⟩ := t
+      cases body <;> simp_all
+
+/-- Narrow what is known of an argument's field to the field type's range, for a
+name or part, which is read in its type's range. -/
+def fieldWithType (file : File) (ty : String) (field : Name) : Value → Estimate → Estimate
+  | .path .., e =>
+    match recordFieldRange file ty field.text, e with
+    | some rb, .known b => .known ⟨max b.lo rb.lo, min b.hi rb.hi⟩
+    | some rb, .unknown => .known rb
+    | _, e => e
+  | _, e => e
+
+theorem fieldWithType_sound {file : File} {ty : String} {field : Name} {v : Value} {e : Estimate}
+    {b : Bounds} {r : Result} {withMatch : Bool} {env : Env}
+    (base : ∀ b, e = .known b → ∃ x, r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi)
+    (ev : SourceEvaluates file withMatch env v ty r) (known : fieldWithType file ty field v e = .known b) :
+    ∃ x, r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
+  cases v
+  case path head parts =>
+    unfold fieldWithType at known
+    cases hr : recordFieldRange file ty field.text with
+    | none => simp only [hr] at known; exact base b known
+    | some rb =>
+      obtain ⟨x, projected, lo, hi⟩ := recordFieldRange_sound (path_admits hr ev) hr
+      have hx := projected field rfl
+      cases e with
+      | known eb =>
+        simp only [hr, Estimate.known.injEq] at known
+        subst known
+        obtain ⟨y, hy, l1, h1⟩ := base eb rfl
+        rw [hx] at hy
+        cases hy
+        exact ⟨x, hx, by dsimp; omega, by dsimp; omega⟩
+      | unknown => simp only [hr, Estimate.known.injEq] at known; subst known; exact ⟨x, hx, lo, hi⟩
+      | overflow => simp [hr] at known
+  all_goals (simp only [fieldWithType] at known; exact base b known)
+
 /-- The range of one field of a returned record: a record literal's initializer, or
 a record whose field range is known. -/
 def resultField (file : File) (s : Scope) (fields : FieldScope) (ty : String) (field : Name) : Value → Estimate

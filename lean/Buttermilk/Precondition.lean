@@ -197,7 +197,7 @@ private def paramArgMeets (file : File) (s : Scope) (records : RecordScope) (g :
         match requirementFieldType file g.params c with
         | none => false
         | some ty =>
-          match receiverFieldEstimate file s records p.type.text field v with
+          match fieldWithType file p.type.text field v (receiverFieldEstimate file s records p.type.text field v) with
           | .known b =>
             decide (integerMin (file.integerStorage ty) ≤ b.lo ∧ b.hi ≤ integerMax (file.integerStorage ty)) &&
               withinType file ty b && (fieldPre g p.name.text field.text).all b.evidence.proves
@@ -259,7 +259,8 @@ private theorem argsMeet_sound {file : File} {s : Scope} {records : RecordScope}
           rename_i b known
           simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at check
           obtain ⟨⟨⟨lo, hi⟩, inType⟩, proves⟩ := check
-          obtain ⟨x, projected, loX, hiX⟩ := receiverFieldEstimate_sound known hs hr ev
+          obtain ⟨x, projected, loX, hiX⟩ := fieldWithType_sound
+            (fun b known => receiverFieldEstimate_sound known hs hr ev) ev known
           refine ⟨r, x, by simp [bindParams], fun part same => ?_, ⟨by omega, by omega, ?_⟩,
             withinType_sound inType loX hiX⟩
           · rw [Result.project_text (b := written) (by rw [same, onField])]
@@ -724,7 +725,7 @@ private def obligationEstimate (file : File) (o : Obligation) : Estimate :=
   match o.receiver with
   | none =>
     match o.field with
-    | some field => receiverFieldEstimate file o.scope o.records o.type field o.arg
+    | some field => fieldWithType file o.type field o.arg (receiverFieldEstimate file o.scope o.records o.type field o.arg)
     | none => estimateCallIn file o.scope (recordFields o.records) o.type o.arg
   | some (receiver, ty, field) =>
     match receiverFieldEstimate file o.scope o.records ty field receiver, argument with
@@ -788,7 +789,7 @@ def argumentOutcome (file : File) (o : Obligation) : Outcome :=
       fix := "pass a value known to meet the requirement or strengthen the caller’s requirement" }
     match obligationEstimate file o with
     | .unknown => bad (match o.field with
-      | some field => s!"nothing is known of this argument's `{field.text}`; pass a record written here, a name bound to one or to a call that meets its requirements, or a parameter whose own requirement bounds `{field.text}`"
+      | some field => s!"nothing is known of this argument's `{field.text}`; pass a record written here, a name bound to one or to a call that meets its requirements, or a parameter whose own requirement bounds `{field.text}`; for a record from a platform, give the field's type a range, such as `int in 0..<100`"
       | none => "there is no known range that establishes the requirement")
     | .overflow op rep => .failed {
         id := .K6, position := op.position, found := .text op.op.symbol
@@ -843,8 +844,9 @@ theorem fieldArgumentCheck_sound {withMatch : Bool} (file : File) (o : Obligatio
   · rename_i b ha
     split at h
     · rename_i hlo
-      obtain ⟨x, projected, hloX, hhiX⟩ := receiverFieldEstimate_sound
-        (by simpa [obligationEstimate, ordinary, onField] using ha) hs records he
+      obtain ⟨x, projected, hloX, hhiX⟩ := fieldWithType_sound
+        (fun b known => receiverFieldEstimate_sound known hs records he) he
+        (by simpa [obligationEstimate, ordinary, onField] using ha)
       exact ⟨x, projected, Evidence.proves_sound hlo (Bounds.evidence_contains hloX hhiX)⟩
     · contradiction
 

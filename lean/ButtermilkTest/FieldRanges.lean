@@ -91,6 +91,21 @@ def perimeter (pre : String := "requires square.side >= 0 requires square.side <
   "ensures result.side >= 1 { return (side = square.side + 1) } " ++ perimeter ++
   "entry fn build(): Meters { let a: Square = grown((side = 100)) return a.perimeter() }") == ["K4", "K4", "K4"]
 
+-- A record from a platform, read in its type's range, has each ranged field in
+-- that field type's range, as the boundary checks it.
+def order (range : String) (pre : String := "requires square.side >= 0 ") :=
+  "type Meters: int" ++ range ++ "\ntype Square: (side: Meters)\n" ++
+  "platform Shapes { in type Order: (square: Square) } " ++
+  "fn sideOf(square: Square): Meters " ++ pre ++ "ensures result >= 0 { return square.side } " ++
+  "entry fn handle(order: Order): Meters { return sideOf(order.square) }"
+
+#guard ids (order " in 0..<1000") == []
+#guard ids (order " in 0..<1000" "requires square.side >= 5 ") == ["K4"]
+#guard (errors (order " in 0..<1000" "requires square.side >= 5 ")).map (·.message) ==
+  ["cannot establish `square.side >= 5` for `sideOf`: the known range is 0 to 999"]
+#guard ids (order " in -1..<1000") == ["K4"]
+#guard ids (order "") == ["K4"]
+
 -- Only an integer field of a parameter, or of the result, can be named; never in an entry point.
 #guard (ids ("type Name: string\ntype User: (name: Name)\n" ++
   "fn named(user: User): User requires user.name >= 0 { return user } " ++

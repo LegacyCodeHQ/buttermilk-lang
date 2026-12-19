@@ -196,16 +196,29 @@ private theorem append_preserves_shape {file : File} {type itemType : String} {r
 -- #endregion shape
 
 -- #region evaluates
+mutual
 /-- Whether a result is in its type's range: a number of a type with a range is in
-it; anything else is (notebook: reference/types). -/
+it, and a record's parts are each in their own types' ranges, as the boundary checks
+them (notebook: reference/types); anything else is. -/
 def admitsResult (file : File) (type : String) (r : Result) : Bool :=
   match file.typeNamed? type with
   | some t =>
     match t.body, r with
     | .stored _, .number n => t.admits n
     | .stored rep, _ => rep.text == "string" || t.limits.isNone
+    | .parts ps, .parts fields => admitsParts file ps fields
+    | .parts _, _ => false
     | _, _ => true
   | none => true
+termination_by sizeOf r
+
+/-- A record's parts are its type's parts, in order, each in its type's range. -/
+def admitsParts (file : File) : List PartDecl → List (String × Result) → Bool
+  | [], [] => true
+  | p :: ps, (n, r) :: rest => n == p.name.text && admitsResult file p.type.text r && admitsParts file ps rest
+  | _, _ => false
+termination_by _ fields => sizeOf fields
+end
 
 /-- A function's parameters bound to the values a call gives, in order. -/
 def bindParams : List ParamDecl → List Result → List (String × Result)
@@ -1154,16 +1167,18 @@ where
     | [], _ :: _, _, _, hsp, _ => by cases hsp
     | _ :: _, [], _, _, hsp, _ => by cases hsp
 
-/-- A value with a type's shape is in the type's range. -/
-theorem shape_admits {file : File} {r : Result} {type : String} (h : HasShape file r type) :
-    admitsResult file type r = true := by
-  cases h with
-  | number hn hb ha => simp [admitsResult, hn, hb, ha]
-  | text hn hb hs => simp [admitsResult, hn, hb, hs]
-  | parts hn hb _ => simp [admitsResult, hn, hb]
-  | tag hn hb _ _ => simp [admitsResult, hn, hb]
-  | list hn hb _ _ => simp [admitsResult, hn, hb]
-  | range hr _ _ _ =>
+mutual
+/-- A value with a type's shape is in the type's range, its parts included. -/
+theorem shape_admits {file : File} {r : Result} {type : String} :
+    HasShape file r type → admitsResult file type r = true
+  | .number hn hb ha => by simp [admitsResult, hn, hb, ha]
+  | .text hn hb hs => by simp [admitsResult, hn, hb, hs]
+  | .parts hn hb hs => by
+    have inner := shapeParts_admits hs
+    simp [admitsResult, hn, hb, inner]
+  | .tag hn hb _ _ => by simp [admitsResult, hn, hb]
+  | .list hn hb _ _ => by simp [admitsResult, hn, hb]
+  | .range hr _ _ _ => by
     unfold admitsResult
     cases ht : file.typeNamed? type with
     | none => rfl
@@ -1173,6 +1188,16 @@ theorem shape_admits {file : File} {r : Result} {type : String} (h : HasShape fi
         split at hr <;> simp_all
       obtain ⟨item, hb⟩ := hb
       simp [hb]
+
+/-- Parts with their types' shapes are each in their types' ranges. -/
+theorem shapeParts_admits {file : File} {fields : List (String × Result)} {ps : List PartDecl} :
+    ShapeParts file fields ps → admitsParts file ps fields = true
+  | .nil => by simp [admitsParts]
+  | .cons hname hshape hrest => by
+    have here := shape_admits hshape
+    have rest := shapeParts_admits hrest
+    simp [admitsParts, hname, here, rest]
+end
 
 /-- In a valid file, a type that declares `+` or `-` has no range (O2). -/
 theorem arithmetic_unranged (file : File) (hv : Valid file) {type : String} {op : Op} {t : TypeDecl}

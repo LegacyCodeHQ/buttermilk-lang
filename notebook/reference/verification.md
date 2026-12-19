@@ -242,6 +242,9 @@ K5: the result, 0, can exceed a minute of −1.
 
 In Lean, reading a name or a part at a type with a range evaluates only to
 a value in the range, and a value has a type's shape only when it is in it.
+A record read at its type is in range only when each of its parts is, at its
+part's type (`admitsResult`, `admitsParts`), as the generated code checks a
+record that comes in. Choices with data and list items are not yet followed.
 A verified guarantee holds for every argument in its parameter's range
 (`InTypeRange`), which is every argument a program can pass. A guarantee
 forwarded through a direct return needs the argument's known range to lie
@@ -663,8 +666,11 @@ entry fn measure(): Meters {
 - **Inside the body**, `square.side` starts with what its requirements admit, in
   its type's range; rebinding `square` forgets it.
 - **At a call**, a record literal, a name bound to one, a parameter whose own
-  requirement bounds the field, or a local bound to a call proves a field
-  requirement. A local bound to a call knows the ranges the callee's body gives
+  requirement bounds the field, a local bound to a call, or a field whose type
+  has a range proves a field requirement. A record from a platform is checked
+  at the boundary, field by field: when `Meters` is `int in 0..<1000`, an
+  entry point can pass a platform's `order.square` to a function requiring
+  `square.side >= 0`. A local bound to a call knows the ranges the callee's body gives
   every input it accepts, when the call meets the callee's requirements: above,
   `bigger.side` is 1 to 100, so `bigger.perimeter()` passes.
 - **A field of the result** is proven when the body, through its integer `let`s,
@@ -677,11 +683,6 @@ In Lean, a scope can carry field ranges beside its names (`FieldScope`, with
 
 Not built yet:
 
-- **A field of a record from a platform, known by its field's ranged type.**
-  The generated code checks nested values at the boundary, but the Lean
-  semantics checks only a value read directly at a ranged type, not the numbers
-  inside a record. So `grown(outside)` fails K4 even when `Meters` has a range;
-  reading `outside.side` itself is in range.
 - **A field of the result through `if` or `match`**, or through a `let` bound to
   a record.
 - **A local bound to a method call** knows only the field-sum guarantees, not a
