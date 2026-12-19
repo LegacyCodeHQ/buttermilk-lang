@@ -647,8 +647,11 @@ proving the generator sound remain open.
    withdrawal, the missing caller requirement and the overflowing sum.
 3. Specify the clauses in Lean. Generate conditions in dependency order,
    following [O8](./operations#rules). Immutable `let` bindings give facts
-   that remain true. Only entry points can perform effects, and there are no
-   loops or recursive calls to reason about yet.
+   that remain true. Only entry points can perform effects, and no function
+   calls itself (O8). In a [`for` expression](./for), the verifier checks
+   each call in the body, but knows nothing about the item or the
+   accumulator, so a requirement that depends on one fails. The loop's
+   result has no bound either.
 4. Prove soundness and try Lean's own arithmetic automation first. Consider
    an external solver later if needed. Expose `buttermilk verify file.bm`
    after the existing `check` succeeds. Follow in the grammar and editors.
