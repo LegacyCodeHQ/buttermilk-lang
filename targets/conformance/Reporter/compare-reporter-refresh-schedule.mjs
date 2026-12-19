@@ -9,7 +9,7 @@ if (!reporterRoot || !generatedPath) {
 }
 
 const root = pathToFileURL(resolve(reporterRoot) + sep);
-const { dailyCheckDue, receivePush, recordDiscovery, recordTipCheck, utcDay } = await import(new URL("src/domain/refresh/schedule.ts", root));
+const { completeThrough, dailyCheckDue, receivePush, recordDiscovery, recordTipCheck, utcDay } = await import(new URL("src/domain/refresh/schedule.ts", root));
 const { refreshRequest, unixSeconds, utcDayNumber } = await import(new URL("src/domain/time.ts", root));
 const { branchRef, commitSha } = await import(new URL("src/domain/git.ts", root));
 const { repositoryId } = await import(new URL("src/domain/ids.ts", root));
@@ -129,3 +129,20 @@ for (const trackedRef of [undefined, main]) {
 }
 
 console.log(`Reporter and Buttermilk agree on ${pushes} pushes and ${observations} tip checks.`);
+
+let completions = 0;
+for (const requested of [4, Number.MAX_SAFE_INTEGER - 1, Number.MAX_SAFE_INTEGER]) {
+  for (const completed of [2, requested]) {
+    const state = createRefreshRequests({
+      repositoryId: repository, requested: refreshRequest(requested), completed: refreshRequest(completed),
+    });
+    for (const value of new Set([0, completed, completed + 1, requested, Number.MAX_SAFE_INTEGER])) {
+      if (!Number.isSafeInteger(value)) continue;
+      const finished = refreshRequest(value);
+      assert.deepEqual(generated.completeThrough(projectRefresh(state), BigInt(value)),
+        projectRefresh(completeThrough(state, finished)));
+      completions++;
+    }
+  }
+}
+console.log(`Reporter and Buttermilk agree on ${completions} refresh completions.`);

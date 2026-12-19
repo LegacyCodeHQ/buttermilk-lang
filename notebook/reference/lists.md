@@ -442,3 +442,24 @@ node targets/typescript/buttermilk-ts.ts /tmp/import_lifecycle.json /tmp/import_
 node targets/conformance/Reporter/compare-reporter-import-lifecycle.mjs \
   ../legacy-code/apps/reporter /tmp/import_lifecycle/generated/import_lifecycle.ts
 ```
+
+## Reporter recovery and refresh completion
+
+A rate limit can pause every read under an installation. The deadline is
+the latest of the existing pause, the server reset, and the retry delay from
+the observation. If the server gives neither hint, Reporter waits sixty
+seconds. Page eligibility combines the retry deadline, the installation
+pause, and the installation access decision.
+
+Access recovery allows one replacement token after rejection. Outage tracking
+opens one incident after two consecutive blocked slots and closes it when it
+observes recovery. The refresh completion rule advances only to a request
+between the last completion and the latest request, inclusive at the upper
+end. The Reporter example uses its full safe integer counter range.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/recovery_policy.bm > /tmp/recovery_policy.json
+node targets/typescript/buttermilk-ts.ts /tmp/recovery_policy.json /tmp/recovery_policy
+node targets/conformance/Reporter/compare-reporter-recovery-policy.mjs \
+  ../legacy-code/apps/reporter /tmp/recovery_policy/generated/recovery_policy.ts
+```

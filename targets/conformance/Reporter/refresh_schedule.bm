@@ -163,3 +163,21 @@ test pushWithNoBranchStaysUnchanged {
 test pushAtRequestLimitReportsRange {
   receivePush((repositoryId = "42", branch = tracked(ref = "refs/heads/main"), requested = 9007199254740991, completed = 3, checked = noCheck, verification = noVerification), "42", "refs/heads/main")
 }
+
+op RefreshRequest: <, <=
+
+entry fn completeThrough(state: RepositoryRefresh, finished: RefreshRequest): RepositoryRefresh {
+  return if state.completed < finished {
+    if finished <= state.requested {
+      (repositoryId = state.repositoryId, branch = state.branch, requested = state.requested, completed = finished, checked = state.checked, verification = state.verification)
+    } else {
+      state
+    }
+  } else {
+    state
+  }
+}
+
+test advancesCompletionAcrossIntRange {
+  completeThrough((repositoryId = "42", branch = noTrackedBranch, requested = 9007199254740991, completed = 4, checked = noCheck, verification = noVerification), 9007199254740991)
+}

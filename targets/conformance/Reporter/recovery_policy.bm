@@ -1,0 +1,206 @@
+import page_retry { HourlySlot, UnixSeconds, PageRetry, RetryPhase, RequestAccess }
+
+op HourlySlot: +, -
+op UnixSeconds: -
+
+type InstallationId: string
+op InstallationId: !=
+
+type InstallationPause: (installationId: InstallationId, resumeAt: UnixSeconds)
+type KnownPause: noPause | paused(pause: InstallationPause)
+type RetryDelay: noDelayHint | retryAfter(seconds: UnixSeconds)
+type ResetTime: noResetHint | resetAt(time: UnixSeconds)
+
+platform ReporterRecovery {
+  in type AccessObservation: tokenRejected | replacementIssued | renewalFailed | permissionDenied | readSucceeded
+  in out type AccessPhase: accessReady | renewalPending | retryWithReplacement | operatorAction
+  out type PauseUpdate: pauseRecorded(pause: InstallationPause) | pauseDeadlineOutsideRange
+  in out type OutageMonitor: quiet(lastRun: LastSlot) | blockedOn(slot: HourlySlot) | openIncident(openedAt: HourlySlot, elapsedSlots: HourlySlot)
+  out type OutageObservation: updatedMonitor(monitor: OutageMonitor) | openedIncident(monitor: OutageMonitor, alertSlot: HourlySlot)
+  in type OutageOutcome: githubBlockedPendingWork | githubWorkRecovered | noRecoveryEvidence
+}
+
+type LastSlot: noPreviousRun | ranAt(slot: HourlySlot)
+
+let lastSafeSecond: UnixSeconds = 9007199254740991
+
+fn retryDelay(delay: RetryDelay, reset: ResetTime): UnixSeconds {
+  return match delay {
+    retryAfter => delay.seconds
+    noDelayHint => match reset {
+      noResetHint => 60
+      resetAt => 0
+    }
+  }
+}
+
+fn latestTime(first: UnixSeconds, second: UnixSeconds): UnixSeconds {
+  return if first < second {
+    second
+  } else {
+    first
+  }
+}
+
+entry fn recordRateLimit(pause: InstallationPause, id: InstallationId, observedAt: UnixSeconds, delay: RetryDelay, reset: ResetTime): PauseUpdate {
+  return if pause.installationId != id {
+    pauseRecorded(pause = pause)
+  } else {
+    let retry: UnixSeconds = retryDelay(delay, reset) if observedAt <= lastSafeSecond - retry {
+      let serverReset: UnixSeconds = match reset {
+        resetAt => reset.time
+        noResetHint => observedAt
+      }
+      let resume: UnixSeconds = latestTime(pause.resumeAt, latestTime(observedAt + retry, serverReset))
+      pauseRecorded(pause = (installationId = id, resumeAt = resume))
+    } else {
+      pauseDeadlineOutsideRange
+    }
+  }
+}
+
+entry fn startPageRetry(slot: HourlySlot, now: UnixSeconds): PageRetry {
+  return (slot = slot, phase = ready, earliestAttempt = now)
+}
+
+fn mayAttempt(retry: PageRetry, slot: HourlySlot, now: UnixSeconds): RequestAccess {
+  return if slot < retry.slot {
+    blocked
+  } else if now < retry.earliestAttempt {
+    blocked
+  } else if retry.slot < slot {
+    allowed
+  } else {
+    let phase: RetryPhase = retry.phase
+    match phase {
+      ready => allowed
+      waitingAfterFirstFailure => allowed
+      waitingAfterSecondFailure => allowed
+      deferred => blocked
+    }
+  }
+}
+
+fn mayUseInstallation(pause: KnownPause, id: InstallationId, now: UnixSeconds): RequestAccess {
+  return match pause {
+    noPause => allowed
+    paused => if pause.pause.installationId != id {
+      allowed
+    } else if now < pause.pause.resumeAt {
+      blocked
+    } else {
+      allowed
+    }
+  }
+}
+
+entry fn mayRequestPage(retry: PageRetry, pause: KnownPause, access: RequestAccess, id: InstallationId, slot: HourlySlot, now: UnixSeconds): RequestAccess {
+  return match access {
+    blocked => blocked
+    allowed => {
+      let attempt: RequestAccess = mayAttempt(retry, slot, now)
+      match attempt {
+        blocked => blocked
+        allowed => mayUseInstallation(pause, id, now)
+      }
+    }
+  }
+}
+
+fn rejectedToken(phase: AccessPhase): AccessPhase {
+  return match phase {
+    accessReady => renewalPending
+    renewalPending => renewalPending
+    retryWithReplacement => operatorAction
+    operatorAction => operatorAction
+  }
+}
+
+entry fn advanceAccess(phase: AccessPhase, observation: AccessObservation): AccessPhase {
+  return match observation {
+    tokenRejected => rejectedToken(phase)
+    replacementIssued => match phase {
+      renewalPending => retryWithReplacement
+      accessReady => phase
+      retryWithReplacement => phase
+      operatorAction => phase
+    }
+    renewalFailed => match phase {
+      renewalPending => operatorAction
+      accessReady => phase
+      retryWithReplacement => phase
+      operatorAction => phase
+    }
+    permissionDenied => operatorAction
+    readSucceeded => accessReady
+  }
+}
+
+entry fn allowsPageRead(phase: AccessPhase): RequestAccess {
+  return match phase {
+    accessReady => allowed
+    renewalPending => blocked
+    retryWithReplacement => allowed
+    operatorAction => blocked
+  }
+}
+
+fn lastOutageSlot(monitor: OutageMonitor): LastSlot {
+  return match monitor {
+    quiet => monitor.lastRun
+    blockedOn => ranAt(slot = monitor.slot)
+    openIncident => ranAt(slot = monitor.openedAt + monitor.elapsedSlots)
+  }
+}
+
+fn nextBlockedSlot(monitor: OutageMonitor, slot: HourlySlot): OutageObservation {
+  return match monitor {
+    quiet => updatedMonitor(monitor = blockedOn(slot = slot))
+    blockedOn => if monitor.slot + 1 < slot {
+      updatedMonitor(monitor = blockedOn(slot = slot))
+    } else {
+      openedIncident(monitor = openIncident(openedAt = slot, elapsedSlots = 0), alertSlot = slot)
+    }
+    openIncident => updatedMonitor(monitor = openIncident(openedAt = monitor.openedAt, elapsedSlots = slot - monitor.openedAt))
+  }
+}
+
+fn observeFreshSlot(monitor: OutageMonitor, slot: HourlySlot, outcome: OutageOutcome): OutageObservation {
+  return match outcome {
+    githubWorkRecovered => updatedMonitor(monitor = quiet(lastRun = ranAt(slot = slot)))
+    githubBlockedPendingWork => nextBlockedSlot(monitor, slot)
+    noRecoveryEvidence => match monitor {
+      quiet => updatedMonitor(monitor = quiet(lastRun = ranAt(slot = slot)))
+      blockedOn => updatedMonitor(monitor = quiet(lastRun = ranAt(slot = slot)))
+      openIncident => updatedMonitor(monitor = openIncident(openedAt = monitor.openedAt, elapsedSlots = slot - monitor.openedAt))
+    }
+  }
+}
+
+entry fn observeOutage(monitor: OutageMonitor, slot: HourlySlot, outcome: OutageOutcome): OutageObservation {
+  let last: LastSlot = lastOutageSlot(monitor)
+  return match last {
+    noPreviousRun => observeFreshSlot(monitor, slot, outcome)
+    ranAt => if last.slot < slot {
+      observeFreshSlot(monitor, slot, outcome)
+    } else {
+      updatedMonitor(monitor = monitor)
+    }
+  }
+}
+
+test observesPauseFromReset {
+  recordRateLimit((installationId = "42", resumeAt = 130), "42", 100, noDelayHint, resetAt(time = 200))
+}
+
+test grantsOneReplacement {
+  advanceAccess(renewalPending, replacementIssued)
+}
+
+test opensOnSecondBlockedSlot {
+  observeOutage(blockedOn(slot = 5), 6, githubBlockedPendingWork)
+}
+
+test respectsPauseDeadline {
+  mayRequestPage((slot = 5, phase = ready, earliestAttempt = 110), paused(pause = (installationId = "42", resumeAt = 120)), allowed, "42", 5, 119)
+}
