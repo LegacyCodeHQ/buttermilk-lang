@@ -364,6 +364,11 @@ def evidenceText (e : Verification.Evidence) : String :=
   | none, some hi => s!"at most {hi}"
   | none, none => e.excluded.map (fun n => s!"different from {n}") |>.getD "within the proven bounds"
 
+/-- What a requirement's range describes at a call: the argument, or for a
+requirement on a receiver field plus an argument, their sum. -/
+def requiredValue (c : Predicate) : String :=
+  if c.sumField.isSome then "the sum" else "the argument"
+
 /-- A mark for each check the verifier proved: after a return guarantee's clause,
 and at the end of the line of a call whose requirement holds. A failed check has an
 error instead. -/
@@ -377,7 +382,7 @@ def provedHint (text : String) (c : Verification.Check) : Option Json := do
         else s!"`{c.function}` guarantees `{clause}`: its result is {evidenceText e}")
     | .requiresAtCall =>
       (⟨c.position.line, ((lines text)[c.position.line - 1]?.getD "").length + 1⟩,
-        s!"✓ {clause}", s!"`{c.function}` requires `{clause}`: the argument is {evidenceText e}")
+        s!"✓ {clause}", s!"`{c.function}` requires `{clause}`: {requiredValue c.clause} is {evidenceText e}")
   return Json.mkObj [("position", lspPosition text at_), ("label", toJson label),
     ("tooltip", toJson tooltip), ("paddingLeft", toJson true)]
 
@@ -441,7 +446,7 @@ def factsAt (text : String) (sources : List (String × String)) (cursor : Positi
           let clause := Verification.describe c.clause
           let (what, subject) := match c.kind with
             | .ensures => (s!"`{c.function}` guarantees `{clause}`", "its result")
-            | .requiresAtCall => (s!"`{c.function}` requires `{clause}`", "the argument")
+            | .requiresAtCall => (s!"`{c.function}` requires `{clause}`", requiredValue c.clause)
           match c.outcome with
           | .proved e => Json.mkObj [("check", toJson what), ("proved", toJson true),
               ("detail", toJson (if c.clause.fields.isSome && c.clause.addend.isNone then "the result field is copied from the input" else s!"{subject} is {evidenceText e}"))]

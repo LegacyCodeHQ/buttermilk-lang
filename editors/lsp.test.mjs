@@ -440,6 +440,30 @@ test("facts at the cursor: the ranges known after its line, and the checks on it
   assert.equal(await facts(0), null);
 });
 
+test("a requirement on a field plus an argument reports their sum", async () => {
+  const uri = "file:///sum.bm";
+  lsp.notify("textDocument/didOpen", { textDocument: { uri, languageId: "buttermilk", version: 1, text: [
+    "type Cents: int",
+    "op Cents: +",
+    "type Money: (amount: Cents)",
+    "let price: Money = (amount = 500)",
+    "fn (money: Money) withTip(tip: Cents): Money",
+    "  requires money.amount + tip <= 2147483647",
+    "  requires money.amount + tip >= -2147483648",
+    "  ensures result.amount == money.amount + tip",
+    "{",
+    "  return (amount = money.amount + tip)",
+    "}",
+    "entry fn run(): Money {",
+    "  return price.withTip(50)",
+    "}",
+  ].join("\n") } });
+  const result = await lsp.request("buttermilk/facts", {
+    textDocument: { uri }, position: { line: 12, character: 0 },
+  }).then((r) => r.result);
+  assert.deepEqual(result.checks.map((c) => c.detail), ["the sum is 550", "the sum is 550"]);
+});
+
 test("facts on a long: a long's limits are no bound", async () => {
   const uri = "file:///deadline.bm";
   lsp.notify("textDocument/didOpen", { textDocument: { uri, languageId: "buttermilk", version: 1, text: [
