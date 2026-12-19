@@ -31,3 +31,30 @@ fn countPages(pages: PageRange, initial: PageCount): PageCount {
   function's rules. The item and accumulator are in scope only in the body.
 
 A plain effect-only `for` and early exit are deferred until a port needs them.
+
+
+## Reporter backfill
+
+`targets/conformance/examples/backfill_pages.bm` ports the bounded page loop
+from Reporter's first-backfill runner, beginning with an already acquired lease.
+Pass a budget of 25 to match Reporter's delivery limit. The adapter supplies an
+opaque snapshot for each lease and returns a new lease whenever a save or restart
+succeeds. The next fetch uses that new lease and the URL in its checkpoint.
+
+A terminal result stays in the accumulator for the remaining slots. A stopped
+read or rejected save or restart therefore makes no further platform calls.
+A lease that is ready to publish is published after the fold. The adapter boundary
+includes the read policy and guarded writes. Acquiring the initial lease,
+authentication, retry timing, logging, and thrown infrastructure errors stay
+in the host.
+
+The optional comparison uses the actual Reporter TypeScript runner and the
+generated Buttermilk TypeScript for the same scenarios. It checks the operation
+order, guard revisions, last saved checkpoint, and delivery disposition.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/examples/backfill_pages.bm > /tmp/backfill_pages.json
+node targets/typescript/buttermilk-ts.ts /tmp/backfill_pages.json /tmp/backfill_pages
+node targets/conformance/compare-reporter-backfill.mjs \
+  ../legacy-code/apps/reporter /tmp/backfill_pages/generated/backfill_pages.ts
+```

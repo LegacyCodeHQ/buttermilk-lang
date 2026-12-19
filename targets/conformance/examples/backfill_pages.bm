@@ -1,0 +1,183 @@
+type PageCount: int
+type PageAttempts: range<PageCount>
+type PageUrl: string
+type LeaseSnapshot: string
+type PagePayload: string
+type PinnedTip: string
+
+type Checkpoint: paging(next: PageUrl) | readyToPublish | missingCheckpoint
+type ImportBase: fullHistory | incrementalHistory
+type Lease: (snapshot: LeaseSnapshot, checkpoint: Checkpoint, base: ImportBase)
+
+type PageRead: pageFetched(page: PagePayload) | tipUnavailable | readStopped
+type PinRead: tipRecovered(pin: PinnedTip) | recoveryStopped
+type LeaseWrite: leaseSaved(updated: Lease) | leaseRejected
+type PublishWrite: published | publishRejected
+type Disposition: acknowledge | retrySave | retryRestart | retryPublish
+type PageRun: active(lease: Lease) | finished(disposition: Disposition)
+
+platform Backfill {
+  fn fetchCommitPage(lease: Lease, url: PageUrl): PageRead
+  fn saveCheckpoint(lease: Lease, page: PagePayload): LeaseWrite
+  fn recoverPinnedTip(lease: Lease): PinRead
+  fn restartImport(lease: Lease, pin: PinnedTip): LeaseWrite
+  fn publishImport(lease: Lease): PublishWrite
+}
+
+fn afterWrite(write: LeaseWrite, onReject: Disposition): PageRun {
+  return match write {
+    leaseSaved => active(lease = write.updated)
+    leaseRejected => finished(disposition = onReject)
+  }
+}
+
+entry fn runBackfillPages(initial: Lease, budget: PageCount): Disposition needs { Backfill } {
+  let attempts: PageAttempts = 0..<budget
+  let start: PageRun = active(lease = initial)
+  let final: PageRun = for attempt in attempts with run = start {
+    match run {
+      finished => run
+      active => {
+        let lease: Lease = run.lease
+        let checkpoint: Checkpoint = lease.checkpoint
+        match checkpoint {
+          missingCheckpoint => run
+          readyToPublish => run
+          paging => {
+            let fetched: PageRead = Backfill.fetchCommitPage(lease, checkpoint.next)
+            match fetched {
+              pageFetched => {
+                let saved: LeaseWrite = Backfill.saveCheckpoint(lease, fetched.page)
+                afterWrite(saved, retrySave)
+              }
+              readStopped => finished(disposition = acknowledge)
+              tipUnavailable => {
+                let base: ImportBase = lease.base
+                match base {
+                  incrementalHistory => finished(disposition = acknowledge)
+                  fullHistory => {
+                    let recovered: PinRead = Backfill.recoverPinnedTip(lease)
+                    match recovered {
+                      recoveryStopped => finished(disposition = acknowledge)
+                      tipRecovered => {
+                        let restarted: LeaseWrite = Backfill.restartImport(lease, recovered.pin)
+                        afterWrite(restarted, retryRestart)
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return match final {
+    finished => final.disposition
+    active => {
+      let lease: Lease = final.lease
+      let checkpoint: Checkpoint = lease.checkpoint
+      match checkpoint {
+        missingCheckpoint => acknowledge
+        paging => acknowledge
+        readyToPublish => {
+          let result: PublishWrite = Backfill.publishImport(lease)
+          match result {
+            published => acknowledge
+            publishRejected => retryPublish
+          }
+        }
+      }
+    }
+  }
+}
+
+test usesNewLeaseOnEachPage {
+  let first: Lease = (snapshot = "guard-0", checkpoint = paging(next = "first"), base = fullHistory)
+  let second: Lease = (snapshot = "guard-1", checkpoint = paging(next = "second"), base = fullHistory)
+  let third: Lease = (snapshot = "guard-2", checkpoint = paging(next = "third"), base = fullHistory)
+  Backfill.fetchCommitPage(first, "first") returns pageFetched(page = "page-1")
+  Backfill.saveCheckpoint(first, "page-1") returns leaseSaved(updated = second)
+  Backfill.fetchCommitPage(second, "second") returns pageFetched(page = "page-2")
+  Backfill.saveCheckpoint(second, "page-2") returns leaseSaved(updated = third)
+  runBackfillPages(first, 2)
+}
+
+test publishesAfterFinalPage {
+  let first: Lease = (snapshot = "guard-0", checkpoint = paging(next = "first"), base = fullHistory)
+  let second: Lease = (snapshot = "guard-1", checkpoint = paging(next = "second"), base = fullHistory)
+  let readyForPublish: Lease = (snapshot = "guard-2", checkpoint = readyToPublish, base = fullHistory)
+  Backfill.fetchCommitPage(first, "first") returns pageFetched(page = "page-1")
+  Backfill.saveCheckpoint(first, "page-1") returns leaseSaved(updated = second)
+  Backfill.fetchCommitPage(second, "second") returns pageFetched(page = "page-2")
+  Backfill.saveCheckpoint(second, "page-2") returns leaseSaved(updated = readyForPublish)
+  Backfill.publishImport(readyForPublish) returns published
+  runBackfillPages(first, 4)
+}
+
+test stoppedReadKeepsLastSave {
+  let first: Lease = (snapshot = "guard-0", checkpoint = paging(next = "first"), base = fullHistory)
+  let second: Lease = (snapshot = "guard-1", checkpoint = paging(next = "second"), base = fullHistory)
+  Backfill.fetchCommitPage(first, "first") returns pageFetched(page = "page-1")
+  Backfill.saveCheckpoint(first, "page-1") returns leaseSaved(updated = second)
+  Backfill.fetchCommitPage(second, "second") returns readStopped
+  runBackfillPages(first, 4)
+}
+
+test saveRejectionRetriesWithoutReadingMore {
+  let first: Lease = (snapshot = "guard-0", checkpoint = paging(next = "first"), base = fullHistory)
+  Backfill.fetchCommitPage(first, "first") returns pageFetched(page = "page-1")
+  Backfill.saveCheckpoint(first, "page-1") returns leaseRejected
+  runBackfillPages(first, 2)
+}
+
+test restartUsesReplacementLease {
+  let first: Lease = (snapshot = "guard-0", checkpoint = paging(next = "first"), base = fullHistory)
+  let readyForPublish: Lease = (snapshot = "guard-2", checkpoint = readyToPublish, base = fullHistory)
+  let replacement: Lease = (snapshot = "restart-1", checkpoint = paging(next = "replacement"), base = fullHistory)
+  Backfill.fetchCommitPage(first, "first") returns tipUnavailable
+  Backfill.recoverPinnedTip(first) returns tipRecovered(pin = "new-pin")
+  Backfill.restartImport(first, "new-pin") returns leaseSaved(updated = replacement)
+  Backfill.fetchCommitPage(replacement, "replacement") returns pageFetched(page = "replacement-page")
+  Backfill.saveCheckpoint(replacement, "replacement-page") returns leaseSaved(updated = readyForPublish)
+  Backfill.publishImport(readyForPublish) returns published
+  runBackfillPages(first, 2)
+}
+
+test restartRejectionRetries {
+  let first: Lease = (snapshot = "guard-0", checkpoint = paging(next = "first"), base = fullHistory)
+  Backfill.fetchCommitPage(first, "first") returns tipUnavailable
+  Backfill.recoverPinnedTip(first) returns tipRecovered(pin = "new-pin")
+  Backfill.restartImport(first, "new-pin") returns leaseRejected
+  runBackfillPages(first, 2)
+}
+
+test doesNotRestartAnIncrementalImport {
+  let incremental: Lease = (snapshot = "delta-0", checkpoint = paging(next = "first"), base = incrementalHistory)
+  Backfill.fetchCommitPage(incremental, "first") returns tipUnavailable
+  runBackfillPages(incremental, 2)
+}
+
+test keepsLeaseWhenRecoveryStops {
+  let first: Lease = (snapshot = "guard-0", checkpoint = paging(next = "first"), base = fullHistory)
+  Backfill.fetchCommitPage(first, "first") returns tipUnavailable
+  Backfill.recoverPinnedTip(first) returns recoveryStopped
+  runBackfillPages(first, 2)
+}
+
+test publicationRejectionRetries {
+  let readyForPublish: Lease = (snapshot = "guard-2", checkpoint = readyToPublish, base = fullHistory)
+  Backfill.publishImport(readyForPublish) returns publishRejected
+  runBackfillPages(readyForPublish, 2)
+}
+
+test hasNothingToFetchWithoutCheckpoint {
+  let noJob: Lease = (snapshot = "no-job", checkpoint = missingCheckpoint, base = fullHistory)
+  runBackfillPages(noJob, 2)
+}
+
+test emptyBudgetKeepsCheckpoint {
+  let first: Lease = (snapshot = "guard-0", checkpoint = paging(next = "first"), base = fullHistory)
+  runBackfillPages(first, 0)
+}

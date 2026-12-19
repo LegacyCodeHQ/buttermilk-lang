@@ -1,0 +1,51 @@
+import ButtermilkText.Command
+
+namespace ButtermilkTest.ReporterBackfillPages
+
+open Buttermilk ButtermilkText
+
+private def source : String := include_str "../../targets/conformance/examples/backfill_pages.bm"
+
+#guard (checkCommand "backfill_pages.bm" source).exit == 0
+
+/-- Record which lease snapshot guards each call, and the page URL or payload when present. -/
+private def effect (call : Call) : String :=
+  match call.arguments with
+  | .parts fields :: rest =>
+    let snapshot := (fields.lookup "snapshot").map Result.show |>.getD "missing snapshot"
+    s!"{call.operation} {snapshot}" ++ String.join (rest.map fun arg => " " ++ arg.show)
+  | _ => "missing lease"
+
+/-- A passing case records the exact effect sequence and the returned delivery disposition. -/
+private def observes (program : IR.Program) (name disposition : String) (calls : List String) : Bool :=
+  match program.tests.find? (·.name == name) with
+  | none => false
+  | some test =>
+    match IR.runTestIR program [] [] test.steps test.call with
+    | none => false
+    | some run => run.returns.show == disposition && run.calls.map effect == calls
+
+private def firstPage := ["fetchCommitPage \"guard-0\" \"first\"", "saveCheckpoint \"guard-0\" \"page-1\""]
+private def secondPage := ["fetchCommitPage \"guard-1\" \"second\"", "saveCheckpoint \"guard-1\" \"page-2\""]
+private def publish := ["publishImport \"guard-2\""]
+private def recovery := ["fetchCommitPage \"guard-0\" \"first\"", "recoverPinnedTip \"guard-0\""]
+private def restart := recovery ++ ["restartImport \"guard-0\" \"new-pin\""]
+
+#guard match parseProgram source with
+  | .ok file =>
+    let p := IR.lowerSource "backfill_pages.bm" file
+    observes p "usesNewLeaseOnEachPage" "acknowledge" (firstPage ++ secondPage) &&
+    observes p "publishesAfterFinalPage" "acknowledge" (firstPage ++ secondPage ++ publish) &&
+    observes p "stoppedReadKeepsLastSave" "acknowledge" (firstPage ++ ["fetchCommitPage \"guard-1\" \"second\""]) &&
+    observes p "saveRejectionRetriesWithoutReadingMore" "retrySave" firstPage &&
+    observes p "restartUsesReplacementLease" "acknowledge"
+      (restart ++ ["fetchCommitPage \"restart-1\" \"replacement\"", "saveCheckpoint \"restart-1\" \"replacement-page\""] ++ publish) &&
+    observes p "restartRejectionRetries" "retryRestart" restart &&
+    observes p "doesNotRestartAnIncrementalImport" "acknowledge" ["fetchCommitPage \"delta-0\" \"first\""] &&
+    observes p "keepsLeaseWhenRecoveryStops" "acknowledge" recovery &&
+    observes p "publicationRejectionRetries" "retryPublish" publish &&
+    observes p "hasNothingToFetchWithoutCheckpoint" "acknowledge" [] &&
+    observes p "emptyBudgetKeepsCheckpoint" "acknowledge" []
+  | .error _ => false
+
+end ButtermilkTest.ReporterBackfillPages
