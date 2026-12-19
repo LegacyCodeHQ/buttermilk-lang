@@ -1,0 +1,5 @@
+import shapes { Square }
+
+entry fn keep(square: Square): Square {
+  return square
+}

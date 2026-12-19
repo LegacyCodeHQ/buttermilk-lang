@@ -1,0 +1,2 @@
+type Side: int
+type Square: (side: Side)
