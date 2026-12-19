@@ -39,6 +39,10 @@ do, and prints nothing. A file already in the layout is not written. A file that
 cannot be read is left as it is, and its reading error is printed. It exits with 0
 on success and 1 on any failure.
 
+Every example in the repository is in the layout: each `.bm` file and each `bm`
+block in the notebook. `make format`, part of `make check`, fails on one that is
+not and names it.
+
 ## How the formatter works
 
 Text is read into a concrete syntax tree (CST), which keeps every character of

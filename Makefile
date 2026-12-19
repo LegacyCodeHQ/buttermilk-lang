@@ -1,10 +1,10 @@
-.PHONY: help lean notebook notebook-dev tree-sitter tree-sitter-strict conformance typescript go java editors check setup-hooks
+.PHONY: help lean notebook notebook-dev tree-sitter tree-sitter-strict conformance format typescript go java editors check setup-hooks
 
 # Each JavaScript project is an npm workspace (package.json lists them) with its own
 # scripts; these targets run them, and `check` runs every project's checks.
 
 help:
-	@echo "lean notebook notebook-dev tree-sitter tree-sitter-strict conformance typescript go java editors check setup-hooks"
+	@echo "lean notebook notebook-dev tree-sitter tree-sitter-strict conformance format typescript go java editors check setup-hooks"
 
 # Builds the specification and runs its tests; fails if a proof does not hold.
 lean:
@@ -69,7 +69,13 @@ editors:
 	node --test editors/lsp.test.mjs
 	node editors/zed/check.mjs
 
-check: notebook lean tree-sitter conformance typescript go java editors
+# Checks that every `.bm` file and every `bm` block in the notebook is in the layout
+# `buttermilk fmt` writes; it names each one that is not.
+format:
+	cd lean && lake build buttermilk
+	node scripts/check-format.mjs lean/.lake/build/bin/buttermilk
+
+check: notebook lean tree-sitter conformance format typescript go java editors
 
 # Runs `make check` before every commit.
 setup-hooks:
