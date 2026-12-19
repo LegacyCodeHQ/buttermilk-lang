@@ -1,0 +1,73 @@
+import utc_day { TimeCount, UnixSeconds, UtcDay }
+
+op TimeCount: *, -, <, >=
+
+type LastUtcCheck: noCheck | checkedOn(day: UtcDay)
+type DailyCheck: skipCheck | dueToday(day: UtcDay)
+
+platform ReporterSchedule {
+  in type DiscoveryOutcome: complete | incomplete | failed
+}
+
+fn checkForDay(previous: LastUtcCheck, today: UtcDay): DailyCheck {
+  return match previous {
+    noCheck => dueToday(day = today)
+    checkedOn => if previous.day.value < today.value {
+      dueToday(day = today)
+    } else {
+      skipCheck
+    }
+  }
+}
+
+fn dailyCheck(previous: LastUtcCheck, now: UnixSeconds): DailyCheck {
+  let today: UtcDay = now.utcDay()
+  let elapsed: TimeCount = now.value - today.value * 86400
+  return if elapsed >= 600 {
+    checkForDay(previous, today)
+  } else {
+    skipCheck
+  }
+}
+
+entry fn dailyCheckDue(previous: LastUtcCheck, now: UnixSeconds): DailyCheck {
+  return dailyCheck(previous, now)
+}
+
+entry fn recordDiscovery(previous: LastUtcCheck, startedAt: UnixSeconds, outcome: DiscoveryOutcome): LastUtcCheck {
+  return match outcome {
+    complete => {
+      let check: DailyCheck = dailyCheck(previous, startedAt)
+      match check {
+        skipCheck => previous
+        dueToday => checkedOn(day = check.day)
+      }
+    }
+    incomplete => previous
+    failed => previous
+  }
+}
+
+test skipsBeforeTenMinutes {
+  dailyCheckDue(noCheck, (value = 599))
+}
+
+test checksAtTenMinutes {
+  dailyCheckDue(noCheck, (value = 600))
+}
+
+test skipsWhenAlreadyCheckedToday {
+  dailyCheckDue(checkedOn(day = (value = 0)), (value = 600))
+}
+
+test recordsCompleteDiscovery {
+  recordDiscovery(checkedOn(day = (value = 0)), (value = 87000), complete)
+}
+
+test preservesPreviousOnIncompleteDiscovery {
+  recordDiscovery(checkedOn(day = (value = 0)), (value = 87000), incomplete)
+}
+
+test preservesMissingDayOnFailedDiscovery {
+  recordDiscovery(noCheck, (value = 87000), failed)
+}

@@ -332,3 +332,21 @@ node targets/typescript/buttermilk-ts.ts /tmp/repository_activity.json /tmp/repo
 node targets/conformance/compare-reporter-activity-assembly.mjs \
   ../legacy-code/apps/reporter /tmp/repository_activity/generated/repository_activity.ts
 ```
+
+## Reporter daily scheduling
+
+`targets/conformance/examples/refresh_schedule.bm` checks the UTC day of a
+nonnegative Unix timestamp. A daily check is due at or after 00:10 UTC when
+there is no previous check or the stored day is earlier than today. Discovery
+records the current day only when the check is due and the outcome is complete.
+An incomplete or failed attempt leaves the stored day as it was.
+
+The fixture comparison checks the ten-minute boundary, earlier and later
+stored days, and all three discovery outcomes against Reporter.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/examples/refresh_schedule.bm > /tmp/refresh_schedule.json
+node targets/typescript/buttermilk-ts.ts /tmp/refresh_schedule.json /tmp/refresh_schedule
+node targets/conformance/compare-reporter-refresh-schedule.mjs \
+  ../legacy-code/apps/reporter /tmp/refresh_schedule/generated/refresh_schedule.ts
+```
