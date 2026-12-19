@@ -1,6 +1,7 @@
+import deduplicate_commits { CommitSha }
 import utc_day { TimeCount, UnixSeconds, UtcDay }
 
-op TimeCount: *, -, <, >=
+op TimeCount: *, -, >=
 
 type LastUtcCheck: noCheck | checkedOn(day: UtcDay)
 type DailyCheck: skipCheck | dueToday(day: UtcDay)
@@ -77,9 +78,6 @@ op RepositoryId: ==
 
 type BranchRef: string
 op BranchRef: ==
-
-type CommitSha: string
-op CommitSha: ==
 
 type RefreshRequest: long
 op RefreshRequest: +, >=

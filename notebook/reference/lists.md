@@ -401,3 +401,24 @@ node targets/typescript/buttermilk-ts.ts /tmp/import_lease.json /tmp/import_leas
 node targets/conformance/Reporter/compare-reporter-import-lease.mjs \
   ../legacy-code/apps/reporter /tmp/import_lease/generated/import_lease.ts
 ```
+
+## Reporter import checkpoints
+
+The checkpoint port captures the repository, branch, pinned tip, cutoff and
+optional first UTC day. A page observation must have a valid continuation
+and a timestamp and SHA for each commit. To save, the page must match the
+checkpoint scope and expected URL, and its next URL must not repeat the
+current URL or one already saved.
+
+Starting and saving use the same lease and revision guard as renewal. A
+successful start or save advances the revision once. Rejected operations
+preserve the checkpoint; a successful write with an unrepresentable next
+revision produces a range outcome. Reporter still parses GitHub transport
+values and commits the guarded database write.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/import_checkpoint.bm > /tmp/import_checkpoint.json
+node targets/typescript/buttermilk-ts.ts /tmp/import_checkpoint.json /tmp/import_checkpoint
+node targets/conformance/Reporter/compare-reporter-import-checkpoint.mjs \
+  ../legacy-code/apps/reporter /tmp/import_checkpoint/generated/import_checkpoint.ts
+```

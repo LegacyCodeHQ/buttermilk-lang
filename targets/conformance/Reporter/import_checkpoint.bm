@@ -1,0 +1,238 @@
+import utc_day { UnixSeconds, UtcDay }
+import deduplicate_commits { Commit, CommitSha, Commits }
+import refresh_schedule { RepositoryId, BranchRef }
+import import_lease { ImportLeaseState, Lease, Revision, WriteGuard, liveLease }
+
+op BranchRef: !=
+op CommitSha: !=
+op Revision: +, >=
+
+type ImportJobId: string
+type PageUrl: string
+op PageUrl: ==, !=
+
+type PageUrls: list<PageUrl>
+op PageUrls: append
+
+type BranchSelection: defaultBranch | specificBranch(ref: BranchRef)
+type ImportHistory: allHistory | sinceDay(day: UtcDay)
+type BackfillScope: (repositoryId: RepositoryId, branch: BranchRef, tip: CommitSha, cutoff: UnixSeconds, history: ImportHistory)
+type PageCursor: endOfPages | nextPage(url: PageUrl)
+type ImportPage: (scope: BackfillScope, url: PageUrl, commits: Commits, next: PageCursor)
+type ImportProgress: (scope: BackfillScope, next: PageCursor, savedPages: PageUrls, staged: Commits, mode: FetchMode)
+type ActiveImport: noActiveImport | running(jobId: ImportJobId, progress: ImportProgress)
+type ImportState: (ownership: ImportLeaseState, active: ActiveImport)
+type ScopeMatch: sameScope | differentScope
+type PageMembership: urlAbsent | urlPresent
+
+platform ReporterCheckpoint {
+  in out type FetchMode: replacement | incremental(baseTip: CommitSha, baseCutoff: UnixSeconds)
+  in type TipLookup: pinnedTip(sha: CommitSha) | confirmedEmptyBranch | unavailableTip
+  out type ScopeDecision: scopePinned(scope: BackfillScope) | emptyBranch | tipUnavailable
+  in type CommitObservation: validCommit(commit: Commit) | invalidCommit
+  in type Continuation: morePages(url: PageUrl) | lastPage | invalidContinuation
+  in out type PageObservation: noPage | observedPage(page: ImportPage)
+  out type ImportWrite: importUnchanged | importUpdated(state: ImportState) | revisionOutsideRange
+}
+
+type CommitObservations: list<CommitObservation>
+type ObservedCommits: collected(commits: Commits) | malformed
+
+entry fn pinScope(branch: BranchSelection, history: ImportHistory, repositoryId: RepositoryId, defaultRef: BranchRef, lookup: TipLookup, cutoff: UnixSeconds): ScopeDecision {
+  return match lookup {
+    confirmedEmptyBranch => emptyBranch
+    unavailableTip => tipUnavailable
+    pinnedTip => {
+      let ref: BranchRef = match branch {
+        defaultBranch => defaultRef
+        specificBranch => branch.ref
+      }
+      scopePinned(scope = (repositoryId = repositoryId, branch = ref, tip = lookup.sha, cutoff = cutoff, history = history))
+    }
+  }
+}
+
+fn collectCommits(entries: CommitObservations): ObservedCommits {
+  let initial: ObservedCommits = collected(commits = [])
+  return for observation in entries with result = initial {
+    match result {
+      malformed => result
+      collected => match observation {
+        invalidCommit => malformed
+        validCommit => collected(commits = result.commits.append(observation.commit))
+      }
+    }
+  }
+}
+
+fn buildPage(scope: BackfillScope, url: PageUrl, entries: CommitObservations, next: PageCursor): PageObservation {
+  let result: ObservedCommits = collectCommits(entries)
+  return match result {
+    malformed => noPage
+    collected => observedPage(page = (scope = scope, url = url, commits = result.commits, next = next))
+  }
+}
+
+entry fn validatePage(scope: BackfillScope, url: PageUrl, entries: CommitObservations, continuation: Continuation): PageObservation {
+  return match continuation {
+    invalidContinuation => noPage
+    lastPage => buildPage(scope, url, entries, endOfPages)
+    morePages => buildPage(scope, url, entries, nextPage(url = continuation.url))
+  }
+}
+
+fn compareHistory(first: ImportHistory, second: ImportHistory): ScopeMatch {
+  return match first {
+    allHistory => match second {
+      allHistory => sameScope
+      sinceDay => differentScope
+    }
+    sinceDay => match second {
+      allHistory => differentScope
+      sinceDay => if first.day.value < second.day.value {
+        differentScope
+      } else if second.day.value < first.day.value {
+        differentScope
+      } else {
+        sameScope
+      }
+    }
+  }
+}
+
+fn compareScope(first: BackfillScope, second: BackfillScope): ScopeMatch {
+  return if first.repositoryId != second.repositoryId {
+    differentScope
+  } else if first.branch != second.branch {
+    differentScope
+  } else if first.tip != second.tip {
+    differentScope
+  } else if first.cutoff.value < second.cutoff.value {
+    differentScope
+  } else if second.cutoff.value < first.cutoff.value {
+    differentScope
+  } else {
+    compareHistory(first.history, second.history)
+  }
+}
+
+fn pageMembership(pages: PageUrls, url: PageUrl): PageMembership {
+  return for saved in pages with membership = urlAbsent {
+    if saved == url {
+      urlPresent
+    } else {
+      membership
+    }
+  }
+}
+
+fn initializeProgress(scope: BackfillScope, url: PageUrl, mode: FetchMode): ImportProgress {
+  return (scope = scope, next = nextPage(url = url), savedPages = [], staged = [], mode = mode)
+}
+
+fn updateImport(state: ImportState, jobId: ImportJobId, progress: ImportProgress): ImportWrite {
+  let current: ImportLeaseState = state.ownership
+  return if current.revision >= 9007199254740991 {
+    revisionOutsideRange
+  } else {
+    let ownership: ImportLeaseState = (repositoryId = current.repositoryId, lastLeaseId = current.lastLeaseId, revision = current.revision + 1, lease = current.lease)
+    importUpdated(state = (ownership = ownership, active = running(jobId = jobId, progress = progress)))
+  }
+}
+
+fn startAvailable(state: ImportState, jobId: ImportJobId, scope: BackfillScope, url: PageUrl, mode: FetchMode): ImportWrite {
+  let active: ActiveImport = state.active
+  return match active {
+    running => importUnchanged
+    noActiveImport => if scope.repositoryId != state.ownership.repositoryId {
+      importUnchanged
+    } else {
+      updateImport(state, jobId, initializeProgress(scope, url, mode))
+    }
+  }
+}
+
+entry fn startJob(state: ImportState, guard: WriteGuard, now: UnixSeconds, jobId: ImportJobId, scope: BackfillScope, url: PageUrl, mode: FetchMode): ImportWrite {
+  let lease: Lease = liveLease(state.ownership, guard, now)
+  return match lease {
+    noLease => importUnchanged
+    held => startAvailable(state, jobId, scope, url, mode)
+  }
+}
+
+fn appendPage(state: ImportState, jobId: ImportJobId, progress: ImportProgress, page: ImportPage): ImportWrite {
+  let staged: Commits = for commit in page.commits with result = progress.staged {
+    result.append(commit)
+  }
+  let saved: ImportProgress = (scope = progress.scope, next = page.next, savedPages = progress.savedPages.append(page.url), staged = staged, mode = progress.mode)
+  return updateImport(state, jobId, saved)
+}
+
+fn saveContinuation(state: ImportState, jobId: ImportJobId, progress: ImportProgress, page: ImportPage): ImportWrite {
+  let cursor: PageCursor = page.next
+  return match cursor {
+    endOfPages => appendPage(state, jobId, progress, page)
+    nextPage => if cursor.url == page.url {
+      importUnchanged
+    } else {
+      let seen: PageMembership = pageMembership(progress.savedPages, cursor.url)
+      match seen {
+        urlPresent => importUnchanged
+        urlAbsent => appendPage(state, jobId, progress, page)
+      }
+    }
+  }
+}
+
+fn saveExpectedPage(state: ImportState, jobId: ImportJobId, progress: ImportProgress, page: ImportPage): ImportWrite {
+  let expected: PageCursor = progress.next
+  return match expected {
+    endOfPages => importUnchanged
+    nextPage => if expected.url != page.url {
+      importUnchanged
+    } else {
+      let scope: ScopeMatch = compareScope(progress.scope, page.scope)
+      match scope {
+        differentScope => importUnchanged
+        sameScope => saveContinuation(state, jobId, progress, page)
+      }
+    }
+  }
+}
+
+entry fn saveImportPage(state: ImportState, guard: WriteGuard, now: UnixSeconds, response: PageObservation): ImportWrite {
+  let lease: Lease = liveLease(state.ownership, guard, now)
+  return match lease {
+    noLease => importUnchanged
+    held => {
+      let active: ActiveImport = state.active
+      match active {
+        noActiveImport => importUnchanged
+        running => match response {
+          noPage => importUnchanged
+          observedPage => saveExpectedPage(state, active.jobId, active.progress, response.page)
+        }
+      }
+    }
+  }
+}
+
+test pinsSelectedBranch {
+  pinScope(specificBranch(ref = "main"), allHistory, "42", "default", pinnedTip(sha = "a"), (value = 50))
+}
+
+test validatesFinalPage {
+  validatePage((repositoryId = "42", branch = "main", tip = "a", cutoff = (value = 50), history = allHistory), "one", [validCommit(commit = (sha = "a", committedAt = 30))], lastPage)
+}
+
+test opensImportWithLiveLease {
+  startJob((ownership = (repositoryId = "42", lastLeaseId = 1, revision = 2, lease = held(id = 1, expiresAt = (value = 300))), active = noActiveImport), (repositoryId = "42", leaseId = 1, revision = 2), (value = 10), "7", (repositoryId = "42", branch = "main", tip = "a", cutoff = (value = 50), history = allHistory), "one", replacement)
+}
+
+test acceptsExpectedPage {
+  let scope: BackfillScope = (repositoryId = "42", branch = "main", tip = "a", cutoff = (value = 50), history = allHistory)
+  let progress: ImportProgress = (scope = scope, next = nextPage(url = "one"), savedPages = [], staged = [], mode = replacement)
+  let state: ImportState = (ownership = (repositoryId = "42", lastLeaseId = 1, revision = 2, lease = held(id = 1, expiresAt = (value = 300))), active = running(jobId = "7", progress = progress))
+  let page: ImportPage = (scope = scope, url = "one", commits = [(sha = "a", committedAt = 30)], next = endOfPages)
+  saveImportPage(state, (repositoryId = "42", leaseId = 1, revision = 2), (value = 10), observedPage(page = page))
+}
