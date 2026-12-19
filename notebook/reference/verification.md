@@ -214,6 +214,20 @@ intersects the input ranges. For example, `requires stock >= 1` and
 Each clause has its own check and diagnostic. The existing restrictions
 on integer signatures and field-preservation contracts still apply.
 
+### Adding to a record field
+
+A field guarantee can add a same-typed integer parameter or a signed
+literal to an input field, as in `ensures result.amount == money.amount + tip`.
+The body must return a record literal whose field computes that sum.
+A different calculation fails K5. The sum must fit the field's primitive
+range for every permitted input, or the check fails K6.
+
+This slice uses the full primitive range for each input. Adding zero to
+an integer field can be proved. Adding an unconstrained tip can overflow.
+Restrictions on input fields and on the combined sum are outside this slice.
+The proof uses the primitive theorem that an in-range sum agrees with
+mathematical addition.
+
 ### Deferred
 
 Revisit whether the two clauses should stay independently optional.

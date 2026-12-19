@@ -715,7 +715,15 @@ def fieldClauseOK (file : File) (f : FnDecl) (c : Predicate) : Bool :=
       let outType := followParts file f.result.text [out]
       let inType := param.bind fun p => followParts file p.type.text [input]
       !f.entry && f.pre.isEmpty && c.subject.text == "result" && c.comparison == .eq &&
-        c.offsets.isEmpty && outType.isSome && outType == inType
+        c.offsets.isEmpty && outType.isSome && outType == inType &&
+        (match c.addend, outType with
+         | none, _ => true
+         | some (.literal n), some ty =>
+           intBacked file ty && n.text.toInt?.any (fun x =>
+             integerMin (file.integerStorage ty) ≤ x && x ≤ integerMax (file.integerStorage ty))
+         | some (.parameter n), some ty =>
+           intBacked file ty && f.params.any (fun p => p.name.text == n.text && p.type.text == ty)
+         | _, _ => false)
     | _, _ => false
 
 /-- Numeric clauses apply to pure unary integer functions. Field equality has

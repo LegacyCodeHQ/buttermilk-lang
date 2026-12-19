@@ -19,6 +19,7 @@ import Buttermilk.CallEstimate
 import Buttermilk.VerificationCheck
 import Buttermilk.Precondition
 import Buttermilk.FieldPostcondition
+import Buttermilk.FieldAddition
 import Buttermilk.Postcondition
 import Buttermilk.Verification
 import Buttermilk.IR

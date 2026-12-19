@@ -2180,6 +2180,24 @@
     "type": "postcondition",
     "named": true,
     "fields": {
+      "addend": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          }
+        ]
+      },
       "bound": {
         "multiple": true,
         "required": true,

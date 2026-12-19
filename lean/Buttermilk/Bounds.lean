@@ -25,7 +25,8 @@ def Holds (c : Predicate) (x : Int) : Prop :=
 
 def describe (c : Predicate) : String :=
   if let some (out, input) := c.fields then
-    s!"{c.subject.text}.{out.text} == {(c.parameter.map (·.text)).getD ""}.{input.text}"
+    let tail := c.addend.map (fun a => s!" + {a.written.text}") |>.getD ""
+    s!"{c.subject.text}.{out.text} == {(c.parameter.map (·.text)).getD ""}.{input.text}{tail}"
   else
     let op := match c.comparison with
       | .gt => ">"

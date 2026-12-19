@@ -251,4 +251,17 @@ def bounded := "requires stock >= 1 requires stock <= 10 ensures result >= 0 ens
   "entry fn run(): Stock { return sell(5) }") == ["K4"]
 #guard ids (tipContract "money.currency" "ensures result.currency == money.currency ensures result.currency == money.currency") == []
 
+def amountContract (amount addend : String) :=
+  "type Cents: int type Money: (amount: Cents, paidTip: Cents) op Cents: + " ++
+  "fn (money: Money) withTip(tip: Cents): Money ensures result.amount == money.amount + " ++ addend ++
+  " { return (amount = " ++ amount ++ ", paidTip = tip) } " ++
+  "entry fn run(): Money { let price: Money = (amount = 500, paidTip = 50) return price.withTip(price.paidTip) }"
+
+#guard ids (amountContract "money.amount + tip" "tip") == ["K6"]
+#guard ids (amountContract "money.amount + 0" "tip") == ["K5"]
+#guard ids ("type Cents: int type Money: (amount: Cents) op Cents: + " ++
+  "fn (money: Money) unchanged(): Money ensures result.amount == money.amount + 0 " ++
+  "{ return (amount = money.amount + 0) } " ++
+  "entry fn run(): Money { let price: Money = (amount = 500) return price.unchanged() }") == []
+
 end ButtermilkTest.Verification

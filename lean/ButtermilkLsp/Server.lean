@@ -86,7 +86,9 @@ def verifierChecks (text : String) (sources : List (String × String) := []) :
 /-- Where a clause ends: after its bound, a literal or the input it compares with,
 `stock` in `ensures result + 1 == stock`. -/
 def clauseEnd (c : Predicate) : Position :=
-  match c.fields, c.parameter with
+  if let some a := c.addend then
+    { a.written.position with column := a.written.position.column + a.written.text.length }
+  else match c.fields, c.parameter with
   | some (_, field), _ => { field.position with column := field.position.column + field.text.length }
   | none, some p => { p.position with column := p.position.column + p.text.length }
   | none, none => { c.position with column := c.position.column + c.literal.length }
@@ -371,7 +373,7 @@ def provedHint (text : String) (c : Verification.Check) : Option Json := do
   let (at_, label, tooltip) := match c.kind with
     | .ensures =>
       (clauseEnd c.clause,
-        "✓ proved", if c.clause.fields.isSome then s!"`{c.function}` guarantees `{clause}` by copying the input field"
+        "✓ proved", if c.clause.fields.isSome && c.clause.addend.isNone then s!"`{c.function}` guarantees `{clause}` by copying the input field"
         else s!"`{c.function}` guarantees `{clause}`: its result is {evidenceText e}")
     | .requiresAtCall =>
       (⟨c.position.line, ((lines text)[c.position.line - 1]?.getD "").length + 1⟩,
@@ -442,7 +444,7 @@ def factsAt (text : String) (sources : List (String × String)) (cursor : Positi
             | .requiresAtCall => (s!"`{c.function}` requires `{clause}`", "the argument")
           match c.outcome with
           | .proved e => Json.mkObj [("check", toJson what), ("proved", toJson true),
-              ("detail", toJson (if c.clause.fields.isSome then "the result field is copied from the input" else s!"{subject} is {evidenceText e}"))]
+              ("detail", toJson (if c.clause.fields.isSome && c.clause.addend.isNone then "the result field is copied from the input" else s!"{subject} is {evidenceText e}"))]
           | .failed err => Json.mkObj [("check", toJson what), ("proved", toJson false),
               ("detail", toJson err.message)]).toArray)]
 

@@ -1,0 +1,222 @@
+import Buttermilk.Estimate
+import Buttermilk.VerificationCheck
+
+namespace Buttermilk.Verification
+
+/-- Look up a record initializer together with the type at which it evaluates. -/
+def fieldInitializer (name : String) : List (Name × Value) → List String → Option (String × Value)
+  | (field, value) :: rest, ty :: types =>
+    if field.text == name then some (ty, value) else fieldInitializer name rest types
+  | _, _ => none
+
+theorem fieldInitializer_sound {file : File} {withMatch : Bool} {env : Env}
+    {fields : List (Name × Value)} {types : List String} {results : List (String × Result)}
+    {out ty : String} {v : Value}
+    (h : fieldInitializer out fields types = some (ty, v))
+    (ev : SourceEvaluatesFields file withMatch env fields types results) :
+    ∃ r, results.lookup out = some r ∧ SourceEvaluates file withMatch env v ty r := by
+  cases ev with
+  | nil => contradiction
+  | @cons _ n value rest actualType ts r rs val tail =>
+    simp only [fieldInitializer] at h
+    split at h
+    · rename_i same
+      cases h
+      have hn := beq_iff_eq.mp same
+      exact ⟨r, by simp [hn], val⟩
+    · rename_i different
+      obtain ⟨x, lookup, result⟩ := fieldInitializer_sound h tail
+      have ne : (out == n.text) = false := by
+        cases h : out == n.text
+        · rfl
+        · have eq := beq_iff_eq.mp h
+          simp [← eq] at different
+      exact ⟨x, by simpa only [List.lookup_cons, ne] using lookup, result⟩
+termination_by fields.length
+
+def matchesPath (root : String) (parts : List String) : Value → Bool
+  | .path n path => n.text == root && path.map (·.text) == parts
+  | _ => false
+
+theorem matchesField_sound {file : File} {withMatch : Bool} {env : Env} {ty root : String}
+    {field : Name} {v : Value} {r original wanted : Result}
+    (h : matchesPath root [field.text] v = true)
+    (ev : SourceEvaluates file withMatch env v ty r)
+    (bound : env.lookup root = some original) (projected : original.project [field] = some wanted) :
+    r = wanted := by
+  cases v <;> try simp [matchesPath] at h
+  case path head parts =>
+    cases parts with
+    | nil => simp [matchesPath] at h
+    | cons first rest =>
+      cases rest with
+      | cons next rest => simp [matchesPath] at h
+      | nil =>
+        simp [matchesPath] at h
+        have actual : env.lookup head.text = some original := by simpa [h.1] using bound
+        cases ev with
+        | param _ lookup value =>
+          rw [actual] at lookup
+          cases lookup
+          have same : original.project [field] = some r := by
+            cases original <;> simpa [Result.project, h.2] using value
+          rw [projected] at same
+          exact (Option.some.inj same).symm
+        | value _ lookup _ _ _ => rw [actual] at lookup; contradiction
+
+def matchesAddend (file : File) (ty : String) (a : FieldAddend) (v : Value) : Bool :=
+  match a, v with
+  | .literal n, .number text _ => text.toInt! == n.text.toInt!
+  | .parameter n, .path root [] => root.text == n.text && (choiceOf? file ty root.text).isNone
+  | _, _ => false
+
+def addendValue (env : Env) : FieldAddend → Option Result
+  | .literal n => some (.number n.text.toInt!)
+  | .parameter n => env.lookup n.text
+
+theorem matchesAddend_sound {file : File} {withMatch : Bool} {env : Env} {ty : String}
+    {a : FieldAddend} {v : Value} {r : Result}
+    (h : matchesAddend file ty a v = true) (ev : SourceEvaluates file withMatch env v ty r)
+    {n : Int} (value : addendValue env a = some (.number n)) : r = .number n := by
+  cases a with
+  | literal name =>
+    cases ev <;> simp_all [matchesAddend, addendValue]
+  | parameter name =>
+    cases v <;> try simp [matchesAddend] at h
+    case path head parts =>
+      cases parts with
+      | cons p rest => simp [matchesAddend] at h
+      | nil =>
+        simp [matchesAddend, addendValue] at h value
+        have actual : env.lookup head.text = some (.number n) := by simpa [h.1] using value
+        cases ev with
+        | tagAlone tag => rw [h.2] at tag; contradiction
+        | param _ lookup projected =>
+          rw [actual] at lookup
+          cases lookup
+          simpa [Result.project] using projected.symm
+        | value _ lookup _ _ _ => rw [actual] at lookup; contradiction
+
+/-- Recognize the exact expression of the field clause. -/
+def matchingSum (file : File) (ty root field : String) (a : FieldAddend) : Value → Option OpSym
+  | .binary op left right =>
+    if op.op == .plus && (file.definedOp? ty .plus).isNone &&
+      matchesPath root [field] left && matchesAddend file ty a right then some op else none
+  | _ => none
+
+def integerBounds (representation : String) : Bounds :=
+  ⟨integerMin representation, integerMax representation⟩
+
+def addendBounds (representation : String) : FieldAddend → Bounds
+  | .literal n => ⟨n.text.toInt!, n.text.toInt!⟩
+  | .parameter _ => integerBounds representation
+
+def additionEstimate (file : File) (ty : String) (op : OpSym) (a : FieldAddend) : Estimate :=
+  let representation := file.integerStorage ty
+  arithmeticBounds op (file.isLong ty) (.known (integerBounds representation))
+    (.known (addendBounds representation a))
+
+/-- This proof checks the actual primitive operation and its representable range. -/
+theorem matchingSum_sound {file : File} {ty root : String} {field : Name}
+    {a : FieldAddend} {v : Value} {op : OpSym} {env : Env} {withMatch : Bool} {r original : Result}
+    {x y : Int} {b : Bounds}
+    (matched : matchingSum file ty root field.text a v = some op)
+    (safe : additionEstimate file ty op a = .known b)
+    (ev : SourceEvaluates file withMatch env v ty r)
+    (source : env.lookup root = some original) (left : original.project [field] = some (.number x))
+    (right : addendValue env a = some (.number y))
+    (lx : (integerBounds (file.integerStorage ty)).contains (.number x))
+    (ry : (addendBounds (file.integerStorage ty) a).contains (.number y)) :
+    r = .number (x + y) := by
+  cases ev <;> try simp [matchingSum] at matched
+  case primitive =>
+    obtain ⟨⟨⟨⟨plus, _⟩, lp⟩, rp⟩, rfl⟩ := matched
+    have hl := matchesField_sound (field := field) lp (by assumption) source left
+    have hr := matchesAddend_sound rp (by assumption) right
+    cases hl
+    cases hr
+    by_cases fit : (if file.isLong ty then longMin else intMin) ≤
+        (integerBounds (file.integerStorage ty)).lo + (addendBounds (file.integerStorage ty) a).lo ∧
+        (integerBounds (file.integerStorage ty)).hi + (addendBounds (file.integerStorage ty) a).hi ≤
+          (if file.isLong ty then longMax else intMax)
+    · simp [Bounds.contains] at lx ry
+      simp only [Op.arithmetic, plus]
+      rw [wrapInteger_exact _ _ (by omega) (by omega)]
+    · simp [additionEstimate, arithmeticBounds, plus, fit] at safe
+  case defined =>
+    obtain ⟨⟨⟨⟨plus, noDefinition⟩, _⟩, _⟩, rfl⟩ := matched
+    simp_all
+
+
+def fieldAddition (file : File) (f : FnDecl) (c : Predicate) (out input : Name)
+    (a : FieldAddend) : Option (String × OpSym) := do
+  let root ← c.parameter
+  let ([], .parts fields _) := (f.steps, f.returnValue) | none
+  let (ty, value) ← fieldInitializer out.text fields (file.partTypes f.result.text)
+  let op ← matchingSum file ty root.text input.text a value
+  return (ty, op)
+
+def fieldAdditionCheck (file : File) (f : FnDecl) (c : Predicate) (out input : Name)
+    (a : FieldAddend) : Check :=
+  let outcome := match fieldAddition file f c out input a with
+    | none => Outcome.failed {
+        id := .K5, position := c.subject.position, found := .text c.subject.text
+        message := s!"cannot prove `{describe c}` for `{f.name.text}`"
+        fix := "return the field using the addition stated in the guarantee" }
+    | some (ty, op) =>
+      match additionEstimate file ty op a with
+      | .known b => .proved b.evidence
+      | _ => .failed {
+          id := .K6, position := op.position, found := .text "+"
+          message := s!"addition for `{describe c}` may exceed the range of `{file.integerStorage ty}`"
+          fix := "the addition must fit for every admitted input" }
+  ⟨.ensures, f.name.text, c, c.subject.position, outcome⟩
+
+/-- For an admitted input, a proved field sum equals mathematical addition. -/
+theorem fieldAdditionCheck_sound {file : File} {f : FnDecl} {c : Predicate}
+    {out input root : Name} {a : FieldAddend} {withMatch : Bool}
+    {env : Env} {original returned : Result} {x y : Int}
+    (passed : (fieldAdditionCheck file f c out input a).error? = none)
+    (param : c.parameter = some root)
+    (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text returned)
+    (source : env.lookup root.text = some original)
+    (left : original.project [input] = some (.number x))
+    (right : addendValue env a = some (.number y))
+    (bounds : ∀ ty op, fieldAddition file f c out input a = some (ty, op) →
+      (integerBounds (file.integerStorage ty)).contains (.number x) ∧
+      (addendBounds (file.integerStorage ty) a).contains (.number y)) :
+    returned.project [out] = some (.number (x + y)) := by
+  unfold fieldAdditionCheck Check.error? at passed
+  dsimp only at passed
+  split at passed <;> try contradiction
+  rename_i ty op selected
+  split at passed <;> try contradiction
+  rename_i b safe
+  obtain ⟨lx, ry⟩ := bounds ty op selected
+  unfold fieldAddition at selected
+  simp only [param, Bind.bind, Option.bind] at selected
+  split at selected <;> try contradiction
+  rename_i originalBody fields pos shape
+  have steps := congrArg Prod.fst shape
+  have ret := congrArg Prod.snd shape
+  dsimp at steps ret
+  cases chosen : fieldInitializer out.text fields (file.partTypes f.result.text) with
+  | none => simp [chosen] at selected
+  | some pair =>
+    obtain ⟨kind, value⟩ := pair
+    simp only [chosen, Bind.bind, Option.bind] at selected
+    cases hm : matchingSum file kind root.text input.text a value with
+    | none => simp [hm] at selected
+    | some sym =>
+      simp [hm] at selected
+      obtain ⟨rfl, rfl⟩ := selected
+      rw [steps, ret] at ev
+      cases ev with
+      | ret eval =>
+        cases eval with
+        | parts eval =>
+          obtain ⟨r, output, evaluated⟩ := fieldInitializer_sound chosen eval
+          have sum := matchingSum_sound hm safe evaluated source left right lx ry
+          simp [Result.project, output, sum]
+
+end Buttermilk.Verification

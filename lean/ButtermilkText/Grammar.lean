@@ -676,8 +676,22 @@ def clauseAt (keyword : String) (i : Nat) : Except Error (Option Predicate × Na
     let (parameter, k) ← nameAt ts .P31 "expected the input parameter" fieldFix k
     let k ← expectAt ts .dot .P31 "expected an input field" fieldFix k
     let (input, k) ← nameAt ts .P31 "expected an input field" fieldFix k
+    let (addend, k) ←
+      if isAt ts .plus k then do
+        match ts[k + 1]? with
+        | some (.word, n) =>
+          if !isNumber n then
+            let (name, j) ← nameAt ts .P31 "expected an input or integer literal" fieldFix (k + 1)
+            pure (some (.parameter name), j)
+          else
+            let (name, j) ← clauseNumberAt ts fieldFix (k + 1)
+            pure (some (.literal name), j)
+        | _ =>
+          let (name, j) ← clauseNumberAt ts fieldFix (k + 1)
+          pure (some (.literal name), j)
+      else pure (none, k)
     return (some { subject, comparison := .eq, literal := "", position := input.position,
-                   parameter := some parameter, fields := some (out, input) }, k)
+                   parameter := some parameter, fields := some (out, input), addend }, k)
   let (offsets, j) ← offsetsAt ts fix ts.size j
   let inclusive := isAt ts .equals (j + 1)
   let cmp ←

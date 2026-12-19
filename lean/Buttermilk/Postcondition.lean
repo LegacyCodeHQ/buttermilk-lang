@@ -1,5 +1,6 @@
 import Buttermilk.CallEstimate
 import Buttermilk.FieldPostcondition
+import Buttermilk.FieldAddition
 
 /-! Prove a postcondition over the full permitted input interval, independently
 of the arguments supplied by a program or its tests. -/
@@ -212,7 +213,10 @@ theorem postCheck_sound {withMatch : Bool} {file : File} {f : FnDecl} {p : Param
 def postChecks (file : File) (f : FnDecl) : List Check :=
   f.post.flatMap fun c =>
     match c.fields, f.params with
-    | some (out, input), _ => [fieldPostCheck f c out input]
+    | some (out, input), _ =>
+      [match c.addend with
+       | none => fieldPostCheck f c out input
+       | some a => fieldAdditionCheck file f c out input a]
     | none, [p] => [postCheck file f p c]
     | _, _ => []
 

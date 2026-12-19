@@ -238,6 +238,23 @@ structure ClauseOffset where
   amount : Name
   deriving Repr
 
+/-- The second operand of a field sum. -/
+inductive FieldAddend where
+  | literal (name : Name)
+  | parameter (name : Name)
+  deriving Repr
+
+def FieldAddend.written : FieldAddend → Name
+  | .literal name | .parameter name => name
+
+def FieldAddend.mapPosition (f : Position → Position) : FieldAddend → FieldAddend
+  | .literal n => .literal { n with position := f n.position }
+  | .parameter n => .parameter { n with position := f n.position }
+
+@[simp] theorem FieldAddend.mapPosition_comp (g h : Position → Position) (a : FieldAddend) :
+    (a.mapPosition g).mapPosition h = a.mapPosition (h ∘ g) := by
+  cases a <;> rfl
+
 /-- A clause keeps its literal spelling and both operand positions for diagnostics. -/
 structure Predicate where
   subject : Name
@@ -247,6 +264,7 @@ structure Predicate where
   offsets : List ClauseOffset := []
   parameter : Option Name := none
   fields : Option (Name × Name) := none
+  addend : Option FieldAddend := none
   deriving Repr
 
 /-- A function, `fn echo(body: Body): Response { steps; return value }`, or an entry

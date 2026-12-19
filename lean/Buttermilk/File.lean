@@ -268,7 +268,8 @@ def Decl.mapPositions (f : Position → Position) : Decl → Decl
       subject := c.subject.mapPosition f, position := f c.position
       offsets := c.offsets.map fun o => { o with amount := o.amount.mapPosition f }
       parameter := c.parameter.map (Name.mapPosition f)
-      fields := c.fields.map (fun (out, input) => (out.mapPosition f, input.mapPosition f)) }
+      fields := c.fields.map (fun (out, input) => (out.mapPosition f, input.mapPosition f))
+      addend := c.addend.map (FieldAddend.mapPosition f) }
     .fn { entry := m.entry, name := m.name.mapPosition f,
             pre := m.pre.map locate, post := m.post.map locate,
             params := m.params.map fun p => { name := p.name.mapPosition f, type := p.type.mapPosition f },

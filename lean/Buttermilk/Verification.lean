@@ -84,15 +84,39 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
 theorem verified_field_return {file : File} {f : FnDecl} {c : Predicate} {out input root : Name}
     {withMatch : Bool} {env : Env} {original r : Result}
     (ok : verify file = []) (mem : f ∈ file.fns) (hc : c ∈ f.post)
-    (fields : c.fields = some (out, input)) (param : c.parameter = some root)
+    (fields : c.fields = some (out, input)) (copy : c.addend = none) (param : c.parameter = some root)
     (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r)
     (bound : env.lookup root.text = some original) :
     ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
   have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).2 f mem
   have perClause := List.flatMap_eq_nil_iff.mp
     (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) c hc
-  simp [fields] at perClause
-  exact fieldPostCheck_sound perClause param ev bound
+  simp only [fields, copy, List.filterMap_cons, List.filterMap_nil] at perClause
+  have hcheck : (fieldPostCheck f c out input).error? = none := by
+    cases h : (fieldPostCheck f c out input).error? <;> simp_all
+  exact fieldPostCheck_sound hcheck param ev bound
+
+/-- Recover the field-sum guarantee from a successful file verification. -/
+theorem verified_field_addition {file : File} {f : FnDecl} {c : Predicate} {out input root : Name}
+    {a : FieldAddend} {withMatch : Bool} {env : Env} {original r : Result} {x y : Int}
+    (ok : verify file = []) (mem : f ∈ file.fns) (hc : c ∈ f.post)
+    (fields : c.fields = some (out, input)) (addition : c.addend = some a)
+    (param : c.parameter = some root)
+    (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r)
+    (source : env.lookup root.text = some original)
+    (left : original.project [input] = some (.number x))
+    (right : addendValue env a = some (.number y))
+    (bounds : ∀ ty op, fieldAddition file f c out input a = some (ty, op) →
+      (integerBounds (file.integerStorage ty)).contains (.number x) ∧
+      (addendBounds (file.integerStorage ty) a).contains (.number y)) :
+    r.project [out] = some (.number (x + y)) := by
+  have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).2 f mem
+  have perClause := List.flatMap_eq_nil_iff.mp
+    (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) c hc
+  simp only [fields, addition, List.filterMap_cons, List.filterMap_nil] at perClause
+  have hcheck : (fieldAdditionCheck file f c out input a).error? = none := by
+    cases h : (fieldAdditionCheck file f c out input a).error? <;> simp_all
+  exact fieldAdditionCheck_sound hcheck param ev source left right bounds
 
 end Verification
 end Buttermilk

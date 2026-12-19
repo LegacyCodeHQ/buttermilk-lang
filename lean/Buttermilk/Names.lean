@@ -266,7 +266,15 @@ def clauseNames (file : File) (f : FnDecl) : List Occurrence :=
               | none => [])
          | none => []
        | none => [⟨⟨c.literal, c.position⟩, none, f.result.text⟩]) ++
-        c.offsets.map (fun o => ⟨o.amount, none, f.result.text⟩)
+        c.offsets.map (fun o => ⟨o.amount, none, f.result.text⟩) ++
+        (match c.addend with
+         | some (.literal written) =>
+           let ty := c.fields.bind fun (out, _) => followParts file f.result.text [out]
+           [⟨written, none, ty.getD ""⟩]
+         | some (.parameter written) =>
+           (f.params.find? (·.name.text == written.text)).toList.map fun param =>
+             ⟨written, some param.name, param.type.text⟩
+         | none => [])
   pre ++ post
 
 /-- The names in one declaration. -/

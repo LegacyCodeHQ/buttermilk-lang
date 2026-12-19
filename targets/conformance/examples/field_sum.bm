@@ -1,0 +1,19 @@
+type Cents: int
+op Cents: +
+
+type Money: (amount: Cents)
+
+fn (money: Money) unchanged(): Money
+  ensures result.amount == money.amount + 0
+{
+  return (amount = money.amount + 0)
+}
+
+entry fn run(): Money {
+  let price: Money = (amount = 500)
+  return price.unchanged()
+}
+
+test unchanged {
+  run()
+}
