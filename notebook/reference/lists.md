@@ -269,4 +269,6 @@ node targets/conformance/compare-reporter-daily-counts.mjs \
 The `Activity` output choice has an `unavailable` variant with an empty
 `dailyCounts` list and an `available` variant with `verifiedThrough` and
 `dailyCounts`. Both variants are constructed by Buttermilk. The external
-caller reads the fields of whichever variant is returned.
+caller reads the fields of whichever variant is returned. The platform supplies
+the `TipVerification` input choice. Buttermilk matches both tags and reads the
+tip and check time when verification is available.

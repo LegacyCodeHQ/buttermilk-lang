@@ -5,9 +5,8 @@ import activity_days { ActivityDateWindow, ActivityDays, DailyCommitCount, activ
 
 op DailyCommitCount: +
 
-type TipVerification: unverified | verified(tip: CommitSha, checkedAt: TimeCount)
-
-platform ReporterActivityResponse {
+platform ReporterActivityBoundary {
+  in type TipVerification: unverified | verified(tip: CommitSha, checkedAt: TimeCount)
   out type Activity: unavailable(dailyCounts: ActivityDays) | available(verifiedThrough: TimeCount, dailyCounts: ActivityDays)
 }
 
