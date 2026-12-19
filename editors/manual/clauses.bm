@@ -1,0 +1,20 @@
+type Stock: int
+op Stock: -
+
+fn removeOne(stock: Stock): Stock
+  requires stock - 1 >= 0
+  ensures result + 1 == stock
+{
+  return stock - 1
+}
+
+fn cap(stock: Stock): Stock
+  requires stock <= 10
+  ensures result != 100
+{
+  return stock
+}
+
+entry fn run(): Stock {
+  return removeOne(cap(5))
+}
