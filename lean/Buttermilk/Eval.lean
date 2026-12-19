@@ -241,6 +241,15 @@ inductive SourceEvaluates (file : File) (withMatch : Bool) : List (String × Res
       SourceEvaluatesBody file withMatch env (arm.steps.getD []) arm.result type r →
       SourceEvaluates file withMatch env (.matchValue subject arms position) type r
 
+  | ifValue {env : List (String × Result)} {op : OpSym} {left right : Value}
+      {operandType type a b : String} {yes no : ConditionalBranch Value} {position : Position} {r : Result} :
+      withMatch = true →
+      SourceEvaluates file withMatch env left operandType (.text a) →
+      SourceEvaluates file withMatch env right operandType (.text b) →
+      (let branch := if op.op.compareText a b then yes else no
+       SourceEvaluatesBody file withMatch env (branch.steps.getD []) branch.result type r) →
+      SourceEvaluates file withMatch env (.ifValue op left right operandType yes no position) type r
+
 /-- Given parts, each evaluated at the type of the part in its place. -/
 inductive SourceEvaluatesFields (file : File) (withMatch : Bool) : List (String × Result) → List (Name × Value) → List String → List (String × Result) → Prop where
   | nil {env : List (String × Result)} {types : List String} :
@@ -334,7 +343,13 @@ def evalSourceValue (file : File) (withMatch : Bool) : Nat → List (String × R
         let rs ← evalSourceArgs file withMatch fuel env arguments ((f.params.drop 1).map (·.type.text))
         evalSourceBody file withMatch fuel (bindParams f.params (a :: rs)) f.steps f.returnValue f.result.text
     | none => none
-  | _ + 1, _, .ifValue .., _ => none
+  | fuel + 1, env, .ifValue op left right operandType yes no _, type =>
+    if withMatch then do
+      let .text a ← evalSourceValue file withMatch fuel env left operandType | none
+      let .text b ← evalSourceValue file withMatch fuel env right operandType | none
+      let branch := if op.op.compareText a b then yes else no
+      evalSourceBody file withMatch fuel env (branch.steps.getD []) branch.result type
+    else none
   | fuel + 1, env, .matchValue subject arms _, type =>
     if withMatch then
       let value : Option Result := match env.lookup subject.text with
@@ -529,7 +544,23 @@ theorem evalSourceValue_sound (file : File) (withMatch : Bool) : ∀ (fuel : Nat
         (evalSourceArgs_sound file withMatch fuel env arguments _ rs hrs)
         (evalSourceBody_sound file withMatch fuel _ f.steps f.returnValue f.result.text r h)
     · cases h
-  | _ + 1, _, .ifValue .., _, _, h => by simp [evalSourceValue] at h
+  | fuel + 1, env, .ifValue op left right operandType yes no _, type, r, h => by
+    cases withMatch
+    · simp [evalSourceValue] at h
+    · simp only [evalSourceValue, ↓reduceIte] at h
+      cases ha : evalSourceValue file true fuel env left operandType with
+      | none => simp [ha] at h
+      | some a =>
+        cases a <;> simp [ha] at h
+        rename_i first
+        cases hb : evalSourceValue file true fuel env right operandType with
+        | none => simp [hb] at h
+        | some b =>
+          cases b <;> simp [hb] at h
+          rename_i second
+          exact .ifValue rfl (evalSourceValue_sound file true fuel env left operandType _ ha)
+            (evalSourceValue_sound file true fuel env right operandType _ hb)
+            (evalSourceBody_sound file true fuel env _ _ type r h)
   | fuel + 1, env, .matchValue subject arms _, type, r, h => by
     cases withMatch
     · simp [evalSourceValue] at h

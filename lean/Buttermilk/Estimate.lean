@@ -60,10 +60,17 @@ def estimate (file : File) (s : Scope) (ty : String) : Value → Estimate
       difference op.position (estimate file s ty a) (estimate file s ty b)
     else .unknown
   | .matchValue _ arms _ => estimateArms file s ty arms
+  | .ifValue _ _ _ _ ⟨yesSteps, yes⟩ ⟨noSteps, no⟩ _ =>
+    hull (estimateBody file ty yes s (yesSteps.getD [])) (estimateBody file ty no s (noSteps.getD []))
   | v => match atom file s file.values.length v ty with
     | some b => .known b
     | none => .unknown
 termination_by value => sizeOf value
+decreasing_by
+  all_goals
+    simp_wf
+    first | omega | have smaller := defaultStepsSize yesSteps; omega
+                | have smaller := defaultStepsSize noSteps; omega
 
 private def estimateArms (file : File) (s : Scope) (ty : String) : List (MatchArm Value) → Estimate
   | [] => .unknown
@@ -97,12 +104,25 @@ theorem estimate_sound {file : File} {s : Scope} {env : Env} (hs : Models s env)
     {withMatch : Bool} {ty : String} (v : Value) {b : Bounds} {r : Result}
     (hb : estimate file s ty v = .known b) (he : SourceEvaluates file withMatch env v ty r) :
     b.contains r := by
-  cases v <;> simp only [estimate] at hb
+  cases shape : v <;> rw [shape] at hb he <;> try simp only [estimate] at hb
   all_goals try
     split at hb
     · cases hb
       exact atom_sound hs file.values.length (by assumption) he
     · contradiction
+  case ifValue op left right operandType yes no position =>
+    obtain ⟨yesSteps, yesValue⟩ := yes
+    obtain ⟨noSteps, noValue⟩ := no
+    cases he with
+    | ifValue _ _ _ body =>
+      simp only [estimate] at hb
+      dsimp only at body
+      cases yesBound : estimateBody file ty yesValue s (yesSteps.getD []) <;>
+        cases noBound : estimateBody file ty noValue s (noSteps.getD []) <;>
+        rw [yesBound, noBound] at hb <;> try contradiction
+      split at body
+      · exact hull_contains hb (.inl ⟨_, rfl, estimateBody_sound hs yesBound body⟩)
+      · exact hull_contains hb (.inr ⟨_, rfl, estimateBody_sound hs noBound body⟩)
   case matchValue subject arms position =>
     cases he with
     | matchLocal _ _ selected body | matchGlobal _ _ _ _ selected body =>
@@ -119,6 +139,18 @@ theorem estimate_sound {file : File} {s : Scope} {env : Env} (hs : Models s env)
       rw [hop.1]
       exact (difference_sound hb (estimate_sound hs left hl ha) (estimate_sound hs right hr hc)).1
 termination_by sizeOf v
+decreasing_by
+  all_goals
+    simp_wf
+    first
+    | rw [shape]
+      simp_wf
+      have yesSize := defaultStepsSize yesSteps
+      have noSize := defaultStepsSize noSteps
+      omega
+    | subst v
+      simp_wf
+      omega
 
 private theorem estimateArms_sound {file : File} {s : Scope} {env : Env} {withMatch : Bool}
     {ty : String} {b : Bounds} {r : Result} (hs : Models s env) :

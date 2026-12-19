@@ -53,6 +53,12 @@ def Op.isComparison : Op → Bool
   | .equal | .notEqual => true
   | _ => false
 
+/-- The exact text comparison given by a predicate's operator. -/
+def Op.compareText : Op → String → String → Bool
+  | .equal => (· == ·)
+  | .notEqual => (· != ·)
+  | _ => fun _ _ => false
+
 /-- An operation as written, and where. -/
 structure OpSym where
   op : Op

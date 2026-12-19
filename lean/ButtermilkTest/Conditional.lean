@@ -1,5 +1,6 @@
 import ButtermilkText.Parse
 import Buttermilk.Check
+import Buttermilk.Verification
 
 namespace ButtermilkTest.Conditional
 
@@ -33,5 +34,29 @@ private def diagnostics (text : String) : List ErrorId :=
 #guard (diagnostics (source.replace "left != right" "\"old\" != \"new\"")).contains .IF1
 #guard (diagnostics (source.replace "{ right } else" "{ 42 } else")).contains .V5
 #guard (diagnostics (source.replace "right: CommitSha" "right: BranchRef" |> ("type BranchRef: string\n" ++ ·))).contains .O9
+
+private def selected (left right : String) : Option Result := do
+  let file ← (ButtermilkText.parseProgram
+    (source.replace "{ right } else { left }" "{ let local: CommitSha = right local } else { \"fallback\" }")).toOption
+  let fn ← file.fns.head?
+  evalSourceValue file true 64 [("left", .text left), ("right", .text right)] fn.returnValue fn.result.text
+
+#guard match selected "first" "First", selected "new" "new", selected "old" "old" with
+  | some (.text "first"), some (.text "new"), some (.text "fallback") => true
+  | _, _, _ => false
+
+private def contractSource : String :=
+  "type CommitSha: string\nop CommitSha: ==\ntype Amount: int\n" ++
+  "fn positive(value: Amount): Amount requires value > 0 { return value }\n" ++
+  "entry fn amount(left: CommitSha, right: CommitSha): Amount {\n" ++
+  "  return positive(if left == right { let amount: Amount = 2 amount } else { 1 })\n}\n"
+
+private def contractErrors (text : String) : List ErrorId :=
+  match ButtermilkText.parseProgram text with
+  | .ok file => (verify file).map (·.id)
+  | .error error => [error.id]
+
+#guard contractErrors contractSource == []
+#guard contractErrors (contractSource.replace "else { 1 }" "else { 0 }") == [.K4]
 
 end ButtermilkTest.Conditional
