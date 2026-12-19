@@ -54,6 +54,7 @@
 (match_arm ["=" ">"] @operator)
 (comparison ["=" "!" "<" ">"] @operator)
 (range_value ["." "<"] @operator)
+(limits ["." "<"] @operator)
 
 ; Parts of types and of values.
 (part name: (name) @property)
