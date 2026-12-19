@@ -109,6 +109,11 @@ you declared in Buttermilk using your existing libraries and framework.
 The [language notebook](notebook/index.md) explains the design, and the
 [Lean specification](lean/Buttermilk.lean) defines the language’s semantics.
 
+## Limitations
+
+See the [dated strengths and limitations assessment](docs/limitations.md) for
+current trade-offs and follow-up work.
+
 ## Contributing
 
 The [development guide](dev/development.md) covers setup, repository layout,

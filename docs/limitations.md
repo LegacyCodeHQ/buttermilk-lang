@@ -1,0 +1,78 @@
+# Buttermilk strengths and limitations
+
+**Assessment date 2026-12-19.** This assessment covers Buttermilk at
+`b21269a` and draws on the [Reporter port](../targets/conformance/Reporter/).
+
+## Strengths to preserve
+
+- **Named domain types.** A lease ID, a revision, and a timestamp remain
+  distinct even when they use the same integer representation. Each type
+  declares the operations it allows. [Types](../notebook/reference/types.md)
+- **Exhaustive state transitions.** A `match` handles every declared choice.
+  Adding a choice exposes the callers that need a decision.
+  [Match](../notebook/reference/match.md)
+- **Visible platform dependencies.** Entry points declare their platform
+  calls. The pure rules can run independently of the Worker and D1.
+  [Effects](../notebook/reference/effects.md)
+- **Checked contracts.** The verifier proves supported guarantees for all
+  permitted inputs. Reviewed snapshots expose changes in returns and call
+  order. Generated promise tests exercise platform implementations.
+  [Verification](../notebook/reference/verification.md) ·
+  [Tests](../notebook/reference/tests.md) ·
+  [Promises](../notebook/reference/promises.md)
+- **Reusable generated code.** One source can produce TypeScript, Go, and
+  Java. Reporter’s generated TypeScript reproduced byte for byte in this
+  assessment, so reviewers can focus on the Buttermilk source and adapters.
+  [Targets](../notebook/targets/index.md)
+
+## Limitations and follow-up work
+
+- [ ] **Integer results can differ across targets.** A local check ran an `int`-backed
+  addition of `2147483647 + 1`. TypeScript and the Lean reference returned
+  `2147483648`. Go and Java returned `-2147483648`. Decide the intended
+  overflow behavior and add the boundary case to target conformance.
+  [Integer overflow](../notebook/primitives/integers.md#overflow)
+- [ ] **Code generation is tested against Lean.** The lowering proof covers
+  the observations of a valid source test and its IR test. The TypeScript,
+  Go, and Java generators still rely on conformance tests. Identify the
+  smallest valuable target guarantee to prove, starting with behavior shared
+  across the three targets. [TypeScript target checks](../notebook/targets/typescript.md#in-lean)
+- [ ] **Application-wide proof coverage is limited.** Supported contracts
+  cover rules such as retry-deadline arithmetic. Reporter’s stale-lease and
+  publication invariants still rely on its separate Lean model and
+  integration evidence. Use those transitions as cases for extending proof
+  coverage across records, collections, and platform calls.
+  [Verification](../notebook/reference/verification.md)
+- [ ] **Platform promise tests sample behavior.** They use sample arguments
+  and try sequences with up to two earlier calls. Longer call histories,
+  concurrent writes, and live service behavior still need evidence. Use
+  Reporter’s lease takeover and publication transitions to evaluate what
+  additional checks are needed. [The promises’ tests](../notebook/reference/promises.md#the-promises-tests)
+- [ ] **Common conditions take extra code.** An `if` condition takes one
+  comparison. Reporter compares `long`-backed IDs and revisions in both
+  directions to check for equality. Use the lease guard to assess numeric
+  equality and predicate composition.
+  [Operations](../notebook/reference/operations.md) ·
+  [Reporter lease guard](../targets/conformance/Reporter/import_lease.bm#L71)
+- [ ] **Collection, text, and control-flow tools are limited.** Iteration is
+  a fold over a list or a range. Early exit is deferred, and user-defined
+  generics and recursion are absent. Reporter uses host code for text parsing,
+  indexed lookups, and asynchronous orchestration. Evaluate which operations
+  would simplify a concrete port while preserving its domain types.
+  [Iteration](../notebook/reference/for.md) ·
+  [Imports and the standard library](../notebook/reference/imports.md)
+- [ ] **Larger modules are harder to compose.** Imported declarations share
+  a program-wide namespace. A `match` also requires its subject to be a name.
+  Collect real collision and binding examples before deciding how to
+  extend imports or patterns. [Imports](../notebook/reference/imports.md) ·
+  [Match](../notebook/reference/match.md#deferred)
+- [ ] **Adapters and release checks still need review.** Reporter’s
+  three-way parity tests found differences at queue acknowledgement and
+  atomic publication. Its standard CI does not yet enforce reproducible
+  generation or run the three-way parity command. Add those gates and keep
+  reviewing the value conversions and transaction boundaries.
+  [Generated and agent code](../notebook/targets/index.md#generated-and-agent-code)
+
+The first implementation priority is the cross-target integer mismatch.
+For Reporter, the first integration priority is checking regeneration and
+Lean, Buttermilk, and D1 parity in CI.
