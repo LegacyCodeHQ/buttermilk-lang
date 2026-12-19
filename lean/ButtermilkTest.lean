@@ -22,6 +22,7 @@ import ButtermilkTest.Match
 import ButtermilkTest.Conditional
 import ButtermilkTest.BranchBounds
 import ButtermilkTest.ReporterPlan
+import ButtermilkTest.ReporterRetry
 import ButtermilkTest.Platform
 import ButtermilkTest.Tests
 import ButtermilkTest.Answers

@@ -1,0 +1,110 @@
+type HourlySlot: long
+op HourlySlot: <
+type UnixSeconds: long
+op UnixSeconds: +, <, <=
+type RetryPhase: ready | waitingAfterFirstFailure | waitingAfterSecondFailure | deferred
+type PageRetry: (slot: HourlySlot, phase: RetryPhase, earliestAttempt: UnixSeconds)
+type RetryOutcome: recorded(state: PageRetry) | deadlineOutsideRange
+
+fn afterFirstFailure(now: UnixSeconds): UnixSeconds
+  requires now <= 9007199254740986
+  ensures result - 5 == now
+{
+  return now + 5
+}
+
+fn afterSecondFailure(now: UnixSeconds): UnixSeconds
+  requires now <= 9007199254740961
+  ensures result - 30 == now
+{
+  return now + 30
+}
+
+entry fn recordPageFailure(retry: PageRetry, slot: HourlySlot, now: UnixSeconds): RetryOutcome {
+  return if slot < retry.slot {
+    recorded(state = retry)
+  } else if now < retry.earliestAttempt {
+    recorded(state = retry)
+  } else {
+    let phase: RetryPhase = if retry.slot < slot {
+      ready
+    } else {
+      retry.phase
+    }
+    match phase {
+      ready => if now <= 9007199254740986 {
+        recorded(state = (slot = slot, phase = waitingAfterFirstFailure, earliestAttempt = afterFirstFailure(now)))
+      } else {
+        deadlineOutsideRange
+      }
+      waitingAfterFirstFailure => if now <= 9007199254740961 {
+        recorded(state = (slot = slot, phase = waitingAfterSecondFailure, earliestAttempt = afterSecondFailure(now)))
+      } else {
+        deadlineOutsideRange
+      }
+      waitingAfterSecondFailure =>
+        recorded(state = (slot = slot, phase = deferred, earliestAttempt = now))
+      deferred => recorded(state = retry)
+    }
+  }
+}
+
+entry fn stateOr(outcome: RetryOutcome, fallback: PageRetry): PageRetry {
+  return match outcome {
+    recorded => outcome.state
+    deadlineOutsideRange => fallback
+  }
+}
+
+test firstFailureWaitsFiveSeconds {
+  recordPageFailure((slot = 5, phase = ready, earliestAttempt = 2200000000), 5, 2200000000)
+}
+
+test secondFailureWaitsThirtySeconds {
+  recordPageFailure((slot = 5, phase = waitingAfterFirstFailure, earliestAttempt = 105), 5, 105)
+}
+
+test thirdFailureDefers {
+  recordPageFailure((slot = 5, phase = waitingAfterSecondFailure, earliestAttempt = 135), 5, 135)
+}
+
+test sameSlotStaysDeferred {
+  recordPageFailure((slot = 5, phase = deferred, earliestAttempt = 135), 5, 140)
+}
+
+test newerSlotResetsDeferredState {
+  recordPageFailure((slot = 5, phase = deferred, earliestAttempt = 135), 6, 140)
+}
+
+test ignoresOlderSlot {
+  recordPageFailure((slot = 5, phase = ready, earliestAttempt = 100), 4, 140)
+}
+
+test ignoresEarlyFailureInSameSlot {
+  recordPageFailure((slot = 5, phase = waitingAfterFirstFailure, earliestAttempt = 105), 5, 104)
+}
+
+test ignoresEarlyFailureInNewerSlot {
+  recordPageFailure((slot = 5, phase = waitingAfterFirstFailure, earliestAttempt = 105), 6, 104)
+}
+
+test schedulesAtLatestSafeDeadline {
+  recordPageFailure((slot = 5, phase = waitingAfterFirstFailure, earliestAttempt = 105), 5, 9007199254740961)
+}
+
+test reportsFirstDeadlineOutsideRange {
+  recordPageFailure((slot = 5, phase = ready, earliestAttempt = 100), 5, 9007199254740987)
+}
+
+test reportsSecondDeadlineOutsideRange {
+  recordPageFailure((slot = 5, phase = waitingAfterFirstFailure, earliestAttempt = 105), 5, 9007199254740962)
+}
+
+test defersWithoutAddingADelay {
+  recordPageFailure((slot = 5, phase = waitingAfterSecondFailure, earliestAttempt = 135), 5, 9007199254740991)
+}
+
+test readsRecordedState {
+  stateOr(recorded(state = (slot = 5, phase = waitingAfterFirstFailure, earliestAttempt = 105)),
+    (slot = 5, phase = ready, earliestAttempt = 100))
+}

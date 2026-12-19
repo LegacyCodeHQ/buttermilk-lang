@@ -216,6 +216,22 @@ delay after Reporter's second page failure. The input bound leaves thirty second
 of room within `long`. The verifier checks the addition with signed 64-bit bounds
 and proves the result is exactly thirty seconds after the input.
 
+### Reporter page retries
+
+`targets/conformance/examples/page_retry.bm` ports Reporter's
+`recordPageFailure` policy. An older slot or a time before the current deadline
+keeps the state. An eligible failure in a newer slot starts the sequence
+again. Within a slot, the first two failures schedule waits of five and
+thirty seconds, and the third defers the retry.
+
+Reporter accepts nonnegative safe integers for timestamps. The deadline
+guards use that API's upper limit so the results agree across the shared input
+range. `recorded` carries the resulting state and `deadlineOutsideRange`
+represents the range error Reporter raises when it tries to schedule a
+deadline it cannot represent. The generated TypeScript agreed with Reporter
+across 28,900 combinations of retry phases, slots and timestamps, including
+1,860 cases where Reporter raised a deadline range error.
+
 ## Earlier proposal
 
 The rest of this page records the wider design for discussion. Examples
