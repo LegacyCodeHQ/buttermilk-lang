@@ -516,4 +516,16 @@ def conditionalAmountCheckout (program : String) :=
   ["cannot prove `result.amount == invoice.amount + tip` for `Money.checkout`"]
 #guard ids (conditionalAmountCheckout (conditionalCheckout "invoice" "invoice")) == ["K5"]
 
+def checkoutThenTip (amount first second : String) :=
+  conditionalAmountCheckout (conditionalCheckout "invoice" "invoice.addServiceTip(tip)")
+    |>.replace "return price.checkout(50)"
+      ("let checked: Money = price.checkout(" ++ first ++ ") return checked.withTip(" ++ second ++ ")")
+    |>.replace "entry fn run(): Money { let price: Money = (amount = 500"
+      ("entry fn run(): Money { let price: Money = (amount = " ++ amount)
+
+#guard ids (checkoutThenTip "500" "50" "10") == []
+#guard ids (checkoutThenTip "500" "0" "10") == []
+#guard (errors (checkoutThenTip "2147483646" "1" "1")).map (·.message) ==
+  ["cannot establish `money.amount + tip <= 2147483647` for `Money.withTip`: the known range is 2147483648 to 2147483648"]
+
 end ButtermilkTest.Verification

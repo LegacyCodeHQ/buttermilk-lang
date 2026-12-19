@@ -49,8 +49,8 @@ fn (invoice: Money) checkout(tip: Cents): Money
 
 entry fn tip(): Money {
   let price: Money = (amount = 500)
-  let tipped: Money = price.withTip(50)
-  return tipped.checkout(10)
+  let checked: Money = price.checkout(50)
+  return checked.withTip(10)
 }
 
 test ordinaryTip {

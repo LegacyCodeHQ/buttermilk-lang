@@ -535,6 +535,14 @@ the verifier uses the matching field sum guarantee of the returned call.
 Changing the condition to `tip <= 1` leaves a positive tip on the path
 that returns the invoice and fails the guarantee.
 
+### Using the conditional amount at the next call
+
+From an invoice with an amount of 500, `let checked: Money = price.checkout(50)`
+establishes that `checked.amount` is 550. The verifier can use that value to
+check `checked.withTip(10)`, whose sum is 560. It checks the first call's
+requirements before using its conditional guarantee. If the second tip makes
+the amount overflow, that call fails at its upper sum requirement.
+
 ### A field's range
 
 **Status:** Decided; not built yet

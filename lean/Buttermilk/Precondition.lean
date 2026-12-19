@@ -128,12 +128,13 @@ private def methodFieldBounds (file : File) (s : Scope) (records : RecordScope)
   if out.text != field.text || root.text != p.name.text || addend.text != q.name.text ||
       p.name.text == q.name.text then none else do
     let a := FieldAddend.parameter q.name
-    let (ty, _) ← checkedFieldAddition file f c out input a
+    let (ty, _) ← postFieldAddition file f c out input a
     let .known left := receiverFieldEstimate file s records receiver input target | none
     let .known right := estimateCall file s q.type.text arg | none
     let sum : Bounds := ⟨left.lo + right.lo, left.hi + right.hi⟩
+    let usableAddend := (checkedFieldAddition file f c out input a).isSome || decide (0 ≤ right.lo)
     if sumFits file ty sum && (fieldAdditionCheck file f c out input a).error?.isNone &&
-        f.pre.all (fun pre =>
+        usableAddend && f.pre.all (fun pre =>
           if pre.sumField.isSome then matchesSumRequirement p.name input a pre && sum.evidence.proves pre
           else pre.subject.text == q.name.text && right.evidence.proves pre)
       then some sum else none
@@ -180,7 +181,7 @@ private theorem methodFieldBounds_sound {file : File} {s : Scope} {records : Rec
               ((out.text = field.text ∧ root.text = p.name.text) ∧ name.text = q.name.text) ∧
                 p.name.text ≠ q.name.text := by
             simpa only [Bool.or_eq_true, bne_iff_ne, beq_iff_eq, not_or, Decidable.not_not] using invalid
-          cases selected : checkedFieldAddition file f c out input (.parameter q.name) with
+          cases selected : postFieldAddition file f c out input (.parameter q.name) with
           | none => simp [selected, Bind.bind, Option.bind] at known
           | some pair =>
             obtain ⟨ty, op⟩ := pair
@@ -198,9 +199,14 @@ private theorem methodFieldBounds_sound {file : File} {s : Scope} {records : Rec
             have upper := Int.add_le_add ux uy
             simp only [Bool.and_eq_true, sumFits, decide_eq_true_eq] at allowed
             have different : (q.name.text == p.name.text) = false := by simpa using Ne.symm distinct
-            have output := checkedFieldAddition_exact selected param body
+            have nonnegative (direct : checkedFieldAddition file f c out input (.parameter q.name) = none) :
+                0 ≤ y := by
+              have bound : 0 ≤ rb.lo := by simpa [direct] using allowed.1.2
+              exact Int.le_trans bound ly
+            have output := postFieldAddition_exact selected param body
               (by simp [rootMatches]) hx (by simp [addendValue, List.lookup_cons, different])
-              (Int.le_trans allowed.1.1.1 lower) (Int.le_trans upper allowed.1.1.2)
+              (fun direct _ => nonnegative direct)
+              (Int.le_trans allowed.1.1.1.1 lower) (Int.le_trans upper allowed.1.1.1.2)
             refine ⟨x + y, ?_, lower, upper⟩
             cases returned <;> simpa [Result.project, outMatches] using output
 
