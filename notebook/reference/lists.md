@@ -242,3 +242,34 @@ node targets/typescript/buttermilk-ts.ts /tmp/activity_days.json /tmp/activity_d
 node targets/conformance/compare-reporter-activity-days.mjs \
   ../legacy-code/apps/reporter /tmp/activity_days/generated/activity_days.ts
 ```
+
+## Reporter daily commit counts
+
+`targets/conformance/examples/read_activity.bm` ports the available branch
+of Reporter's `readActivity`. A matching tip verification can extend the
+publication's cutoff. Count commits at or
+before the resulting time and within the UTC window. A SHA is remembered
+after its first eligible commit, so an earlier ineligible row cannot suppress
+a later eligible row with the same SHA.
+
+The fold carries daily rows and a list of seen SHAs. It rebuilds the daily
+rows when it increments a count. This expresses the same result with the
+existing list operations. Reporter uses a set for direct SHA lookup and can
+update one row by index.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/examples/read_activity.bm > /tmp/read_activity.json
+node targets/typescript/buttermilk-ts.ts /tmp/read_activity.json /tmp/read_activity
+node targets/conformance/compare-reporter-daily-counts.mjs \
+  ../legacy-code/apps/reporter /tmp/read_activity/generated/read_activity.ts
+```
+
+### Returning activity status
+
+Reporter returns either unavailable activity or available activity with
+`verifiedThrough` and `dailyCounts`. Those fields are read by the caller.
+An ordinary Buttermilk choice reports U3 when its parts are read only outside
+the program. Declaring the same choice as a platform `out` type reports B1,
+because platform types cannot have choices. The example returns the
+published activity as an output record. A direct status-bearing output still
+needs platform output choices.

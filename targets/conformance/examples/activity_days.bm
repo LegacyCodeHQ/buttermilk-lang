@@ -3,7 +3,8 @@ import utc_day { TimeCount, UnixSeconds, UtcDay }
 op TimeCount: +, -
 
 type ActivityWindow: range<TimeCount>
-type DailyCommitCount: int
+type ActivityDateWindow: (startDay: TimeCount, endDay: TimeCount)
+type DailyCommitCount: long
 
 platform ReporterActivity {
   out type ActivityDay: (day: UtcDay, count: DailyCommitCount)
@@ -12,15 +13,22 @@ platform ReporterActivity {
 type ActivityDays: list<ActivityDay>
 op ActivityDays: append
 
-entry fn activityDays(now: UnixSeconds): ActivityDays {
+fn activityWindow(now: UnixSeconds): ActivityDateWindow {
   let today: UtcDay = now.utcDay()
-  let first: TimeCount = today.value - 29
-  let limit: TimeCount = today.value + 1
-  let window: ActivityWindow = first..<limit
+  return (startDay = today.value - 29, endDay = today.value)
+}
+
+fn zeroActivityDays(dates: ActivityDateWindow): ActivityDays {
+  let limit: TimeCount = dates.endDay + 1
+  let window: ActivityWindow = dates.startDay..<limit
   let empty: ActivityDays = []
   return for day in window with days = empty {
     days.append((day = (value = day), count = 0))
   }
+}
+
+entry fn activityDays(now: UnixSeconds): ActivityDays {
+  return zeroActivityDays(activityWindow(now))
 }
 
 test startsBeforeEpoch {

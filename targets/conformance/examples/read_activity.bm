@@ -1,0 +1,102 @@
+import utc_day { TimeCount, UnixSeconds, UtcDay }
+import deduplicate_commits { Commit, CommitSha, Commits }
+import activity_days { ActivityDateWindow, ActivityDays, DailyCommitCount, activityWindow, zeroActivityDays }
+
+op DailyCommitCount: +
+
+type TipVerification: unverified | verified(tip: CommitSha, checkedAt: TimeCount)
+type ActivityPublication: (tip: CommitSha, cutoff: TimeCount, commits: Commits)
+
+platform ReporterPublishedActivity {
+  out type PublishedActivity: (verifiedThrough: TimeCount, dailyCounts: ActivityDays)
+}
+
+type SeenShas: list<CommitSha>
+op SeenShas: append
+
+type ShaMembership: unseenSha | seenSha
+type ActivityTotals: (seen: SeenShas, rows: ActivityDays)
+
+fn verificationCutoff(tip: CommitSha, cutoff: TimeCount, verification: TipVerification): TimeCount {
+  return match verification {
+    unverified => cutoff
+    verified => if verification.tip == tip {
+      if cutoff < verification.checkedAt {
+        verification.checkedAt
+      } else {
+        cutoff
+      }
+    } else {
+      cutoff
+    }
+  }
+}
+
+fn shaMembership(shas: SeenShas, sha: CommitSha): ShaMembership {
+  return for existing in shas with membership = unseenSha {
+    if existing == sha {
+      seenSha
+    } else {
+      membership
+    }
+  }
+}
+
+fn addDailyCount(rows: ActivityDays, day: UtcDay): ActivityDays {
+  let empty: ActivityDays = []
+  return for row in rows with updated = empty {
+    if row.day.value < day.value {
+      updated.append(row)
+    } else if day.value < row.day.value {
+      updated.append(row)
+    } else {
+      updated.append((day = row.day, count = row.count + 1))
+    }
+  }
+}
+
+fn countEligible(totals: ActivityTotals, sha: CommitSha, day: UtcDay): ActivityTotals {
+  let membership: ShaMembership = shaMembership(totals.seen, sha)
+  return match membership {
+    seenSha => totals
+    unseenSha => (seen = totals.seen.append(sha), rows = addDailyCount(totals.rows, day))
+  }
+}
+
+fn countCommit(totals: ActivityTotals, commit: Commit, window: ActivityDateWindow, cutoff: TimeCount): ActivityTotals {
+  let timestamp: UnixSeconds = (value = commit.committedAt)
+  let day: UtcDay = timestamp.utcDay()
+  return if cutoff < commit.committedAt {
+    totals
+  } else if day.value < window.startDay {
+    totals
+  } else if window.endDay < day.value {
+    totals
+  } else {
+    countEligible(totals, commit.sha, day)
+  }
+}
+
+fn countActivity(commits: Commits, now: UnixSeconds, cutoff: TimeCount): ActivityDays {
+  let window: ActivityDateWindow = activityWindow(now)
+  let initial: ActivityTotals = (seen = [], rows = zeroActivityDays(window))
+  let totals: ActivityTotals = for commit in commits with totals = initial {
+    countCommit(totals, commit, window, cutoff)
+  }
+  return totals.rows
+}
+
+entry fn readPublishedActivity(now: UnixSeconds, publication: ActivityPublication, verification: TipVerification): PublishedActivity {
+  let cutoff: TimeCount = verificationCutoff(publication.tip, publication.cutoff, verification)
+  return (verifiedThrough = cutoff, dailyCounts = countActivity(publication.commits, now, cutoff))
+}
+
+test ignoresIneligibleCopyAndCountsEachShaOnce {
+  let publication: ActivityPublication = (tip = "a", cutoff = 86400, commits = [(sha = "b", committedAt = 86402), (sha = "b", committedAt = 86401), (sha = "b", committedAt = 86401), (sha = "c", committedAt = 86399)])
+  readPublishedActivity((value = 86401), publication, verified(tip = "a", checkedAt = 86401))
+}
+
+test ignoresVerificationForAnotherTip {
+  let publication: ActivityPublication = (tip = "a", cutoff = 86400, commits = [(sha = "b", committedAt = 86401)])
+  readPublishedActivity((value = 86401), publication, verified(tip = "c", checkedAt = 86401))
+}

@@ -31,7 +31,7 @@ for (const midnight of midnightSamples) {
 for (const timestamp of timestamps) {
   const expected = reporterActivityDays(unixSeconds(timestamp)).map(({ day, count }) => ({
     day: { value: BigInt(day) },
-    count,
+    count: BigInt(count),
   }));
   assert.deepEqual(activityDays({ value: BigInt(timestamp) }), expected, `timestamp ${timestamp}`);
 }
