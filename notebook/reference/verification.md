@@ -355,7 +355,9 @@ For an amount of 500 and a tip of 50, both requirements hold. For an amount of
 method, the pair of bounds guarantees that the returned addition agrees with
 the mathematical sum. Each requirement uses only a single receiver field and
 the method's one explicit parameter. At the call, the verifier can use a record
-literal or a top-level name initialized with a record literal. If it cannot
+literal or a top-level or local name initialized with a record literal. A local
+field keeps the bounds established at its initializer, using the names visible
+at that binding. If it cannot
 establish the receiver field's range, it rejects the call.
 
 ### Deferred

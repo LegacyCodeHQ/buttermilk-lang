@@ -7,6 +7,80 @@ answers still hide globals of the same name. -/
 
 namespace Buttermilk.Verification
 
+/-- Known fields of the visible local record bindings. -/
+abbrev RecordScope := String → Name → Estimate
+
+def updateRecord (records : RecordScope) (name : String) (fields : Name → Estimate) : RecordScope :=
+  fun root field => if root = name then fields field else records root field
+
+def emptyRecords : RecordScope := fun _ _ => .unknown
+
+/-- Each known field belongs to the visible binding of its record. -/
+def RecordModels (records : RecordScope) (env : Env) : Prop :=
+  ∀ root field b, records root field = .known b →
+    ∃ r x, env.lookup root = some r ∧ r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi
+
+theorem emptyRecords_sound (env : Env) : RecordModels emptyRecords env := by
+  intro root field b h
+  contradiction
+
+theorem RecordModels.bind {records : RecordScope} {env : Env} {name : String}
+    {fields : Name → Estimate} {r : Result} (hs : RecordModels records env)
+    (bound : ∀ field b, fields field = .known b →
+      ∃ x, r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi) :
+    RecordModels (updateRecord records name fields) ((name, r) :: env) := by
+  intro root field b known
+  by_cases same : root = name
+  · subst root
+    obtain ⟨x, projected, lo, hi⟩ := bound field b (by simpa [updateRecord] using known)
+    exact ⟨r, x, by simp, projected, lo, hi⟩
+  · obtain ⟨old, x, found, projected, lo, hi⟩ := hs root field b
+      (by simpa [updateRecord, same] using known)
+    have different : (root == name) = false := by simpa using same
+    exact ⟨old, x, by simpa only [List.lookup_cons, different] using found, projected, lo, hi⟩
+
+private def literalFieldEstimate (file : File) (s : Scope) (ty : String) (field : Name) :
+    Value → Estimate
+  | .parts fields _ =>
+    match fieldInitializer field.text fields (file.partTypes ty) with
+    | some (fieldType, value) => estimateCall file s fieldType value
+    | none => .unknown
+  | _ => .unknown
+
+private theorem literalFieldEstimate_sound {file : File} {s : Scope} {env : Env} {ty : String}
+    {field : Name} {v : Value} {b : Bounds} {r : Result} {withMatch : Bool}
+    (known : literalFieldEstimate file s ty field v = .known b) (hs : Models s env)
+    (ev : SourceEvaluates file withMatch env v ty r) :
+    ∃ x, r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
+  cases v <;> try simp [literalFieldEstimate] at known
+  case parts fields pos =>
+    split at known <;> try contradiction
+    rename_i fty fv selected
+    cases ev with
+    | parts eval =>
+      obtain ⟨value, lookup, computed⟩ := fieldInitializer_sound selected eval
+      obtain ⟨x, rfl, lo, hi⟩ := estimateCall_sound hs _ known computed
+      exact ⟨x, by simp [Result.project, lookup], lo, hi⟩
+
+def bindRecord (file : File) (scope : Scope) (records : RecordScope) (n t : Name) (v : Value) :
+    RecordScope :=
+  updateRecord records n.text fun field =>
+    match literalFieldEstimate file scope t.text field v with
+    | .known b => .known b
+    | _ => .unknown
+
+/-- A local record bound describes the initializer evaluated in the original scope. -/
+theorem bindRecord_sound {withMatch : Bool} {file : File} {scope : Scope} {records : RecordScope}
+    {env : Env} {n t : Name} {v : Value} {r : Result} (hs : Models scope env)
+    (hr : RecordModels records env) (he : SourceEvaluates file withMatch env v t.text r) :
+    RecordModels (bindRecord file scope records n t v) ((n.text, r) :: env) := by
+  apply hr.bind
+  intro field b known
+  split at known <;> try contradiction
+  rename_i bounds estimated
+  cases known
+  exact literalFieldEstimate_sound estimated hs he
+
 structure Obligation where
   fn : String
   pre : Predicate
@@ -14,6 +88,7 @@ structure Obligation where
   arg : Value
   type : String
   receiver : Option (Value × String × Name) := none
+  records : RecordScope := emptyRecords
 
 /-- Keep the bounds of a binding when its value can be estimated safely. -/
 def bindLocal (file : File) (s : Scope) (n t : Name) (v : Value) : Scope :=
@@ -32,76 +107,77 @@ theorem bindLocal_sound {withMatch : Bool} {file : File} {s : Scope} {env : Env}
     exact estimateCall_sound hs v (by assumption) he)
 
 /-- The type checker has already checked the arity and the clause subject. -/
-def obligation (file : File) (s : Scope) (key : String) (args : List Value) : List Obligation :=
+def obligation (file : File) (s : Scope) (records : RecordScope) (key : String) (args : List Value) : List Obligation :=
   match file.fnNamed? key, args with
   | some { pre := clauses, params := ps, .. }, vs =>
     clauses.filterMap fun c =>
       match c.sumField, ps.zip vs with
       | some field, [(receiver, record), (p, v)] =>
-        some ⟨key, c, s, v, p.type.text, some (record, receiver.type.text, field)⟩
+        some ⟨key, c, s, v, p.type.text, some (record, receiver.type.text, field), records⟩
       | _, pairs =>
-        (pairs.find? (·.1.name.text == c.subject.text)).map fun (p, v) => ⟨key, c, s, v, p.type.text, none⟩
+        (pairs.find? (·.1.name.text == c.subject.text)).map fun (p, v) => ⟨key, c, s, v, p.type.text, none, records⟩
   | _, _ => []
 
 mutual
 /-- Nested calls have obligations even when their enclosing call has none. -/
-def calls (file : File) (s : Scope) : Value → List Obligation
-  | .call fn args => obligation file s fn.text args ++ argCalls file s args
+def calls (file : File) (s : Scope) (records : RecordScope) : Value → List Obligation
+  | .call fn args => obligation file s records fn.text args ++ argCalls file s records args
   | .method v fn args receiver =>
-    obligation file s (methodKey receiver fn.text) (v :: args) ++ calls file s v ++ argCalls file s args
-  | .range a b _ => calls file s a ++ calls file s b
-  | .binary _ a b => calls file s a ++ calls file s b
-  | .tag _ fields | .parts fields _ => fieldCalls file s fields
-  | .list vs _ => argCalls file s vs
-  | .matchValue _ arms _ => armCalls file s arms
+    obligation file s records (methodKey receiver fn.text) (v :: args) ++ calls file s records v ++ argCalls file s records args
+  | .range a b _ => calls file s records a ++ calls file s records b
+  | .binary _ a b => calls file s records a ++ calls file s records b
+  | .tag _ fields | .parts fields _ => fieldCalls file s records fields
+  | .list vs _ => argCalls file s records vs
+  | .matchValue _ arms _ => armCalls file s records arms
   | .forValue item collection _ accumulator initial body _ =>
-    calls file s collection ++ calls file s initial ++
-      branchCalls file ((accumulator.text, none) :: (item.text, none) :: s) body
+    calls file s records collection ++ calls file s records initial ++
+      branchCalls file ((accumulator.text, none) :: (item.text, none) :: s)
+        (updateRecord (updateRecord records item.text (fun _ => .unknown)) accumulator.text (fun _ => .unknown)) body
   | .ifValue op left right operandType yes no _ =>
-    calls file s left ++ calls file s right ++
-      branchCalls file (refineBranch file s operandType op.op true left right) yes ++
-      branchCalls file (refineBranch file s operandType op.op false left right) no
+    calls file s records left ++ calls file s records right ++
+      branchCalls file (refineBranch file s operandType op.op true left right) records yes ++
+      branchCalls file (refineBranch file s operandType op.op false left right) records no
   | _ => []
 termination_by value => sizeOf value
 
-def argCalls (file : File) (s : Scope) : List Value → List Obligation
+def argCalls (file : File) (s : Scope) (records : RecordScope) : List Value → List Obligation
   | [] => []
-  | v :: vs => calls file s v ++ argCalls file s vs
+  | v :: vs => calls file s records v ++ argCalls file s records vs
 termination_by values => sizeOf values
 
-def fieldCalls (file : File) (s : Scope) : List (Name × Value) → List Obligation
+def fieldCalls (file : File) (s : Scope) (records : RecordScope) : List (Name × Value) → List Obligation
   | [] => []
-  | (_, v) :: vs => calls file s v ++ fieldCalls file s vs
+  | (_, v) :: vs => calls file s records v ++ fieldCalls file s records vs
 termination_by fields => sizeOf fields
 
-def branchCalls (file : File) (s : Scope) : ConditionalBranch Value → List Obligation
-  | ⟨none, value⟩ => calls file s value
-  | ⟨some steps, value⟩ => bodyCalls file value s steps
+def branchCalls (file : File) (s : Scope) (records : RecordScope) : ConditionalBranch Value → List Obligation
+  | ⟨none, value⟩ => calls file s records value
+  | ⟨some steps, value⟩ => bodyCalls file value s records steps
 termination_by branch => sizeOf branch
 
-def armCalls (file : File) (s : Scope) : List (MatchArm Value) → List Obligation
+def armCalls (file : File) (s : Scope) (records : RecordScope) : List (MatchArm Value) → List Obligation
   | [] => []
-  | ⟨_, none, ret⟩ :: rest => calls file s ret ++ armCalls file s rest
-  | ⟨_, some steps, ret⟩ :: rest => bodyCalls file ret s steps ++ armCalls file s rest
+  | ⟨_, none, ret⟩ :: rest => calls file s records ret ++ armCalls file s records rest
+  | ⟨_, some steps, ret⟩ :: rest => bodyCalls file ret s records steps ++ armCalls file s records rest
 termination_by arms => sizeOf arms
 
-def bodyCalls (file : File) (ret : Value) : Scope → List Step → List Obligation
-  | s, [] => calls file s ret
-  | s, .bind n t v :: rest =>
-    calls file s v ++ bodyCalls file ret (bindLocal file s n t v) rest
-  | s, .call _ _ args :: rest => argCalls file s args ++ bodyCalls file ret s rest
-  | s, .ask n _ _ _ args :: rest =>
-    argCalls file s args ++ bodyCalls file ret ((n.text, none) :: s) rest
-termination_by _ steps => sizeOf ret + sizeOf steps
+def bodyCalls (file : File) (ret : Value) : Scope → RecordScope → List Step → List Obligation
+  | s, records, [] => calls file s records ret
+  | s, records, .bind n t v :: rest =>
+    calls file s records v ++ bodyCalls file ret (bindLocal file s n t v) (bindRecord file s records n t v) rest
+  | s, records, .call _ _ args :: rest => argCalls file s records args ++ bodyCalls file ret s records rest
+  | s, records, .ask n _ _ _ args :: rest =>
+    argCalls file s records args ++ bodyCalls file ret ((n.text, none) :: s) (updateRecord records n.text (fun _ => .unknown)) rest
+termination_by _ _ steps => sizeOf ret + sizeOf steps
 end
 
-def testCalls (file : File) : Scope → List TestLine → List Obligation
-  | _, [] => []
-  | s, .bind n t v :: rest =>
-    calls file s v ++ testCalls file (bindLocal file s n t v) rest
-  | s, .run _ args :: rest => argCalls file s args ++ testCalls file s rest
-  | s, .answer _ _ args v :: rest =>
-    argCalls file s args ++ calls file s v ++ testCalls file s rest
+def testCalls (file : File) : Scope → RecordScope → List TestLine → List Obligation
+  | _, _, [] => []
+  | s, records, .bind n t v :: rest =>
+    calls file s records v ++ testCalls file (bindLocal file s n t v) (bindRecord file s records n t v) rest
+  | s, records, .run _ args :: rest => argCalls file s records args ++ testCalls file s records rest
+  | s, records, .answer _ _ args v :: rest =>
+    argCalls file s records args ++ calls file s records v ++ testCalls file s records rest
 
 /-- A typed parameter starts within its declared integer representation. -/
 def entryParameterBounds (file : File) (p : ParamDecl) : Option Bounds :=
@@ -156,10 +232,10 @@ theorem callerScope_sound {file : File} {f : FnDecl} {p : ParamDecl} {c : Predic
 /-- Visit every syntactic context in which a pure function can be called. -/
 def obligations (file : File) : List Obligation :=
   file.decls.flatMap fun
-    | .value v => calls file [] v.value
-    | .fn f => bodyCalls file f.returnValue (callerScope file f) f.steps
-    | .op { form := .defined _ a b body, .. } => calls file [(a.text, none), (b.text, none)] body
-    | .test t => testCalls file [] t.lines
+    | .value v => calls file [] emptyRecords v.value
+    | .fn f => bodyCalls file f.returnValue (callerScope file f) emptyRecords f.steps
+    | .op { form := .defined _ a b body, .. } => calls file [(a.text, none), (b.text, none)] emptyRecords body
+    | .test t => testCalls file [] emptyRecords t.lines
     | _ => []
 
 /-- Project the visible names, respecting shadowing even by an unknown value. -/
@@ -218,18 +294,11 @@ def firstToken : Value → String
   | .ifValue .. => "if"
   | .forValue .. => "for"
 
-private def literalFieldEstimate (file : File) (s : Scope) (ty : String) (field : Name) :
-    Value → Estimate
-  | .parts fields _ =>
-    match fieldInitializer field.text fields (file.partTypes ty) with
-    | some (fieldType, value) => estimateCall file s fieldType value
-    | none => .unknown
-  | _ => .unknown
-
-private def receiverFieldEstimate (file : File) (s : Scope) (ty : String) (field : Name) :
+private def receiverFieldEstimate (file : File) (s : Scope) (records : RecordScope) (ty : String) (field : Name) :
     Value → Estimate
   | .path name parts =>
-    if parts.isEmpty && (s.lookup name.text).isNone && (choiceOf? file ty name.text).isNone then
+    if parts.isEmpty && (choiceOf? file ty name.text).isNone then
+      if (s.lookup name.text).isSome then records name.text field else
       match file.values.find? (·.name.text == name.text) with
       | some v => literalFieldEstimate file [] v.type.text field v.value
       | none => .unknown
@@ -237,24 +306,10 @@ private def receiverFieldEstimate (file : File) (s : Scope) (ty : String) (field
   | .parts fields pos => literalFieldEstimate file s ty field (.parts fields pos)
   | _ => .unknown
 
-private theorem literalFieldEstimate_sound {file : File} {s : Scope} {env : Env} {ty : String}
-    {field : Name} {v : Value} {b : Bounds} {r : Result} {withMatch : Bool}
-    (known : literalFieldEstimate file s ty field v = .known b) (hs : Models s env)
-    (ev : SourceEvaluates file withMatch env v ty r) :
-    ∃ x, r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
-  cases v <;> try simp [literalFieldEstimate] at known
-  case parts fields pos =>
-    split at known <;> try contradiction
-    rename_i fty fv selected
-    cases ev with
-    | parts eval =>
-      obtain ⟨value, lookup, computed⟩ := fieldInitializer_sound selected eval
-      obtain ⟨x, rfl, lo, hi⟩ := estimateCall_sound hs _ known computed
-      exact ⟨x, by simp [Result.project, lookup], lo, hi⟩
-
 private theorem receiverFieldEstimate_sound {file : File} {s : Scope} {env : Env} {ty : String}
-    {field : Name} {v : Value} {b : Bounds} {r : Result} {withMatch : Bool}
-    (known : receiverFieldEstimate file s ty field v = .known b) (hs : Models s env)
+    {records : RecordScope} {field : Name} {v : Value} {b : Bounds} {r : Result} {withMatch : Bool}
+    (known : receiverFieldEstimate file s records ty field v = .known b) (hs : Models s env)
+    (hr : RecordModels records env)
     (ev : SourceEvaluates file withMatch env v ty r) :
     ∃ x, r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
   cases v <;> try simp only [receiverFieldEstimate, reduceCtorEq] at known
@@ -266,10 +321,23 @@ private theorem receiverFieldEstimate_sound {file : File} {s : Scope} {env : Env
       simp only [List.isEmpty_nil, Bool.true_and] at known
       split at known <;> try contradiction
       rename_i clear
-      obtain ⟨hsNone, hcNone⟩ := (by simpa only [Bool.and_eq_true] using clear :
-        (s.lookup head.text).isNone = true ∧ (choiceOf? file ty head.text).isNone = true)
-      have noLocal := (by simpa using hsNone : s.lookup head.text = none)
-      have noTag := (by simpa using hcNone : choiceOf? file ty head.text = none)
+      have noTag : choiceOf? file ty head.text = none := by simpa using clear
+      split at known
+      · obtain ⟨record, x, bound, projected, lo, hi⟩ := hr head.text field b known
+        cases ev with
+        | tagAlone tag => rw [noTag] at tag; contradiction
+        | value _ absent _ _ _ => rw [bound] at absent; contradiction
+        | param _ found path =>
+          rw [bound] at found
+          cases found
+          simp only [Result.project, Option.some.injEq] at path
+          cases path
+          exact ⟨x, projected, lo, hi⟩
+      rename_i notLocal
+      have noLocal : s.lookup head.text = none := by
+        cases h : s.lookup head.text with
+        | none => rfl
+        | some _ => simp only [h, Option.isSome_some, not_true_eq_false] at notLocal
       have noBinding : env.lookup head.text = none := by simpa [noLocal] using hs head.text
       split at known <;> try contradiction
       rename_i global selected
@@ -288,7 +356,7 @@ private def obligationEstimate (file : File) (o : Obligation) : Estimate :=
   match o.receiver with
   | none => argument
   | some (receiver, ty, field) =>
-    match receiverFieldEstimate file o.scope ty field receiver, argument with
+    match receiverFieldEstimate file o.scope o.records ty field receiver, argument with
     | .known left, .known right => .known ⟨left.lo + right.lo, left.hi + right.hi⟩
     | .overflow op rep, _ | _, .overflow op rep => .overflow op rep
     | _, _ => .unknown
@@ -343,6 +411,7 @@ theorem sumArgumentCheck_sound {withMatch : Bool} (file : File) (o : Obligation)
     {receiver : Value} {ty : String} {field : Name}
     (sum : o.receiver = some (receiver, ty, field))
     {env : Env} {record argument : Result} (hs : Models o.scope env)
+    (records : RecordModels o.records env)
     (left : SourceEvaluates file withMatch env receiver ty record)
     (right : SourceEvaluates file withMatch env o.arg o.type argument) :
     ∃ x y, record.project [field] = some (.number x) ∧ argument = .number y ∧ Holds o.pre (x + y) := by
@@ -355,12 +424,12 @@ theorem sumArgumentCheck_sound {withMatch : Bool} (file : File) (o : Obligation)
   rename_i proves
   unfold obligationEstimate at known
   simp only [sum] at known
-  generalize hl : receiverFieldEstimate file o.scope ty field receiver = l at known
+  generalize hl : receiverFieldEstimate file o.scope o.records ty field receiver = l at known
   generalize hr : estimateCall file o.scope o.type o.arg = r at known
   cases l <;> cases r <;> simp at known
   rename_i lb rb
   cases known
-  obtain ⟨x, hx, loX, hiX⟩ := receiverFieldEstimate_sound hl hs left
+  obtain ⟨x, hx, loX, hiX⟩ := receiverFieldEstimate_sound hl hs records left
   obtain ⟨y, hy, loY, hiY⟩ := estimateCall_sound hs _ hr right
   exact ⟨x, y, hx, hy, Evidence.proves_sound proves
     (Bounds.evidence_contains (by dsimp; omega) (by dsimp; omega))⟩

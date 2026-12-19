@@ -357,8 +357,18 @@ def boundedTip (amount tip : String)
 #guard ids (boundedTip "500" "50" " requires money.amount + tip <= 2147483648") == ["K6"]
 #guard (errors (boundedTip "2147483647" "1")).any
   (fun e => e.id.code == "K4" && (e.message.splitOn "money.amount + tip <= 2147483647").length == 2)
+
+def localTip (amount tip : String) (before : String := "") :=
+  ((boundedTip "500" tip).replace "let price: Money = (amount = 500) " "").replace
+    "return price.withTip" (before ++ "let price: Money = (amount = " ++ amount ++ ") return price.withTip")
+
+#guard ids (localTip "500" "50") == []
+#guard ids (localTip "2147483647" "1") == ["K4"]
+#guard (errors (localTip "2147483647" "1")).any
+  (fun e => e.id.code == "K4" && (e.message.splitOn "2147483648 to 2147483648").length == 2)
+#guard ids (localTip "amount" "50" "let amount: Cents = 500 ") == []
 #guard ids (((boundedTip "500" "50").replace "return price.withTip"
   "let price: Money = (amount = 2147483647) return price.withTip") ++
-  "entry fn useGlobal(): Money { return price.withTip(0) }") == ["K4", "K4"]
+  "entry fn useGlobal(): Money { return price.withTip(0) }") == ["K4"]
 
 end ButtermilkTest.Verification

@@ -37,12 +37,13 @@ theorem verified_sum_calls {withMatch : Bool} {file : File} (ok : verify file = 
     (o : Obligation) (mem : o ∈ obligations file)
     {receiver : Value} {ty : String} {field : Name} (sum : o.receiver = some (receiver, ty, field))
     {env : Env} {record argument : Result} (hs : Models o.scope env)
+    (records : RecordModels o.records env)
     (left : SourceEvaluates file withMatch env receiver ty record)
     (right : SourceEvaluates file withMatch env o.arg o.type argument) :
     ∃ x y, record.project [field] = some (.number x) ∧ argument = .number y ∧ Holds o.pre (x + y) :=
   sumArgumentCheck_sound file o
     (obligation_passed file (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).1 o mem)
-    sum hs left right
+    sum hs records left right
 
 /-- A checked guarantee holds for every source result, including one computed
 by a pure match. -/
