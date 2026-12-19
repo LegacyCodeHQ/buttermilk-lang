@@ -27,6 +27,7 @@ import Buttermilk.RelativeBounds
 import Buttermilk.ParameterContracts
 import Buttermilk.Postcondition
 import Buttermilk.Verification
+import Buttermilk.Determinism
 import Buttermilk.IR
 import Buttermilk.RunPrefix
 import Buttermilk.MatchLower

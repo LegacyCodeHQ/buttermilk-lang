@@ -659,6 +659,15 @@ prove (K5), never assuming it.
 A requirement narrows the inputs every input is drawn from; a call must still
 establish it (K4).
 
+Built so far:
+
+- **Multiplication**, `*` ([Operations](./operations#integer-multiplication)).
+- **Evaluation is deterministic**: in a valid file, a value in an environment and
+  at a type evaluates to at most one result, and so does a body
+  (`evaluates_deterministic_of_valid`, `body_deterministic_of_valid` in
+  `Buttermilk/Determinism.lean`). A primitive operation and a defined one are the
+  only two rules that could meet, and a valid file never declares both for a type.
+
 ### Deferred
 
 Revisit whether the two clauses should stay independently optional.
