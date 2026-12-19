@@ -168,8 +168,12 @@ export default grammar({
           seq(repeat($._clause_offset), $._comparison,
             field("bound", choice($.number, $.negative, $.name))),
         )),
-      prec.dynamic(-1, seq("ensures", field("left", $._arith_value), $._comparison, field("right", $._arith_value))),
+      prec.dynamic(-1, seq("ensures", $._claim_condition, optional(seq("when", $._claim_condition)))),
     ),
+    // Comparisons of two expressions, joined by `and` and `or`; the checker reads
+    // `and` as binding tighter.
+    _claim_condition: ($) => seq($._claim_comparison, repeat(seq(choice("and", "or"), $._claim_comparison))),
+    _claim_comparison: ($) => seq(field("left", $._arith_value), $._comparison, field("right", $._arith_value)),
     _comparison: () => choice(seq(choice(">", "<"), optional("=")), seq(choice("=", "!"), "=")),
     _clause_offset: ($) => seq(choice("+", "-"), $._clause_number),
     _clause_number: ($) => choice($.number, $.negative, $._not_a_number),

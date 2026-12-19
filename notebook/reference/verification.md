@@ -38,6 +38,7 @@ guarantee at one, even if every call in the file passes five.
 | K4 | Every call must establish the callee's precondition. An unknown argument cannot establish it. |
 | K5 | For every permitted input, the function must establish its postcondition. A result the verifier cannot bound fails this check. |
 | K6 | Each addition or subtraction used to prove a postcondition must stay in range, including intermediate results. |
+| K7 | A guarantee `result == C when …` must not name a value `C` the function's own body returns in a `match` arm or `if` branch: it would restate the body. See [Contracts as expressions](#contracts-as-expressions). |
 
 `requires` and `ensures` are reserved. Only the subject of `ensures` gives
 `result` its special meaning. Comparisons belong to the verifier. They need
@@ -764,6 +765,26 @@ entry fn run(pushesPerHour: PushesPerHour, minute: Minute): Minute {
 - **A tag or a record written with parts** is a value too:
   `ensures result != finished(outcome = pushed)`. Its parts are named as its type
   declares them (K2).
+- **`and`, `or` and `when`.** Comparisons join with `and` and `or`, `and`
+  binding tighter, and `when` writes the condition a guarantee is owed under:
+
+  ```bm
+  fn notificationStep(shown: Shown, outcome: SyncOutcome, attempt: Attempt): NotificationStep
+    ensures result == showNew or result == updateShown when attempt == retry and resultOf(outcome) == failed
+  ```
+
+  On an input where the condition does not hold, nothing is owed. A comparison
+  whose sides do not compare, such as a tag with a number, fails the guarantee,
+  in its condition too, so no input escapes it that way. Two sides whose types are
+  known compare only when the types are the same or both are numbers (K2).
+- **A guarantee restates no body (K7).** `result == C when …`, where the body
+  itself returns `C` in one of its `match` arms or `if` branches, only copies the
+  way the body takes to `C`, and is rejected. A guarantee earns its place by saying
+  what no line of the body says: above, `showNew` and `updateShown` come from
+  `failureStep`, and the rule holds only because `resultOf`, `escalation` and
+  `failureStep` agree. The check catches a condition copied to a written value; it
+  cannot tell every restatement, such as a guarantee that recomputes the body's
+  arithmetic step for step.
 
 **Proved by every input.** When each parameter takes finitely many values, the
 verifier runs the function on each combination that meets the requirements, up

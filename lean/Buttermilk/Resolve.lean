@@ -117,13 +117,14 @@ def resolveTestLines (file : File) : List (String × String) → List TestLine �
 /-- A clause form as a claim: `result + 1 == stock` compares `result + 1` with
 `stock`. -/
 def Predicate.asClaim (c : Predicate) : Claim :=
-  { left := c.offsets.foldl (fun acc o =>
+  { holds := .compare
+      (c.offsets.foldl (fun acc o =>
         .binary ⟨if o.subtract then .minus else .plus, o.amount.position⟩ acc (.number o.amount.text o.amount.position))
-        (.path c.subject [])
-    comparison := c.comparison
-    right := match c.parameter with
-      | some n => .path n []
-      | none => .number c.literal c.position
+        (.path c.subject []))
+      c.comparison
+      (match c.parameter with
+        | some n => .path n []
+        | none => .number c.literal c.position)
     keyword := c.subject.position
     form := some c }
 

@@ -72,23 +72,41 @@ termination_by fields => sizeOf fields
 end
 
 /-- Whether two sides compare as the claim says: integers in any order, other
-values only as equal or not. -/
-def compareClaim (comparison : Comparison) : ClaimValue → ClaimValue → Bool
+values only as equal or not. Sides that do not compare have no answer. -/
+def compareClaim (comparison : Comparison) : ClaimValue → ClaimValue → Option Bool
   | .int a, .int b =>
-    match comparison with
+    some <| match comparison with
     | .gt => decide (a > b) | .ge => decide (a ≥ b) | .lt => decide (a < b)
     | .le => decide (a ≤ b) | .eq => decide (a = b) | .ne => decide (a ≠ b)
   | .other a, .other b =>
     match comparison with
-    | .eq => decide (a = b) | .ne => decide (a ≠ b) | _ => false
-  | _, _ => false
+    | .eq => some (decide (a = b)) | .ne => some (decide (a ≠ b)) | _ => none
+  | _, _ => none
 
-/-- Whether a claim holds in an environment: both sides have values, and they
-compare as it says. -/
+/-- Whether a condition holds in an environment, when each of its comparisons has
+an answer. -/
+def conditionValue (file : File) (env : List (String × Result)) : Condition → Option Bool
+  | .compare l c r =>
+    match claimValue file env l, claimValue file env r with
+    | some a, some b => compareClaim c a b
+    | _, _ => none
+  | .both a b =>
+    match conditionValue file env a, conditionValue file env b with
+    | some x, some y => some (x && y)
+    | _, _ => none
+  | .either a b =>
+    match conditionValue file env a, conditionValue file env b with
+    | some x, some y => some (x || y)
+    | _, _ => none
+
+/-- Whether a claim holds in an environment: where its `when` condition holds, or it
+has none, what it guarantees holds. A comparison without an answer fails it, even in
+a condition, so no input escapes the guarantee because a side has no value. -/
 def claimTrue (file : File) (env : List (String × Result)) (c : Claim) : Bool :=
-  match claimValue file env c.left, claimValue file env c.right with
-  | some a, some b => compareClaim c.comparison a b
-  | _, _ => false
+  match c.given.map (conditionValue file env) with
+  | some (some false) => conditionValue file env c.holds |>.isSome
+  | some none => false
+  | _ => conditionValue file env c.holds == some true
 
 /-- How deep a parameter's type may nest types inside it before the check stops. -/
 def domainDepth : Nat := 8
@@ -359,16 +377,68 @@ def claimFieldsOK (file : File) (f : FnDecl) (types : List (String × String)) :
 termination_by fields => sizeOf fields
 end
 
+/-- Every name in each comparison of a claim is one it may read, and sides whose types
+are known and not numbers have the same type. -/
+def claimComparisonsOK (file : File) (f : FnDecl) (c : Claim) : Bool :=
+  (c.holds.comparisons ++ (c.given.map (·.comparisons)).getD []).all fun (l, _, r) =>
+    claimNamesOK file f (claimSideType file f r) l && claimNamesOK file f (claimSideType file f l) r &&
+      match claimSideType file f l, claimSideType file f r with
+      | some a, some b => a == b || (intBacked file a && intBacked file b)
+      | _, _ => true
+
+/-- The values a function's body gives as its result where it writes them: its
+return value, and through each `match` arm and `if` branch, the value that ends it.
+A call's result is no value the body writes. -/
+def writtenResults : Nat → Value → List Value
+  | 0, _ => []
+  | fuel + 1, .matchValue _ arms _ => arms.flatMap fun a => writtenResults fuel a.result
+  | fuel + 1, .ifValue _ _ _ _ yes no _ => writtenResults fuel yes.result ++ writtenResults fuel no.result
+  | _ + 1, v => [v]
+
+/-- A value written without parameters or `result`: a number, a tag, or a tag or a
+record whose parts are such values. -/
+def fixedValueAt (f : FnDecl) : Nat → Value → Bool
+  | 0, _ => false
+  | _ + 1, .number .. => true
+  | _ + 1, .path head [] => head.text != "result" && !f.params.any (·.name.text == head.text)
+  | fuel + 1, .tag _ fields => fields.all fun (_, v) => fixedValueAt f fuel v
+  | fuel + 1, .parts fields _ => fields.all fun (_, v) => fixedValueAt f fuel v
+  | _ + 1, _ => false
+
+/-- A value written without parameters or `result`, nested at most 64 deep. -/
+def fixedValue (f : FnDecl) (v : Value) : Bool := fixedValueAt f 64 v
+
+/-- The fixed values a claim says `result` equals: `result == notify`. -/
+def claimedResults (f : FnDecl) (c : Claim) : List Value :=
+  c.holds.comparisons.filterMap fun
+    | (.path head [], .eq, v) => if head.text == "result" && fixedValue f v then some v else none
+    | (v, .eq, .path head []) => if head.text == "result" && fixedValue f v then some v else none
+    | _ => none
+
+/-- A conditional guarantee that `result` equals a value the body writes as its
+result restates the body: the condition copies the way to it (K7). -/
+def restatedResult? (file : File) (f : FnDecl) (c : Claim) : Option Value :=
+  if c.given.isNone then none else
+  let written := (writtenResults 64 f.returnValue).filter (fixedValue f) |>.filterMap
+    fun v => (claimValue file [] v).map (·.toResult)
+  (claimedResults f c).find? fun v =>
+    match claimValue file [] v with
+    | some a => written.contains a.toResult
+    | none => false
+
 def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
   let bad := fun (why : String) => Outcome.failed {
     id := ErrorId.K5, position := c.keyword, found := Found.text "ensures"
     message := s!"cannot prove this guarantee of `{f.name.text}`: {why}"
     fix := "check the guarantee and the function, or narrow its inputs" }
-  if !(claimNamesOK file f (claimSideType file f c.right) c.left &&
-      claimNamesOK file f (claimSideType file f c.left) c.right) then .failed {
+  if !claimComparisonsOK file f c then .failed {
     id := .K2, position := c.keyword, found := .text "ensures"
     message := s!"this guarantee of `{f.name.text}` reads a name that is no parameter, no `result`, and no choice of what it is compared with"
     fix := "compare parameters, `result`, numbers and calls with names or numbers as their values" }
+  else if let some v := restatedResult? file f c then .failed {
+    id := .K7, position := c.keyword, found := .text "ensures"
+    message := s!"this guarantee of `{f.name.text}` restates its body: the body itself returns `{((claimValue file [] v).map (·.toResult.show)).getD "it"}`, so the condition only copies the way there"
+    fix := "state a rule the body does not spell out, such as one that holds across the functions it calls, or drop the guarantee: the body is its own specification" }
   else if f.entry then bad "an entry point carries no guarantee"
   else if !f.pre.all plainRequirement then
     bad "a requirement it has is not a bound on one parameter, which the check runs"
@@ -401,6 +471,8 @@ theorem claimOutcome_sound {file : File} (hv : Valid file) {f : FnDecl} {c : Cla
     claimTrue file (("result", r) :: bindParams f.params args) c = true := by
   unfold claimOutcome at ok
   dsimp only at ok
+  split at ok
+  · simp [Outcome.error?] at ok
   split at ok
   · simp [Outcome.error?] at ok
   split at ok

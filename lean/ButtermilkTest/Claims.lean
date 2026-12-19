@@ -129,4 +129,44 @@ def policies (four : String) : String :=
    "entry fn run(path: Path): Path { return same(path) }\n") ==
   "error[K5]: cannot prove this guarantee of `same`: a parameter takes too many values to run the function on each; give it a type with a range or with choices"
 
+-- A guarantee owed only `when` a condition holds, with `and` and `or`: a failed
+-- retry always notifies, a rule no one function writes.
+def alerts (levels : String) (rule : String := "result == show or result == update when attempt == retry and outcome == failed") : String :=
+  "type Outcome: ok | failed\ntype Attempt: first | retry\ntype Level: quiet | notify\ntype Step: show | update | leave\n" ++
+  "fn level(attempt: Attempt, outcome: Outcome): Level\n" ++
+  "{ return match outcome { ok => quiet failed => match attempt { " ++ levels ++ " } } }\n" ++
+  "fn notice(outcome: Outcome): Step { return match outcome { ok => show failed => update } }\n" ++
+  "fn step(attempt: Attempt, outcome: Outcome): Step\n  ensures " ++ rule ++ "\n" ++
+  "{ let level: Level = level(attempt, outcome) return match level { quiet => leave notify => notice(outcome) } }\n" ++
+  "entry fn run(attempt: Attempt, outcome: Outcome): Step { return step(attempt, outcome) }\n"
+
+#guard firstLine "alerts.bm" (alerts "first => quiet retry => notify") == "ok"
+#guard firstLine "alerts.bm" (alerts "first => notify retry => quiet") ==
+  "error[K5]: cannot prove this guarantee of `step`: for attempt = retry, outcome = failed the result is leave, where it does not hold"
+-- `and` binds tighter than `or`: this says a failure, or a retry that is no
+-- failure, is never left alone, and a first failure is.
+#guard firstLine "alerts.bm" (alerts "first => quiet retry => notify" "result != leave when outcome == failed or attempt == retry and outcome == ok") ==
+  "error[K5]: cannot prove this guarantee of `step`: for attempt = first, outcome = failed the result is leave, where it does not hold"
+-- Where the condition does not hold, nothing is owed.
+#guard firstLine "alerts.bm" (alerts "first => quiet retry => notify" "result != leave when attempt == retry and outcome == failed") == "ok"
+-- Sides that do not compare fail the guarantee, even in its condition.
+#guard firstLine "alerts.bm" (alerts "first => quiet retry => notify" "result != leave when attempt == 1") ==
+  "error[K5]: cannot prove this guarantee of `step`: for attempt = first, outcome = ok the result is leave, where it does not hold"
+-- A condition's names are checked as a guarantee's are, and values of two types do
+-- not compare.
+#guard (firstLine "alerts.bm" (alerts "first => quiet retry => notify" "result != leave when attempt == outcome")).startsWith "error[K2]"
+#guard (firstLine "alerts.bm" (alerts "first => quiet retry => notify" "result != leave when attempt == later")).startsWith "error[K2]"
+
+-- A condition that leads to a value the body writes as its result restates the body (K7).
+#guard firstLine "alerts.bm" (alerts "first => quiet retry => notify" "result == leave when attempt == first") ==
+  "error[K7]: this guarantee of `step` restates its body: the body itself returns `leave`, so the condition only copies the way there"
+#guard firstLine "copies.bm"
+  ("type Attempt: first | retry\ntype Level: quiet | notify\nfn level(attempt: Attempt): Level\n" ++
+   "  ensures result == notify when attempt == retry\n" ++
+   "{ return match attempt { first => quiet retry => notify } }\n" ++
+   "entry fn run(attempt: Attempt): Level { return level(attempt) }\n") ==
+  "error[K7]: this guarantee of `level` restates its body: the body itself returns `notify`, so the condition only copies the way there"
+-- Without a condition, a guarantee that the result is a value is no copy.
+#guard (firstLine "alerts.bm" (alerts "first => quiet retry => notify" "result == leave")).startsWith "error[K5]"
+
 end ButtermilkTest.Claims

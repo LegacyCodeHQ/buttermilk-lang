@@ -160,13 +160,19 @@ def clauseShape (kind : NodeKind) : Option Predicate → List Shape
       (if c.comparison == .ge || c.comparison == .le || c.comparison == .eq || c.comparison == .ne then [.token] else []) ++
       [if c.parameter.isSome then .token else valueShape (.number c.literal c.position)])]
 
-/-- A guarantee written as an expression: `ensures`, the left side, the comparison's
-one or two tokens, and the right side. -/
+/-- A condition's shapes: each comparison, and `and` or `or` between them. -/
+def conditionShapes : Condition → List Shape
+  | .compare l c r => [valueShape l, .token] ++
+    (if c == .ge || c == .le || c == .eq || c == .ne then [.token] else []) ++ [valueShape r]
+  | .both a b | .either a b => conditionShapes a ++ [.token] ++ conditionShapes b
+
+/-- A guarantee written as expressions: `ensures`, each comparison with its
+comparison's one or two tokens, `and` or `or` between them, and `when` before the
+condition it applies under. -/
 def claimShape (c : Claim) : Shape :=
   if let some p := c.form then (clauseShape .postcondition (some p)).headD (.node .postcondition []) else
-  .node .postcondition ([.token, valueShape c.left, .token] ++
-    (if c.comparison == .ge || c.comparison == .le || c.comparison == .eq || c.comparison == .ne then [.token] else []) ++
-    [valueShape c.right])
+  .node .postcondition ([.token] ++ conditionShapes c.holds ++
+    (match c.given with | some g => [.token] ++ conditionShapes g | none => []))
 
 /-- A declaration's shape. -/
 def declShape : Decl → Shape

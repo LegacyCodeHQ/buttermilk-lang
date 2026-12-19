@@ -69,7 +69,8 @@ def isKeyword (text : String) : Bool :=
   text == "type" || text == "let" || text == "op" || text == "fn" || text == "needs" ||
     text == "return" || text == "entry" || text == "platform" ||
     text == "in" || text == "out" || text == "test" || text == "returns" || text == "import" ||
-    text == "requires" || text == "ensures" || text == "match" || text == "if" || text == "else" || text == "for" || text == "with"
+    text == "requires" || text == "ensures" || text == "match" || text == "if" || text == "else" || text == "for" || text == "with" ||
+    text == "when" || text == "and" || text == "or"
 
 /-- A token's index, recorded as a position until `parseTokens` resolves it. -/
 def indexPos (i : Nat) : Position := ⟨0, i⟩
@@ -811,10 +812,10 @@ private def formGuaranteesAt (params : List String) : Nat → Nat → Except Err
     | .ok (none, _) => pure ([], i)
     | .error _ => pure ([], i)
 
-/-- A guarantee written as two expressions compared: `ensures left <= right`. -/
-private def claimAt (i : Nat) : Except Error (Claim × Nat) := do
+/-- Two expressions compared: `result <= minute`. -/
+private def comparisonAt (i : Nat) : Except Error (Condition × Nat) := do
   let fix := "ensures result <= minute"
-  let (left, j) ← valueAt ts ts.size (i + 1)
+  let (left, j) ← valueAt ts ts.size i
   let inclusive := isAt ts .equals (j + 1)
   let comparison ←
     if isAt ts .greater j then pure (if inclusive then Comparison.ge else .gt)
@@ -823,7 +824,36 @@ private def claimAt (i : Nat) : Except Error (Claim × Nat) := do
     else if inclusive && isAt ts .bang j then pure Comparison.ne
     else throw (errorAt ts .P31 "expected a comparison between two expressions" fix j)
   let (right, k) ← valueAt ts ts.size (j + if inclusive then 2 else 1)
-  return ({ left, comparison, right, keyword := indexPos i }, k)
+  return (.compare left comparison right, k)
+
+/-- Comparisons joined by `and`. -/
+private def conjunctionAt : Nat → Nat → Except Error (Condition × Nat)
+  | 0, i => comparisonAt ts i
+  | fuel + 1, i => do
+    let (c, j) ← comparisonAt ts i
+    if ts[j]? == some (.word, "and") then
+      let (rest, k) ← conjunctionAt fuel (j + 1)
+      return (.both c rest, k)
+    else return (c, j)
+
+/-- Conjunctions joined by `or`: `and` binds tighter. -/
+private def disjunctionAt : Nat → Nat → Except Error (Condition × Nat)
+  | 0, i => conjunctionAt ts ts.size i
+  | fuel + 1, i => do
+    let (c, j) ← conjunctionAt ts ts.size i
+    if ts[j]? == some (.word, "or") then
+      let (rest, k) ← disjunctionAt fuel (j + 1)
+      return (.either c rest, k)
+    else return (c, j)
+
+/-- A guarantee written as expressions: `ensures left <= right`, comparisons joined
+by `and` and `or`, and perhaps `when` and the condition it applies under. -/
+private def claimAt (i : Nat) : Except Error (Claim × Nat) := do
+  let (holds, j) ← disjunctionAt ts ts.size (i + 1)
+  if ts[j]? == some (.word, "when") then
+    let (given, k) ← disjunctionAt ts ts.size (j + 1)
+    return ({ holds, given := some given, keyword := indexPos i }, k)
+  else return ({ holds, keyword := indexPos i }, j)
 
 /-- The guarantees written as expressions, each after `ensures`. -/
 private def claimsAt : Nat → Nat → Except Error (List Claim × Nat)

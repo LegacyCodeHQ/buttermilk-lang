@@ -110,6 +110,9 @@ inductive ErrorId where
   | K5
   /-- Subtraction may overflow. -/
   | K6
+  /-- A conditional guarantee restates the body: `result` equals a value the body
+  itself returns. -/
+  | K7
   /-- The representation must be a primitive. -/
   | T1
   /-- A type name starts with an uppercase ASCII letter, then has only ASCII letters
@@ -361,6 +364,7 @@ def ErrorId.code : ErrorId → String
   | .K4 => "K4"
   | .K5 => "K5"
   | .K6 => "K6"
+  | .K7 => "K7"
   | .T1 => "T1"
   | .T3 => "T3"
   | .T4 => "T4"

@@ -2295,7 +2295,7 @@
         ]
       },
       "left": {
-        "multiple": false,
+        "multiple": true,
         "required": false,
         "types": [
           {
@@ -2367,7 +2367,7 @@
         ]
       },
       "right": {
-        "multiple": false,
+        "multiple": true,
         "required": false,
         "types": [
           {
@@ -3133,6 +3133,10 @@
     "named": false
   },
   {
+    "type": "and",
+    "named": false
+  },
+  {
     "type": "append",
     "named": false
   },
@@ -3213,6 +3217,10 @@
     "named": false
   },
   {
+    "type": "or",
+    "named": false
+  },
+  {
     "type": "out",
     "named": false
   },
@@ -3242,6 +3250,10 @@
   },
   {
     "type": "type",
+    "named": false
+  },
+  {
+    "type": "when",
     "named": false
   },
   {

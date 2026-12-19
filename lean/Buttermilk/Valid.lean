@@ -1218,7 +1218,8 @@ def Decl.uses (file : File) : Decl → List Use
     .type f.result.text :: f.params.map (fun p => Use.type p.type.text) ++
       (if f.entry then f.params.map (fun p => Use.input p.type.text) else []) ++
       f.needs.map (fun n => Use.contract n.text) ++ f.bodyUses file ++
-      f.claims.flatMap (fun c => (claimCalls c.left ++ claimCalls c.right).map Use.fn)
+      f.claims.flatMap (fun c => (c.holds.comparisons ++ (c.given.map (·.comparisons)).getD []).flatMap
+        (fun (l, _, r) => (claimCalls l ++ claimCalls r).map Use.fn))
   | .test _ => []
 
 /-- Every choice reachable inside an input type can arrive from the boundary.

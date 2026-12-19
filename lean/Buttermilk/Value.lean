@@ -292,13 +292,34 @@ structure Predicate where
   field : Option Name := none
   deriving Repr
 
-/-- A guarantee written as a comparison of two expressions, `ensures result == minute
-/ length * length` (notebook: reference/verification, Contracts as expressions). Its
-arithmetic is mathematical; `result` is what the function returns. -/
+/-- What a guarantee says or when it applies: comparisons of two expressions, joined
+by `and` and `or`, `and` binding tighter: `result == showNew or result == updateShown`. -/
+inductive Condition where
+  | compare (left : Value) (comparison : Comparison) (right : Value)
+  | both (left right : Condition)
+  | either (left right : Condition)
+  deriving Repr
+
+/-- A condition's comparisons, in the order they are written. -/
+def Condition.comparisons : Condition → List (Value × Comparison × Value)
+  | .compare l c r => [(l, c, r)]
+  | .both a b | .either a b => a.comparisons ++ b.comparisons
+
+/-- A condition with each value changed by `g`. -/
+def Condition.mapValues (g : Value → Value) : Condition → Condition
+  | .compare l c r => .compare (g l) c (g r)
+  | .both a b => .both (a.mapValues g) (b.mapValues g)
+  | .either a b => .either (a.mapValues g) (b.mapValues g)
+
+/-- A guarantee written as comparisons of expressions, `ensures result == minute
+/ length * length`, perhaps only `when` a condition holds (notebook:
+reference/verification, Contracts as expressions). Its arithmetic is mathematical;
+`result` is what the function returns. -/
 structure Claim where
-  left : Value
-  comparison : Comparison
-  right : Value
+  /-- What the function guarantees of its result. -/
+  holds : Condition
+  /-- The condition after `when`: the guarantee is owed only on inputs where it holds. -/
+  given : Option Condition := none
   /-- Where `ensures` is, for diagnostics. -/
   keyword : Position
   /-- The clause form it was written in, when it was one: kept for its layout. -/

@@ -97,6 +97,13 @@ theorem ContractOpDecl.mapPositions_comp (g h : Position → Position) (o : Cont
     (o.mapPositions g).mapPositions h = o.mapPositions (h ∘ g) := by
   simp [ContractOpDecl.mapPositions, Name.mapPosition, Function.comp_def]
 
+theorem Condition.mapValues_comp (a b : Value → Value) (c : Condition) :
+    (c.mapValues b).mapValues a = c.mapValues (a ∘ b) := by
+  induction c with
+  | compare => rfl
+  | both _ _ ihl ihr => simp [Condition.mapValues, ihl, ihr]
+  | either _ _ ihl ihr => simp [Condition.mapValues, ihl, ihr]
+
 theorem Decl.mapPositions_comp (g h : Position → Position) (d : Decl) :
     (d.mapPositions g).mapPositions h = d.mapPositions (h ∘ g) := by
   cases d with
@@ -107,7 +114,7 @@ theorem Decl.mapPositions_comp (g h : Position → Position) (d : Decl) :
     cases form <;> simp [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp,
       Function.comp_def]
   | fn m =>
-    simp only [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp, List.map_map, Option.map_map, Function.comp_def, FieldAddend.mapPosition_comp]
+    simp only [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp, List.map_map, Option.map_map, Function.comp_def, FieldAddend.mapPosition_comp, Condition.mapValues_comp]
     congr 2
     apply List.map_congr_left
     intro st _

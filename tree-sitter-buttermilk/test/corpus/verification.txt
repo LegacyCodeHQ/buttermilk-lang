@@ -138,3 +138,34 @@ fn slotStart(rate: Rate, minute: Minute): Minute
         right: (call function: (name) argument: (name))))
     body: (body
       (return_step value: (name)))))
+
+================================================================================
+A guarantee holds when a condition does
+================================================================================
+
+fn step(shown: Shown, attempt: Attempt): Step
+  ensures result == showNew or result == updateShown when attempt == retry and shown != nothing
+{
+  return showNew
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (fn_decl
+    name: (name)
+    params: (params
+      (param name: (name) type: (name))
+      (param name: (name) type: (name)))
+    result: (name)
+    (postcondition
+      left: (name)
+      right: (name)
+      left: (name)
+      right: (name)
+      left: (name)
+      right: (name)
+      left: (name)
+      right: (name))
+    body: (body
+      (return_step value: (name)))))
