@@ -14,7 +14,7 @@ private def source : String := include_str "../../targets/conformance/examples/l
   outcome.exit == 0 && (outcome.stdout.splitOn "\"9223372036854775807\"").length == 2 &&
     (outcome.stdout.splitOn "\"-9223372036854775808\"").length == 2
 
-private def deadline : String := include_str "../../targets/conformance/examples/retry_deadline.bm"
+private def deadline : String := include_str "../../targets/conformance/Reporter/retry_deadline.bm"
 
 #guard (checkCommand "retry_deadline.bm" deadline).exit == 0
 #guard (checkCommand "retry_deadline.bm"

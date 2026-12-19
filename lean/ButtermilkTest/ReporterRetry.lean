@@ -4,7 +4,7 @@ namespace ButtermilkTest.ReporterRetry
 
 open Buttermilk ButtermilkText
 
-private def source : String := include_str "../../targets/conformance/examples/page_retry.bm"
+private def source : String := include_str "../../targets/conformance/Reporter/page_retry.bm"
 
 #guard (checkCommand "page_retry.bm" source).exit == 0
 

@@ -19,7 +19,7 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const here = new URL(".", import.meta.url).pathname;
-const examplesDir = join(here, "..", "conformance", "examples");
+const conformance = join(here, "..", "conformance");
 // tsc from this project's `typescript`, wherever npm installed it.
 const require = createRequire(import.meta.url);
 const typescript = join(require.resolve("typescript/package.json"), "..");
@@ -41,7 +41,9 @@ async function outcome(file, args) {
   }
 }
 
-const examples = readdirSync(examplesDir).filter((f) => f.endsWith(".bm")).sort();
+const examples = ["examples", "Reporter"].flatMap((folder) =>
+  readdirSync(join(conformance, folder)).filter((file) => file.endsWith(".bm")).sort()
+    .map((file) => join(folder, file)));
 const out = mkdtempSync(join(tmpdir(), "buttermilk-ts-"));
 let failed = 0;
 
@@ -49,14 +51,15 @@ try {
   const programs = [];
   for (const example of examples) {
     const name = example.replace(/\.bm$/, "");
-    const path = join(examplesDir, example);
+    const path = join(conformance, example);
     const dir = join(out, name);
     mkdirSync(dir, { recursive: true });
     // A project of ES modules, as Node runs `.ts` files.
     writeFileSync(join(dir, "package.json"), '{ "type": "module" }\n');
     const ir = (await run(buttermilk, ["ir", path])).stdout;
-    writeFileSync(join(out, `${name}.json`), ir);
-    await run(process.execPath, [join(here, "buttermilk-ts.ts"), join(out, `${name}.json`), dir]);
+    const irPath = join(dir, "program.json");
+    writeFileSync(irPath, ir);
+    await run(process.execPath, [join(here, "buttermilk-ts.ts"), irPath, dir]);
     const files = (folders) => folders.flatMap((folder) =>
       readdirSync(join(dir, folder)).map((f) => join(dir, folder, f)));
     programs.push({ example, path, program: join(dir, "tests", "run.ts"),

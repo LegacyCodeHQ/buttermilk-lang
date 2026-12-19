@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Java target (notebook: targets/java): for every example in
-# targets/conformance/examples, buttermilk-java writes generated/, tests/ and
+# both conformance example directories, buttermilk-java writes generated/, tests/ and
 # agent/, and:
 #
 # 1. `javac -Xlint:all -Werror` compiles generated/ with tests/, and generated/ with
@@ -16,7 +16,7 @@ set -euo pipefail
 buttermilk=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 reference=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 here=$(cd "$(dirname "$0")" && pwd)
-examples="$here/../conformance/examples"
+conformance="$here/../conformance"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 
@@ -43,12 +43,12 @@ cd "$here"
 tool="$here/build/install/buttermilk-java/bin/buttermilk-java"
 
 failed=0
-for path in "$examples"/*.bm; do
-  name=$(basename "$path" .bm)
-  dir="$out/$name"
+for path in "$conformance"/{examples,Reporter}/*.bm; do
+  example=${path#"$conformance/"}
+  dir="$out/${example%.bm}"
   mkdir -p "$dir/classes" "$dir/agent-classes"
-  "$buttermilk" ir "$path" > "$out/$name.json"
-  "$tool" "$out/$name.json" "$dir"
+  "$buttermilk" ir "$path" > "$dir/program.json"
+  "$tool" "$dir/program.json" "$dir"
   "$javac" -Xlint:all -Werror -d "$dir/classes" "$dir/generated"/*.java "$dir/tests"/*.java
   "$javac" -Xlint:all -Werror -d "$dir/agent-classes" "$dir/generated"/*.java "$dir/agent"/*.java
 
@@ -58,9 +58,9 @@ for path in "$examples"/*.bm; do
   echo "exit $code" >> "$dir/actual.txt"
 
   if cmp -s "$dir/expected.txt" "$dir/actual.txt"; then
-    echo "✓ $name"
+    echo "✓ $example"
   else
-    echo "✗ $name: Java differs from buttermilk-reference" >&2
+    echo "✗ $example: Java differs from buttermilk-reference" >&2
     diff "$dir/expected.txt" "$dir/actual.txt" >&2 || true
     failed=1
   fi

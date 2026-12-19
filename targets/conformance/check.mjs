@@ -20,11 +20,13 @@ if (!buttermilk) {
 
 const schema = JSON.parse(readFileSync(join(here, "..", "ir.schema.json"), "utf8"));
 const validate = new Ajv({ allErrors: true, strict: true, strictRequired: false }).compile(schema);
-const examples = readdirSync(join(here, "examples")).filter((f) => f.endsWith(".bm")).sort();
+const examples = ["examples", "Reporter"].flatMap((folder) =>
+  readdirSync(join(here, folder)).filter((file) => file.endsWith(".bm")).sort()
+    .map((file) => join(folder, file)));
 let failed = 0;
 
 for (const example of examples) {
-  const { stdout } = await run(buttermilk, ["ir", join(here, "examples", example)]);
+  const { stdout } = await run(buttermilk, ["ir", join(here, example)]);
   const ir = JSON.parse(stdout);
   if (validate(ir)) {
     console.log(`✓ ${example}`);

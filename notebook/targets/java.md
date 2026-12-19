@@ -99,7 +99,7 @@ name of the runner meets one of the program's.
 
 Buttermilk to IR is proved in Lean (`lower_preserves_test`). IR to Java is tested by
 running it: `make java`, part of `make check`, for every example in
-`targets/conformance/examples`:
+`targets/conformance/examples` and `targets/conformance/Reporter`:
 
 1. `buttermilk ir`, then `buttermilk-java`.
 2. `javac -Xlint:all -Werror` compiles `generated/` with `tests/`, and

@@ -29,14 +29,14 @@ tree-sitter-strict:
 	cd lean && lake build buttermilk buttermilk-shape
 	npm run tree-sitter:check-strict
 
-# Checks that the IR of every example in targets/conformance/examples matches
+# Checks that the IR of every conformance example matches
 # targets/ir.schema.json.
 conformance:
 	cd lean && lake build buttermilk
 	npm run conformance:check
 	for f in std/*.bm; do lean/.lake/build/bin/buttermilk check "$$f" || exit 1; done
 
-# Writes every example in targets/conformance/examples as TypeScript; `tsc --strict`
+# Writes every conformance example as TypeScript; `tsc --strict`
 # checks it with the check's own implementation of each contract, which records each
 # call, and it must record the calls the Lean evaluator running `main` records
 # (`buttermilk-reference`).
@@ -44,14 +44,14 @@ typescript:
 	cd lean && lake build buttermilk buttermilk-reference
 	npm run typescript:check
 
-# Writes every example in targets/conformance/examples as Go; `go vet` checks it
+# Writes every conformance example as Go; `go vet` checks it
 # with the check's own implementation of each contract, which records each call, and
 # it must record the calls `buttermilk-reference` records.
 go:
 	cd lean && lake build buttermilk buttermilk-reference
 	targets/go/check.sh lean/.lake/build/bin/buttermilk lean/.lake/build/bin/buttermilk-reference
 
-# Writes every example in targets/conformance/examples as Java; `javac -Xlint:all
+# Writes every conformance example as Java; `javac -Xlint:all
 # -Werror` checks it with the check's own implementation of each contract, which
 # records each call, and it must record the calls `buttermilk-reference` records.
 # Needs Java 21.

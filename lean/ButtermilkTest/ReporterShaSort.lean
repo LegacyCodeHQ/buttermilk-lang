@@ -4,10 +4,10 @@ namespace ButtermilkTest.ReporterShaSort
 
 open Buttermilk ButtermilkText
 
-private def source : String := include_str "../../targets/conformance/examples/sort_commits.bm"
-private def deduplicate : String := include_str "../../targets/conformance/examples/deduplicate_commits.bm"
+private def source : String := include_str "../../targets/conformance/Reporter/sort_commits.bm"
+private def deduplicate : String := include_str "../../targets/conformance/Reporter/deduplicate_commits.bm"
 
-private def clock : String := include_str "../../targets/conformance/examples/utc_day.bm"
+private def clock : String := include_str "../../targets/conformance/Reporter/utc_day.bm"
 
 private def row (sha : String) (time : Nat) :=
   s!"(sha = \"{sha}\", committedAt = {time})"

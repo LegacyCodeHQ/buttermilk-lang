@@ -118,7 +118,7 @@ dropped ([Imports and the standard library](./imports)).
 
 ## Reporter commit deduplication
 
-`targets/conformance/examples/deduplicate_commits.bm` ports the deduplication
+`targets/conformance/Reporter/deduplicate_commits.bm` ports the deduplication
 step in Reporter's `finishImport`. The example takes the commits to merge.
 It keeps one copy of each SHA and rejects a SHA with inconsistent timestamps.
 On success it returns commits in first-appearance order. Reporter applies its
@@ -140,15 +140,15 @@ SHAs and two timestamps. It compares the deduplicated rows before date
 filtering and checks that Reporter keeps the previous history on conflict.
 
 ```sh
-lean/.lake/build/bin/buttermilk ir targets/conformance/examples/deduplicate_commits.bm > /tmp/deduplicate_commits.json
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/deduplicate_commits.bm > /tmp/deduplicate_commits.json
 node targets/typescript/buttermilk-ts.ts /tmp/deduplicate_commits.json /tmp/deduplicate_commits
-node targets/conformance/compare-reporter-deduplication.mjs \\
+node targets/conformance/Reporter/compare-reporter-deduplication.mjs \
   ../legacy-code/apps/reporter /tmp/deduplicate_commits/generated/deduplicate_commits.ts
 ```
 
 ## Reporter SHA ordering
 
-`targets/conformance/examples/sort_commits.bm` inserts each commit at its
+`targets/conformance/Reporter/sort_commits.bm` inserts each commit at its
 place in the sorted prefix. The outer fold visits the input. The inner fold
 walks the prefix and builds a new list with append. Once the new commit is
 inserted, the rest of the prefix is copied without further comparisons.
@@ -167,15 +167,15 @@ fixed set. The set includes a pair whose first differing character is the last
 one. The comparison checks the exact row order, including each row's timestamp.
 
 ```sh
-lean/.lake/build/bin/buttermilk ir targets/conformance/examples/sort_commits.bm > /tmp/sort_commits.json
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/sort_commits.bm > /tmp/sort_commits.json
 node targets/typescript/buttermilk-ts.ts /tmp/sort_commits.json /tmp/sort_commits
-node targets/conformance/compare-reporter-sha-sort.mjs \\
+node targets/conformance/Reporter/compare-reporter-sha-sort.mjs \
   ../legacy-code/apps/reporter /tmp/sort_commits/generated/sort_commits.ts
 ```
 
 ## Reporter history cutoff
 
-`targets/conformance/examples/filter_commit_history.bm` ports the date filter
+`targets/conformance/Reporter/filter_commit_history.bm` ports the date filter
 in Reporter's `finishImport`. Full history keeps every commit. A configured UTC
 start day keeps commits on or after that day. The filter preserves the input
 order.
@@ -187,15 +187,15 @@ against the original input. Cases include empty histories, full history,
 and commits immediately before, exactly at, and immediately after midnight.
 
 ```sh
-lean/.lake/build/bin/buttermilk ir targets/conformance/examples/filter_commit_history.bm > /tmp/filter_commit_history.json
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/filter_commit_history.bm > /tmp/filter_commit_history.json
 node targets/typescript/buttermilk-ts.ts /tmp/filter_commit_history.json /tmp/filter_commit_history
-node targets/conformance/compare-reporter-history-cutoff.mjs \
+node targets/conformance/Reporter/compare-reporter-history-cutoff.mjs \
   ../legacy-code/apps/reporter /tmp/filter_commit_history/generated/filter_commit_history.ts
 ```
 
 ## Reporter publication
 
-`targets/conformance/examples/finish_import.bm` selects what to publish. Keep
+`targets/conformance/Reporter/finish_import.bm` selects what to publish. Keep
 the previous history while pages remain or when the previous publication's
 cutoff is at least as recent as the checkpoint's cutoff. An incremental
 import also needs a previous publication with the same tip and cutoff as its
@@ -214,18 +214,18 @@ The TypeScript comparison uses the existing Buttermilk SHA sort as its
 `finishImport`.
 
 ```sh
-lean/.lake/build/bin/buttermilk ir targets/conformance/examples/finish_import.bm > /tmp/finish_import.json
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/finish_import.bm > /tmp/finish_import.json
 node targets/typescript/buttermilk-ts.ts /tmp/finish_import.json /tmp/finish_import
-lean/.lake/build/bin/buttermilk ir targets/conformance/examples/sort_commits.bm > /tmp/sort_commits.json
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/sort_commits.bm > /tmp/sort_commits.json
 node targets/typescript/buttermilk-ts.ts /tmp/sort_commits.json /tmp/sort_commits
-node targets/conformance/compare-reporter-publication.mjs \
+node targets/conformance/Reporter/compare-reporter-publication.mjs \
   ../legacy-code/apps/reporter /tmp/finish_import/generated/finish_import.ts \
   /tmp/sort_commits/generated/sort_commits.ts
 ```
 
 ## Reporter activity window
 
-`targets/conformance/examples/activity_days.bm` builds the zero-filled
+`targets/conformance/Reporter/activity_days.bm` builds the zero-filled
 30-day window returned by Reporter's `activityDays`. The timestamp determines
 the current UTC day. The first day is 29 days earlier, and the exclusive end
 is the following day. The range visits each day in ascending order, and the
@@ -237,15 +237,15 @@ the epoch, UTC midnight boundaries, a leap day, and Reporter's largest accepted
 timestamp.
 
 ```sh
-lean/.lake/build/bin/buttermilk ir targets/conformance/examples/activity_days.bm > /tmp/activity_days.json
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/activity_days.bm > /tmp/activity_days.json
 node targets/typescript/buttermilk-ts.ts /tmp/activity_days.json /tmp/activity_days
-node targets/conformance/compare-reporter-activity-days.mjs \
+node targets/conformance/Reporter/compare-reporter-activity-days.mjs \
   ../legacy-code/apps/reporter /tmp/activity_days/generated/activity_days.ts
 ```
 
 ## Reporter daily commit counts
 
-`targets/conformance/examples/read_activity.bm` ports Reporter's
+`targets/conformance/Reporter/read_activity.bm` ports Reporter's
 `readActivity`. Without a publication it returns unavailable activity. A
 matching tip verification can extend the publication's cutoff. Count commits
 at or before the resulting time and within the UTC window. A SHA is remembered
@@ -258,9 +258,9 @@ existing list operations. Reporter uses a set for direct SHA lookup and can
 update one row by index.
 
 ```sh
-lean/.lake/build/bin/buttermilk ir targets/conformance/examples/read_activity.bm > /tmp/read_activity.json
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/read_activity.bm > /tmp/read_activity.json
 node targets/typescript/buttermilk-ts.ts /tmp/read_activity.json /tmp/read_activity
-node targets/conformance/compare-reporter-daily-counts.mjs \
+node targets/conformance/Reporter/compare-reporter-daily-counts.mjs \
   ../legacy-code/apps/reporter /tmp/read_activity/generated/read_activity.ts
 ```
 
@@ -275,7 +275,7 @@ tip and check time when verification is available.
 
 ## Reporter calendar windows
 
-`targets/conformance/examples/calendar_activity.bm` ports Reporter's
+`targets/conformance/Reporter/calendar_activity.bm` ports Reporter's
 `activityDateWindow` and `countedActivityWindow`. The platform supplies a typed
 period. A rolling period uses the 30-day activity window. A month period
 supplies its already-resolved inclusive UTC endpoints.
@@ -290,15 +290,15 @@ the boundary. It checks the selected window and the counted window, including
 a leap February, a year boundary, and cutoffs before and after the month.
 
 ```sh
-lean/.lake/build/bin/buttermilk ir targets/conformance/examples/calendar_activity.bm > /tmp/calendar_activity.json
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/calendar_activity.bm > /tmp/calendar_activity.json
 node targets/typescript/buttermilk-ts.ts /tmp/calendar_activity.json /tmp/calendar_activity
-node targets/conformance/compare-reporter-calendar-windows.mjs \
+node targets/conformance/Reporter/compare-reporter-calendar-windows.mjs \
   ../legacy-code/apps/reporter /tmp/calendar_activity/generated/calendar_activity.ts
 ```
 
 ## Reporter repository coverage
 
-`targets/conformance/examples/repository_activity.bm` keeps the display window
+`targets/conformance/Reporter/repository_activity.bm` keeps the display window
 separate from a repository's available days. A rolling response uses the full
 rolling window. A monthly response starts at the later of the first requested
 day and the repository's configured history start. Its verification time is
@@ -327,15 +327,15 @@ D1 adapter and checks the corresponding Buttermilk coverage, daily counts,
 repository results, and HTTP response.
 
 ```sh
-lean/.lake/build/bin/buttermilk ir targets/conformance/examples/repository_activity.bm > /tmp/repository_activity.json
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/repository_activity.bm > /tmp/repository_activity.json
 node targets/typescript/buttermilk-ts.ts /tmp/repository_activity.json /tmp/repository_activity
-node targets/conformance/compare-reporter-activity-assembly.mjs \
+node targets/conformance/Reporter/compare-reporter-activity-assembly.mjs \
   ../legacy-code/apps/reporter /tmp/repository_activity/generated/repository_activity.ts
 ```
 
 ## Reporter daily scheduling
 
-`targets/conformance/examples/refresh_schedule.bm` checks the UTC day of a
+`targets/conformance/Reporter/refresh_schedule.bm` checks the UTC day of a
 nonnegative Unix timestamp. A daily check is due at or after 00:10 UTC when
 there is no previous check or the stored day is earlier than today. Discovery
 records the current day only when the check is due and the outcome is complete.
@@ -345,9 +345,9 @@ The fixture comparison checks the ten-minute boundary, earlier and later
 stored days, and all three discovery outcomes against Reporter.
 
 ```sh
-lean/.lake/build/bin/buttermilk ir targets/conformance/examples/refresh_schedule.bm > /tmp/refresh_schedule.json
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/refresh_schedule.bm > /tmp/refresh_schedule.json
 node targets/typescript/buttermilk-ts.ts /tmp/refresh_schedule.json /tmp/refresh_schedule
-node targets/conformance/compare-reporter-refresh-schedule.mjs \
+node targets/conformance/Reporter/compare-reporter-refresh-schedule.mjs \
   ../legacy-code/apps/reporter /tmp/refresh_schedule/generated/refresh_schedule.ts
 ```
 
@@ -359,7 +359,7 @@ to the range error Reporter raises when another request cannot be represented.
 
 ## Reporter installation access
 
-`targets/conformance/examples/installation_access.bm` applies access changes
+`targets/conformance/Reporter/installation_access.bm` applies access changes
 only to the installation that received the event. A suspended installation
 moves to awaiting verification on reinstatement and becomes active when access
 is verified. Sync is blocked for the matching installation while it is
@@ -371,15 +371,15 @@ discovered IDs. A pure fold checks those IDs. The caller receives a removal
 decision and is responsible for any storage operation.
 
 ```sh
-lean/.lake/build/bin/buttermilk ir targets/conformance/examples/installation_access.bm > /tmp/installation_access.json
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/installation_access.bm > /tmp/installation_access.json
 node targets/typescript/buttermilk-ts.ts /tmp/installation_access.json /tmp/installation_access
-node targets/conformance/compare-reporter-installation-access.mjs \
+node targets/conformance/Reporter/compare-reporter-installation-access.mjs \
   ../legacy-code/apps/reporter /tmp/installation_access/generated/installation_access.ts
 ```
 
 ## Reporter import leases
 
-`targets/conformance/examples/import_lease.bm` ports the lease transitions.
+`targets/conformance/Reporter/import_lease.bm` ports the lease transitions.
 A claim succeeds when there is no lease or the current lease has expired.
 It increments the last lease ID and grants five minutes. A lease expires
 at its deadline, and cleanup clears only the lease itself.
@@ -396,8 +396,8 @@ The lease state contains the fields these rules read or update. The Worker
 owns the atomic database write and preserves the rest of the import state.
 
 ```sh
-lean/.lake/build/bin/buttermilk ir targets/conformance/examples/import_lease.bm > /tmp/import_lease.json
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/import_lease.bm > /tmp/import_lease.json
 node targets/typescript/buttermilk-ts.ts /tmp/import_lease.json /tmp/import_lease
-node targets/conformance/compare-reporter-import-lease.mjs \
+node targets/conformance/Reporter/compare-reporter-import-lease.mjs \
   ../legacy-code/apps/reporter /tmp/import_lease/generated/import_lease.ts
 ```

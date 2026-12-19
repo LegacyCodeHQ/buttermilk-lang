@@ -829,14 +829,14 @@ logical operators, using a relational guarantee at a call and platform contracts
 
 ## Long deadlines
 
-`targets/conformance/examples/retry_deadline.bm` models the 30-second retry
+`targets/conformance/Reporter/retry_deadline.bm` models the 30-second retry
 delay after Reporter's second page failure. The input bound leaves thirty seconds
 of room within `long`. The verifier checks the addition with signed 64-bit bounds
 and proves the result is exactly thirty seconds after the input.
 
 ### Reporter page retries
 
-`targets/conformance/examples/page_retry.bm` ports Reporter's
+`targets/conformance/Reporter/page_retry.bm` ports Reporter's
 `recordPageFailure` policy. An older slot or a time before the current deadline
 keeps the state. An eligible failure in a newer slot starts the sequence
 again. Within a slot, the first two failures schedule waits of five and

@@ -4,7 +4,7 @@ namespace ButtermilkTest.BranchBounds
 
 open Buttermilk ButtermilkText
 
-private def retry : String := include_str "../../targets/conformance/examples/guarded_retry.bm"
+private def retry : String := include_str "../../targets/conformance/Reporter/guarded_retry.bm"
 
 #guard (checkCommand "guarded_retry.bm" retry).exit == 0
 #guard (checkCommand "guarded_retry.bm"

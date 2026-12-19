@@ -61,7 +61,7 @@ together by `npm install` at the root. Problems left open on purpose are listed 
 | `tree-sitter-buttermilk/` | `@legacycodehq/tree-sitter-buttermilk` | The tree-sitter grammar for `.bm` files, its corpus (`test/corpus/`), and the check that it reads what Lean reads (`conform.mjs`) |
 | `editors/vscode/`         | `buttermilk`           | The Cursor and VS Code extension: coloring from the grammar, and the rest from `buttermilk lsp` |
 | `editors/zed/`            | Zed extension          | Coloring in Zed from the grammar, pinned to a commit (`make editors` reports drift), and `buttermilk lsp` for everything else |
-| `targets/conformance/`    | `buttermilk-conformance` | The examples every target runs, and the check that their IR matches `targets/ir.schema.json` |
+| `targets/conformance/`    | `buttermilk-conformance` | General examples in `examples/`, Reporter ports and comparisons in `Reporter/`, and the IR schema check |
 | `targets/typescript/`     | `buttermilk-typescript` | `buttermilk-ts`, the TypeScript target, and the check that what it writes type-checks and runs as the Lean reference says |
 | `targets/go/`             | Go module              | `buttermilk-go`, the Go target, and the check that what it writes passes `go vet` and runs as the Lean reference says (`check.sh`) |
 | `targets/java/`           | Gradle project         | `buttermilk-java`, the Java target, and the check that what it writes passes `javac -Xlint:all -Werror` and runs as the Lean reference says (`check.sh`). Needs Java 21 |

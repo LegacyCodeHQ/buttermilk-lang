@@ -130,7 +130,7 @@ fn plan(publishedTip: CommitSha, base: CommitSha, mergeBase: CommitSha): Refresh
 
 Reporter’s `completeThrough` advances its completed refresh counter only when
 the finished refresh is newer and was requested. The
-`targets/conformance/examples/complete_refresh.bm` example uses the two bounds
+`targets/conformance/Reporter/complete_refresh.bm` example uses the two bounds
 from that decision and exercises the equivalent reversed predicates. The
 example covers signed 32-bit integers. Reporter's TypeScript permits
 nonnegative safe integers, so parity checks use the range both can represent.

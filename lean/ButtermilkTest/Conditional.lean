@@ -109,7 +109,7 @@ private def effectSource : String := include_str "../../targets/conformance/exam
 
 #guard (diagnostics (effectSource.replace "entry fn order" "fn order" |>.replace " needs { Console }" "")).contains .M6
 
-private def ordering : String := include_str "../../targets/conformance/examples/complete_refresh.bm"
+private def ordering : String := include_str "../../targets/conformance/Reporter/complete_refresh.bm"
 
 #guard (ButtermilkText.checkCommand "complete_refresh.bm" ordering).exit == 0
 #guard (diagnostics (ordering.replace "<, <=, >, >=" "<=, >, >=")).contains .O4

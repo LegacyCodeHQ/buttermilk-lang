@@ -200,7 +200,7 @@ a call no answer gives (`valid_tests_run`, on
 
 TypeScript is not proved: it is tested by running it. `make typescript`, part of
 `make check`, runs `buttermilk-ts`'s own tests, then for every file in
-`targets/conformance/examples`:
+`targets/conformance/examples` and `targets/conformance/Reporter`:
 
 1. `buttermilk ir`, then `buttermilk-ts`.
 2. `tsc --strict` accepts `generated/` with `tests/`, and `generated/` with

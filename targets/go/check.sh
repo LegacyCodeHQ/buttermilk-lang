@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Go target (notebook: targets/go): for every example in
-# targets/conformance/examples, buttermilk-go writes generated/, tests/ and agent/,
+# both conformance example directories, buttermilk-go writes generated/, tests/ and agent/,
 # and:
 #
 # 1. `go vet` accepts all three, agent/'s placeholders included;
@@ -13,7 +13,7 @@ set -euo pipefail
 buttermilk=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 reference=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 here=$(cd "$(dirname "$0")" && pwd)
-examples="$here/../conformance/examples"
+conformance="$here/../conformance"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 
@@ -23,12 +23,12 @@ go test ./...
 go build -o "$out/buttermilk-go" .
 
 failed=0
-for path in "$examples"/*.bm; do
-  name=$(basename "$path" .bm)
-  dir="$out/$name"
+for path in "$conformance"/{examples,Reporter}/*.bm; do
+  example=${path#"$conformance/"}
+  dir="$out/${example%.bm}"
   mkdir -p "$dir"
-  "$buttermilk" ir "$path" > "$out/$name.json"
-  "$out/buttermilk-go" "$out/$name.json" "$dir"
+  "$buttermilk" ir "$path" > "$dir/program.json"
+  "$out/buttermilk-go" "$dir/program.json" "$dir"
   (cd "$dir" && go vet ./... && go build -o program ./tests)
 
   rcode=0; "$reference" "$path" > "$dir/expected.txt" || rcode=$?
@@ -37,9 +37,9 @@ for path in "$examples"/*.bm; do
   echo "exit $code" >> "$dir/actual.txt"
 
   if cmp -s "$dir/expected.txt" "$dir/actual.txt"; then
-    echo "✓ $name"
+    echo "✓ $example"
   else
-    echo "✗ $name: Go differs from buttermilk-reference" >&2
+    echo "✗ $example: Go differs from buttermilk-reference" >&2
     diff "$dir/expected.txt" "$dir/actual.txt" >&2 || true
     failed=1
   fi

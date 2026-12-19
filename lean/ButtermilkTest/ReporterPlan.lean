@@ -5,7 +5,7 @@ namespace ButtermilkTest.ReporterPlan
 
 open Buttermilk
 
-private def planSource : String := include_str "../../targets/conformance/examples/plan_refresh.bm"
+private def planSource : String := include_str "../../targets/conformance/Reporter/plan_refresh.bm"
 
 #guard (ButtermilkText.checkCommand "plan_refresh.bm" planSource).exit == 0
 

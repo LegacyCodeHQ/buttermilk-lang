@@ -35,7 +35,7 @@ A plain effect-only `for` and early exit are deferred until a port needs them.
 
 ## Reporter backfill
 
-`targets/conformance/examples/backfill_pages.bm` ports the bounded page loop
+`targets/conformance/Reporter/backfill_pages.bm` ports the bounded page loop
 from Reporter's first-backfill runner, beginning with an already acquired lease.
 Pass a budget of 25 to match Reporter's delivery limit. The adapter supplies an
 opaque snapshot for each lease and returns a new lease whenever a save or restart
@@ -52,16 +52,16 @@ generated Buttermilk TypeScript for the same scenarios. It checks the operation
 order, guard revisions, last saved checkpoint, and delivery disposition.
 
 ```sh
-lean/.lake/build/bin/buttermilk ir targets/conformance/examples/backfill_pages.bm > /tmp/backfill_pages.json
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/backfill_pages.bm > /tmp/backfill_pages.json
 node targets/typescript/buttermilk-ts.ts /tmp/backfill_pages.json /tmp/backfill_pages
-node targets/conformance/compare-reporter-backfill.mjs \
+node targets/conformance/Reporter/compare-reporter-backfill.mjs \
   ../legacy-code/apps/reporter /tmp/backfill_pages/generated/backfill_pages.ts
 ```
 
 
 ### Fetching a page with retries
 
-`fetchPageWithRetry` in `targets/conformance/examples/page_retry.bm` uses the
+`fetchPageWithRetry` in `targets/conformance/Reporter/page_retry.bm` uses the
 same `pageFailure` function as the standalone retry policy. Each call starts
 with the page URL, the delivery's slot, and a starting time. Before each fetch,
 including after a wait, the entry checks installation access and then renews
@@ -87,9 +87,9 @@ becomes blocked or renewal is rejected after a wait, the saved checkpoint
 still points to the page that failed.
 
 ```sh
-lean/.lake/build/bin/buttermilk ir targets/conformance/examples/page_retry.bm > /tmp/page_retry.json
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/page_retry.bm > /tmp/page_retry.json
 node targets/typescript/buttermilk-ts.ts /tmp/page_retry.json /tmp/page_retry
-node targets/conformance/compare-reporter-backfill.mjs \
+node targets/conformance/Reporter/compare-reporter-backfill.mjs \
   ../legacy-code/apps/reporter /tmp/backfill_pages/generated/backfill_pages.ts \
   /tmp/page_retry/generated/page_retry.ts
 ```

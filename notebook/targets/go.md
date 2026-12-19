@@ -93,7 +93,7 @@ the program's.
 
 Buttermilk to IR is proved in Lean (`lower_preserves_test`). IR to Go is tested by
 running it: `make go`, part of `make check`, for every example in
-`targets/conformance/examples`:
+`targets/conformance/examples` and `targets/conformance/Reporter`:
 
 1. `buttermilk ir`, then `buttermilk-go`.
 2. `go vet` accepts `generated/`, `tests/` and `agent/`'s placeholders.

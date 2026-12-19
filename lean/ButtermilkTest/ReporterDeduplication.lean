@@ -4,9 +4,9 @@ namespace ButtermilkTest.ReporterDeduplication
 
 open Buttermilk ButtermilkText
 
-private def source : String := include_str "../../targets/conformance/examples/deduplicate_commits.bm"
+private def source : String := include_str "../../targets/conformance/Reporter/deduplicate_commits.bm"
 
-private def clock : String := include_str "../../targets/conformance/examples/utc_day.bm"
+private def clock : String := include_str "../../targets/conformance/Reporter/utc_day.bm"
 
 #guard (checkCommand "deduplicate_commits.bm" source [("utc_day", clock)]).exit == 0
 

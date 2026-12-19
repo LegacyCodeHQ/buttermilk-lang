@@ -4,7 +4,7 @@ namespace ButtermilkTest.ReporterBackfillPages
 
 open Buttermilk ButtermilkText
 
-private def source : String := include_str "../../targets/conformance/examples/backfill_pages.bm"
+private def source : String := include_str "../../targets/conformance/Reporter/backfill_pages.bm"
 
 #guard (checkCommand "backfill_pages.bm" source).exit == 0
 

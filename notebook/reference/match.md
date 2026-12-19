@@ -65,7 +65,7 @@ bound.
 
 ## Reporter refresh example
 
-`targets/conformance/examples/plan_refresh.bm` implements Reporter's refresh
+`targets/conformance/Reporter/plan_refresh.bm` implements Reporter's refresh
 decision. An inconclusive comparison or a comparison for a different base or
 head defers the refresh. A merge base equal to the published tip fetches the
 delta. A different merge base rebuilds the history.
