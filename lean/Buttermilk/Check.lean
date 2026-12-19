@@ -1053,12 +1053,12 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
           found := .text o.op.symbol
           fix := "+, -, /, <, <=, >, or >=" }
       else if r.text == "long" then
-        (ops.filter (fun o => !((o.op == .plus || o.op == .divide) || o.op.isOrdering))).map fun o => {
+        (ops.filter (fun o => !((o.op == .plus || o.op == .minus || o.op == .divide) || o.op.isOrdering))).map fun o => {
           id := .O2
           message := s!"`{o.op.symbol}` is unavailable for a long-backed type"
           position := o.position
           found := .text o.op.symbol
-          fix := "+, /, <, <=, >, or >=" }
+          fix := "+, -, /, <, <=, >, or >=" }
       else if r.text == "string" then
         (ops.filter (!·.op.isEquality)).map fun o => {
           id := .O2
@@ -2796,11 +2796,12 @@ theorem opErrors_eq_nil_iff (file : File) (d : OpDecl) :
       by_cases hi : r.text = "int" <;> by_cases hl : r.text = "long" <;> by_cases hs : r.text = "string" <;> simp_all [FormFits, List.filter_eq_nil_iff]
       constructor
       · intro ok o member
-        by_cases h : o.op = .plus ∨ o.op = .divide
+        by_cases h : (o.op = .plus ∨ o.op = .minus) ∨ o.op = .divide
         · exact .inl h
-        · exact .inr (ok o member (fun h' => h (.inl h')) (fun h' => h (.inr h')))
-      · intro ok o member hp hd
-        exact (ok o member).resolve_left (fun h => h.elim hp hd)
+        · exact .inr (ok o member (fun hp => h (.inl (.inl hp)))
+            (fun hm => h (.inl (.inr hm))) (fun hd => h (.inr hd)))
+      · intro ok o member hp hm hd
+        exact (ok o member).resolve_left (fun h => h.elim (fun a => a.elim hp hm) hd)
     case list.short item ne ops =>
       simp only [Option.some.injEq, exists_eq_left', FormFits, and_true, List.append_eq_nil_iff,
         List.map_eq_nil_iff, List.filter_eq_nil_iff]

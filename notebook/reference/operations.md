@@ -30,6 +30,10 @@ op Meters: +, -
 the same as in Rust: a debug build panics, and a release build wraps
 ([Unsigned integers](../primitives/unsigned-integers)).
 
+A type stored as `long` can also opt into subtraction with `-`. Both operands
+and the result have that same declared type. Long subtraction wraps at signed
+64-bit width, like long addition.
+
 A type with parts defines each operation on its own line:
 
 ```bm

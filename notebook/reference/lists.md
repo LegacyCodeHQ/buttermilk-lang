@@ -222,3 +222,23 @@ node targets/conformance/compare-reporter-publication.mjs \
   ../legacy-code/apps/reporter /tmp/finish_import/generated/finish_import.ts \
   /tmp/sort_commits/generated/sort_commits.ts
 ```
+
+## Reporter activity window
+
+`targets/conformance/examples/activity_days.bm` builds the zero-filled
+30-day window returned by Reporter's `activityDays`. The timestamp determines
+the current UTC day. The first day is 29 days earlier, and the exclusive end
+is the following day. The range visits each day in ascending order, and the
+fold appends a row with a count of zero. Unix timestamps near the epoch can
+produce rows for days before the epoch.
+
+The TypeScript comparison checks every day and count against Reporter, including
+the epoch, UTC midnight boundaries, a leap day, and Reporter's largest accepted
+timestamp.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/examples/activity_days.bm > /tmp/activity_days.json
+node targets/typescript/buttermilk-ts.ts /tmp/activity_days.json /tmp/activity_days
+node targets/conformance/compare-reporter-activity-days.mjs \
+  ../legacy-code/apps/reporter /tmp/activity_days/generated/activity_days.ts
+```

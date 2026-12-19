@@ -1,0 +1,14 @@
+type LongCount: long
+op LongCount: -
+
+entry fn subtract(left: LongCount, right: LongCount): LongCount {
+  return left - right
+}
+
+test subtractsLongValues {
+  subtract(9007199254740993, 9007199254740992)
+}
+
+test wrapsLongSubtraction {
+  subtract(-9223372036854775808, 1)
+}

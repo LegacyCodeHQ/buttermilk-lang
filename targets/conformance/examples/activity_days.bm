@@ -1,0 +1,40 @@
+import utc_day { TimeCount, UnixSeconds, UtcDay }
+
+op TimeCount: +, -
+
+type ActivityWindow: range<TimeCount>
+type DailyCommitCount: int
+
+platform ReporterActivity {
+  out type ActivityDay: (day: UtcDay, count: DailyCommitCount)
+}
+
+type ActivityDays: list<ActivityDay>
+op ActivityDays: append
+
+entry fn activityDays(now: UnixSeconds): ActivityDays {
+  let today: UtcDay = now.utcDay()
+  let first: TimeCount = today.value - 29
+  let limit: TimeCount = today.value + 1
+  let window: ActivityWindow = first..<limit
+  let empty: ActivityDays = []
+  return for day in window with days = empty {
+    days.append((day = (value = day), count = 0))
+  }
+}
+
+test startsBeforeEpoch {
+  activityDays((value = 0))
+}
+
+test dayBeforeMidnight {
+  activityDays((value = 86399))
+}
+
+test rollsForwardAtMidnight {
+  activityDays((value = 86400))
+}
+
+test supportsLargestReporterTimestamp {
+  activityDays((value = 9007199254740991))
+}
