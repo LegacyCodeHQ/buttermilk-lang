@@ -463,3 +463,23 @@ node targets/typescript/buttermilk-ts.ts /tmp/recovery_policy.json /tmp/recovery
 node targets/conformance/Reporter/compare-reporter-recovery-policy.mjs \
   ../legacy-code/apps/reporter /tmp/recovery_policy/generated/recovery_policy.ts
 ```
+
+## Reporter repository onboarding
+
+An inserted repository starts monitored with default branch settings, full
+history, and refresh request one. A duplicate delivery preserves its
+configuration and adds no first backfill. A failed registration leaves
+the repository alone and requests delivery retry.
+
+Authenticated discovery can reconnect an unmonitored repository or update
+its name when the installation matches. Reconnection preserves the import
+settings and requests another refresh. The catalog fold applies observations
+in order. The Worker remains responsible for committing registration and
+dispatching first-backfill messages.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/repository_onboarding.bm > /tmp/repository_onboarding.json
+node targets/typescript/buttermilk-ts.ts /tmp/repository_onboarding.json /tmp/repository_onboarding
+node targets/conformance/Reporter/compare-reporter-repository-onboarding.mjs \
+  ../legacy-code/apps/reporter /tmp/repository_onboarding/generated/repository_onboarding.ts
+```

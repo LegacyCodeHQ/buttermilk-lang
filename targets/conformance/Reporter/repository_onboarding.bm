@@ -1,0 +1,144 @@
+import refresh_schedule { RepositoryId, RepositoryRefresh, queueRefresh, ReporterRefresh, TrackedBranch, LastUtcCheck }
+import import_checkpoint { BranchSelection, ImportHistory }
+import installation_access { InstallationId, ReporterInstallation }
+
+type RepositoryName: string
+op RepositoryName: !=
+
+type RepositoryAccess: (repositoryId: RepositoryId, installationId: InstallationId, name: RepositoryName)
+type RegisteredRepository: (access: RepositoryAccess, monitoring: Monitoring, settings: RepositorySettings, refresh: RepositoryRefresh)
+type RepositoryCatalog: list<RegisteredRepository>
+op RepositoryCatalog: append
+
+type MissingRepository: missingRepository | knownRepository(repo: RegisteredRepository)
+type FirstBackfills: list<RepositoryId>
+op FirstBackfills: append
+
+platform ReporterOnboarding {
+  in out type RepositorySettings: (branch: BranchSelection, history: ImportHistory)
+  in type RegistrationAttempt: committed(access: RepositoryAccess) | rolledBack(access: RepositoryAccess)
+  out type Registration: alreadyRegistered | inserted(repo: RegisteredRepository)
+  out type CatalogUpdate: catalogUpdated(repositories: RepositoryCatalog) | refreshRequestExhausted
+  out type DeliveryDisposition: acknowledgeDelivery | retryDelivery
+  out type DeliveryResult: (repositories: RepositoryCatalog, firstBackfills: FirstBackfills, failedRegistrations: FirstBackfills, disposition: DeliveryDisposition)
+}
+
+type RegistrationAttempts: list<RegistrationAttempt>
+type RepositoryObservations: list<RepositoryAccess>
+
+fn lookupRepository(catalog: RepositoryCatalog, id: RepositoryId): MissingRepository {
+  return for repo in catalog with result = missingRepository {
+    if repo.access.repositoryId == id {
+      knownRepository(repo = repo)
+    } else {
+      result
+    }
+  }
+}
+
+fn firstRegistration(access: RepositoryAccess): RegisteredRepository {
+  let settings: RepositorySettings = (branch = defaultBranch, history = allHistory)
+  let refresh: RepositoryRefresh = (repositoryId = access.repositoryId, branch = noTrackedBranch, requested = 1, completed = 0, checked = noCheck, verification = noVerification)
+  return (access = access, monitoring = monitored, settings = settings, refresh = refresh)
+}
+
+fn decideRegistration(catalog: RepositoryCatalog, access: RepositoryAccess): Registration {
+  let existing: MissingRepository = lookupRepository(catalog, access.repositoryId)
+  return match existing {
+    missingRepository => inserted(repo = firstRegistration(access))
+    knownRepository => alreadyRegistered
+  }
+}
+
+entry fn registerRepository(catalog: RepositoryCatalog, access: RepositoryAccess): Registration {
+  return decideRegistration(catalog, access)
+}
+
+fn registerDelivery(result: DeliveryResult, attempt: RegistrationAttempt): DeliveryResult {
+  return match attempt {
+    rolledBack => (repositories = result.repositories, firstBackfills = result.firstBackfills, failedRegistrations = result.failedRegistrations.append(attempt.access.repositoryId), disposition = retryDelivery)
+    committed => {
+      let registration: Registration = decideRegistration(result.repositories, attempt.access)
+      match registration {
+        alreadyRegistered => result
+        inserted => (repositories = result.repositories.append(registration.repo), firstBackfills = result.firstBackfills.append(attempt.access.repositoryId), failedRegistrations = result.failedRegistrations, disposition = result.disposition)
+      }
+    }
+  }
+}
+
+entry fn applyInstallationWebhook(catalog: RepositoryCatalog, attempts: RegistrationAttempts): DeliveryResult {
+  let initial: DeliveryResult = (repositories = catalog, firstBackfills = [], failedRegistrations = [], disposition = acknowledgeDelivery)
+  return for attempt in attempts with result = initial {
+    registerDelivery(result, attempt)
+  }
+}
+
+fn updateCatalog(catalog: RepositoryCatalog, replacement: RegisteredRepository): RepositoryCatalog {
+  let initial: RepositoryCatalog = []
+  return for repo in catalog with updated = initial {
+    if repo.access.repositoryId == replacement.access.repositoryId {
+      updated.append(replacement)
+    } else {
+      updated.append(repo)
+    }
+  }
+}
+
+fn reconnect(catalog: RepositoryCatalog, existing: RegisteredRepository, access: RepositoryAccess): CatalogUpdate {
+  let refresh: RefreshUpdate = queueRefresh(existing.refresh, existing.refresh.checked)
+  return match refresh {
+    requestOutsideRange => refreshRequestExhausted
+    stateUpdated => {
+      let restored: RegisteredRepository = (access = access, monitoring = monitored, settings = existing.settings, refresh = refresh.state)
+      catalogUpdated(repositories = updateCatalog(catalog, restored))
+    }
+  }
+}
+
+fn confirmAccess(catalog: RepositoryCatalog, access: RepositoryAccess): CatalogUpdate {
+  let existing: MissingRepository = lookupRepository(catalog, access.repositoryId)
+  return match existing {
+    missingRepository => catalogUpdated(repositories = catalog.append(firstRegistration(access)))
+    knownRepository => {
+      let repo: RegisteredRepository = existing.repo
+      let monitoring: Monitoring = repo.monitoring
+      match monitoring {
+        unmonitored => reconnect(catalog, repo, access)
+        monitored => if repo.access.installationId == access.installationId {
+          if repo.access.name != access.name {
+            let renamed: RegisteredRepository = (access = access, monitoring = monitored, settings = repo.settings, refresh = repo.refresh)
+            catalogUpdated(repositories = updateCatalog(catalog, renamed))
+          } else {
+            catalogUpdated(repositories = catalog)
+          }
+        } else {
+          catalogUpdated(repositories = catalog)
+        }
+      }
+    }
+  }
+}
+
+entry fn confirmRepositoryAccess(catalog: RepositoryCatalog, access: RepositoryAccess): CatalogUpdate {
+  return confirmAccess(catalog, access)
+}
+
+entry fn applyDiscovery(catalog: RepositoryCatalog, observations: RepositoryObservations): CatalogUpdate {
+  let initial: CatalogUpdate = catalogUpdated(repositories = catalog)
+  return for access in observations with result = initial {
+    match result {
+      refreshRequestExhausted => result
+      catalogUpdated => confirmAccess(result.repositories, access)
+    }
+  }
+}
+
+test duplicateRegistrationQueuesOneBackfill {
+  let access: RepositoryAccess = (repositoryId = "42", installationId = "9", name = "example/repo")
+  applyInstallationWebhook([], [committed(access = access), committed(access = access)])
+}
+
+test failedRegistrationRequiresRetry {
+  applyInstallationWebhook([], [rolledBack(access = (repositoryId = "42", installationId = "9", name = "example/repo"))])
+}
