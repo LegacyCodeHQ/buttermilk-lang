@@ -497,6 +497,84 @@ passes on. If the middle method omits a clause, the outer method cannot
 establish that clause by skipping the middle method. The checker follows at
 most the number of functions in the file, so a cycle cannot serve as proof.
 
+### A field's range
+
+**Status:** Decided; not built yet
+
+A clause can bound a parameter's number, but not a number inside a record.
+Both of these fail today, though they say the simplest thing about a record:
+
+```bm unread
+type Meters: int
+op Meters: +
+type Square: (side: Meters)
+
+fn grown(square: Square): Square
+  requires square.side >= 0
+  requires square.side <= 100
+  ensures result.side >= 1
+{
+  return (side = square.side + 1)
+}
+
+fn (square: Square) perimeter(): Meters
+  requires square.side >= 0
+  requires square.side <= 100
+  ensures result >= 0
+{
+  return square.side + square.side + square.side + square.side
+}
+```
+
+Meanwhile `requires money.amount + tip <= 2147483647` works. Each record form
+was added for one step of the Reporter port: copying a field, adding to one,
+then bounding that sum. A field's plain range was never needed, so never built.
+
+The decision: **a field of an integer type goes wherever a number parameter
+goes in a clause.** Everything the number rules allow, a field gets: the six
+comparisons, a literal on the right, literal arithmetic on the left.
+
+- **Which fields.** A field of a parameter, `square.side`, in `requires`; a
+  field of the result, `result.side`, in `ensures`. One level only:
+  `order.total.amount` waits.
+- **Which types, first.** The field's type is backed by `int` or `long`, as a
+  number parameter's is, and a literal must fit the field's own type (K3).
+  Numbers come first because ranges and arithmetic carry straight over; nothing
+  rules other fields out. Equality for a text or choice field, such as
+  `result.currency == "EUR"`, comes next.
+- **Inside the body.** A field starts with the values its requirements admit,
+  as a number parameter does; a field with no requirement has its type's whole
+  range. `square.side` then has those bounds wherever it is read.
+- **At a call.** The argument proves a field's requirement as the field-sum
+  rules already do: a record literal, a name bound to one, or a local made by a
+  call whose guarantee bounds that field. A parameter passed on proves it with
+  its own requirement on the same field. A field whose type has a range is in
+  it, so `requires slot.start >= 0` holds for any `Minute` field. Anything else
+  fails K4.
+- **The boundary.** A record from a platform is unknown, so a requirement on its
+  plain `int` field fails K4. The fix is not an `if` at each call but a range on
+  the field's type: what is always true in the domain belongs to the type, which
+  the generated code checks once where the value comes in
+  ([Checking a range at the boundary](../targets/#checking-a-range-at-the-boundary)),
+  failing loudly with a `BoundaryError`. A `requires` states what one function
+  needs beyond its types, and is proven, never checked at runtime. K4's message
+  for such a field suggests the range.
+- **A field of the result.** Wherever a number result can be proven, a field of
+  a record result can: a record literal, a name bound to one, a call whose
+  guarantee bounds that field, an `if` or `match` whose every branch proves it,
+  or a parameter whose requirement on the field is strong enough. A field the
+  verifier cannot bound fails K5.
+- **K1 loosens.** A record parameter is allowed, and clauses can name its number
+  fields, so `perimeter`, a record in and a number out, can promise
+  `result >= 0`. A record result is allowed when every `ensures` names one of its
+  fields; `ensures result >= 0` on a `Square` stays an error whose message
+  suggests `result.side >= 0`. Only a pure function carries clauses, as before,
+  and a text, list or choice parameter is still passed along unnamed.
+
+Today's field forms stay as they are. Folding them into this rule, so that
+copying a field and bounding a sum are just more clauses about fields, is left
+for later.
+
 ### Deferred
 
 Revisit whether the two clauses should stay independently optional.
