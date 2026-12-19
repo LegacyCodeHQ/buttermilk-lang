@@ -418,11 +418,11 @@ theorem entryScope_sound (file : File) (params : List ParamDecl) (args : List Re
     | nil => contradiction
     | cons r rs => exact (ih rs inputs.2).bind p.name.text inputs.1
 
-/-- A contracted function starts with all its permitted integer inputs. Other
-functions start from their parameter types. -/
+/-- A contracted function starts with all its permitted integer inputs, within
+their types' ranges. Other functions start from their parameter types. -/
 def callerScope (file : File) (f : FnDecl) : Scope :=
   match !f.pre.isEmpty || f.post.any (·.fields.isNone), f.params with
-  | true, [p] => [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))]
+  | true, [p] => [(p.name.text, some (paramInput file p.type.text f.pre))]
   | true, _ => contractScope file f
   | _, _ => entryScope file f.params
 
@@ -435,12 +435,13 @@ theorem callerScope_typed_sound {file : File} {f : FnDecl} {args : List Result}
 
 /-- Every admitted argument represents the bounds assumed inside its caller. -/
 theorem callerScope_sound {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}
-    (hp : f.params = [p]) (hc : c ∈ f.pre) {x : Int} (hx : Admitted (file.integerStorage p.type.text) f.pre x) :
+    (hp : f.params = [p]) (hc : c ∈ f.pre) {x : Int} (hx : Admitted (file.integerStorage p.type.text) f.pre x)
+    (inRange : InTypeRange file p.type.text x) :
     Models (callerScope file f) (bindParams f.params [.number x]) := by
   have nonempty : f.pre.isEmpty = false := by
     cases he : f.pre <;> simp_all
   simp only [callerScope, hp, nonempty, bindParams, Bool.not_false, Bool.true_or]
-  exact empty_models.bind _ (by intro i hi; cases hi; exact input_contains hx)
+  exact empty_models.bind _ (by intro i hi; cases hi; exact paramInput_contains hx inRange)
 
 /-- Visit every syntactic context in which a value occurs. -/
 def walkFileValues (file : File) (visit : VisitValue α) : List α :=

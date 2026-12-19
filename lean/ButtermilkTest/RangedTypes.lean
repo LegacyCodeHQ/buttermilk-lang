@@ -80,4 +80,31 @@ def slotCall (range : String) (arg : String := "now.minute") (local_ : String :=
   "fn slotStart(minute: Minute): Minute requires minute >= 0 requires minute <= 59 { return minute } " ++
   "entry fn tick(minute: Minute): Minute { return slotStart(minute) }") == []
 
+-- Inside its own body, a contracted function's parameter starts within its
+-- type's range, so the range needs no `requires` repeating it.
+def slotBody (range : String) (pre : String := "") :=
+  "type Minute: int" ++ range ++ " op Minute: <= " ++
+  "fn slotStart(minute: Minute): Minute " ++ pre ++ "ensures result >= 0 ensures result <= minute " ++
+  "{ return if 30 <= minute { 30 } else { 0 } } " ++
+  "entry fn tick(minute: Minute): Minute { return slotStart(minute) }"
+
+#guard ids (slotBody " in 0..<60") == []
+#guard ids (slotBody " in 0..<60" "requires minute >= 0 requires minute <= 59 ") == []
+#guard ids (slotBody " in 0..<60" "requires minute <= 40 ") == ["K4"]
+#guard ids (slotBody " in -1..<60") == ["K5"]
+#guard ids (slotBody "") == ["K5"]
+
+-- The same holds with several parameters.
+#guard ids ("type Minute: int in 0..<60 op Minute: <= type Label: string op Label: == " ++
+  "fn slot(label: Label, minute: Minute): Minute ensures result >= 0 ensures result <= minute " ++
+  "{ return if label == \"x\" { 0 } else if 30 <= minute { 30 } else { 0 } } " ++
+  "entry fn tick(label: Label, now: Minute): Minute { return slot(label, now) }") == []
+
+-- A guarantee forwarded through a direct return still holds when the callee's
+-- parameter is ranged: the argument's known range must lie within the callee's.
+#guard ids ("type Minute: int in 0..<60 op Minute: <= " ++
+  "fn slotStart(minute: Minute): Minute ensures result >= 0 { return if 30 <= minute { 30 } else { 0 } } " ++
+  "fn slot(minute: Minute): Minute ensures result >= 0 { return slotStart(minute) } " ++
+  "entry fn tick(minute: Minute): Minute { return slot(minute) }") == []
+
 end ButtermilkTest.RangedTypes

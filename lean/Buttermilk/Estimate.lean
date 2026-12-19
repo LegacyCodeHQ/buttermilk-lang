@@ -128,6 +128,71 @@ theorem typeRange_sound {file : File} {ty : String} {b : Bounds} {withMatch : Bo
           | value _ _ _ _ _ hadm => exact inRange _ hadm
     | _ => simp [hb] at hr
 
+/-- An integer is in its type's range, or the type has none. The boundary
+checks a platform's values, and Buttermilk makes none outside the range. -/
+def InTypeRange (file : File) (ty : String) (x : Int) : Prop :=
+  ∀ b, typeRange file ty = some b → b.contains (.number x)
+
+/-- A value the type admits is in its range. -/
+theorem inTypeRange_of_admits {file : File} {ty : String} {x : Int}
+    (h : ∀ t, file.typeNamed? ty = some t → t.admits x = true) : InTypeRange file ty x := by
+  intro b hr
+  unfold typeRange at hr
+  cases ht : file.typeNamed? ty with
+  | none => simp [ht] at hr
+  | some t =>
+    simp only [ht] at hr
+    have hx := h t ht
+    cases hb : t.body with
+    | stored rep =>
+      cases hl : t.limits with
+      | none => simp [hb, hl] at hr
+      | some ends =>
+        obtain ⟨lo, hi⟩ := ends
+        simp only [hb, hl] at hr
+        split at hr
+        · contradiction
+        · cases hr
+          simp only [TypeDecl.admits, hl, Bool.and_eq_true, decide_eq_true_eq] at hx
+          exact ⟨x, rfl, by dsimp; omega, by dsimp; omega⟩
+    | _ => simp [hb] at hr
+
+/-- A parameter starts with the values its requirements admit, narrowed to its
+type's range. -/
+def paramInput (file : File) (ty : String) (pre : List Predicate) : Bounds :=
+  let b := input (file.integerStorage ty) pre
+  match typeRange file ty with
+  | some r => ⟨max b.lo r.lo, min b.hi r.hi⟩
+  | none => b
+
+theorem paramInput_contains {file : File} {ty : String} {pre : List Predicate} {x : Int}
+    (hx : Admitted (file.integerStorage ty) pre x) (hr : InTypeRange file ty x) :
+    (paramInput file ty pre).contains (.number x) := by
+  have hb := input_contains hx
+  unfold paramInput
+  cases h : typeRange file ty with
+  | none => simpa [h] using hb
+  | some r =>
+    obtain ⟨n, hn, l1, h1⟩ := hb
+    obtain ⟨m, hm, l2, h2⟩ := hr r h
+    injection hn with hn
+    injection hm with hm
+    subst hn hm
+    exact ⟨x, rfl, by dsimp; omega, by dsimp; omega⟩
+
+/-- Every possible value is in the type's range. -/
+def withinType (file : File) (ty : String) (b : Bounds) : Bool :=
+  match typeRange file ty with
+  | some r => decide (r.lo ≤ b.lo ∧ b.hi ≤ r.hi)
+  | none => true
+
+theorem withinType_sound {file : File} {ty : String} {b : Bounds} {x : Int}
+    (ok : withinType file ty b = true) (lo : b.lo ≤ x) (hi : x ≤ b.hi) : InTypeRange file ty x := by
+  intro r hr
+  unfold withinType at ok
+  simp only [hr, decide_eq_true_eq] at ok
+  exact ⟨x, rfl, by omega, by omega⟩
+
 /-- Narrow what is known of a name or part to its type's range. -/
 def narrowToType (file : File) (ty : String) : Value → Estimate → Estimate
   | .path .., e =>

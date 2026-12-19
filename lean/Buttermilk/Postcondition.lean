@@ -25,7 +25,7 @@ private theorem returnShift_sound {withMatch wide : Bool} {file : File} {ty : St
 def provesReturn (file : File) (f : FnDecl) (p : ParamDecl) (c : Predicate) (b : Bounds) : Bool :=
   if c.parameter.isSome then
     let wide := file.isLong f.result.text
-    let inputs := input (file.integerStorage p.type.text) f.pre
+    let inputs := paramInput file p.type.text f.pre
     (file.isLong p.type.text == wide) &&
       ((returnShift file wide f.result.text f.returnValue [(p.name.text, some 0)] f.steps).any (fun k =>
         (!wide || decide (longMin ≤ inputs.lo + k ∧ inputs.hi + k ≤ longMax)) &&
@@ -38,6 +38,7 @@ def provesReturn (file : File) (f : FnDecl) (p : ParamDecl) (c : Predicate) (b :
 theorem provesReturn_sound {withMatch : Bool} {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}
     {b : Bounds} {x y : Int} (hp : f.params = [p])
     (hx : Admitted (file.integerStorage p.type.text) f.pre x)
+    (inRange : InTypeRange file p.type.text x)
     (ok : provesReturn file f p c b = true)
     (he : SourceEvaluatesBody file withMatch (bindParams f.params [.number x]) f.steps f.returnValue f.result.text (.number y))
     (lo : b.lo ≤ y) (hi : y ≤ b.hi) : HoldsFor c x y := by
@@ -57,12 +58,12 @@ theorem provesReturn_sound {withMatch : Bool} {file : File} {f : FnDecl} {p : Pa
     rcases accepted with accepted | related
     case inr =>
       cases hr : relateBody file wide f.result.text p.name.text
-          [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))] f.steps f.returnValue with
+          [(p.name.text, some (paramInput file p.type.text f.pre))] f.steps f.returnValue with
       | known d =>
         rw [hr] at related
-        have model : Models [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))]
+        have model : Models [(p.name.text, some (paramInput file p.type.text f.pre))]
             (bindParams [p] [.number x]) :=
-          empty_models.bind _ (by intro i hi; cases hi; exact input_contains hx)
+          empty_models.bind _ (by intro i hi; cases hi; exact paramInput_contains hx inRange)
         obtain ⟨z, hz, lo, hi⟩ := relateBody_sound model (by simp [bindParams]) inputExact hr he
         cases hz
         exact Evidence.proves_sound related (Bounds.evidence_contains lo hi)
@@ -81,9 +82,9 @@ theorem provesReturn_sound {withMatch : Bool} {file : File} {f : FnDecl} {p : Pa
         cases wide
         · rfl
         · have limits := of_decide_eq_true (by simpa using fits :
-            decide (longMin ≤ (input (file.integerStorage p.type.text) f.pre).lo + k ∧
-              (input (file.integerStorage p.type.text) f.pre).hi + k ≤ longMax) = true)
-          obtain ⟨_, hn, lower, upper⟩ := input_contains hx
+            decide (longMin ≤ (paramInput file p.type.text f.pre).lo + k ∧
+              (paramInput file p.type.text f.pre).hi + k ≤ longMax) = true)
+          obtain ⟨_, hn, lower, upper⟩ := paramInput_contains hx inRange
           cases hn
           exact wrapInteger_exact true _ (by simp; omega) (by simp; omega)
       rw [exactResult] at hy
@@ -100,7 +101,7 @@ def postOutcome (file : File) (f : FnDecl) (p : ParamDecl) (c : Predicate) : Out
     message := s!"cannot prove `{describe c}` for `{f.name.text}`: {why}"
     fix := "check the return expression and the permitted inputs" }
   match estimateCallBody file f.result.text f.returnValue
-      [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))] f.steps with
+      [(p.name.text, some (paramInput file p.type.text f.pre))] f.steps with
   | .unknown => bad "the return expression has no proven bound"
   | .overflow op rep => .failed {
       id := .K6, position := op.position, found := .text op.op.symbol
@@ -109,7 +110,7 @@ def postOutcome (file : File) (f : FnDecl) (p : ParamDecl) (c : Predicate) : Out
   | .known b =>
     if provesReturn file f p c b then .proved b.evidence
     else bad (match c.parameter, relateBody file (file.isLong f.result.text) f.result.text p.name.text
-        [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))] f.steps f.returnValue with
+        [(p.name.text, some (paramInput file p.type.text f.pre))] f.steps f.returnValue with
       | some n, .known d => s!"`result - {n.text}` ranges from {d.lo} to {d.hi}"
       | _, _ => s!"the known range is {b.lo} to {b.hi}")
 
@@ -117,7 +118,8 @@ def postOutcome (file : File) (f : FnDecl) (p : ParamDecl) (c : Predicate) : Out
 The checker has already established the unary signature. -/
 theorem postcondition_sound {withMatch : Bool} {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}
     (ok : (postOutcome file f p c).error? = none) (hp : f.params = [p])
-    {x : Int} (hx : Admitted (file.integerStorage p.type.text) f.pre x) {r : Result}
+    {x : Int} (hx : Admitted (file.integerStorage p.type.text) f.pre x)
+    (inRange : InTypeRange file p.type.text x) {r : Result}
     (he : SourceEvaluatesBody file withMatch (bindParams f.params [.number x]) f.steps f.returnValue f.result.text r) :
     ∃ y, r = .number y ∧ HoldsFor c x y := by
   unfold postOutcome at ok
@@ -126,12 +128,12 @@ theorem postcondition_sound {withMatch : Bool} {file : File} {f : FnDecl} {p : P
   split at ok <;> try contradiction
   rename_i hlo
   rw [hp] at he
-  have hs : Models [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))] [(p.name.text, .number x)] :=
-    empty_models.bind _ (by intro i hi; cases hi; exact input_contains hx)
+  have hs : Models [(p.name.text, some (paramInput file p.type.text f.pre))] [(p.name.text, .number x)] :=
+    empty_models.bind _ (by intro i hi; cases hi; exact paramInput_contains hx inRange)
   obtain ⟨y, hr, hy, hhi⟩ := estimateCallBody_sound hs hb he
   have body := he
   rw [← hp] at body
-  exact ⟨y, hr, provesReturn_sound hp hx hlo (hr ▸ body) hy hhi⟩
+  exact ⟨y, hr, provesReturn_sound hp hx inRange hlo (hr ▸ body) hy hhi⟩
 
 /-- A direct return may use a callee's verified guarantee. The argument
 bounds must place every possible argument inside the callee's input domain. -/
@@ -144,10 +146,10 @@ def forwards (file : File) : Nat → FnDecl → ParamDecl → Predicate → Opti
       | some g =>
         match g.params, g.post.find? (fun d => d.parameter.isNone && (clauseEvidence d).proves c) with
         | [q], some d =>
-          match estimate file [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))] q.type.text arg with
+          match estimate file [(p.name.text, some (paramInput file p.type.text f.pre))] q.type.text arg with
           | .known b =>
             if (c.parameter = none ∧ d.parameter = none) ∧ (integerMin (file.integerStorage q.type.text) ≤ b.lo ∧ b.hi ≤ integerMax (file.integerStorage q.type.text) ∧
-              (g.pre.all b.evidence.proves && (clauseEvidence d).proves c) = true) ∧
+              (g.pre.all b.evidence.proves && (clauseEvidence d).proves c && withinType file q.type.text b) = true) ∧
               ((postOutcome file g q d).error?.isNone || (forwards file fuel g q d).isSome) = true
             then some (clauseEvidence d) else none
           | _ => none
@@ -158,7 +160,8 @@ def forwards (file : File) : Nat → FnDecl → ParamDecl → Predicate → Opti
 /-- Every result of a checked direct return meets the caller's guarantee. -/
 theorem forwards_sound {withMatch : Bool} {file : File} (fuel : Nat) {f : FnDecl} {p : ParamDecl} {c : Predicate}
     (hp : f.params = [p]) {bound : Evidence} (ok : forwards file fuel f p c = some bound)
-    {x : Int} (hx : Admitted (file.integerStorage p.type.text) f.pre x) {r : Result}
+    {x : Int} (hx : Admitted (file.integerStorage p.type.text) f.pre x)
+    (inRange : InTypeRange file p.type.text x) {r : Result}
     (he : SourceEvaluatesBody file withMatch (bindParams f.params [.number x]) f.steps f.returnValue f.result.text r) :
     ∃ y, r = .number y ∧ HoldsFor c x y ∧ bound.contains y := by
   induction fuel generalizing f p c x r bound with
@@ -177,7 +180,7 @@ theorem forwards_sound {withMatch : Bool} {file : File} (fuel : Nat) {f : FnDecl
     rename_i accepted
     obtain ⟨⟨literalC, literalD⟩, ⟨blo, bhi, comparisons⟩, checked⟩ := accepted
     simp only [Bool.and_eq_true] at comparisons
-    obtain ⟨preOk, goal⟩ := comparisons
+    obtain ⟨⟨preOk, goal⟩, inType⟩ := comparisons
     cases ok
     rw [hp, hsteps, hret] at he
     cases he with
@@ -190,8 +193,8 @@ theorem forwards_sound {withMatch : Bool} {file : File} (fuel : Nat) {f : FnDecl
         cases args with
         | cons argEval rest =>
           cases rest
-          have hs : Models [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))] [(p.name.text, .number x)] :=
-            empty_models.bind _ (by intro i hi; cases hi; exact input_contains hx)
+          have hs : Models [(p.name.text, some (paramInput file p.type.text f.pre))] [(p.name.text, .number x)] :=
+            empty_models.bind _ (by intro i hi; cases hi; exact paramInput_contains hx inRange)
           obtain ⟨n, hn, hlo, hhi⟩ := estimate_sound hs _ hb argEval
           subst_vars
           have ha : Admitted (file.integerStorage q.type.text) g.pre n := by
@@ -199,15 +202,16 @@ theorem forwards_sound {withMatch : Bool} {file : File} (fuel : Nat) {f : FnDecl
             intro pred hpred
             have hpre : b.evidence.proves pred = true := List.all_eq_true.mp preOk pred hpred
             exact Evidence.proves_sound hpre (Bounds.evidence_contains hlo hhi)
+          have hra : InTypeRange file q.type.text n := withinType_sound inType hlo hhi
           rw [← hparams] at body
           obtain ⟨y, hy, hd⟩ : ∃ y, r = .number y ∧ HoldsFor d n y := by
             simp only [Bool.or_eq_true] at checked
             rcases checked with base | next
-            · exact postcondition_sound (by simpa using base) hparams ha body
+            · exact postcondition_sound (by simpa using base) hparams ha hra body
             · cases hnext : forwards file fuel g q d with
               | none => simp [hnext] at next
               | some _ =>
-                obtain ⟨z, hz, hdz, _⟩ := ih hparams hnext ha body
+                obtain ⟨z, hz, hdz, _⟩ := ih hparams hnext ha hra body
                 exact ⟨z, hz, hdz⟩
           have evidence := (clauseEvidence_iff d y).mpr (by simpa [HoldsFor, literalD] using hd)
           exact ⟨y, hy, by simpa [HoldsFor, literalC] using Evidence.proves_sound goal evidence, evidence⟩
@@ -223,15 +227,16 @@ def postCheck (file : File) (f : FnDecl) (p : ParamDecl) (c : Predicate) : Check
 /-- A successful return check proves the declared guarantee for each admitted input. -/
 theorem postCheck_sound {withMatch : Bool} {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}
     (ok : (postCheck file f p c).error? = none) (hp : f.params = [p])
-    {x : Int} (hx : Admitted (file.integerStorage p.type.text) f.pre x) {r : Result}
+    {x : Int} (hx : Admitted (file.integerStorage p.type.text) f.pre x)
+    (inRange : InTypeRange file p.type.text x) {r : Result}
     (he : SourceEvaluatesBody file withMatch (bindParams f.params [.number x]) f.steps f.returnValue f.result.text r) :
     ∃ y, r = .number y ∧ HoldsFor c x y := by
   unfold postCheck Check.error? at ok
   dsimp only at ok
   split at ok
-  · obtain ⟨y, hy, holds, _⟩ := forwards_sound _ hp (by assumption) hx he
+  · obtain ⟨y, hy, holds, _⟩ := forwards_sound _ hp (by assumption) hx inRange he
     exact ⟨y, hy, holds⟩
-  · exact postcondition_sound ok hp hx he
+  · exact postcondition_sound ok hp hx inRange he
 
 def postChecks (file : File) (f : FnDecl) : List Check :=
   f.post.flatMap fun c =>

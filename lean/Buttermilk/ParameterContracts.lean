@@ -14,22 +14,23 @@ def paramPre (f : FnDecl) (p : ParamDecl) : List Predicate :=
   f.pre.filter (·.subject.text == p.name.text)
 
 /-- Arguments a caller may pass: each integer argument is in its parameter's
-representation and meets every requirement on that parameter. -/
+representation and type's range, and meets every requirement on that parameter. -/
 def ArgsAdmitted (file : File) (f : FnDecl) : List ParamDecl → List Result → Prop
   | [], [] => True
   | p :: ps, r :: rs =>
     (intBacked file p.type.text = true →
-      ∃ x, r = .number x ∧ Admitted (file.integerStorage p.type.text) (paramPre f p) x) ∧
+      ∃ x, r = .number x ∧ Admitted (file.integerStorage p.type.text) (paramPre f p) x ∧
+        InTypeRange file p.type.text x) ∧
     ArgsAdmitted file f ps rs
   | _, _ => False
 
 private def scopeOf (file : File) (f : FnDecl) (params : List ParamDecl) : Scope :=
   params.map fun p =>
     (p.name.text, if intBacked file p.type.text then
-      some (input (file.integerStorage p.type.text) (paramPre f p)) else none)
+      some (paramInput file p.type.text (paramPre f p)) else none)
 
-/-- Each integer parameter starts with the values its own requirements admit.
-Another parameter has no integer interval. -/
+/-- Each integer parameter starts with the values its own requirements admit,
+within its type's range. Another parameter has no integer interval. -/
 def contractScope (file : File) (f : FnDecl) : Scope := scopeOf file f f.params
 
 private theorem scopeOf_sound (file : File) (f : FnDecl) :
@@ -43,8 +44,8 @@ private theorem scopeOf_sound (file : File) (f : FnDecl) :
     split at hb
     · rename_i numeric
       cases hb
-      obtain ⟨x, rfl, hx⟩ := here numeric
-      exact input_contains hx
+      obtain ⟨x, rfl, hx, inRange⟩ := here numeric
+      exact paramInput_contains hx inRange
     · contradiction
   | [], _ :: _, h => by simp [ArgsAdmitted] at h
   | _ :: _, [], h => by simp [ArgsAdmitted] at h

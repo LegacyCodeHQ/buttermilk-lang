@@ -217,8 +217,6 @@ platform Clock {
 }
 
 fn slotStart(minute: Minute): Minute
-  requires minute >= 0
-  requires minute <= 59
   ensures result <= minute
 {
   return if 30 <= minute {
@@ -233,11 +231,20 @@ entry fn tick(now: Now): Minute {
 }
 ```
 
-The call passes: `now.minute` is a `Minute`, so it is 0 to 59. With
-`type Minute: int in 0..<61` it fails K4, `the known range is 0 to 60`.
+The call passes: `now.minute` is a `Minute`, so it is 0 to 59. The same holds
+inside a function: `minute` starts at 0 to 59 in `slotStart`'s own body, so
+`ensures result <= minute` needs no `requires minute >= 0` to repeat the type.
+A requirement states only what a function needs beyond its types; one such as
+`requires minute <= 45` narrows the body further, and a call passing any
+`Minute` then fails K4. With `type Minute: int in -1..<60` the guarantee fails
+K5: the result, 0, can exceed a minute of −1.
 
 In Lean, reading a name or a part at a type with a range evaluates only to
 a value in the range, and a value has a type's shape only when it is in it.
+A verified guarantee holds for every argument in its parameter's range
+(`InTypeRange`), which is every argument a program can pass. A guarantee
+forwarded through a direct return needs the argument's known range to lie
+within the callee parameter's type range.
 A `Count` has no range, as a list can be of any length (L5).
 
 ### Several parameters
@@ -277,7 +284,7 @@ fn slotStart(label: Label, minute: Minute): Minute
 ```
 
 Inside the body each integer parameter starts with the values its own
-requirements admit; another parameter has no interval. A condition on the
+requirements admit, within its type's range; another parameter has no interval. A condition on the
 label narrows nothing, and the conditions on the minute narrow it as before.
 Calling `slotStart(label, 60)` fails K4 at the second argument.
 

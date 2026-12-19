@@ -55,14 +55,14 @@ by a pure match. -/
 theorem verified_return_result {withMatch : Bool} {file : File} (ok : verify file = [])
     {f : FnDecl} (mem : f ∈ file.fns) {p : ParamDecl} (params : f.params = [p])
     {post : Predicate} (hc : post ∈ f.post) (numeric : post.fields = none) {x : Int} (hx : Admitted (file.integerStorage p.type.text) f.pre x)
-    {r : Result}
+    (inRange : InTypeRange file p.type.text x) {r : Result}
     (he : SourceEvaluatesBody file withMatch (bindParams f.params [.number x])
       f.steps f.returnValue f.result.text r) : ∃ y, r = .number y ∧ HoldsFor post x y := by
   have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
   have perClause := List.flatMap_eq_nil_iff.mp
     (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) post hc
   simp [params, numeric] at perClause
-  exact postCheck_sound perClause params hx he
+  exact postCheck_sound perClause params hx inRange he
 
 /-- A checked guarantee of a function whose parameters are not one holds for
 every result, given arguments that meet each parameter's requirements. -/
@@ -130,7 +130,7 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
     split at ht <;> try contradiction
     exact .number (by assumption) rfl (inRange _ (by assumption))
   obtain ⟨r, hr, _⟩ := valid_nodeOK file valid (.fn name) f found clauses.1 _ hshape
-  exact ⟨⟨r, hr⟩, fun _ he => verified_return_result ok mem hp hc numeric (by simpa [hp] using hx) he⟩
+  exact ⟨⟨r, hr⟩, fun _ he => verified_return_result ok mem hp hc numeric (by simpa [hp] using hx) (inTypeRange_of_admits inRange) he⟩
 
 /-- A verified field equality holds on every evaluated return. -/
 theorem verified_field_return {file : File} {f : FnDecl} {c : Predicate} {out input root : Name}
