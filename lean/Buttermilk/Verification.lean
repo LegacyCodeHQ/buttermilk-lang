@@ -37,13 +37,13 @@ theorem verified_sum_calls {withMatch : Bool} {file : File} (ok : verify file = 
     (o : Obligation) (mem : o ∈ obligations file)
     {receiver : Value} {ty : String} {field : Name} (sum : o.receiver = some (receiver, ty, field))
     {env : Env} {record argument : Result} (hs : Models o.scope env)
-    (records : RecordModels o.records env)
+    (records : RecordModels o.records env) (assumptions : SumModels o.assumptions env)
     (left : SourceEvaluates file withMatch env receiver ty record)
     (right : SourceEvaluates file withMatch env o.arg o.type argument) :
     ∃ x y, record.project [field] = some (.number x) ∧ argument = .number y ∧ Holds o.pre (x + y) :=
   sumArgumentCheck_sound file o
     (obligation_passed file (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).1 o mem)
-    sum hs records left right
+    sum hs records assumptions left right
 
 /-- A checked guarantee holds for every source result, including one computed
 by a pure match. -/
@@ -102,8 +102,8 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, clauses, _⟩ := hf
   have hpresent : f.post.isEmpty = false := by
     cases h : f.post <;> simp_all
-  have noSums : f.pre.any (·.sumField.isSome) = false := by
-    cases h : f.pre.any (·.sumField.isSome)
+  have noMixed : usesMixedRequirements file f = false := by
+    cases h : usesMixedRequirements file f
     · rfl
     · simp [ValidClauses, h] at clauses
       have bad := clauses.2 post hc
@@ -111,10 +111,10 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
   have noFields : f.post.any (·.fields.isSome) = false := by
     cases h : f.post.any (·.fields.isSome)
     · rfl
-    · simp [ValidClauses, noSums, h] at clauses
+    · simp [ValidClauses, noMixed, h] at clauses
       have bad := clauses.2 post hc
       simp [fieldClauseOK, numeric] at bad
-  simp only [ValidClauses, noSums, noFields, Bool.false_eq_true, ↓reduceIte, hpresent, Bool.not_false,
+  simp only [ValidClauses, noMixed, noFields, Bool.false_eq_true, ↓reduceIte, hpresent, Bool.not_false,
     Bool.or_true] at clauses
   rw [hp] at clauses
   have hshape : ShapeArgs file [.number x] f.params := by

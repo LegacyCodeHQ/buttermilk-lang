@@ -427,6 +427,26 @@ requirements against 560. If the second sum is out of range, the error points
 to the second call. This rule uses the proved guarantee for the requested field
 and one explicit integer argument.
 
+### Forwarding a field sum requirement
+
+A method can establish another method's requirements by passing its receiver
+and argument directly. For example, this wrapper admits the same inputs as
+`withTip` and passes those inputs to it.
+
+```bm
+fn (money: Money) addServiceTip(service: Cents): Money
+  requires service >= 0
+  requires money.amount + service <= 2147483647
+{
+  return money.withTip(service)
+}
+```
+
+The upper bound can be forwarded because the field and both operands refer
+to the same values at the call. A stronger bound also works. If the wrapper
+omits the upper bound, or supplies a weaker bound, the call fails. A binding
+that shadows either operand discards the assumption about that operand.
+
 ### Deferred
 
 Revisit whether the two clauses should stay independently optional.

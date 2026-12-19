@@ -407,4 +407,20 @@ def inferTipLowerBound (program : String) :=
   ["cannot establish `money.amount + tip <= 2147483647` for `Money.withTip`: the known range is 2147483648 to 2147483648"]
 #guard ids ((inferTipLowerBound (localTip "500" "50")).replace "tip >= 0" "tip >= -1") == ["K6"]
 
+def forwardedTip (bound : String) (body : String := "return invoice.withTip(service)") :=
+  ((inferTipLowerBound (localTip "500" "50")).replace
+    "entry fn run(): Money" ("fn (invoice: Money) addServiceTip(service: Cents): Money" ++
+      " requires service >= 0 " ++ bound ++ " { " ++ body ++ " } entry fn run(): Money")).replace
+    "return price.withTip(50)" "return price.addServiceTip(50)"
+
+#guard ids (forwardedTip "requires invoice.amount + service <= 2147483647") == []
+#guard ids (forwardedTip "requires invoice.amount + service <= 1000") == []
+#guard ids (forwardedTip "requires invoice.amount + service <= 2147483648") == ["K4"]
+#guard ids (forwardedTip "") == ["K4"]
+#guard (errors (forwardedTip "")).any
+  (fun e => (e.message.splitOn "money.amount + tip <= 2147483647").length == 2)
+#guard ids (forwardedTip "requires invoice.amount + service >= -2147483648") == ["K4"]
+#guard ids (forwardedTip "requires invoice.amount + service <= 2147483647"
+  "return invoice.withTip(service + 0)") == ["K4"]
+
 end ButtermilkTest.Verification

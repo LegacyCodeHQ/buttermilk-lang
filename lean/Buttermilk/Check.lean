@@ -1430,9 +1430,9 @@ def specificationErrors (file : File) (f : FnDecl) : List Error :=
     id := .K1, position := f.name.position, found := .text f.name.text,
     message := "function clauses need a pure function with one integer parameter and an integer result",
     fix := "use a non-entry function with one parameter and both types stored as `int`" }]
-  let sum := f.pre.any (·.sumField.isSome)
-  if sum || f.post.any (·.fields.isSome) then
-    (if sum then f.pre.flatMap (mixedRequirementErrors file f)
+  let mixed := usesMixedRequirements file f
+  if mixed || f.post.any (·.fields.isSome) then
+    (if mixed then f.pre.flatMap (mixedRequirementErrors file f)
      else if f.pre.isEmpty then [] else bad) ++
     f.post.flatMap fun c =>
       if fieldClauseOK file f c then [] else
@@ -3301,7 +3301,7 @@ private theorem mixedRequirementErrors_iff (file : File) (f : FnDecl) (c : Predi
 /-- Signatures and clause operands meet K1–K3 exactly when the checker accepts. -/
 theorem specificationErrors_iff (file : File) (f : FnDecl) :
     specificationErrors file f = [] ↔ ValidClauses file f := by
-  cases hs : f.pre.any (·.sumField.isSome) with
+  cases hs : usesMixedRequirements file f with
   | true => simp [specificationErrors, ValidClauses, hs, List.flatMap_eq_nil_iff, mixedRequirementErrors_iff]
   | false =>
     cases hf : f.post.any (·.fields.isSome) with

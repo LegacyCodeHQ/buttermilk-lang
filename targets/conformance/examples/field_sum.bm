@@ -26,10 +26,17 @@ fn (money: Money) withTip(tip: Cents): Money
   return (amount = money.amount + tip)
 }
 
+fn (invoice: Money) addServiceTip(service: Cents): Money
+  requires service >= 0
+  requires invoice.amount + service <= 2147483647
+{
+  return invoice.withTip(service)
+}
+
 entry fn tip(): Money {
   let price: Money = (amount = 500)
   let tipped: Money = price.withTip(50)
-  return tipped.withTip(10)
+  return tipped.addServiceTip(10)
 }
 
 test ordinaryTip {

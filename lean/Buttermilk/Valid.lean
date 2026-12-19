@@ -788,11 +788,17 @@ def relationalParameter (f : FnDecl) (c : Predicate) : Option String :=
   c.parameter.bind fun n =>
     if f.params.any (fun p => p.name.text == n.text && p.type.text == f.result.text) then some n.text else none
 
+/-- A record-returning method may also bound its one explicit argument directly. -/
+def usesMixedRequirements (file : File) (f : FnDecl) : Bool :=
+  f.pre.any (·.sumField.isSome) ||
+    (f.method && !f.entry && f.params.length == 2 && !f.pre.isEmpty &&
+      !(file.partTypes f.result.text).isEmpty)
+
 /-- Numeric clauses apply to pure functions with an integer result. A requirement
 names an integer parameter; a guarantee compares the result with a literal or a
 parameter of its type. Field equality has its own signature rule (K1–K3). -/
 def ValidClauses (file : File) (f : FnDecl) : Prop :=
-  if f.pre.any (·.sumField.isSome) then
+  if usesMixedRequirements file f then
     (∀ c ∈ f.pre, ValidMixedRequirement file f c) ∧ (∀ c ∈ f.post, fieldClauseOK file f c = true)
   else if f.post.any (·.fields.isSome) then
     f.pre.isEmpty = true ∧ ∀ c ∈ f.post, fieldClauseOK file f c = true
