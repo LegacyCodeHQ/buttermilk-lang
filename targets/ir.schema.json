@@ -565,6 +565,30 @@
         {
           "type": "object",
           "required": [
+            "compare",
+            "type",
+            "left",
+            "right"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "compare": {
+              "enum": ["==", "!="]
+            },
+            "type": {
+              "$ref": "#/$defs/name"
+            },
+            "left": {
+              "$ref": "#/$defs/expr"
+            },
+            "right": {
+              "$ref": "#/$defs/expr"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
             "apply",
             "arguments",
             "type"

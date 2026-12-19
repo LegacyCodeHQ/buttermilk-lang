@@ -771,8 +771,8 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
      else predicateErrors) ++
     conditionalBranchErrors file test env needs yes type ++
     conditionalBranchErrors file test env needs no type ++
-    [{ id := .IF0, message := "if expressions are not enabled yet", position,
-       found := .text "if", fix := "use a match for now" }]
+    [{ id := .IF0, message := "if expressions are only supported in function bodies", position,
+       found := .text "if", fix := "move the conditional into a function body" }]
   | .matchValue subject arms position, type =>
     match matchFormError? file env.values subject arms position with
     | none => matchArmErrors file test env needs subject type arms ++ [matchUnavailable position]
@@ -1597,9 +1597,9 @@ def platformErrors (t : TypeDecl) : List Error :=
       fix := s!"parts, a list or a primitive, or a declared type: `type {t.name.text}: …`" }]
   | _ => []
 
-/-- Only the unavailable-expression marker is removed for function matches. -/
+/-- Function bodies accept match and if expressions. Other expression sites retain their original checks. -/
 def fnErrorsInMode (file : File) (f : FnDecl) (matchFunctions : Bool) : List Error :=
-  if matchFunctions then (fnErrors file f).filter (·.id != .MA0) else fnErrors file f
+  if matchFunctions then (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0) else fnErrors file f
 
 /-- The errors in declarations, given the type, value, function and contract names
 declared before them. The match lowering pass covers function bodies. -/

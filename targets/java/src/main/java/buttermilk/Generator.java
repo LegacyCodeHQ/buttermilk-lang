@@ -283,6 +283,13 @@ final class Generator {
       }
       return name(e.ref());
     }
+    if (e.compare() != null) {
+      String equality = expr(e.left(), place) + ".equals(" + expr(e.right(), place) + ")";
+      String test = e.compare().equals("==") ? equality : "!" + equality;
+      String type = pkg + typeName(e.type()) + ".";
+      return "(" + test + " ? new " + type + choiceRecord(e.type(), "holds") + "()"
+          + " : new " + type + choiceRecord(e.type(), "fails") + "())";
+    }
     if (e.apply() != null) {
       List<String> args = new ArrayList<>();
       for (Expr a : e.arguments()) {

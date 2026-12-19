@@ -29,6 +29,7 @@ let s: Shape = circle(radius = 5)
 | F6   | Keep each declaration header on one line. Each [function clause](./verification) begins a new line indented two spaces, followed by the opening brace on its own line |
 | F7   | One blank line wherever the kind of declaration changes (`type`, `op`, `let`, `fn`), and none between declarations of the same kind, except functions: each function has a blank line before it, since a function spans lines. An `op` on the type declared just above it follows it with no blank line. Tests, like functions, each have a blank line before them. No other blank lines |
 | F8   | In a function's or test's body, each step on its own line, indented two spaces, and `}` on its own line |
+| F8   | Indent each block by two more spaces. Write `==` and `!=` together with a space on each side in a predicate. Keep `else` and `else if` on the line with the preceding closing brace |
 
 ## The command
 

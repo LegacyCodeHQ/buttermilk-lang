@@ -1,0 +1,46 @@
+type Message: string
+op Message: ==, !=
+
+type Messages: list<Message>
+
+platform Console {
+  fn print(value: any): unit
+}
+
+fn identity(value: Message): Message {
+  return value
+}
+
+entry fn order(left: Message, right: Message): Messages needs { Console } {
+  return [if identity(if left == "a" {
+    Console.print(left)
+    left
+  } else {
+    right
+  }) != identity(if "b" == right {
+    Console.print(right)
+    right
+  } else {
+    left
+  }) {
+    let selected: Message = "different"
+    Console.print(selected)
+    selected
+  } else if left == right {
+    left
+  } else {
+    right
+  }, if left == right {
+    "same"
+  } else {
+    "changed"
+  }]
+}
+
+test evaluatesLeftThenRightThenSelected {
+  order("a", "b")
+}
+
+test skipsUnselectedEffects {
+  order("c", "c")
+}

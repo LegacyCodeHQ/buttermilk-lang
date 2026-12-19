@@ -89,6 +89,7 @@ final class Ir {
       String part,
       Expr of,
       String call,
+      String compare,
       Expr left,
       Expr right,
       String apply,

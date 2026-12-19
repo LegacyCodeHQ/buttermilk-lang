@@ -58,7 +58,7 @@ against that type, so `sha == "abc"` checks the literal as a `CommitSha` when
 `sha` is a `CommitSha`. If neither operand supplies a type, give one a name
 with a type annotation first.
 
-```bm unread
+```bm
 type CommitSha: string
 op CommitSha: ==, !=
 ```
@@ -69,10 +69,11 @@ first, then its right operand. The comparison is a predicate. The value of the
 the `if` expression. Conditions are checked in order, and the final `else` is
 required to supply a value when every condition fails. Boolean values and
 predicate combinations are outside the first version.
-Branch blocks have the same local bindings and platform-call rules as match
-arms. A branch ends with its value expression.
+Conditionals can appear within value expressions in function bodies. Branch
+blocks have the same local bindings and platform-call rules as match arms. A
+branch ends with its value expression.
 
-```bm unread
+```bm
 type CommitSha: string
 op CommitSha: ==, !=
 type RefreshPlan: defer | fetchDelta | rebuild

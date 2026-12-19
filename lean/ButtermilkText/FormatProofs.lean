@@ -336,21 +336,22 @@ theorem lex_toks_good (text : String)
 
 /-! ## The layout lexes back into its tokens -/
 
-/-- The gap is nothing, a space, a line break, a line break and an indent, or a
-blank line. -/
-theorem ordinaryGap_cases (c : FmtCtx) (p n : Tok) (f : Option Tok) :
-    ordinaryGap c p n f = "" ∨ ordinaryGap c p n f = " " ∨ ordinaryGap c p n f = "\n" ∨ ordinaryGap c p n f = "\n  " ∨
-      ordinaryGap c p n f = "\n\n" := by
-  unfold ordinaryGap
-  repeat' split
-  all_goals simp
+private theorem lineBreak_whitespace (n : Nat) :
+    ∀ c ∈ (lineBreak n).toList, LexKind.of c = .whitespace := by
+  intro c member
+  simp only [lineBreak, String.toList_ofList, List.mem_cons] at member
+  rcases member with rfl | member
+  · decide
+  · have same := List.eq_of_mem_replicate member
+    subst c
+    decide
 
-theorem gap_cases (c : FmtCtx) (p n : Tok) (f : Option Tok) :
-    gap c p n f = "" ∨ gap c p n f = " " ∨ gap c p n f = "\n" ∨ gap c p n f = "\n  " ∨
-      gap c p n f = "\n\n" := by
+private theorem gap_whitespace (ctx : FmtCtx) (p n : Tok) (f : Option Tok) :
+    ∀ c ∈ (gap ctx p n f).toList, LexKind.of c = .whitespace := by
   unfold gap
-  repeat' split
-  all_goals first | exact ordinaryGap_cases c p n f | simp
+  cases gapKind ctx p n f with
+  | line depth => exact lineBreak_whitespace depth
+  | none | space | blankLine => decide
 
 /-- A token as a run. -/
 def tokRun (t : Tok) : LexKind × List Char := (t.1, t.2.toList)
@@ -476,10 +477,10 @@ theorem gap_empty_kind (c : FmtCtx) (prev next : Tok) (f : Option Tok) (hp : pre
     (h : gap c prev next f = "") :
     next.1 ≠ .word := by
   intro hn
-  unfold gap ordinaryGap at h
+  unfold gap gapKind ordinaryGap at h
   simp [hp, hn] at h
   repeat' split at h
-  all_goals simp_all
+  all_goals simp_all [Gap.text, lineBreak]
 
 /-- The layout's runs are good when its tokens are. -/
 theorem good_afterRuns : ∀ (c : FmtCtx) (prev : Tok) (ts : List Tok), TokGood prev →
@@ -507,13 +508,7 @@ theorem good_afterRuns : ∀ (c : FmtCtx) (prev : Tok) (ts : List Tok), TokGood 
       simpa [tokRun, hw] using gap_empty_kind c prev next rest.head? hw hg
     · rename_i hg
       simp only [List.cons_append, List.nil_append]
-      have hws : ∀ d ∈ (gap c prev next rest.head?).toList, LexKind.of d = .whitespace := by
-        rcases gap_cases c prev next rest.head? with h | h | h | h | h
-        · exact absurd h hg
-        · rw [h]; decide
-        · rw [h]; decide
-        · rw [h]; decide
-        · rw [h]; decide
+      have hws := gap_whitespace c prev next rest.head?
       refine ⟨hp.2, ?_, .inr ⟨by simp, by simpa using hg, hws, by simp [LexKind.single]⟩, ?_, ih⟩
       · intro _ r hr; simp at hr; subst hr; exact fun h => hp.1 h.symm
       · intro _ r hr; simp [tokRun] at hr; subst hr; exact hn.1

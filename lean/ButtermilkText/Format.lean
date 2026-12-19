@@ -16,7 +16,7 @@ place of the whitespace that was written:
 | F5   | No space before `,` or `)` or after `(`; none between a tag and its `(`; none around `.`; one space elsewhere |
 | F6   | A declaration is never broken across lines                              |
 | F7   | One blank line where the kind of declaration changes, none within a kind but between functions and between tests; an `op` on the type just above it follows it with no blank line |
-| F8   | In a function's or test's body, each step on its own line, indented two spaces, and `}` on its own line |
+| F8   | Indent each block by two spaces. Keep comparison symbols together and put `else` after the closing brace |
 
 Text that cannot be read is not formatted; formatting gives its reading error.
 -/
@@ -29,7 +29,7 @@ open Buttermilk
 /-- Where the layout is: inside a function's body, or inside its needs; and the
 declaration it is in, by its keyword and the name after it (empty until written). -/
 structure FmtCtx where
-  body : Bool := false
+  depth : Nat := 0
   needs : Bool := false
   clause : Bool := false
   decl : String := ""
@@ -40,7 +40,7 @@ structure FmtCtx where
 /-- Whether a token starts a declaration: `type`, `let`, `op`, `fn`, `entry`, `platform` or `test`
 outside a body. -/
 def FmtCtx.starts (c : FmtCtx) (t : Tok) : Bool :=
-  !c.body && t.1 == .word &&
+  c.depth == 0 && t.1 == .word &&
     (t.2 == "type" || t.2 == "let" || t.2 == "op" || t.2 == "fn" || t.2 == "entry" ||
       t.2 == "platform" || t.2 == "test" || t.2 == "import")
 
@@ -60,9 +60,9 @@ def FmtCtx.place (c : FmtCtx) (prev next : Tok) : FmtCtx :=
   if next.1 == .word && (next.2 == "requires" || next.2 == "ensures") then { c with clause := true }
   else if next.1 == .openBrace then
     if (prev.1 == .word && prev.2 == "needs") || c.decl == "import" then { c with needs := true }
-    else { c with body := true, clause := false }
+    else { c with depth := c.depth + 1, clause := false }
   else if next.1 == .closeBrace then
-    if c.needs then { c with needs := false } else { c with body := false }
+    if c.needs then { c with needs := false } else { c with depth := c.depth - 1 }
   else if c.starts next && !leadsKeyword prev then { c with decl := next.2, name := "" }
   else if leadsKeyword prev && next.1 == .word && isKeyword next.2 then c
   else if c.name == "" && next.1 == .word then { c with name := next.2 }
@@ -80,36 +80,59 @@ def FmtCtx.blankBefore (c : FmtCtx) (next : Tok) (following : Option Tok) : Bool
     (c.decl != next.2 || next.2 == "fn" || next.2 == "entry" || next.2 == "test" || next.2 == "platform") &&
     !(next.2 == "op" && c.decl == "type" && (following.map (·.2)) == some c.name)
 
-/-- The whitespace the layout puts between two significant tokens; `following` is
-the token after `next`, if any. -/
-def ordinaryGap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : String :=
-  if c.sign && prev.1 == .minus && next.1 == .word && isNumber next.2 then ""
-  else if next.1 == .word && isKeyword next.2 && next.2 != "needs" && next.2 != "returns" &&
-      !leadsKeyword prev then
-    if c.body then "\n  " else if c.blankBefore next following then "\n\n" else "\n"
-  else if next.1 == .closeBrace then
-    if c.needs then " " else "\n"
-  else if c.body && next.1 == .word && next.2 != "returns" &&
-      ((prev.1 == .word && !isKeyword prev.2) || prev.1 == .text || prev.1 == .closeParen ||
-        prev.1 == .openBrace || prev.1 == .closeBracket) then
-    "\n  "
-  else if next.1 == .less || next.1 == .greater || prev.1 == .less then ""
-  else if next.1 == .plus && prev.1 == .greater then ""
-  else if prev.1 == .openBracket || next.1 == .closeBracket then ""
-  else if next.1 == .colon || next.1 == .comma || next.1 == .closeParen then ""
-  else if prev.1 == .openParen || prev.1 == .dot || next.1 == .dot then ""
-  else if next.1 == .openParen && prev.1 == .word && !isKeyword prev.2 then ""
-  else " "
+/-- A newline and two spaces per open block. -/
+def lineBreak (depth : Nat) : String :=
+  String.ofList ('\n' :: List.replicate (2 * depth) ' ')
+
+/-- The whitespace that can separate two tokens. -/
+inductive Gap where
+  | none
+  | space
+  | line (depth : Nat)
+  | blankLine
+
+def Gap.text : Gap → String
+  | .none => ""
+  | .space => " "
+  | .line depth => lineBreak depth
+  | .blankLine => "\n\n"
 
 /-- The whitespace the layout puts between two significant tokens; `following` is
 the token after `next`, if any. -/
-def gap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : String :=
-  if next.1 == .word && (next.2 == "requires" || next.2 == "ensures") then "\n  "
-  else if c.clause && next.1 == .openBrace then "\n"
-  else if c.clause && (next.1 == .greater || next.1 == .less) then " "
+def ordinaryGap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : Gap :=
+  if c.sign && prev.1 == .minus && next.1 == .word && isNumber next.2 then .none
+  else if next.1 == .equals && (prev.1 == .equals || prev.1 == .bang) then .none
+  else if next.1 == .closeBrace then
+    if c.needs then .space else .line (c.depth - 1)
+  else if next == (.word, "else") then .space
+  else if prev.1 == .openBrace && c.depth > 0 && !c.needs then .line c.depth
+  else if next.1 == .word && isKeyword next.2 && next.2 != "needs" && next.2 != "returns" &&
+      next.2 != "if" && !leadsKeyword prev then
+    if c.depth > 0 then .line c.depth else if c.blankBefore next following then .blankLine else .line 0
+  else if c.depth > 0 && next.1 == .word && next.2 != "returns" && next.2 != "if" &&
+      ((prev.1 == .word && !isKeyword prev.2) || prev.1 == .text || prev.1 == .closeParen ||
+        prev.1 == .closeBrace || prev.1 == .closeBracket) then
+    .line c.depth
+  else if next.1 == .less || next.1 == .greater || prev.1 == .less then .none
+  else if next.1 == .plus && prev.1 == .greater then .none
+  else if prev.1 == .openBracket || next.1 == .closeBracket then .none
+  else if next.1 == .colon || next.1 == .comma || next.1 == .closeParen then .none
+  else if prev.1 == .openParen || prev.1 == .dot || next.1 == .dot then .none
+  else if next.1 == .openParen && prev.1 == .word && !isKeyword prev.2 then .none
+  else .space
+
+/-- The whitespace the layout puts between two significant tokens; `following` is
+the token after `next`, if any. -/
+def gapKind (c : FmtCtx) (prev next : Tok) (following : Option Tok) : Gap :=
+  if next.1 == .word && (next.2 == "requires" || next.2 == "ensures") then .line 1
+  else if c.clause && next.1 == .openBrace then .line 0
+  else if c.clause && (next.1 == .greater || next.1 == .less) then .space
   else if c.clause && (prev.1 == .greater || prev.1 == .less || prev.1 == .bang || prev.1 == .equals) then
-    if next.1 == .equals then "" else " "
+    if next.1 == .equals then .none else .space
   else ordinaryGap c prev next following
+
+def gap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : String :=
+  (gapKind c prev next following).text
 
 /-- Tokens after `prev`, each preceded by its gap, then the final newline. -/
 def printAfter : FmtCtx → Tok → List Tok → String

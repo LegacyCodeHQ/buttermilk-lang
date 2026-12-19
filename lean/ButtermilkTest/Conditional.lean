@@ -1,4 +1,5 @@
-import ButtermilkText.Parse
+import ButtermilkText.Command
+import ButtermilkText.Format
 import Buttermilk.Check
 import Buttermilk.Verification
 import Buttermilk.MatchRun
@@ -27,7 +28,7 @@ private def source : String :=
 
 private def diagnostics (text : String) : List ErrorId :=
   match ButtermilkText.parseProgram text with
-  | .ok file => (check file).map (·.id) |>.filter (· != .IF0)
+  | .ok file => (check file).map (·.id)
   | .error error => [error.id]
 
 #guard diagnostics source == []
@@ -82,5 +83,30 @@ example : Source.RunValue { decls := [] } [] 0 []
       (traceBranch "chosen" (.text "result" tracePosition)) (traceBranch "skipped" (.text "other" tracePosition)) tracePosition)
     "Message" [⟨"Console", "first", []⟩, ⟨"Console", "second", []⟩, ⟨"Console", "chosen", []⟩] (.text "result") :=
   .ifValue (traceOperand_runs "first" "x") (traceOperand_runs "second" "y") (.call .nil (.ret .text))
+
+#guard (ButtermilkText.checkCommand "conditional.bm" source).exit == 0
+#guard (ButtermilkText.irCommand "conditional.bm" source).exit == 0
+#guard (ButtermilkText.irCommand "conditional.bm"
+  (contractSource.replace "else { 1 }" "else { 0 }")).stderr.startsWith "error[K4]"
+
+private def formatted : String :=
+  "type CommitSha: string\nop CommitSha: ==, !=\n\n" ++
+  "entry fn select(left: CommitSha, right: CommitSha): CommitSha {\n" ++
+  "  return if left != right {\n    left\n  } else if right == \"new\" {\n    right\n  } else {\n    left\n  }\n}\n"
+
+#guard (ButtermilkText.format source).toOption == some formatted
+#guard (ButtermilkText.format formatted).toOption == some formatted
+
+private def effectSource : String := include_str "../../targets/conformance/examples/conditional.bm"
+
+#guard match ButtermilkText.parseProgram effectSource with
+  | .ok file =>
+    (IR.runTestsIR (IR.lowerSource "conditional.bm" file)).map Prod.snd == [
+      some ["test evaluatesLeftThenRightThenSelected", "  order(\"a\", \"b\")", "  Console.print(\"a\")", "  Console.print(\"b\")",
+        "  Console.print(\"different\")", "  returns [\"different\", \"changed\"]"],
+      some ["test skipsUnselectedEffects", "  order(\"c\", \"c\")", "  returns [\"c\", \"same\"]"]]
+  | .error _ => false
+
+#guard (diagnostics (effectSource.replace "entry fn order" "fn order" |>.replace " needs { Console }" "")).contains .M6
 
 end ButtermilkTest.Conditional

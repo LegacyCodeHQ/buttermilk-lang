@@ -57,21 +57,22 @@ type field struct {
 
 // A value: exactly one of number, tag (with parts), parts, ref, part or call.
 type expr struct {
-	Number *int64   `json:"number"`
-	Text   *string  `json:"text"`
-	Tag    *string  `json:"tag"`
-	Parts  *[]field `json:"parts"`
-	Ref    *string  `json:"ref"`
-	Kind   string   `json:"kind"`
-	Part   *string  `json:"part"`
-	Of     *expr    `json:"of"`
-	Call   *string  `json:"call"`
-	Left   *expr    `json:"left"`
-	Right  *expr    `json:"right"`
-	Type   string   `json:"type"`
-	Apply  *string  `json:"apply"`
-	List   *[]expr  `json:"list"`
-	Args   []expr   `json:"arguments"`
+	Number  *int64   `json:"number"`
+	Text    *string  `json:"text"`
+	Tag     *string  `json:"tag"`
+	Parts   *[]field `json:"parts"`
+	Ref     *string  `json:"ref"`
+	Kind    string   `json:"kind"`
+	Part    *string  `json:"part"`
+	Of      *expr    `json:"of"`
+	Call    *string  `json:"call"`
+	Compare *string  `json:"compare"`
+	Left    *expr    `json:"left"`
+	Right   *expr    `json:"right"`
+	Type    string   `json:"type"`
+	Apply   *string  `json:"apply"`
+	List    *[]expr  `json:"list"`
+	Args    []expr   `json:"arguments"`
 }
 
 type operation struct {
@@ -324,6 +325,11 @@ func (w writer) expr(e expr) string {
 			items[i] = w.expr(item)
 		}
 		return w.pkg + w.typ(e.Type) + "{" + strings.Join(items, ", ") + "}"
+	case e.Compare != nil:
+		typeName := w.pkg + w.typ(e.Type)
+		test := w.expr(*e.Left) + " " + *e.Compare + " " + w.expr(*e.Right)
+		return "func() " + typeName + " { if " + test + " { return " + w.choiceStruct(e.Type, "holds") +
+			"{} }; return " + w.choiceStruct(e.Type, "fails") + "{} }()"
 	default:
 		left := w.expr(*e.Left)
 		if e.Left.Number != nil {
