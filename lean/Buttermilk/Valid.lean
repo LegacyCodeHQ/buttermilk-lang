@@ -736,6 +736,16 @@ def sumClauseOK (file : File) (f : FnDecl) (c : Predicate) : Bool :=
       (c.comparison == .ge || c.comparison == .le)
   | _, _, _ => false
 
+/-- A requirement that directly bounds an integer parameter. -/
+def ValidNamedRequirement (file : File) (ps : List ParamDecl) (c : Predicate) : Prop :=
+  ∃ p, ps.find? (·.name.text == c.subject.text) = some p ∧
+    intBacked file p.type.text ∧ ValidClause (file.integerStorage p.type.text) p.name.text none (some c)
+
+/-- A method with field sum requirements may also bound its integer argument directly. -/
+def ValidMixedRequirement (file : File) (f : FnDecl) (c : Predicate) : Prop :=
+  if c.sumField.isSome then sumClauseOK file f c = true
+  else ValidNamedRequirement file f.params c
+
 /-- The parameter a guarantee may compare the result with: the one it names, when
 that parameter has the result's type. -/
 def relationalParameter (f : FnDecl) (c : Predicate) : Option String :=
@@ -747,7 +757,7 @@ names an integer parameter; a guarantee compares the result with a literal or a
 parameter of its type. Field equality has its own signature rule (K1–K3). -/
 def ValidClauses (file : File) (f : FnDecl) : Prop :=
   if f.pre.any (·.sumField.isSome) then
-    (∀ c ∈ f.pre, sumClauseOK file f c = true) ∧ (∀ c ∈ f.post, fieldClauseOK file f c = true)
+    (∀ c ∈ f.pre, ValidMixedRequirement file f c) ∧ (∀ c ∈ f.post, fieldClauseOK file f c = true)
   else if f.post.any (·.fields.isSome) then
     f.pre.isEmpty = true ∧ ∀ c ∈ f.post, fieldClauseOK file f c = true
   else if !f.pre.isEmpty || !f.post.isEmpty then
@@ -757,8 +767,7 @@ def ValidClauses (file : File) (f : FnDecl) : Prop :=
         (∀ c ∈ f.post, ValidClause (file.integerStorage f.result.text) "result"
           (if p.type.text == f.result.text then some p.name.text else none) (some c))
     | ps => f.entry = false ∧ intBacked file f.result.text ∧
-        (∀ c ∈ f.pre, ∃ p, ps.find? (·.name.text == c.subject.text) = some p ∧
-          intBacked file p.type.text ∧ ValidClause (file.integerStorage p.type.text) p.name.text none (some c)) ∧
+        (∀ c ∈ f.pre, ValidNamedRequirement file ps c) ∧
         (∀ c ∈ f.post, ValidClause (file.integerStorage f.result.text) "result"
           (relationalParameter f c) (some c))
   else True

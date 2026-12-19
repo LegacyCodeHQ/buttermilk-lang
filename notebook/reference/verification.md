@@ -360,6 +360,15 @@ field keeps the bounds established at its initializer, using the names visible
 at that binding. If it cannot
 establish the receiver field's range, it rejects the call.
 
+### Mixing a parameter requirement with field sum bounds
+
+The same method can require `tip >= 0` alongside its lower and upper bounds on
+`money.amount + tip`. The verifier checks all three requirements separately.
+A tip of −1 can fail the parameter requirement even if the sum fits. A positive
+tip that makes the sum too large fails the upper sum requirement. When using
+the method's guarantee at another call, the verifier checks the parameter
+requirement against the tip and the sum requirements against the sum.
+
 ### Using a field sum at the next call
 
 A local initialized by a method call can carry the range promised by its field

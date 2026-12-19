@@ -381,4 +381,18 @@ def twoTips (amount first second : String) :=
 #guard (errors (twoTips "2147483646" "1" "1")).map (·.message) ==
   ["cannot establish `money.amount + tip <= 2147483647` for `Money.withTip`: the known range is 2147483648 to 2147483648"]
 
+def nonnegativeTips (program : String) :=
+  program.replace "requires money.amount + tip >=" "requires tip >= 0 requires money.amount + tip >="
+
+#guard ids (nonnegativeTips (localTip "500" "50")) == []
+#guard ids (nonnegativeTips (localTip "500" "-1")) == ["K4"]
+#guard (errors (nonnegativeTips (localTip "500" "-1"))).map (·.message) ==
+  ["cannot establish `tip >= 0` for `Money.withTip`: the known range is -1 to -1"]
+#guard (errors (nonnegativeTips (localTip "2147483647" "1"))).map (·.message) ==
+  ["cannot establish `money.amount + tip <= 2147483647` for `Money.withTip`: the known range is 2147483648 to 2147483648"]
+#guard ids (nonnegativeTips (twoTips "500" "50" "10")) == []
+#guard (errors (nonnegativeTips (twoTips "500" "50" "-1"))).map (·.message) ==
+  ["cannot establish `tip >= 0` for `Money.withTip`: the known range is -1 to -1"]
+#guard ids ((nonnegativeTips (localTip "500" "50")).replace "requires tip >=" "requires money >=") == ["K1"]
+
 end ButtermilkTest.Verification

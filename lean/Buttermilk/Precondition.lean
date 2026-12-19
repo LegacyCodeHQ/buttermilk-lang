@@ -133,7 +133,9 @@ private def methodFieldBounds (file : File) (s : Scope) (records : RecordScope)
     let .known right := estimateCall file s q.type.text arg | none
     let sum : Bounds := ⟨left.lo + right.lo, left.hi + right.hi⟩
     if sumFits file ty sum && (fieldAdditionCheck file f c out input a).error?.isNone &&
-        f.pre.all (fun pre => matchesSumRequirement p.name input a pre && sum.evidence.proves pre)
+        f.pre.all (fun pre =>
+          if pre.sumField.isSome then matchesSumRequirement p.name input a pre && sum.evidence.proves pre
+          else pre.subject.text == q.name.text && right.evidence.proves pre)
       then some sum else none
 
 private def initializerFieldEstimate (file : File) (s : Scope) (records : RecordScope) (ty : String)

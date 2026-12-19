@@ -1394,6 +1394,14 @@ def namedRequirementErrors (file : File) (f : FnDecl) (ps : List ParamDecl) (c :
                message := s!"`{c.subject.text}` is not a parameter of `{f.name.text}`",
                fix := "name one of the function's parameters" }]
 
+private def mixedRequirementErrors (file : File) (f : FnDecl) (c : Predicate) : List Error :=
+  if c.sumField.isSome then
+    if sumClauseOK file f c then [] else
+      [{ id := .K2, position := c.subject.position, found := .text c.subject.text,
+         message := "expected a bound on the receiver field plus the integer parameter",
+         fix := "compare the sum of same-typed integers to an integer literal using >= or <=" }]
+  else namedRequirementErrors file f f.params c
+
 /-- Reject unsupported signatures before checking the subjects. -/
 def specificationErrors (file : File) (f : FnDecl) : List Error :=
   let bad : List Error := [{
@@ -1402,12 +1410,8 @@ def specificationErrors (file : File) (f : FnDecl) : List Error :=
     fix := "use a non-entry function with one parameter and both types stored as `int`" }]
   let sum := f.pre.any (·.sumField.isSome)
   if sum || f.post.any (·.fields.isSome) then
-    (if sum then f.pre.flatMap fun c =>
-      if sumClauseOK file f c then [] else
-        [{ id := .K2, position := c.subject.position, found := .text c.subject.text,
-           message := "expected a bound on the receiver field plus the integer parameter",
-           fix := "compare the sum of same-typed integers to an integer literal using >= or <=" }]
-    else if f.pre.isEmpty then [] else bad) ++
+    (if sum then f.pre.flatMap (mixedRequirementErrors file f)
+     else if f.pre.isEmpty then [] else bad) ++
     f.post.flatMap fun c =>
       if fieldClauseOK file f c then [] else
         [{ id := .K2, position := c.subject.position, found := .text c.subject.text,
@@ -3179,9 +3183,8 @@ theorem clauseErrors_iff (representation name : String) (parameter : Option Stri
       simp [clauseErrors, ValidClause, h, List.flatMap_eq_nil_iff, clauseLiteralErrors_iff, and_assoc]
 
 theorem namedRequirementErrors_iff (file : File) (f : FnDecl) (ps : List ParamDecl) (c : Predicate) :
-    namedRequirementErrors file f ps c = [] ↔ ∃ p, ps.find? (·.name.text == c.subject.text) = some p ∧
-      intBacked file p.type.text ∧ ValidClause (file.integerStorage p.type.text) p.name.text none (some c) := by
-  unfold namedRequirementErrors
+    namedRequirementErrors file f ps c = [] ↔ ValidNamedRequirement file ps c := by
+  unfold namedRequirementErrors ValidNamedRequirement
   cases h : ps.find? (·.name.text == c.subject.text) with
   | none => simp
   | some p =>
@@ -3189,11 +3192,16 @@ theorem namedRequirementErrors_iff (file : File) (f : FnDecl) (ps : List ParamDe
     · simp [numeric, clauseErrors_iff]
     · simp [numeric]
 
+private theorem mixedRequirementErrors_iff (file : File) (f : FnDecl) (c : Predicate) :
+    mixedRequirementErrors file f c = [] ↔ ValidMixedRequirement file f c := by
+  cases h : c.sumField.isSome <;>
+    simp [mixedRequirementErrors, ValidMixedRequirement, h, namedRequirementErrors_iff]
+
 /-- Signatures and clause operands meet K1–K3 exactly when the checker accepts. -/
 theorem specificationErrors_iff (file : File) (f : FnDecl) :
     specificationErrors file f = [] ↔ ValidClauses file f := by
   cases hs : f.pre.any (·.sumField.isSome) with
-  | true => simp [specificationErrors, ValidClauses, hs, List.flatMap_eq_nil_iff]
+  | true => simp [specificationErrors, ValidClauses, hs, List.flatMap_eq_nil_iff, mixedRequirementErrors_iff]
   | false =>
     cases hf : f.post.any (·.fields.isSome) with
     | true =>
