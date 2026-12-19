@@ -40,6 +40,9 @@ platform Notifications {
 - **`assumes`** is a sentence about the world that nothing can check, such as what
   the operating system does with a notification it has already shown. A reviewer
   verifies it by reading the implementation. It says something (C9).
+- A query a promise reads is used, even if the program never calls it: the promise's
+  tests call it and compare what it answers whole, so its type and every part of it
+  count as used and read.
 - Only a platform's operations promise or assume (P38): a function's own body is
   proved, and states what it guarantees with `ensures`.
 

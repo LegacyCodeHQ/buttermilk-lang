@@ -63,4 +63,15 @@ def notes (syncFailed : String := "    promises current(path) == showing(outcome
   "Notifications.syncFailed (notes.bm:9): the system replaces a notification with the same identifier"
 #guard (reviewCommand "notes.bm" (notes (syncFailed := ""))).stdout == ""
 
+-- A query only a promise reads is used: the promise's tests call it, and compare
+-- what it answers whole.
+def summaries : String :=
+  "type Summary: string\ntype Shown: none | showing(summary: Summary)\n\n" ++
+  "platform Notifications {\n  fn current(): Shown\n  fn summarize(summary: Summary): unit\n" ++
+  "    promises current() == showing(summary = summary)\n}\n\n" ++
+  "entry fn run(summary: Summary): Summary needs { Notifications } {\n" ++
+  "  Notifications.summarize(summary)\n  return summary\n}\n"
+
+#guard firstLine "summaries.bm" summaries == "ok"
+
 end ButtermilkTest.Promises

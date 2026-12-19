@@ -1205,13 +1205,35 @@ def claimCalls : Value → List String
   | .binary _ left right => claimCalls left ++ claimCalls right
   | _ => []
 
+/-- The queries a promise reads: each call in it, nested in tags at most `fuel`
+deep (notebook: reference/promises). -/
+def promiseQueries : Nat → Value → List String
+  | 0, _ => []
+  | _ + 1, .call fn _ => [fn.text]
+  | fuel + 1, .tag _ fields => fields.flatMap fun (_, v) => promiseQueries fuel v
+  | fuel + 1, .binary _ left right => promiseQueries fuel left ++ promiseQueries fuel right
+  | _ + 1, _ => []
+
+/-- What a platform's promises use: each query a promise reads is called, by the
+promise's tests, so its result comes in from the platform, and compared whole, so
+every part of it is read. -/
+def PlatformDecl.promiseUses (file : File) (p : PlatformDecl) : List Use :=
+  p.ops.flatMap fun o => o.promises.flatMap fun pr => pr.holds.comparisons.flatMap fun (l, _, r) =>
+    (promiseQueries 8 l ++ promiseQueries 8 r).flatMap fun q =>
+      match p.ops.find? (·.name.text == q) with
+      | some query =>
+        [Use.contractOp p.name.text query.name.text, Use.type query.result.text, Use.input query.result.text] ++
+          shows file file.allTypes.length query.result.text
+      | none => []
+
 /-- What one declaration uses. A type uses the types it is made of. A test's uses do not count: what only tests use is
 unused. -/
 def Decl.uses (file : File) : Decl → List Use
   | .type t => t.typeUses
   | .platform p =>
     p.types.flatMap (fun (_, t) => t.typeUses) ++
-    p.ops.flatMap fun o => o.params.map fun q => Use.type q.type.text
+    p.ops.flatMap (fun o => o.params.map fun q => Use.type q.type.text) ++
+    p.promiseUses file
   | .value v => .type v.type.text :: Value.uses file ⟨[], []⟩ v.value v.type.text
   | .op d => .type d.type.text :: d.bodyUses file
   | .fn f =>
