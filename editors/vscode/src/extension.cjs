@@ -9,6 +9,7 @@ const vscode = require("vscode");
 const { legend, load } = require("./tokens.cjs");
 const lsp = require("./lsp.cjs");
 const facts = require("./facts.cjs");
+const { diagnosticsFor } = require("./diagnostics.cjs");
 
 /** The `buttermilk` executable: the setting, else the one built in a workspace
  * folder that is this repository, else the one on the PATH. */
@@ -62,12 +63,13 @@ async function activate(context) {
       if (method !== "textDocument/publishDiagnostics") return;
       diagnostics.set(
         vscode.Uri.parse(params.uri),
-        params.diagnostics.map((d) => {
-          const diagnostic = new vscode.Diagnostic(range(d.range), d.message, vscode.DiagnosticSeverity.Error);
+        diagnosticsFor(params).map((d) => {
+          const severity = d.severity === "error" ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Information;
+          const diagnostic = new vscode.Diagnostic(range(d.range), d.message, severity);
           diagnostic.code = d.code;
           diagnostic.source = d.source;
-          diagnostic.relatedInformation = (d.relatedInformation ?? []).map(
-            (r) => new vscode.DiagnosticRelatedInformation(location(r.location), r.message),
+          diagnostic.relatedInformation = d.related.map(
+            (r) => new vscode.DiagnosticRelatedInformation(location(r), r.message),
           );
           return diagnostic;
         }),

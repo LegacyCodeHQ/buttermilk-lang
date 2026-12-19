@@ -112,7 +112,9 @@ so only its `std.` imports can be found.
 
 A call that cannot be shown to meet its function's [requirement](./verification)
 (K4) also points at the clause it broke: `removeOne`'s `requires x > 0`, as related
-information on the error. The verifier gives the clause; a clause in an imported
+information on the error. Zed marks the clause itself; VS Code shows related
+information only in the error's hover, so its extension also marks the clause
+with a note that links back to the call. The verifier gives the clause; a clause in an imported
 file is not pointed at, since that file is not the document.
 
 ## Verifier facts
