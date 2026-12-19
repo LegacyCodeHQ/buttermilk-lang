@@ -1,4 +1,4 @@
-import Buttermilk.Eval
+import Buttermilk.ForFold
 
 /-! Source execution with ordered calls, independent of the generated IR.
 
@@ -66,6 +66,15 @@ inductive RunValue (file : File) (answers : List Answer) : Nat → Env → Value
       RunBody file answers depth env (arm.steps.getD []) arm.result type calls result →
       RunValue file answers depth env (.matchValue subject arms position) type calls result
 
+  | forValue {item accumulator : Name} {body : ConditionalBranch Value} :
+      ValidLowerName item.text → ValidLowerName accumulator.text →
+      RunValue file answers depth env collection collectionType collectionCalls values →
+      ForCursor.ofResult values = some cursor →
+      RunValue file answers depth env initial type initialCalls state →
+      RunFor file answers depth env item.text accumulator.text body type cursor state calls result →
+      RunValue file answers depth env (.forValue item collection collectionType accumulator initial body position) type
+        ((collectionCalls ++ initialCalls) ++ calls) result
+
   | ifValue {op : OpSym} {yes no : ConditionalBranch Value} :
       RunValue file answers depth env left operandType leftCalls a →
       RunValue file answers depth env right operandType rightCalls b →
@@ -131,6 +140,18 @@ inductive RunBody (file : File) (answers : List Answer) : Nat → Env → List S
       RunBody file answers depth ((name.text, bound) :: env) steps ret type calls result →
       RunBody file answers depth env (.ask name t contract operation arguments :: steps) ret type
         (⟨contract.text, operation.text, args⟩ :: calls) result
+
+/-- Each item starts with the current accumulator and the original surrounding scope. -/
+inductive RunFor (file : File) (answers : List Answer) : Nat → Env → String → String →
+    ConditionalBranch Value → String → ForCursor → Result → List Call → Result → Prop where
+  | done : cursor.advance = none → RunFor file answers depth env item accumulator body type cursor state [] state
+  | next :
+      cursor.advance = some (value, rest) →
+      RunBody file answers depth ((accumulator, state) :: (item, value) :: env)
+        (body.steps.getD []) body.result type firstCalls nextState →
+      RunFor file answers depth env item accumulator body type rest nextState moreCalls final →
+      RunFor file answers depth env item accumulator body type cursor state (firstCalls ++ moreCalls) final
+
 end
 
 /-- A positional argument interpretation produces one value of each parameter type. -/

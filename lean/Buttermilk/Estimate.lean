@@ -88,6 +88,7 @@ def estimate (file : File) (s : Scope) (ty : String) : Value → Estimate
     if (op.op == .plus || op.op == .minus) && (file.definedOp? ty op.op).isNone then
       arithmeticBounds op (file.isLong ty) (estimate file s ty a) (estimate file s ty b)
     else .unknown
+  | .forValue .. => .unknown
   | .matchValue _ arms _ => estimateArms file s ty arms
   | .ifValue op left right operandType ⟨yesSteps, yes⟩ ⟨noSteps, no⟩ _ =>
     hull
@@ -141,6 +142,7 @@ theorem estimate_sound {file : File} {s : Scope} {env : Env} (hs : Models s env)
     · cases hb
       exact atom_sound hs file.values.length (by assumption) he
     · contradiction
+  case forValue => contradiction
   case ifValue op left right operandType yes no position =>
     obtain ⟨yesSteps, yesValue⟩ := yes
     obtain ⟨noSteps, noValue⟩ := no

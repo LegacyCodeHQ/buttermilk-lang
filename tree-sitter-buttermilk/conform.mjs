@@ -66,6 +66,8 @@ const constructs = [
     ...(r.int(2) ? ["ensures", "result", ...comparison(r, true)] : []),
     "{", ...Array.from({ length: r.int(4) }, () => step(r)).flat(), "return", ...value(r, 2), "}",
   ],
+  (r) => ["let", name(r), ":", name(r), "=", "for", name(r), "in", name(r), "with", name(r), "=",
+    ...value(r, 1), "{", ...value(r, 1), "}"],
   // decl = "platform" name "{" { platformItem } "}"
   // platformItem = ( "in" | "out" | "in" "out" ) "type" name ":" body | opSig
   // opSig = "fn" name "(" [ param { "," param } ] ")" ":" name

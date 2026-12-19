@@ -781,6 +781,24 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
               if recv.type.text != receiver then noSuch
               else fitErrors file test env needs target receiver ++ callArgsErrors file test env needs fn arguments params
 
+  | .forValue item collection collectionType accumulator initial body position, type =>
+    let unavailable : Error := {
+      id := .FO0, message := "for expressions are supported in function bodies",
+      position := position, found := .text "for", fix := "move the loop inside a function" }
+    let invalid : Error := {
+      id := .FO1, message := "the loop needs a named list or range",
+      position := collection.position, found := .text "for", fix := "iterate over a value of list or range type" }
+    let duplicate : Error := {
+      id := .FO2, message := "the item and accumulator need different names",
+      position := accumulator.position, found := .text accumulator.text, fix := "choose a different accumulator name" }
+    (lowerNameError? .V1 "an item name" item.text item.position).toList ++
+    (lowerNameError? .V1 "an accumulator name" accumulator.text accumulator.position).toList ++
+    dupErrors env.values item ++ dupErrors env.values accumulator ++
+    (match file.iterationItem? collectionType with
+    | some itemType =>
+      fitErrors file test env needs collection collectionType ++ fitErrors file test env needs initial type ++
+        conditionalBranchErrors file test ((env.bind item.text itemType).bind accumulator.text type) needs body type
+    | none => [invalid]) ++ (if item.text == accumulator.text then [duplicate] else []) ++ [unavailable]
   | .ifValue op left right operandType yes no position, type =>
     let predicateErrors := comparisonErrors file op operandType
     (if predicateErrors.isEmpty then
@@ -1648,7 +1666,7 @@ def platformErrors (t : TypeDecl) : List Error :=
 
 /-- Function bodies accept match and if expressions. Other expression sites retain their original checks. -/
 def fnErrorsInMode (file : File) (f : FnDecl) (matchFunctions : Bool) : List Error :=
-  if matchFunctions then (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0) else fnErrors file f
+  if matchFunctions then (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0 && e.id != .FO0) else fnErrors file f
 
 /-- The errors in declarations, given the type, value, function and contract names
 declared before them. The match lowering pass covers function bodies. -/
@@ -2473,6 +2491,10 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
         intro h; cases h with
         | method ht' _ _ _ _ _ _ _ _ => rw [ht] at ht'; cases ht'; exact htr rfl
 
+  | .forValue .., _ => by
+    simp only [fitErrors, List.append_eq_nil_iff, reduceCtorEq, and_false, false_iff]
+    intro h
+    cases h
   | .ifValue .., _ => by
     simp only [fitErrors, List.append_eq_nil_iff, reduceCtorEq, and_false, false_iff]
     intro h

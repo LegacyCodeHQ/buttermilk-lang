@@ -173,6 +173,16 @@ private def compute (file : File) (kind : String → RefKind) (scope : ValueScop
     let recv ← save target.position receiver (← compute file kind scope target receiver)
     let (steps, arguments) ← computeArgs file kind scope arguments ((file.paramTypes key).drop 1)
     pure ⟨recv.steps ++ steps, .apply key (recv.value :: arguments) type⟩
+  | .forValue item collection collectionType accumulator initial ⟨steps, result⟩ position, type => do
+    let values ← save collection.position collectionType (← compute file kind scope collection collectionType)
+    let seed ← save initial.position type (← compute file kind scope initial type)
+    let itemType := (file.iterationItem? collectionType).getD ""
+    let bodyScope := (scope.bind item.text itemType).bind accumulator.text type
+    let body ← computeBody file kind bodyScope result type (steps.getD [])
+    let name ← freshName
+    pure ⟨values.steps ++ seed.steps ++
+      [.fold name type (atOf position) values.value item.text itemType accumulator.text seed.value body.steps body.value],
+      .ref .local name type⟩
   | .ifValue op left right operandType ⟨yesSteps, yesValue⟩ ⟨noSteps, noValue⟩ position, type => do
     let a ← save left.position operandType (← compute file kind scope left operandType)
     let b ← save right.position operandType (← compute file kind scope right operandType)
@@ -191,7 +201,8 @@ termination_by value _ => sizeOf value
 decreasing_by
   all_goals
     simp_wf
-    first | omega | have smaller := defaultBranchStepsSize yesSteps; omega
+    first | omega | have smaller := defaultBranchStepsSize steps; omega
+                | have smaller := defaultBranchStepsSize yesSteps; omega
                 | have smaller := defaultBranchStepsSize noSteps; omega
 
 private def computeArgs (file : File) (kind : String → RefKind) (scope : ValueScope) :
@@ -715,6 +726,17 @@ private theorem compute_if_computes (file : File) (p : Program) (answers : List 
       change ((temporary noCode.2, r) :: after).lookup (temporary noCode.2) = some r
       simp)⟩
 
+private theorem lowersIterations
+    (lowerBody : ∀ {value state calls result},
+      Source.RunBody file answers depth ((accumulator, state) :: (item, value) :: source)
+        (body.steps.getD []) body.result type calls result →
+      RunsBodyIR p answers stepValue ((accumulator, state) :: (item, value) :: target) steps calls result) :
+    ∀ {cursor state calls result}, Source.RunFor file answers depth source item accumulator body type cursor state calls result →
+      RunsFoldIR p answers target item accumulator steps stepValue cursor state calls result
+  | _, _, _, _, .done done => .done done
+  | _, _, _, _, .next advancing first more => .next advancing (lowerBody first) (lowersIterations lowerBody more)
+termination_by structural _ _ _ _ proof => proof
+
 mutual
 private theorem compute_value_lower (deps : Dependencies file p answers depth)
     (kind : String → RefKind) (nonGlobal : ∀ name, kind name ≠ .value) :
@@ -862,6 +884,45 @@ private theorem compute_value_lower (deps : Dependencies file p answers depth)
       have smallerBody : sizeOf ret + sizeOf steps < sizeOf arms := smaller
       rw [computeArm]
       exact compute_body_lower deps kind nonGlobal body (scope.select file subject tag) env armStart armAgrees
+  | _, .forValue item collection collectionType accumulator initial ⟨steps, result⟩ position, type, _, _,
+      .forValue itemValid accValid collectionRun iterates initialRun folded, scope, env, start, agrees => by
+    let aCode := (compute file kind scope collection collectionType).run start
+    let aSaved := (save collection.position collectionType aCode.1).run aCode.2
+    obtain ⟨mid, leftPrefix, leftKeeps, leftStable⟩ :=
+      compute_save aCode.1 p answers env _ _ collection.position collectionType
+        start aCode.2 (Lower.run_le _ _)
+        (compute_value_lower deps kind nonGlobal collectionRun scope env start agrees)
+    let bCode := (compute file kind scope initial type).run aSaved.2
+    let bSaved := (save initial.position type bCode.1).run bCode.2
+    obtain ⟨after, rightPrefix, rightKeeps, rightStable⟩ :=
+      compute_save bCode.1 p answers mid _ _ initial.position type
+        aSaved.2 bCode.2 (Lower.run_le _ _)
+        (compute_value_lower deps kind nonGlobal initialRun scope mid aSaved.2 (agrees.keep leftKeeps))
+    have afterLeft : start ≤ aSaved.2 :=
+      Nat.le_trans (Lower.run_le _ _) (Lower.run_le (save collection.position collectionType aCode.1) aCode.2)
+    have retained := keeps_trans leftKeeps (keeps_at rightKeeps afterLeft)
+    have afterRight : aSaved.2 ≤ bSaved.2 :=
+      Nat.le_trans (Lower.run_le _ _) (Lower.run_le (save initial.position type bCode.1) bCode.2)
+    let itemType := (file.iterationItem? collectionType).getD ""
+    let bodyScope := (scope.bind item.text itemType).bind accumulator.text type
+    let bodyCode := (computeBody file kind bodyScope result type (steps.getD [])).run bSaved.2
+    have fresh : start ≤ bodyCode.2 :=
+      Nat.le_trans (Nat.le_trans afterLeft afterRight) (Lower.run_le (computeBody file kind bodyScope result type (steps.getD [])) bSaved.2)
+    have runtime := lowersIterations (target := after) (steps := bodyCode.1.steps)
+        (stepValue := bodyCode.1.value) (fun {value state calls final} bodyRun => by
+      have first := (agrees.keep retained).bind (name := item.text) (type := itemType)
+        (value := value) (sourceName_protected itemValid)
+      have both := first.bind (name := accumulator.text) (type := type)
+        (value := state) (sourceName_protected accValid)
+      exact compute_body_lower deps kind nonGlobal bodyRun bodyScope _ bSaved.2 both) folded
+    have lastStep := RunPrefix.fold (name := temporary bodyCode.2) (type := type) (itemType := itemType)
+      (at_ := atOf position) (leftStable after rightKeeps) iterates
+      (rightStable after (keeps_refl bSaved.2 after)) runtime
+    rw [compute]
+    exact ⟨_, (leftPrefix.then rightPrefix).then lastStep,
+      keeps_trans retained (keeps_fresh fresh _), .scoped (by simp) (by
+        change ((temporary bodyCode.2, _) :: after).lookup (temporary bodyCode.2) = _
+        simp)⟩
   | _, .ifValue op left right operandType ⟨yesSteps, yes⟩ ⟨noSteps, no⟩ position, type, _, _,
       .ifValue leftRun rightRun branch, scope, env, start, agrees => by
     refine compute_if_computes file p answers kind scope left right op operandType type yesSteps noSteps
@@ -878,7 +939,8 @@ termination_by _ value _ _ _ _ _ _ _ _ => sizeOf value
 decreasing_by
   all_goals
     simp_wf
-    first | omega | have smaller := defaultBranchStepsSize yesSteps; omega
+    first | omega | have smaller := defaultBranchStepsSize steps; omega
+                | have smaller := defaultBranchStepsSize yesSteps; omega
                 | have smaller := defaultBranchStepsSize noSteps; omega
 
 private theorem compute_body_lower (deps : Dependencies file p answers depth)
@@ -938,7 +1000,7 @@ private theorem lowerMatchFunction_runs (deps : Dependencies file p answers dept
 
 mutual
 private def containsControl : Value → Bool
-  | .matchValue .. | .ifValue .. => true
+  | .matchValue .. | .ifValue .. | .forValue .. => true
   | .parts fields _ | .tag _ fields => fieldsContainControl fields
   | .binary _ left right | .range left right _ => containsControl left || containsControl right
   | .list args _ | .call _ args => argsContainControl args
@@ -963,6 +1025,7 @@ mutual
 private def predicateSteps : List Step → Bool
   | [] => false
   | .select _ _ _ (.comparison ..) _ :: _ => true
+  | .fold _ _ _ _ _ _ _ _ body _ :: rest => predicateSteps body || predicateSteps rest
   | .select _ _ _ _ arms :: rest => predicateArms arms || predicateSteps rest
   | _ :: rest => predicateSteps rest
 
@@ -1073,6 +1136,7 @@ private theorem legacy_value_lower (deps : Dependencies file p answers depth)
       (legacy_value_lower deps kind nonGlobal recv recvFree recvQuiet names before agrees)
       (legacy_args_lower deps kind nonGlobal argsRun argsFree argsQuiet names before agrees)) ran
   | _, .matchValue .., _, _, _, .matchValue .., without, _, _, _, _
+  | _, .forValue .., _, _, _, .forValue .., without, _, _, _, _ => by simp [containsControl] at without
   | _, .ifValue .., _, _, _, .ifValue .., without, _, _, _, _ => by
     simp [containsControl] at without
 termination_by structural _ _ _ _ _ run _ _ _ _ _ => run
@@ -1125,6 +1189,7 @@ private theorem legacy_value_silent :
     obtain ⟨a, b⟩ := Bool.or_eq_false_iff.mp free
     simp [legacy_value_silent recv a, legacy_args_silent args b]
   | .matchValue .., _, _, _, .matchValue .., free
+  | .forValue .., _, _, _, .forValue .., free => by simp [containsControl] at free
   | .ifValue .., _, _, _, .ifValue .., free => by simp [containsControl] at free
 termination_by structural _ _ _ _ run _ => run
 
@@ -1516,8 +1581,8 @@ private theorem checked_parameter_names (passed : fnErrorsInMode file f true = [
     have reported : error ∈ fnErrors file f := by
       unfold fnErrors
       simp only [List.mem_append, walked, true_or, or_true]
-    have survives : (error.id != .MA0 && error.id != .IF0 && error.id != .R0) = true := by simp [errorId]
-    have kept : error ∈ (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0) :=
+    have survives : (error.id != .MA0 && error.id != .IF0 && error.id != .R0 && error.id != .FO0) = true := by simp [errorId]
+    have kept : error ∈ (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0 && e.id != .FO0) :=
       List.mem_filter.mpr ⟨reported, survives⟩
     simp only [fnErrorsInMode, ↓reduceIte] at passed
     rw [passed] at kept

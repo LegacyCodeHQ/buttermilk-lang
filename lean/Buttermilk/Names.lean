@@ -163,6 +163,8 @@ def valueUses (file : File) (scope : Scope) : Value → String → List Occurren
     | some f =>
       valueUses file scope target "" ++ ⟨fn, some f.written, ""⟩ :: argUses file scope arguments (f.params.drop 1)
     | none => valueUses file scope target "" ++ argUses file scope arguments []
+  | .forValue _ collection collectionType _ initial _ _, expected =>
+    valueUses file scope collection collectionType ++ valueUses file scope initial expected
   | .ifValue .., _ => []
   | .matchValue subject _ _, _ =>
     match valueDecl? file scope subject.text with

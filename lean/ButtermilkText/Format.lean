@@ -109,12 +109,13 @@ def ordinaryGap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : Gap :=
   else if next.1 == .equals && (prev.1 == .equals || prev.1 == .bang || prev.1 == .less || prev.1 == .greater) then .none
   else if next.1 == .closeBrace then
     if c.needs then .space else .line (c.depth - 1)
-  else if next == (.word, "else") then .space
+  else if next == (.word, "else") || next == (.word, "with") ||
+      (next == (.word, "in") && c.depth > 0 && c.decl != "platform") then .space
   else if prev.1 == .openBrace && c.depth > 0 && !c.needs then .line c.depth
   else if next.1 == .word && isKeyword next.2 && next.2 != "needs" && next.2 != "returns" &&
-      next.2 != "if" && !leadsKeyword prev then
+      next.2 != "if" && next.2 != "for" && !leadsKeyword prev then
     if c.depth > 0 then .line c.depth else if c.blankBefore next following then .blankLine else .line 0
-  else if c.depth > 0 && next.1 == .word && next.2 != "returns" && next.2 != "if" &&
+  else if c.depth > 0 && next.1 == .word && next.2 != "returns" && next.2 != "if" && next.2 != "for" &&
       ((prev.1 == .word && !isKeyword prev.2) || prev.1 == .text || prev.1 == .closeParen ||
         prev.1 == .closeBrace || prev.1 == .closeBracket) then
     .line c.depth

@@ -2,6 +2,7 @@ import Buttermilk.Primitive
 import Buttermilk.Type
 import Buttermilk.Match
 import Buttermilk.Range
+import Buttermilk.ForFold
 import Buttermilk.File
 import Buttermilk.Position
 import Buttermilk.Error

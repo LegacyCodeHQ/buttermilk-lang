@@ -95,14 +95,20 @@ type operation struct {
 }
 
 type step struct {
-	Let       *string `json:"let"`
-	Type      string  `json:"type"`
-	Value     *expr   `json:"value"`
-	Contract  string  `json:"contract"`
-	Operation string  `json:"operation"`
-	Arguments []expr  `json:"arguments"`
-	Match     *expr   `json:"match"`
-	Arms      []arm   `json:"arms"`
+	Let         *string `json:"let"`
+	Type        string  `json:"type"`
+	Value       *expr   `json:"value"`
+	Contract    string  `json:"contract"`
+	Operation   string  `json:"operation"`
+	Arguments   []expr  `json:"arguments"`
+	Match       *expr   `json:"match"`
+	Arms        []arm   `json:"arms"`
+	For         *expr   `json:"for"`
+	Item        string  `json:"item"`
+	Accumulator string  `json:"accumulator"`
+	Initial     *expr   `json:"initial"`
+	Steps       []step  `json:"steps"`
+	Result      *expr   `json:"result"`
 	// Returns is what a test's answer gives its call.
 	Returns *expr `json:"returns"`
 }
@@ -635,6 +641,9 @@ func GenerateFiles(p Program) ([]File, error) {
 
 // stepLines writes a step inside a function or the selected arm of a match.
 func (w writer) stepLines(s step, indent string) []string {
+	if s.For != nil {
+		return w.foldLines(s, indent)
+	}
 	if s.Match != nil {
 		resultType := w.typ(s.Type)
 		matched := "_matched_" + w.goName(*s.Let)
@@ -667,6 +676,32 @@ func (w writer) stepLines(s step, indent string) []string {
 		return []string{indent + "var " + w.goName(*s.Let) + " " + w.typ(s.Type) + " = " + call}
 	}
 	return []string{indent + call}
+}
+
+// foldLines keeps mutation in a generated accumulator, with immutable source bindings per iteration.
+func (w writer) foldLines(s step, indent string) []string {
+	binding := w.goName(*s.Let)
+	collection := "_collection_" + binding
+	state := "_state_" + binding
+	cursor := "_cursor_" + binding
+	item := w.goName(s.Item)
+	acc := w.goName(s.Accumulator)
+	lines := []string{
+		indent + "var " + binding + " = func() " + w.typ(s.Type) + " {",
+		indent + "\t" + collection + " := " + w.expr(*s.For),
+		indent + "\t" + state + " := " + w.expr(*s.Initial),
+	}
+	if w.types[s.For.Type].Range == nil {
+		lines = append(lines, indent+"\tfor _, "+item+" := range "+collection+" {")
+	} else {
+		lines = append(lines, indent+"\tfor "+cursor+" := "+collection+".Start; "+cursor+" < "+collection+".End; "+cursor+"++ {",
+			indent+"\t\t"+item+" := "+cursor)
+	}
+	lines = append(lines, indent+"\t\t"+acc+" := "+state, indent+"\t\t_ = "+item, indent+"\t\t_ = "+acc)
+	for _, inner := range s.Steps {
+		lines = append(lines, w.stepLines(inner, indent+"\t\t")...)
+	}
+	return append(lines, indent+"\t\t"+state+" = "+w.expr(*s.Result), indent+"\t}", indent+"\treturn "+state, indent+"}()")
 }
 
 // entry is an entry point, exported: Main, Handle. It takes its contracts, then

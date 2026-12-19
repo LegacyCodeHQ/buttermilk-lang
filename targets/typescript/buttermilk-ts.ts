@@ -46,6 +46,8 @@ type Operation = InFile & (
 type Step =
   | { let: string; type: string; at: At; value: Expr }
   | { let: string; type: string; at: At; contract: string; operation: string; arguments: Expr[] }
+  | { let: string; type: string; at: At; for: Expr; item: string; itemType: string;
+      accumulator: string; initial: Expr; steps: Step[]; result: Expr }
   | { let: string; type: string; at: At; match: Expr; arms: { tag: string; steps: Step[]; result: Expr }[] }
   | { contract: string; operation: string; at: At; arguments: Expr[] };
 type TestStep =
@@ -220,6 +222,30 @@ function stepLines(step: Step, indent: string, matched: ReadonlyMap<string, stri
   const render = (value: Expr) => expr(value, matched);
   if ("value" in step) {
     return [`${indent}const ${tsName(step.let)}: ${ty(step.type)} = ${render(step.value)};`];
+  }
+  if ("for" in step) {
+    const binding = tsName(step.let);
+    const collection = `_collection_${binding}`;
+    const state = `_state_${binding}`;
+    const cursor = `_cursor_${binding}`;
+    const item = tsName(step.item);
+    const isList = lists.has(step.for.type);
+    const iteration = isList
+      ? `for (const ${item} of ${collection}) {`
+      : `for (let ${cursor} = ${collection}.start; ${cursor} < ${collection}.end; ${cursor}++) {`;
+    return [
+      `${indent}const ${binding}: ${ty(step.type)} = ((): ${ty(step.type)} => {`,
+      `${indent}  const ${collection} = ${render(step.for)};`,
+      `${indent}  let ${state}: ${ty(step.type)} = ${render(step.initial)};`,
+      `${indent}  ${iteration}`,
+      ...(!isList ? [`${indent}    const ${item} = ${cursor};`] : []),
+      `${indent}    const ${tsName(step.accumulator)} = ${state};`,
+      ...step.steps.flatMap((inner) => stepLines(inner, indent + "    ", matched)),
+      `${indent}    ${state} = ${render(step.result)};`,
+      `${indent}  }`,
+      `${indent}  return ${state};`,
+      `${indent}})();`,
+    ];
   }
   if ("match" in step) {
     const armIndent = indent + "    ";

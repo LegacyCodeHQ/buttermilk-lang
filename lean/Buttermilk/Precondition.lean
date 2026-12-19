@@ -46,6 +46,9 @@ def calls (file : File) (s : Scope) : Value → List Obligation
   | .tag _ fields | .parts fields _ => fieldCalls file s fields
   | .list vs _ => argCalls file s vs
   | .matchValue _ arms _ => armCalls file s arms
+  | .forValue item collection _ accumulator initial body _ =>
+    calls file s collection ++ calls file s initial ++
+      branchCalls file ((accumulator.text, none) :: (item.text, none) :: s) body
   | .ifValue op left right operandType yes no _ =>
     calls file s left ++ calls file s right ++
       branchCalls file (refineBranch file s operandType op.op true left right) yes ++
@@ -195,6 +198,7 @@ def firstToken : Value → String
   | .text .. => "\""
   | .matchValue .. => "match"
   | .ifValue .. => "if"
+  | .forValue .. => "for"
 
 /-- No proof is a compile-time failure, distinct from a known false comparison. -/
 def argumentOutcome (file : File) (o : Obligation) : Outcome :=

@@ -562,7 +562,9 @@ final class Generator {
 
   private void appendSteps(StringBuilder out, List<Step> steps, String indent, Place place) {
     for (Step step : steps) {
-      if (step.match() != null) {
+      if (step.collection() != null) {
+        appendFold(out, step, indent, place);
+      } else if (step.match() != null) {
         appendMatch(out, step, indent, place);
       } else if (step.value() != null) {
         out.append(indent).append("final ").append(javaType(step.type())).append(" ").append(name(step.let()))
@@ -580,6 +582,38 @@ final class Generator {
             .append("(").append(String.join(", ", args)).append(");\n");
       }
     }
+  }
+
+  private void appendFold(StringBuilder out, Step step, String indent, Place place) {
+    Expr collection = step.collection();
+    String binding = name(step.let());
+    String values = "_collection_" + binding;
+    String state = "_state_" + binding;
+    String cursor = "_cursor_" + binding;
+    String item = name(step.item());
+    String itemType = javaType(step.itemType());
+    out.append(indent).append("final ").append(javaType(collection.type())).append(" ").append(values)
+        .append(" = ").append(expr(collection, place)).append(";\n")
+        .append(indent).append(javaType(step.type())).append(" ").append(state)
+        .append(" = ").append(expr(step.initial(), place)).append(";\n");
+    if (types.get(collection.type()).range() == null) {
+      out.append(indent).append("for (").append(itemType).append(" ").append(item).append(" : ")
+          .append(values).append(".value()) {\n");
+    } else {
+      String storage = types.get(step.itemType()).stored();
+      out.append(indent).append("for (").append(storage).append(" ").append(cursor)
+          .append(" = ").append(values).append(".start().value(); ").append(cursor).append(" < ")
+          .append(values).append(".end().value(); ").append(cursor).append("++) {\n")
+          .append(indent).append("  final ").append(itemType).append(" ").append(item)
+          .append(" = new ").append(itemType).append("(").append(cursor).append(");\n");
+    }
+    out.append(indent).append("  final ").append(javaType(step.type())).append(" ").append(name(step.accumulator()))
+        .append(" = ").append(state).append(";\n");
+    appendSteps(out, step.steps(), indent + "  ", place);
+    out.append(indent).append("  ").append(state).append(" = ").append(expr(step.result(), place)).append(";\n")
+        .append(indent).append("}\n")
+        .append(indent).append("final ").append(javaType(step.type())).append(" ").append(binding)
+        .append(" = ").append(state).append(";\n");
   }
 
   private void appendMatch(StringBuilder out, Step step, String indent, Place place) {

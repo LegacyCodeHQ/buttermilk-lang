@@ -126,6 +126,10 @@ def stepJson (wide : String → Bool) : Step → Json
   | .select name type at_ subject arms =>
     Json.mkObj [("let", name), ("type", type), ("at", atJson at_),
       ("match", exprJson wide subject), ("arms", Json.arr (armsList wide arms).toArray)]
+  | .fold name type at_ collection item itemType accumulator initial body stepValue =>
+    Json.mkObj [("let", name), ("type", type), ("at", atJson at_), ("for", exprJson wide collection),
+      ("item", item), ("itemType", itemType), ("accumulator", accumulator), ("initial", exprJson wide initial),
+      ("steps", Json.arr (stepsList wide body).toArray), ("result", exprJson wide stepValue)]
 
 def stepsList (wide : String → Bool) : List Step → List Json
   | [] => []

@@ -40,6 +40,9 @@ theorem Value.mapPositions_comp (g h : Position → Position) :
     simp [Value.mapPositions, Value.mapPositions_comp g h target, Value.mapArgs_comp g h args]
   | .matchValue _ arms _ => by simp [Value.mapPositions, Value.mapArms_comp g h arms]
 
+  | .forValue _ collection _ _ initial body _ => by
+    simp [Value.mapPositions, Value.mapPositions_comp g h collection, Value.mapPositions_comp g h initial,
+      Value.mapBranch_comp g h body]
   | .ifValue _ left right _ yes no _ => by
     simp [Value.mapPositions, Value.mapPositions_comp g h left, Value.mapPositions_comp g h right,
       Value.mapBranch_comp g h yes, Value.mapBranch_comp g h no]

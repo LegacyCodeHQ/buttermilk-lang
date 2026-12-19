@@ -1,0 +1,69 @@
+platform Console {
+  fn print(value: any): unit
+}
+
+type Item: int
+op Item: +, -
+type Items: list<Item>
+type Span: range<Item>
+
+fn subtract(input: Items, initial: Item): Item {
+  return for item in input with acc = initial {
+    acc - item
+  }
+}
+
+entry fn subtractItems(input: Items, initial: Item): Item {
+  return subtract(input, initial)
+}
+
+entry fn addRange(input: Span): Item {
+  return for item in input with acc = 0 {
+    let next: Item = acc + item
+    next
+  }
+}
+
+test listOrder {
+  subtractItems([1, 2], 7)
+}
+
+test emptyList {
+  subtractItems([], 9)
+}
+
+test negativeRange {
+  addRange(-1..<1)
+}
+
+test emptyRange {
+  addRange(2..<2)
+}
+
+entry fn trace(input: Items): Item needs { Console } {
+  return for item in input with acc = 0 {
+    Console.print(item)
+    acc + item
+  }
+}
+
+test visitsListInOrder {
+  trace([3, 1, 2])
+}
+
+test skipsEmptyBody {
+  trace([])
+}
+
+type Tick: long
+type Ticks: range<Tick>
+
+entry fn last(input: Ticks, initial: Tick): Tick {
+  return for tick in input with previous = initial {
+    tick
+  }
+}
+
+test stopsAtLargestEndpoint {
+  last(9223372036854775806..<9223372036854775807, 0)
+}

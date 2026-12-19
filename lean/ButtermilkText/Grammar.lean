@@ -69,7 +69,7 @@ def isKeyword (text : String) : Bool :=
   text == "type" || text == "let" || text == "op" || text == "fn" || text == "needs" ||
     text == "return" || text == "entry" || text == "platform" ||
     text == "in" || text == "out" || text == "test" || text == "returns" || text == "import" ||
-    text == "requires" || text == "ensures" || text == "match" || text == "if" || text == "else"
+    text == "requires" || text == "ensures" || text == "match" || text == "if" || text == "else" || text == "for" || text == "with"
 
 /-- A token's index, recorded as a position until `parseTokens` resolves it. -/
 def indexPos (i : Nat) : Position := ⟨0, i⟩
@@ -303,6 +303,7 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
         else .error (errorAt ts .P6 "expected a number after `-`" "-1" (i + 1))
       | _ => .error (errorAt ts .P6 "expected a number after `-`" "-1" (i + 1))
     | some (.word, "if") => conditionalAt depth i
+    | some (.word, "for") => forAt depth i
     | some (.word, "match") => do
       let (subject, j) ← nameAt ts .P34 "expected a name after `match`" "match value { … }" (i + 1)
       let j ← expectAt ts .openBrace .P34 "expected `{` after the matched name" "{" j
@@ -329,6 +330,24 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
           "an escape: `\\\"`, `\\\\`, `\\n` or `\\t`" i)
     | _ => .error (errorAt ts .P6 "expected a value" "25" i)
 termination_by (8 * depth + 6, 0)
+
+/-- The named item, iterable, initial state and body of a fold. -/
+def forAt : Nat → Nat → Except Error (Value × Nat)
+  | 0, i => .error (errorAt ts .P36 "expected a for expression" "for item in items with state = initial { state }" i)
+  | depth + 1, i => do
+    let (item, j) ← nameAt ts .P36 "expected an item name after `for`" "for item in items" (i + 1)
+    if ts[j]? != some (.word, "in") then
+      throw (errorAt ts .P36 "expected `in` after the item name" "in items" j)
+    let (collection, j) ← valueAt depth (j + 1)
+    if ts[j]? != some (.word, "with") then
+      throw (errorAt ts .P36 "expected `with` after the collection" "with state = initial" j)
+    let (acc, j) ← nameAt ts .P36 "expected an accumulator name after `with`" "with state = initial" (j + 1)
+    let j ← expectAt ts .equals .P36 "expected `=` after the accumulator name" "=" j
+    let (initial, j) ← valueAt depth j
+    let j ← expectAt ts .openBrace .P36 "expected `{` before the body" "{" j
+    let (steps, result, next) ← armBlockAt depth ts.size j []
+    pure (.forValue item collection "" acc initial ⟨some steps, result⟩ (indexPos i), next)
+termination_by depth _ => (8 * depth + 5, 0)
 
 /-- A condition followed by a braced branch and its mandatory alternative. -/
 def conditionalAt : Nat → Nat → Except Error (Value × Nat)

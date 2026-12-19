@@ -43,18 +43,43 @@ theorem RunPrefix.select
     RunPrefix p answers [.select name type at_ subject arms] env ((name, value) :: env) calls :=
   ⟨fun rest => .select subjectValue selected armRun rest⟩
 
-/-- A call-free execution is an evaluation usable as a pure expression. -/
-theorem RunsBodyIR.toPure (run : RunsBodyIR p answers ret env steps calls result)
-    (empty : calls = []) : EvalBodyIR p env steps ret result := by
-  induction run with
-  | nil eval => exact .ret eval
-  | bind eval _ ih => exact .bind eval (ih empty)
-  | call => contradiction
-  | ask => contradiction
-  | select subject selected _ _ arm rest =>
-    obtain ⟨armEmpty, restEmpty⟩ := List.append_eq_nil_iff.mp empty
-    exact .select subject selected (arm armEmpty) (rest restEmpty)
+theorem RunPrefix.fold
+    (valuesEval : EvalIR p env collection values) (iterates : ForCursor.ofResult values = some cursor)
+    (initialEval : EvalIR p env initial state)
+    (folded : RunsFoldIR p answers env item accumulator body stepValue cursor state calls value) :
+    RunPrefix p answers [.fold name type at_ collection item itemType accumulator initial body stepValue]
+      env ((name, value) :: env) calls :=
+  ⟨fun rest => .fold valuesEval iterates initialEval folded rest⟩
 
+mutual
+/-- A call-free execution is an evaluation usable as a pure expression. -/
+theorem RunsBodyIR.toPure {p : Program} {answers : List Answer} :
+    ∀ {ret env steps calls result}, RunsBodyIR p answers ret env steps calls result →
+      calls = [] → EvalBodyIR p env steps ret result
+  | _, _, _, _, _, .nil eval, _ => .ret eval
+  | _, _, _, _, _, .bind eval rest, empty => .bind eval (rest.toPure empty)
+  | _, _, _, _, _, .call .., empty => by contradiction
+  | _, _, _, _, _, .ask .., empty => by contradiction
+  | _, _, _, _, _, .select subject selected arm rest, empty => by
+    obtain ⟨armEmpty, restEmpty⟩ := List.append_eq_nil_iff.mp empty
+    exact .select subject selected (arm.toPure armEmpty) (rest.toPure restEmpty)
+  | _, _, _, _, _, .fold values cursor initial folded rest, empty => by
+    obtain ⟨foldEmpty, restEmpty⟩ := List.append_eq_nil_iff.mp empty
+    exact .fold values cursor initial (folded.toPure foldEmpty) (rest.toPure restEmpty)
+termination_by structural _ _ _ _ _ proof _ => proof
+
+theorem RunsFoldIR.toPure {p : Program} {answers : List Answer} :
+    ∀ {env item accumulator body stepValue cursor state calls result},
+      RunsFoldIR p answers env item accumulator body stepValue cursor state calls result →
+      calls = [] → EvalFoldIR p env item accumulator body stepValue cursor state result
+  | _, _, _, _, _, _, _, _, _, .done h, _ => .done h
+  | _, _, _, _, _, _, _, _, _, .next advancing first rest, empty => by
+    obtain ⟨firstEmpty, restEmpty⟩ := List.append_eq_nil_iff.mp empty
+    exact .next advancing (first.toPure firstEmpty) (rest.toPure restEmpty)
+termination_by structural _ _ _ _ _ _ _ _ _ proof _ => proof
+end
+
+mutual
 /-- A pure evaluation remains valid under any supplied platform answers. -/
 theorem EvalBodyIR.toRun (p : Program) (answers : List Answer) :
     ∀ {env steps expr result}, EvalBodyIR p env steps expr result →
@@ -63,6 +88,18 @@ theorem EvalBodyIR.toRun (p : Program) (answers : List Answer) :
   | _, _, _, _, .bind value rest => .bind value (EvalBodyIR.toRun p answers rest)
   | _, _, _, _, .select subject selected arm rest =>
     .select subject selected (EvalBodyIR.toRun p answers arm) (EvalBodyIR.toRun p answers rest)
+  | _, _, _, _, .fold values cursor initial folded rest =>
+    .fold values cursor initial (EvalFoldIR.toRun p answers folded) (EvalBodyIR.toRun p answers rest)
 termination_by structural _ _ _ _ proof => proof
+
+theorem EvalFoldIR.toRun (p : Program) (answers : List Answer)
+    {env item accumulator body stepValue} :
+    ∀ {cursor state result}, EvalFoldIR p env item accumulator body stepValue cursor state result →
+      RunsFoldIR p answers env item accumulator body stepValue cursor state [] result
+  | _, _, _, .done h => .done h
+  | _, _, _, .next advance first rest =>
+    .next advance (EvalBodyIR.toRun p answers first) (EvalFoldIR.toRun p answers rest)
+termination_by structural _ _ _ proof => proof
+end
 
 end Buttermilk.IR

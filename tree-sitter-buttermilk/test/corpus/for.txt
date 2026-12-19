@@ -1,0 +1,25 @@
+==================
+A loop with an accumulator
+==================
+
+fn countPages(pages: PageRange, initial: PageCount): PageCount {
+  return for page in pages with count = initial {
+    count + 1
+  }
+}
+
+---
+
+(file
+  (fn_decl
+    (name)
+    (params (param (name) (name)) (param (name) (name)))
+    (name)
+    (body
+      (return_step
+        (for_value
+          (name)
+          (name)
+          (name)
+          (name)
+          (match_block (binary (name) (number))))))))

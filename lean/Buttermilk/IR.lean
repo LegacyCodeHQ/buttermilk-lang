@@ -1,4 +1,4 @@
-import Buttermilk.Eval
+import Buttermilk.ForFold
 
 /-!
 # The intermediate representation
@@ -151,6 +151,9 @@ inductive Step where
   its own steps followed by its result expression. -/
   | select (name : String) (type : String) (at_ : At) (subject : Expr)
       (arms : List (String × (List Step × Expr)))
+  /-- Evaluate a collection and initial accumulator, then fold the body over the items. -/
+  | fold (name type : String) (at_ : At) (collection : Expr) (item itemType accumulator : String)
+      (initial : Expr) (body : List Step) (stepValue : Expr)
   deriving Repr
 
 /-- One of a test's lines before its call: a value of its own, or the answer to a
@@ -282,7 +285,7 @@ def lowerValue (file : File) (kind : String → RefKind) (names : List (String �
     .apply (methodKey receiver fn.text)
       (lowerValue file kind names target receiver ::
         lowerArgs file kind names arguments ((file.paramTypes (methodKey receiver fn.text)).drop 1)) type
-  | .matchValue .., type | .ifValue .., type => .ref .value "" type
+  | .matchValue .., type | .ifValue .., type | .forValue .., type => .ref .value "" type
 
 /-- Given parts, each at the type of the part in its place. -/
 def lowerFields (file : File) (kind : String → RefKind) (names : List (String × String)) :
@@ -572,6 +575,25 @@ inductive EvalBodyIR (p : Program) : List (String × Result) → List Step → E
       EvalBodyIR p env arm.2.1 arm.2.2 a →
       EvalBodyIR p ((name, a) :: env) steps returnValue r →
       EvalBodyIR p env (.select name type at_ subject arms :: steps) returnValue r
+  | fold {env : List (String × Result)} {name type item itemType accumulator : String} {at_ : At}
+      {collection initial stepValue returnValue : Expr} {body steps : List Step}
+      {values seed final result : Result} {cursor : ForCursor} :
+      EvalIR p env collection values → ForCursor.ofResult values = some cursor →
+      EvalIR p env initial seed → EvalFoldIR p env item accumulator body stepValue cursor seed final →
+      EvalBodyIR p ((name, final) :: env) steps returnValue result →
+      EvalBodyIR p env (.fold name type at_ collection item itemType accumulator initial body stepValue :: steps)
+        returnValue result
+
+/-- A pure fold feeds each iteration's value into the next iteration. -/
+inductive EvalFoldIR (p : Program) : List (String × Result) → String → String →
+    List Step → Expr → ForCursor → Result → Result → Prop where
+  | done : cursor.advance = none → EvalFoldIR p env item accumulator body stepValue cursor state state
+  | next :
+      cursor.advance = some (value, rest) →
+      EvalBodyIR p ((accumulator, state) :: (item, value) :: env) body stepValue nextState →
+      EvalFoldIR p env item accumulator body stepValue rest nextState final →
+      EvalFoldIR p env item accumulator body stepValue cursor state final
+
 end
 
 /-- IR values given to a call, each in turn. -/
@@ -580,6 +602,7 @@ inductive EvalAllIR (p : Program) (env : List (String × Result)) : List Expr �
   | cons {e : Expr} {es : List Expr} {r : Result} {rs : List Result} :
       EvalIR p env e r → EvalAllIR p env es rs → EvalAllIR p env (e :: es) (r :: rs)
 
+mutual
 /-- Running an entry point's IR steps, with its parameters and values so far in
 `env`, makes the calls `lines`; then what it returns, `ret`, is `r`. -/
 inductive RunsBodyIR (p : Program) (answers : List Answer) :
@@ -611,6 +634,26 @@ inductive RunsBodyIR (p : Program) (answers : List Answer) :
       RunsBodyIR p answers arm.2.2 env arm.2.1 armCalls a →
       RunsBodyIR p answers ret ((name, a) :: env) steps restCalls r →
       RunsBodyIR p answers ret env (.select name type at_ subject arms :: steps) (armCalls ++ restCalls) r
+
+  | fold {env : List (String × Result)} {name type item itemType accumulator : String} {at_ : At}
+      {collection initial stepValue ret : Expr} {body steps : List Step}
+      {values seed final result : Result} {cursor : ForCursor} {foldCalls restCalls : List Call} :
+      EvalIR p env collection values → ForCursor.ofResult values = some cursor →
+      EvalIR p env initial seed → RunsFoldIR p answers env item accumulator body stepValue cursor seed foldCalls final →
+      RunsBodyIR p answers ret ((name, final) :: env) steps restCalls result →
+      RunsBodyIR p answers ret env (.fold name type at_ collection item itemType accumulator initial body stepValue :: steps)
+        (foldCalls ++ restCalls) result
+
+/-- An effectful fold records each iteration's calls before the next iteration. -/
+inductive RunsFoldIR (p : Program) (answers : List Answer) : List (String × Result) → String → String →
+    List Step → Expr → ForCursor → Result → List Call → Result → Prop where
+  | done : cursor.advance = none → RunsFoldIR p answers env item accumulator body stepValue cursor state [] state
+  | next :
+      cursor.advance = some (value, rest) →
+      RunsBodyIR p answers stepValue ((accumulator, state) :: (item, value) :: env) body firstCalls nextState →
+      RunsFoldIR p answers env item accumulator body stepValue rest nextState moreCalls final →
+      RunsFoldIR p answers env item accumulator body stepValue cursor state (firstCalls ++ moreCalls) final
+end
 
 /-- Running a test's IR, with its answers and values so far, records `out`. -/
 inductive RunsTestIR (p : Program) :
@@ -684,7 +727,7 @@ def evalExpr (p : Program) : Nat → List (String × Result) → Expr → Option
       | some rs => evalBodyIR p fuel (bindNames g.params rs) g.steps g.returnValue
       | none => none
     | none => none
-termination_by fuel => (fuel, 0, 0)
+termination_by fuel => (fuel, 0, 0, 0)
 
 /-- What IR parts are. -/
 def evalFieldsIR (p : Program) (fuel : Nat) (env : List (String × Result)) :
@@ -694,7 +737,7 @@ def evalFieldsIR (p : Program) (fuel : Nat) (env : List (String × Result)) :
     let r ← evalExpr p fuel env e
     let rs ← evalFieldsIR p fuel env fields
     some ((name, r) :: rs)
-termination_by fields => (fuel, 1, fields.length)
+termination_by fields => (fuel, 1, fields.length, 0)
 
 /-- What a call's IR values are. -/
 def evalArgsIR (p : Program) (fuel : Nat) (env : List (String × Result)) :
@@ -704,7 +747,7 @@ def evalArgsIR (p : Program) (fuel : Nat) (env : List (String × Result)) :
     let r ← evalExpr p fuel env e
     let rs ← evalArgsIR p fuel env es
     some (r :: rs)
-termination_by es => (fuel, 1, es.length)
+termination_by es => (fuel, 1, es.length, 0)
 
 /-- What a function's IR body gives. -/
 def evalBodyIR (p : Program) (fuel : Nat) (env : List (String × Result)) :
@@ -726,7 +769,24 @@ def evalBodyIR (p : Program) (fuel : Nat) (env : List (String × Result)) :
         evalBodyIR p fuel ((name, a) :: env) steps returnValue
       | none => none
     | _ => none
-termination_by steps => (fuel, 2, sizeOf steps)
+  | .fold name _ _ collection item _ accumulator initial body stepValue :: steps, ret => do
+    let values ← evalExpr p fuel env collection
+    let cursor ← ForCursor.ofResult values
+    let state ← evalExpr p fuel env initial
+    let final ← evalFoldIR p fuel env item accumulator body stepValue cursor state
+    evalBodyIR p fuel ((name, final) :: env) steps ret
+termination_by steps => (fuel, 2, sizeOf steps, 0)
+
+/-- Evaluate the body once per item, with a fresh pair of bindings. -/
+def evalFoldIR (p : Program) (fuel : Nat) (env : List (String × Result)) (item accumulator : String)
+    (body : List Step) (stepValue : Expr) (cursor : ForCursor) (state : Result) : Option Result :=
+  match next : cursor.advance with
+  | none => some state
+  | some (value, rest) => do
+    have smaller := ForCursor.advance_decreases next
+    let state ← evalBodyIR p fuel ((accumulator, state) :: (item, value) :: env) body stepValue
+    evalFoldIR p fuel env item accumulator body stepValue rest state
+termination_by (fuel, 2, sizeOf body + 1, cursor.remaining)
 end
 
 /-- IR values given to a call, worked out. -/
@@ -737,6 +797,7 @@ def evalAllIR (p : Program) (env : List (String × Result)) : List Expr → Opti
     let rs ← evalAllIR p env es
     some (r :: rs)
 
+mutual
 /-- The calls running an entry point's IR steps makes, each call that asks for a
 value answered from `answers`, and what it returns. -/
 def runBodyIR (p : Program) (answers : List Answer) :
@@ -771,7 +832,27 @@ def runBodyIR (p : Program) (answers : List Answer) :
         some (armCalls ++ restCalls, r)
       | none => none
     | _ => none
-termination_by _ _ steps => sizeOf steps
+  | ret, env, .fold name _ _ collection item _ accumulator initial body stepValue :: steps => do
+    let values ← evalExpr p evalFuel env collection
+    let cursor ← ForCursor.ofResult values
+    let state ← evalExpr p evalFuel env initial
+    let (foldCalls, final) ← runFoldIR p answers env item accumulator body stepValue cursor state
+    let (restCalls, result) ← runBodyIR p answers ret ((name, final) :: env) steps
+    some (foldCalls ++ restCalls, result)
+termination_by _ _ steps => (sizeOf steps, 0)
+
+def runFoldIR (p : Program) (answers : List Answer) (env : List (String × Result))
+    (item accumulator : String) (body : List Step) (stepValue : Expr)
+    (cursor : ForCursor) (state : Result) : Option (List Call × Result) :=
+  match next : cursor.advance with
+  | none => some ([], state)
+  | some (value, rest) => do
+    have smaller := ForCursor.advance_decreases next
+    let (firstCalls, nextState) ← runBodyIR p answers stepValue ((accumulator, state) :: (item, value) :: env) body
+    let (moreCalls, final) ← runFoldIR p answers env item accumulator body stepValue rest nextState
+    some (firstCalls ++ moreCalls, final)
+termination_by (sizeOf body + 1, cursor.remaining)
+end
 
 /-- What running a test's IR records. -/
 def runTestIR (p : Program) :
@@ -878,7 +959,7 @@ theorem evalExpr_sound (p : Program) : ∀ (fuel : Nat) (env : List (String × R
           (evalBodyIR_sound p fuel _ g.steps g.returnValue r h)
       · cases h
     · cases h
-termination_by fuel => (fuel, 0, 0)
+termination_by fuel => (fuel, 0, 0, 0)
 
 /-- What `evalFieldsIR` gives is what the IR parts are. -/
 theorem evalFieldsIR_sound (p : Program) (fuel : Nat) (env : List (String × Result)) :
@@ -889,7 +970,7 @@ theorem evalFieldsIR_sound (p : Program) (fuel : Nat) (env : List (String × Res
     simp only [evalFieldsIR, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
     obtain ⟨r, hr, rs', hrs, rfl⟩ := h
     exact .cons (evalExpr_sound p fuel env e r hr) (evalFieldsIR_sound p fuel env fields rs' hrs)
-termination_by fields => (fuel, 1, fields.length)
+termination_by fields => (fuel, 1, fields.length, 0)
 
 /-- What `evalArgsIR` gives is what a call's IR values are. -/
 theorem evalArgsIR_sound (p : Program) (fuel : Nat) (env : List (String × Result)) :
@@ -899,7 +980,7 @@ theorem evalArgsIR_sound (p : Program) (fuel : Nat) (env : List (String × Resul
     simp only [evalArgsIR, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
     obtain ⟨r, hr, rs', hrs, rfl⟩ := h
     exact .cons (evalExpr_sound p fuel env e r hr) (evalArgsIR_sound p fuel env es rs' hrs)
-termination_by es => (fuel, 1, es.length)
+termination_by es => (fuel, 1, es.length, 0)
 
 /-- What `evalBodyIR` gives is what a function's IR body gives. -/
 theorem evalBodyIR_sound (p : Program) (fuel : Nat) : ∀ (env : List (String × Result))
@@ -930,7 +1011,31 @@ theorem evalBodyIR_sound (p : Program) (fuel : Nat) : ∀ (env : List (String ×
           (evalBodyIR_sound p fuel ((name, a) :: env) steps ret r restResult)
       · cases h
     · cases h
-termination_by _ steps => (fuel, 2, sizeOf steps)
+  | env, .fold name _ _ collection item _ accumulator initial body stepValue :: steps, ret, r, h => by
+    simp only [evalBodyIR, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+    obtain ⟨values, valuesEval, cursor, iterates, state, initialEval, final, folded, continued⟩ := h
+    exact .fold (evalExpr_sound p fuel env collection values valuesEval) iterates
+      (evalExpr_sound p fuel env initial state initialEval)
+      (evalFoldIR_sound p fuel env item accumulator body stepValue cursor state final folded)
+      (evalBodyIR_sound p fuel _ steps ret r continued)
+termination_by _ steps => (fuel, 2, sizeOf steps, 0)
+
+theorem evalFoldIR_sound (p : Program) (fuel : Nat) (env : List (String × Result))
+    (item accumulator : String) (body : List Step) (stepValue : Expr) (cursor : ForCursor)
+    (state final : Result) (h : evalFoldIR p fuel env item accumulator body stepValue cursor state = some final) :
+    EvalFoldIR p env item accumulator body stepValue cursor state final := by
+  rw [evalFoldIR] at h
+  split at h
+  · rename_i done
+    cases h
+    exact .done done
+  · rename_i value rest advancing
+    have smaller := ForCursor.advance_decreases advancing
+    simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+    obtain ⟨middle, first, more⟩ := h
+    exact .next advancing (evalBodyIR_sound p fuel _ body stepValue middle first)
+      (evalFoldIR_sound p fuel env item accumulator body stepValue rest middle final more)
+termination_by (fuel, 2, sizeOf body + 1, cursor.remaining)
 end
 
 /-- What `evalAllIR` gives is what the IR values are. -/
@@ -948,6 +1053,7 @@ theorem find_answer {answers : List Answer} {c : Call} {ans : Answer}
   have hc : ans.call = c := by simpa using List.find?_some h
   rw [h]; obtain ⟨call, r⟩ := ans; simp only at hc; subst hc; rfl
 
+mutual
 /-- What `runBodyIR` gives is what running the steps does. -/
 theorem runBodyIR_sound (p : Program) (answers : List Answer) : ∀ (ret : Expr) (env : List (String × Result))
     (steps : List Step) (lines : List Call) (r : Result),
@@ -1001,7 +1107,36 @@ theorem runBodyIR_sound (p : Program) (answers : List Answer) : ∀ (ret : Expr)
           (runBodyIR_sound p answers ret ((name, a) :: env) steps restCalls result restResult)
       · cases h
     · cases h
-termination_by _ _ steps => sizeOf steps
+  | ret, env, .fold name _ _ collection item _ accumulator initial body stepValue :: steps, lines, r, h => by
+    simp only [runBodyIR, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨values, valuesEval, cursor, iterates, state, initialEval, ⟨foldCalls, final⟩, folded,
+      ⟨restCalls, result⟩, continued, hresult⟩ := h
+    cases hresult
+    exact .fold (evalExpr_sound p evalFuel env collection values valuesEval) iterates
+      (evalExpr_sound p evalFuel env initial state initialEval)
+      (runFoldIR_sound p answers env item accumulator body stepValue cursor state foldCalls final folded)
+      (runBodyIR_sound p answers ret _ steps restCalls result continued)
+termination_by _ _ steps => (sizeOf steps, 0)
+
+theorem runFoldIR_sound (p : Program) (answers : List Answer) (env : List (String × Result))
+    (item accumulator : String) (body : List Step) (stepValue : Expr) (cursor : ForCursor)
+    (state : Result) (calls : List Call) (final : Result)
+    (h : runFoldIR p answers env item accumulator body stepValue cursor state = some (calls, final)) :
+    RunsFoldIR p answers env item accumulator body stepValue cursor state calls final := by
+  rw [runFoldIR] at h
+  split at h
+  · rename_i done
+    cases h
+    exact .done done
+  · rename_i value rest advancing
+    have smaller := ForCursor.advance_decreases advancing
+    simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨⟨firstCalls, middle⟩, first, ⟨moreCalls, result⟩, more, hresult⟩ := h
+    cases hresult
+    exact .next advancing (runBodyIR_sound p answers stepValue _ body firstCalls middle first)
+      (runFoldIR_sound p answers env item accumulator body stepValue rest middle moreCalls result more)
+termination_by (sizeOf body + 1, cursor.remaining)
+end
 
 /-- What `runTestIR` gives is what running the test records. -/
 theorem runTestIR_sound (p : Program) : ∀ (answers : List Answer) (env : List (String × Result))
@@ -1634,7 +1769,29 @@ theorem evalBodyIR_det {p : Program} :
     have sameBody := evalBodyIR_det hb hb'
     cases sameBody
     exact evalBodyIR_det hr hr'
+  | _, _, _, _, _, .fold values cursor initial folded continued, .fold values' cursor' initial' folded' continued' => by
+    cases evalIR_det values values'
+    rw [cursor] at cursor'
+    cases cursor'
+    cases evalIR_det initial initial'
+    cases evalFoldIR_det folded folded'
+    exact evalBodyIR_det continued continued'
 termination_by structural _ _ _ _ _ h _ => h
+
+theorem evalFoldIR_det {p : Program} {env : List (String × Result)} {item accumulator : String}
+    {body : List Step} {stepValue : Expr} :
+    ∀ {cursor state a b}, EvalFoldIR p env item accumulator body stepValue cursor state a →
+      EvalFoldIR p env item accumulator body stepValue cursor state b → a = b
+  | _, _, _, _, .done _, .done _ => rfl
+  | _, _, _, _, .done done, .next advance _ _ => by rw [done] at advance; contradiction
+  | _, _, _, _, .next advance _ _, .done done => by rw [done] at advance; contradiction
+  | _, _, _, _, .next advance first tail, .next advance' first' tail' => by
+    rw [advance] at advance'
+    cases advance'
+    cases evalBodyIR_det first first'
+    exact evalFoldIR_det tail tail'
+termination_by structural _ _ _ _ h _ => h
+
 end
 
 /-- IR values given to a call are one thing each. -/
@@ -1643,6 +1800,7 @@ theorem evalAllIR_det {p : Program} {env : List (String × Result)} :
   | _, _, _, .nil, .nil => rfl
   | _, _, _, .cons h hs, .cons h' hs' => by rw [evalIR_det h h', evalAllIR_det hs hs']
 
+mutual
 /-- Running an entry point's IR steps makes one list of calls, and returns one thing. -/
 theorem runsBodyIR_det {p : Program} {answers : List Answer} :
     ∀ {ret : Expr} {env : List (String × Result)} {steps : List Step} {lines lines' : List Call} {r r' : Result},
@@ -1669,7 +1827,33 @@ theorem runsBodyIR_det {p : Program} {answers : List Answer} :
     obtain ⟨rfl, rfl⟩ := runsBodyIR_det hb hb'
     obtain ⟨rfl, rfl⟩ := runsBodyIR_det hr hr'
     exact ⟨rfl, rfl⟩
+  | _, _, _, _, _, _, _, .fold values cursor initial folded rest, .fold values' cursor' initial' folded' rest' => by
+    cases evalIR_det values values'
+    rw [cursor] at cursor'
+    cases cursor'
+    cases evalIR_det initial initial'
+    obtain ⟨rfl, rfl⟩ := runsFoldIR_det folded folded'
+    obtain ⟨rfl, rfl⟩ := runsBodyIR_det rest rest'
+    exact ⟨rfl, rfl⟩
 termination_by structural _ _ _ _ _ _ _ h _ => h
+
+theorem runsFoldIR_det {p : Program} {answers : List Answer}
+    {env : List (String × Result)} {item accumulator : String} {body : List Step} {stepValue : Expr} :
+    ∀ {cursor state calls calls' result result'},
+      RunsFoldIR p answers env item accumulator body stepValue cursor state calls result →
+      RunsFoldIR p answers env item accumulator body stepValue cursor state calls' result' →
+      calls = calls' ∧ result = result'
+  | _, _, _, _, _, _, .done _, .done _ => ⟨rfl, rfl⟩
+  | _, _, _, _, _, _, .done done, .next advance _ _ => by rw [done] at advance; contradiction
+  | _, _, _, _, _, _, .next advance _ _, .done done => by rw [done] at advance; contradiction
+  | _, _, _, _, _, _, .next advance first rest, .next advance' first' rest' => by
+    rw [advance] at advance'
+    cases advance'
+    obtain ⟨rfl, rfl⟩ := runsBodyIR_det first first'
+    obtain ⟨rfl, rfl⟩ := runsFoldIR_det rest rest'
+    exact ⟨rfl, rfl⟩
+termination_by structural _ _ _ _ _ _ h _ => h
+end
 
 /-- Running a test's IR records one thing. -/
 theorem runsTestIR_det {p : Program} :

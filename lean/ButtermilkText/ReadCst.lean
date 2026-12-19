@@ -60,6 +60,9 @@ def valueShape : Value → Shape
   | .method target _ arguments _ =>
     .node .methodCall ([valueShape target, .token, .token, .token] ++ sepBy (argShapes arguments) ++ [.token])
   | .matchValue _ arms _ => .node .matchValue ([.token, .token, .token] ++ armShapes arms ++ [.token])
+  | .forValue _ collection _ _ initial body _ =>
+    .node .forValue [.token, .token, .token, valueShape collection, .token, .token, .token,
+      valueShape initial, branchShape body]
   | .ifValue op left right _ yes no _ =>
     .node .ifValue [.token, .node .comparison ([valueShape left] ++ List.replicate op.op.symbol.length .token ++ [valueShape right]),
       branchShape yes, .token, branchShape no]

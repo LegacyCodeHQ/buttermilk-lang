@@ -92,6 +92,7 @@ export default defineConfig({
           page("Verification", "/reference/verification"),
           page("Lists", "/reference/lists"),
           page("Ranges", "/reference/ranges"),
+          page("Iteration", "/reference/for"),
           page("Imports and the standard library", "/reference/imports"),
           page("Platforms", "/reference/platforms"),
           page("Platform types", "/reference/platform-types"),

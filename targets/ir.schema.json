@@ -663,6 +663,58 @@
     "step": {
       "oneOf": [
         {
+          "description": "A fold over the items in a list or range, with an initial accumulator and a body.",
+          "type": "object",
+          "required": [
+            "let",
+            "type",
+            "at",
+            "for",
+            "item",
+            "itemType",
+            "accumulator",
+            "initial",
+            "steps",
+            "result"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "let": {
+              "$ref": "#/$defs/name"
+            },
+            "type": {
+              "$ref": "#/$defs/name"
+            },
+            "at": {
+              "$ref": "#/$defs/at"
+            },
+            "for": {
+              "$ref": "#/$defs/expr"
+            },
+            "item": {
+              "$ref": "#/$defs/name"
+            },
+            "itemType": {
+              "$ref": "#/$defs/name"
+            },
+            "accumulator": {
+              "$ref": "#/$defs/name"
+            },
+            "initial": {
+              "$ref": "#/$defs/expr"
+            },
+            "result": {
+              "$ref": "#/$defs/expr"
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/step"
+              }
+            }
+          }
+        },
+        {
           "type": "object",
           "required": [
             "let",

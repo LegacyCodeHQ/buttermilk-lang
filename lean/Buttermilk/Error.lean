@@ -78,6 +78,7 @@ inductive ErrorId where
   | P33
   /-- Expected the name, braces, tag, or arrow of a match. -/
   | P35
+  | P36
   | P34
   /-- A match is readable while its checker is under development. -/
   | MA0
@@ -90,6 +91,9 @@ inductive ErrorId where
   | R2
   | R3
   | IF0
+  | FO0
+  | FO1
+  | FO2
   | IF1
 
   /-- Malformed or repeated function clause. -/
@@ -334,6 +338,7 @@ def ErrorId.code : ErrorId → String
   | .P32 => "P32"
   | .P33 => "P33"
   | .P35 => "P35"
+  | .P36 => "P36"
   | .P34 => "P34"
   | .MA0 => "MA0"
   | .MA1 => "MA1"
@@ -343,6 +348,9 @@ def ErrorId.code : ErrorId → String
   | .R2 => "R2"
   | .R3 => "R3"
   | .IF0 => "IF0"
+  | .FO0 => "FO0"
+  | .FO1 => "FO1"
+  | .FO2 => "FO2"
   | .IF1 => "IF1"
 
   | .P31 => "P31"

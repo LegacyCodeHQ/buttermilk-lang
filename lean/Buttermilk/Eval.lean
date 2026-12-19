@@ -371,6 +371,7 @@ def evalSourceValue (file : File) (withMatch : Bool) : Nat → List (String × R
         let rs ← evalSourceArgs file withMatch fuel env arguments ((f.params.drop 1).map (·.type.text))
         evalSourceBody file withMatch fuel (bindParams f.params (a :: rs)) f.steps f.returnValue f.result.text
     | none => none
+  | _ + 1, _, .forValue .., _ => none
   | fuel + 1, env, .ifValue op left right operandType yes no _, type =>
     if withMatch then do
       let a ← evalSourceValue file withMatch fuel env left operandType
@@ -589,6 +590,7 @@ theorem evalSourceValue_sound (file : File) (withMatch : Bool) : ∀ (fuel : Nat
         (evalSourceArgs_sound file withMatch fuel env arguments _ rs hrs)
         (evalSourceBody_sound file withMatch fuel _ f.steps f.returnValue f.result.text r h)
     · cases h
+  | _ + 1, _, .forValue .., _, _, h => by simp [evalSourceValue] at h
   | fuel + 1, env, .ifValue op left right operandType yes no _, type, r, h => by
     cases withMatch
     · simp [evalSourceValue] at h

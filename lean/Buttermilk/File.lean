@@ -180,6 +180,10 @@ def Value.mapPositions (f : Position → Position) : Value → Value
     .method (Value.mapPositions f target) ⟨fn.text, f fn.position⟩ (Value.mapArgs f arguments) receiver
   | .matchValue subject arms position =>
     .matchValue ⟨subject.text, f subject.position⟩ (Value.mapArms f arms) (f position)
+  | .forValue item collection collectionType accumulator initial body position =>
+    .forValue ⟨item.text, f item.position⟩ (Value.mapPositions f collection) collectionType
+      ⟨accumulator.text, f accumulator.position⟩ (Value.mapPositions f initial)
+      (Value.mapBranch f body) (f position)
   | .ifValue op left right type yes no position =>
     .ifValue ⟨op.op, f op.position⟩ (Value.mapPositions f left) (Value.mapPositions f right) type
       (Value.mapBranch f yes) (Value.mapBranch f no) (f position)

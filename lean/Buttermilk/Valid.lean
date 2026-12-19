@@ -351,6 +351,7 @@ def Value.heads : Value → List Name
   | .list items _ => Value.argHeads items
   | .method target _ arguments _ => Value.heads target ++ Value.argHeads arguments
   | .matchValue subject _ _ => [subject]
+  | .forValue _ collection _ _ initial _ _ => Value.heads collection ++ Value.heads initial
   | .ifValue _ left right _ _ _ _ => Value.heads left ++ Value.heads right
 
 /-- The names the given parts' values start paths with. -/
@@ -412,6 +413,10 @@ def File.listItem? (file : File) (type : String) : Option String :=
   | some { body := .list item _, .. } => some item.text
   | _ => none
 
+/-- Named lists and ranges both expose their declared item type to iteration. -/
+def File.iterationItem? (file : File) (type : String) : Option String :=
+  (file.listItem? type).orElse fun _ => file.rangeItem? type
+
 /-- The types of the parts of a type's choice, in order. -/
 def File.choicePartTypes (file : File) (type tag : String) : List String :=
   match choiceOf? file type tag with
@@ -442,6 +447,9 @@ def Value.deps (file : File) (params : List String) : Value → String → List 
   | .method target fn arguments receiver, _ =>
     .fn (methodKey receiver fn.text) :: (Value.deps file params target receiver ++
       Value.argDeps file params arguments ((file.paramTypes (methodKey receiver fn.text)).drop 1))
+  | .forValue item collection collectionType accumulator initial body _, type =>
+    Value.deps file params collection collectionType ++ Value.deps file params initial type ++
+      Value.branchDeps file (accumulator.text :: item.text :: params) body type
   | .ifValue op left right operandType yes no _, type =>
     .op operandType op.op :: (Value.deps file params left operandType ++ Value.deps file params right operandType ++
       Value.branchDeps file params yes type ++ Value.branchDeps file params no type)
@@ -865,6 +873,10 @@ def Value.uses (file : File) (scope : ValueScope) : Value → String → List Us
       | some type => arms.map (fun arm => Use.handles type arm.tag.text)
       | none => []
     subjectUse :: tagUses ++ Value.armUses file scope subject type arms
+  | .forValue item collection collectionType accumulator initial body _, type =>
+    let itemType := (file.iterationItem? collectionType).getD ""
+    Value.uses file scope collection collectionType ++ Value.uses file scope initial type ++
+      Value.branchUses file ((scope.bind item.text itemType).bind accumulator.text type) body type
   | .ifValue op left right operandType yes no _, type =>
     Use.op operandType op.op :: (Value.uses file scope left operandType ++ Value.uses file scope right operandType ++
       Value.branchUses file scope yes type ++ Value.branchUses file scope no type)

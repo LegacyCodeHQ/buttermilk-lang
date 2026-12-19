@@ -20,6 +20,7 @@ inductive Stop where
   | noAnswer (call : Call)
   | other
 
+mutual
 /-- What running an entry point's IR steps does, as `runBodyIR`, telling why it
 stops. -/
 def runBodyDiag (p : Program) (answers : List Answer) :
@@ -56,7 +57,27 @@ def runBodyDiag (p : Program) (answers : List Answer) :
         .ok (armCalls ++ restCalls, r)
       | none => .error .other
     | _ => .error .other
-termination_by _ _ steps => sizeOf steps
+  | ret, env, .fold name _ _ collection item _ accumulator initial body stepValue :: steps => do
+    let some values := evalExpr p evalFuel env collection | .error .other
+    let some cursor := ForCursor.ofResult values | .error .other
+    let some seed := evalExpr p evalFuel env initial | .error .other
+    let (foldCalls, final) ← runFoldDiag p answers env item accumulator body stepValue cursor seed
+    let (restCalls, result) ← runBodyDiag p answers ret ((name, final) :: env) steps
+    .ok (foldCalls ++ restCalls, result)
+termination_by _ _ steps => (sizeOf steps, 0)
+
+def runFoldDiag (p : Program) (answers : List Answer) (env : List (String × Result))
+    (item accumulator : String) (body : List Step) (stepValue : Expr) (cursor : ForCursor) (state : Result) :
+    Except Stop (List Call × Result) :=
+  match next : cursor.advance with
+  | none => .ok ([], state)
+  | some (value, rest) => do
+    have smaller := ForCursor.advance_decreases next
+    let (firstCalls, nextState) ← runBodyDiag p answers stepValue ((accumulator, state) :: (item, value) :: env) body
+    let (moreCalls, final) ← runFoldDiag p answers env item accumulator body stepValue rest nextState
+    .ok (firstCalls ++ moreCalls, final)
+termination_by (sizeOf body + 1, cursor.remaining)
+end
 
 /-- An error at a place in the `.bm` file. -/
 def errorAt (id : ErrorId) (message fix found : String) (at_ : At) : Error :=

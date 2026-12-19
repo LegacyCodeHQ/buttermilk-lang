@@ -95,6 +95,7 @@ inductive NodeKind where
   | listValue
   /-- A match expression, its subject, and arms. -/
   | matchValue
+  | forValue
   | ifValue
   | comparison
   /-- A tag and the value or block it selects. -/

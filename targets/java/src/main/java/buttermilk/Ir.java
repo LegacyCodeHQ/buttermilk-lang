@@ -121,7 +121,14 @@ final class Ir {
       List<Expr> arguments,
       Expr returns,
       Expr match,
-      List<Arm> arms) {}
+      List<Arm> arms,
+      @com.fasterxml.jackson.annotation.JsonProperty("for") Expr collection,
+      String item,
+      String itemType,
+      String accumulator,
+      Expr initial,
+      List<Step> steps,
+      Expr result) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Arm(String tag, List<Step> steps, Expr result) {}

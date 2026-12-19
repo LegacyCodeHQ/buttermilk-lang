@@ -34,7 +34,7 @@ export default grammar({
 
   // No name may be a keyword, wherever it is.
   reserved: {
-    global: () => ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "import", "requires", "ensures", "match", "if", "else"],
+    global: () => ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "import", "requires", "ensures", "match", "if", "else", "for", "with"],
   },
 
   rules: {
@@ -265,7 +265,20 @@ export default grammar({
     _term: ($) =>
       choice(
         $.number, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.list_value,
-        $.method_call, $.match_value, $.if_value,
+        $.method_call, $.match_value, $.if_value, $.for_value,
+      ),
+
+    for_value: ($) =>
+      seq(
+        "for",
+        field("item", $.name),
+        "in",
+        field("collection", $._value),
+        "with",
+        field("accumulator", $.name),
+        "=",
+        field("initial", $._value),
+        field("body", $.match_block),
       ),
 
     // term = "if" comparison block "else" ( "if" … | block )
@@ -335,7 +348,7 @@ export default grammar({
     _lead_term: ($) =>
       choice(
         $.number, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.list_value,
-        alias($._lead_method_call, $.method_call), $.match_value, $.if_value,
+        alias($._lead_method_call, $.method_call), $.match_value, $.if_value, $.for_value,
       ),
 
     _lead_method_call: ($) =>

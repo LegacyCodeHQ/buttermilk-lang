@@ -133,6 +133,8 @@ inductive Value where
   and the value's type, which the reader leaves empty and `File.resolve` fills
   (notebook: reference/functions#a-type-s-functions). -/
   | method (target : Value) (fn : Name) (arguments : List Value) (receiver : String)
+  | forValue (item : Name) (collection : Value) (collectionType : String)
+      (accumulator : Name) (initial : Value) (body : ConditionalBranch Value) (position : Position)
   | matchValue (subject : Name) (arms : List (MatchArm Value)) (position : Position)
   | ifValue (operator : OpSym) (left right : Value) (operandType : String)
       (yes no : ConditionalBranch Value) (position : Position)
@@ -150,6 +152,7 @@ def Value.position : Value → Position
   | .range _ _ position => position
   | .list _ position => position
   | .method target _ _ _ => target.position
+  | .forValue _ _ _ _ _ _ position => position
   | .matchValue _ _ position => position
   | .ifValue _ _ _ _ _ _ position => position
 
