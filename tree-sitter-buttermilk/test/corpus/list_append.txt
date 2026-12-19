@@ -1,0 +1,14 @@
+==================
+Grant and call list append
+==================
+
+type Commits: list<Commit>
+op Commits: append
+let updated: Commits = commits.append(commit)
+
+---
+
+(file
+  (type_decl (name) (list_type (name)))
+  (op_decl (name))
+  (value_decl (name) (name) (method_call (name) (name) (name))))

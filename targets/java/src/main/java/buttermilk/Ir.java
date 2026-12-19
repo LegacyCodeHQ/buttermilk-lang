@@ -105,7 +105,9 @@ final class Ir {
       Expr right,
       String apply,
       List<Expr> arguments,
-      List<Expr> list) {}
+      List<Expr> list,
+      Expr append,
+      Expr item) {}
 
   /** Primitive, or defined with a left and right parameter and a body. */
   @JsonIgnoreProperties(ignoreUnknown = true)

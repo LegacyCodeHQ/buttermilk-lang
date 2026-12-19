@@ -24,6 +24,7 @@ def opJson : Op → Json
   | .minus => "-"
   | .count => "count"
   | .first => "first"
+  | .append => "append"
   | .equal => "=="
   | .notEqual => "!="
   | .less => "<"
@@ -55,6 +56,8 @@ def exprJson (wide : String → Bool) : Expr → Json
     Json.mkObj [("call", opJson op),
       ("kind", match kind with | .primitive => "primitive" | .defined => "defined"),
       ("type", type), ("left", exprJson wide left), ("right", exprJson wide right)]
+  | .listAppend type target item =>
+    Json.mkObj [("append", exprJson wide target), ("item", exprJson wide item), ("type", type)]
   | .range type at_ start upper =>
     Json.mkObj [("range", type), ("type", type), ("at", atJson at_),
       ("start", exprJson wide start), ("end", exprJson wide upper)]

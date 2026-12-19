@@ -130,7 +130,8 @@
         "+",
         "-",
         "count",
-        "first"
+        "first",
+        "append"
       ]
     },
     "partTypes": {
@@ -429,6 +430,16 @@
     "expr": {
       "description": "A value, with its type.",
       "oneOf": [
+        {
+          "type": "object",
+          "required": ["append", "item", "type"],
+          "additionalProperties": false,
+          "properties": {
+            "append": { "$ref": "#/$defs/expr" },
+            "item": { "$ref": "#/$defs/expr" },
+            "type": { "$ref": "#/$defs/name" }
+          }
+        },
         {
           "type": "object",
           "required": ["range", "type", "at", "start", "end"],

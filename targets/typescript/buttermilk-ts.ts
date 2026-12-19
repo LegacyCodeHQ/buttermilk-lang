@@ -18,7 +18,7 @@ import { join } from "node:path";
 const VERSION = "0.0.0";
 
 type At = { line: number; column: number };
-type Op = "+" | "-" | "count" | "first";
+type Op = "+" | "-" | "count" | "first" | "append";
 type PartType = { name: string; type: string };
 type Field = { name: string; value: Expr };
 type Expr =
@@ -31,6 +31,7 @@ type Expr =
   | { part: string; of: Expr; type: string }
   | { call: Op; kind: "primitive" | "defined"; type: string; left: Expr; right: Expr }
   | { range: string; type: string; start: Expr; end: Expr; at: At }
+  | { append: Expr; item: Expr; type: string }
   | { compare: "==" | "!=" | "<" | "<=" | ">" | ">="; type: string; left: Expr; right: Expr }
   | { apply: string; arguments: Expr[]; type: string }
   | { list: Expr[]; type: string };
@@ -231,6 +232,10 @@ function expr(e: Expr, matched: ReadonlyMap<string, string> = new Map()): string
     return `[${e.list.map(render).join(", ")}] as readonly ${qual}${ty(lists.get(e.type) ?? "")}[] as ${qual}${ty(e.type)}`;
   }
   if ("apply" in e) return `${qual}${tsName(e.apply)}(${e.arguments.map(render).join(", ")})`;
+  if ("append" in e) {
+    const item = `${qual}${ty(lists.get(e.type) ?? "")}`;
+    return `[...${render(e.append)}, ${render(e.item)}] as readonly ${item}[] as ${qual}${ty(e.type)}`;
+  }
   if ("range" in e) {
     const item = `${qual}${ty(e.start.type)}`;
     return `((start: ${item}, end: ${item}) => {

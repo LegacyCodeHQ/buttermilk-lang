@@ -205,6 +205,7 @@ def opSymAt (i : Nat) : Except Error (OpSym × Nat) :=
   | some (.minus, _) => .ok (⟨.minus, indexPos i⟩, i + 1)
   | some (.word, "count") => .ok (⟨.count, indexPos i⟩, i + 1)
   | some (.word, "first") => .ok (⟨.first, indexPos i⟩, i + 1)
+  | some (.word, "append") => .ok (⟨.append, indexPos i⟩, i + 1)
   | _ => match comparisonAt? ts i with
     | some (op, next) => .ok (⟨op, indexPos i⟩, next)
     | none => .error (errorAt ts .P12 "expected an operation, `+`, `-`, `count` or `first`" "+" i)

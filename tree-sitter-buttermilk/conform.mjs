@@ -51,7 +51,7 @@ const constructs = [
   // decl = "let" name ":" name "=" value
   (r) => ["let", name(r), ":", name(r), "=", ...value(r, 3)],
   // decl = "op" name ":" granted { "," granted };  granted = opSym | "first" | "count" | "==" | "!="
-  (r) => ["op", name(r), ":", ...sep(r, ",", () => r.pick([["+"], ["-"], ["first"], ["count"], ...predicateOperators]))],
+  (r) => ["op", name(r), ":", ...sep(r, ",", () => r.pick([["+"], ["-"], ["first"], ["count"], ["append"], ...predicateOperators]))],
   // decl = "op" name ":" opSym "(" name "," name ")" "=" value
   (r) => ["op", name(r), ":", opSym(r), "(", name(r), ",", name(r), ")", "=", ...value(r, 3)],
   // decl = [ "entry" ] "fn" name "(" [ param { "," param } ] ")" ":" name [ needs ]

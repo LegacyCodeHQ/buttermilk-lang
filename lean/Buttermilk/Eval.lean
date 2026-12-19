@@ -167,6 +167,32 @@ inductive ShapeParts (file : File) : List (String × Result) → List PartDecl �
       name = part.name.text → HasShape file r part.type.text → ShapeParts file fields ps →
       ShapeParts file ((name, r) :: fields) (part :: ps)
 end
+
+theorem ShapeItems.appendItem {file : File} {type : String} {last : Result}
+    (lastShape : HasShape file last type) :
+    ∀ {items}, ShapeItems file items type → ShapeItems file (Buttermilk.appendItem items last) type
+  | _, .nil => .cons lastShape .nil
+  | _, .cons first rest => .cons first (appendItem lastShape rest)
+
+private theorem append_preserves_shape {file : File} {type itemType : String} {r last : Result}
+    (endpoint : file.listItem? type = some itemType) (target : HasShape file r type)
+    (item : HasShape file last itemType) :
+    ∃ items, r = .list items ∧ HasShape file (.list (appendItem items last)) type := by
+  obtain ⟨⟨name, body, constraint⟩, declared, nonEmpty, named, declaredBody, same⟩ := File.listItem_some endpoint
+  simp only at declaredBody
+  subst body
+  cases target with
+  | number found body _ => rw [named] at found; cases found; cases body
+  | text found body _ => rw [named] at found; cases found; cases body
+  | parts found body _ => rw [named] at found; cases found; cases body
+  | tag found body _ _ => rw [named] at found; cases found; cases body
+  | range found _ _ _ => simp [File.rangeItem?, named] at found
+  | list found body _ shapes =>
+    rw [named] at found
+    cases found
+    cases body
+    exact ⟨_, rfl, .list named rfl (fun _ => appendItem_nonempty _ _) (shapes.appendItem (same ▸ item))⟩
+
 -- #endregion shape
 
 -- #region evaluates
@@ -249,6 +275,12 @@ inductive SourceEvaluates (file : File) (withMatch : Bool) : List (String × Res
       SourceEvaluatesArgs file withMatch env arguments (f.params.map (·.type.text)) rs →
       SourceEvaluatesBody file withMatch (bindParams f.params rs) f.steps f.returnValue f.result.text r →
       SourceEvaluates file withMatch env (.call fn arguments) type r
+  | listAppend {env : List (String × Result)} {target item : Value} {name : Name}
+      {type receiver itemType : String} {items : List Result} {last : Result} :
+      file.listItem? receiver = some itemType →
+      SourceEvaluates file withMatch env target receiver (.list items) →
+      SourceEvaluates file withMatch env item itemType last →
+      SourceEvaluates file withMatch env (.listAppend target item name receiver) type (.list (appendItem items last))
   | method {env : List (String × Result)} {target : Value} {fn : Name} {arguments : List Value}
       {receiver type : String} {f : FnDecl} {a : Result} {rs : List Result} {r : Result} :
       file.fnNamed? (methodKey receiver fn.text) = some f → f.params ≠ [] →
@@ -377,6 +409,11 @@ def evalSourceValue (file : File) (withMatch : Bool) : Nat → List (String × R
       | some rs => evalSourceBody file withMatch fuel (bindParams f.params rs) f.steps f.returnValue f.result.text
       | none => none
     | none => none
+  | fuel + 1, env, .listAppend target item _ receiver, _ => do
+    let itemType ← file.listItem? receiver
+    let .list items ← evalSourceValue file withMatch fuel env target receiver | none
+    let last ← evalSourceValue file withMatch fuel env item itemType
+    some (.list (appendItem items last))
   | fuel + 1, env, .method target fn arguments receiver, _ =>
     match file.fnNamed? (methodKey receiver fn.text) with
     | some f =>
@@ -601,6 +638,19 @@ theorem evalSourceValue_sound (file : File) (withMatch : Bool) : ∀ (fuel : Nat
           (evalSourceBody_sound file withMatch fuel _ f.steps f.returnValue f.result.text r h)
       · cases h
     · cases h
+  | fuel + 1, env, .listAppend target item name receiver, type, r, h => by
+    cases endpoint : file.listItem? receiver with
+    | none => simp [evalSourceValue, endpoint] at h
+    | some itemType =>
+      cases targetEv : evalSourceValue file withMatch fuel env target receiver with
+      | none => simp [evalSourceValue, endpoint, targetEv] at h
+      | some values =>
+        cases values <;> try (simp [evalSourceValue, endpoint, targetEv] at h; done)
+        simp only [evalSourceValue, endpoint, targetEv, Option.bind_some, Option.bind_eq_bind,
+          Option.bind_eq_some_iff, Option.some.injEq] at h
+        obtain ⟨last, lastEv, rfl⟩ := h
+        exact .listAppend endpoint (evalSourceValue_sound file withMatch fuel env target receiver _ targetEv)
+          (evalSourceValue_sound file withMatch fuel env item itemType last lastEv)
   | fuel + 1, env, .method target fn arguments receiver, type, r, h => by
     simp only [evalSourceValue] at h
     split at h
@@ -1348,6 +1398,14 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
     obtain ⟨rs, hev, hs⟩ := fitsArgs_evaluates file hv env envR he ha (fun d h => hdeps d (Or.inr h))
     obtain ⟨r, hb, hsr⟩ := hdeps (.fn fn.text) (Or.inl rfl) f hf hent rs hs
     exact ⟨r, .call hf hev hb, hr ▸ hsr⟩
+  | .listAppend target item methodName type, _, .listAppend endpoint _ lhs rhs _, hdeps => by
+    simp only [Value.deps, endpoint, Option.getD_some, List.mem_append] at hdeps
+    obtain ⟨value, leftEv, leftShape⟩ :=
+      fits_evaluates file hv env envR he lhs (fun d h => hdeps d (Or.inl h))
+    obtain ⟨last, rightEv, rightShape⟩ :=
+      fits_evaluates file hv env envR he rhs (fun d h => hdeps d (Or.inr h))
+    obtain ⟨items, rfl, shaped⟩ := append_preserves_shape endpoint leftShape rightShape
+    exact ⟨_, .listAppend endpoint leftEv rightEv, shaped⟩
   | .method target fn arguments receiver, type,
       .method (f := f) (recv := recv) (params := params) _ hf _ hent hr hp hrt hft hargs, hdeps => by
     have htypes : file.paramTypes (methodKey receiver fn.text) = recv.type.text :: params.map (·.type.text) := by

@@ -29,6 +29,7 @@ import ButtermilkTest.Platform
 import ButtermilkTest.Tests
 import ButtermilkTest.Answers
 import ButtermilkTest.Lists
+import ButtermilkTest.ListAppend
 import ButtermilkTest.TypeFunctions
 import ButtermilkTest.Imports
 

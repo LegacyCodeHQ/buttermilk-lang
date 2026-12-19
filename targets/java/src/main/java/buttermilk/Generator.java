@@ -403,6 +403,10 @@ final class Generator {
       }
       return name(e.ref());
     }
+    if (e.append() != null) {
+      return "new " + pkg + typeName(e.type()) + "(" + pkg + "Show.appendItem("
+          + expr(e.append(), place) + ".value(), " + expr(e.item(), place) + "))";
+    }
     if (e.range() != null) {
       return pkg + "Show.range(" + expr(e.start(), place) + ", " + expr(e.end(), place)
           + ", " + e.at().line() + ", " + e.at().column() + ", "
@@ -617,14 +621,23 @@ final class Generator {
         b.append("      case ").append(n).append(" v -> ").append(shown("", t.parts())).append(";\n");
       }
     }
-    return b.append("      default -> throw new java.lang.IllegalArgumentException(\"no way to show \" + value);\n")
+    b.append("      default -> throw new java.lang.IllegalArgumentException(\"no way to show \" + value);\n")
         .append("    };\n  }\n\n")
         .append("  public static <T, R> R range(T start, T end, int line, int column,\n")
         .append("      java.util.function.ToLongFunction<T> number, java.util.function.BiFunction<T, T, R> construct) {\n")
         .append("    long a = number.applyAsLong(start);\n    long b = number.applyAsLong(end);\n")
         .append("    if (a > b) throw new java.lang.IllegalArgumentException(\"line \" + line + \", column \" + column\n")
         .append("        + \": cannot create range: start \" + a + \" is greater than end \" + b);\n")
-        .append("    return construct.apply(start, end);\n  }\n\n")
+        .append("    return construct.apply(start, end);\n  }\n\n");
+    if (program.operations().stream().anyMatch(operation -> operation.op().equals("append"))) {
+      b.append("  public static <T> java.util.List<T> appendItem(java.util.List<T> items, T item) {\n")
+          .append("    var result = new java.util.ArrayList<T>(items.size() + 1);\n")
+          .append("    result.addAll(items);\n")
+          .append("    result.add(item);\n")
+          .append("    return java.util.Collections.unmodifiableList(result);\n")
+          .append("  }\n\n");
+    }
+    return b
         .append("  /** Text as a literal writes it: a quote, a backslash, a line break and a tab escaped. */\n")
         .append("  static java.lang.String showText(java.lang.String s) {\n")
         .append("    return \"\\\"\" + s.replace(\"\\\\\", \"\\\\\\\\\").replace(\"\\\"\", \"\\\\\\\"\")\n")

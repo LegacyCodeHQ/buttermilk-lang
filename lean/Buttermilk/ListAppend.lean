@@ -1,0 +1,33 @@
+import Buttermilk.File
+
+/-! Append adds exactly one item to the end of an immutable list.
+The receiver and result have the same named list type. -/
+
+namespace Buttermilk
+
+/-- A list type's item type. -/
+def File.listItem? (file : File) (type : String) : Option String :=
+  match file.typeNamed? type with
+  | some { body := .list item _, .. } => some item.text
+  | _ => none
+
+theorem File.listItem_some {file : File} {type itemType : String}
+    (h : file.listItem? type = some itemType) :
+    ∃ declaration item nonEmpty, file.typeNamed? type = some declaration ∧
+      declaration.body = .list item nonEmpty ∧ item.text = itemType := by
+  cases named : file.typeNamed? type with
+  | none => simp [File.listItem?, named] at h
+  | some declaration =>
+    obtain ⟨name, body, constraint⟩ := declaration
+    cases body <;> simp [File.listItem?, named] at h
+    rename_i item nonEmpty
+    exact ⟨_, item, nonEmpty, rfl, rfl, h⟩
+
+/-- The append call returns the old items in order, followed by the new item. -/
+def appendItem (items : List α) (item : α) : List α :=
+  items ++ [item]
+
+theorem appendItem_nonempty (items : List α) (item : α) : appendItem items item ≠ [] := by
+  simp [appendItem]
+
+end Buttermilk

@@ -158,6 +158,9 @@ def valueUses (file : File) (scope : Scope) : Value → String → List Occurren
     let item := (file.rangeItem? expected).getD ""
     valueUses file scope left item ++ valueUses file scope right item
   | .list items _, expected => itemUses file scope items ((file.listItem? expected).getD "")
+  | .listAppend target item name receiver, _ =>
+    valueUses file scope target receiver ++ opUse file receiver ⟨.append, name.position⟩ ++
+      valueUses file scope item ((file.listItem? receiver).getD "")
   | .method target fn arguments receiver, _ =>
     match file.fnNamed? (methodKey receiver fn.text) with
     | some f =>

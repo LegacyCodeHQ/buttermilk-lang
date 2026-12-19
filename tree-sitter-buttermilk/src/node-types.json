@@ -1909,6 +1909,10 @@
             "named": false
           },
           {
+            "type": "append",
+            "named": false
+          },
+          {
             "type": "comparison",
             "named": true
           },
@@ -2974,6 +2978,10 @@
   },
   {
     "type": "]",
+    "named": false
+  },
+  {
+    "type": "append",
     "named": false
   },
   {

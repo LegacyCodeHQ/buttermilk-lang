@@ -754,6 +754,22 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
         fix := s!"a call that returns `{name}`, or another value of that type" }]
       else callArgsErrors file test env needs fn arguments f.params
 
+  | .listAppend target item methodName receiver, name =>
+    if receiver != name then [{
+      id := .O9, position := methodName.position, found := .text methodName.text,
+      message := s!"append returns `{receiver}`, but `{name}` is expected here",
+      fix := s!"use the original list type `{receiver}`" }]
+    else if !declares file receiver .append then [{
+      id := .O4, position := methodName.position, found := .text methodName.text,
+      message := s!"`{receiver}` does not declare `append`", fix := s!"declare it with `op {receiver}: append`" }]
+    else
+      match file.listItem? receiver with
+      | none => [{
+        id := .O2, position := methodName.position, found := .text methodName.text,
+        message := "append needs a list receiver", fix := "call append on a named list" }]
+      | some itemType =>
+        madeInErrors file test name methodName.position methodName.text ++
+          fitErrors file test env needs target receiver ++ fitErrors file test env needs item itemType
   | .method target fn arguments receiver, name =>
     let unknown : List Error := [{
       id := .F12
@@ -1031,9 +1047,9 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
         found := .text ((ops.head?.map (·.op.symbol)).getD d.type.text)
         fix := s!"remove the `op` line, or store `{d.type.text}` as `int`" }]
     | .parts _, .defined op left right body =>
-      (if op.op.isComparison then [{
-        id := .O2, message := "a comparison takes the short form for a string-backed type",
-        position := op.position, found := .text op.op.symbol, fix := "declare the comparison on a string-backed type" }]
+      (if op.op.isComparison || op.op.onList then [{
+        id := .O2, message := "comparisons and list operations take the short form",
+        position := op.position, found := .text op.op.symbol, fix := "declare it on a type that supports this operation" }]
         else []) ++ paramErrors left ++ paramErrors right ++
         (if left.text == right.text && left.text != "_" then [{
           id := .O5
@@ -1057,10 +1073,10 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
     | .list _ nonEmpty, .short ops =>
       (ops.filter (!·.op.onList)).map (fun o => {
           id := .O2
-          message := s!"`{d.type.text}` is a list, so its operations are `count` and `first`"
+          message := s!"`{d.type.text}` is a list, so its operations are `count`, `first`, and `append`"
           position := o.position
           found := .text o.op.symbol
-          fix := "count, or first" }) ++
+          fix := "count, first, or append" }) ++
       (if nonEmpty then [] else (ops.filter (·.op == .first)).map fun o => {
           id := .L4
           message := s!"`{d.type.text}` may be empty, so it has no `first`"
@@ -2498,6 +2514,38 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
           cases h with
           | call hf' _ hr' _ => rw [hf] at hf'; cases hf'; exact hr hr'
 
+  | .listAppend target item methodName receiver, name => by
+    by_cases diff : receiver = name
+    · subst name
+      by_cases granted : declares file receiver .append = true
+      · cases endpoint : file.listItem? receiver with
+        | none =>
+          simp [fitErrors, granted, endpoint]
+          intro fitted
+          cases fitted with
+          | listAppend found _ _ _ _ => rw [endpoint] at found; contradiction
+        | some itemType =>
+          simp only [fitErrors, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, granted, Bool.not_true,
+            endpoint, List.append_eq_nil_iff, madeInErrors_eq_nil_iff]
+          rw [fitErrors_eq_nil_iff file test env target receiver, fitErrors_eq_nil_iff file test env item itemType]
+          constructor
+          · rintro ⟨⟨made, lhs⟩, rhs⟩
+            exact .listAppend endpoint ((declares_iff _ _ _).mp granted) lhs rhs made
+          · intro fitted
+            cases fitted with
+            | listAppend found _ lhs rhs made =>
+              rw [endpoint] at found; cases found
+              exact ⟨⟨made, lhs⟩, rhs⟩
+      · have denied : declares file receiver .append = false := by cases h : declares file receiver .append <;> simp_all
+        simp [fitErrors, denied]
+        intro fitted
+        cases fitted with
+        | listAppend _ granted _ _ _ => rw [(declares_iff _ _ _).mpr granted] at denied; contradiction
+    · have different : (receiver != name) = true := by simpa using diff
+      simp [fitErrors, different]
+      intro fitted
+      cases fitted
+      exact diff rfl
   | .method target fn arguments receiver, name => by
     unfold fitErrors
     rw [ValueScope.typeOf_empty]
@@ -2745,8 +2793,9 @@ theorem opErrors_eq_nil_iff (file : File) (d : OpDecl) :
           cases this
         · simp
     case parts.defined parts op left right body =>
-      cases hc : op.op.isComparison <;> simp [FormFits, hc, List.append_eq_nil_iff,
-        paramErrors_eq_nil_iff, fitErrors_eq_nil_iff, underscoreErrors_eq_nil_iff, ValidParams, and_assoc]
+      cases hc : op.op.isComparison <;> cases hl : op.op.onList <;>
+        simp [FormFits, hc, hl, List.append_eq_nil_iff,
+          paramErrors_eq_nil_iff, fitErrors_eq_nil_iff, underscoreErrors_eq_nil_iff, ValidParams, and_assoc]
     all_goals
       simp [FormFits, List.append_eq_nil_iff, paramErrors_eq_nil_iff, fitErrors_eq_nil_iff,
         underscoreErrors_eq_nil_iff, ValidParams, and_assoc, List.filter_eq_nil_iff, Op.onList]

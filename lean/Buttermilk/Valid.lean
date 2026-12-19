@@ -1,4 +1,4 @@
-import Buttermilk.File
+import Buttermilk.ListAppend
 import Buttermilk.Match
 import Buttermilk.Range
 
@@ -236,6 +236,7 @@ one its place expects. -/
 def Value.typeOf? (file : File) (env : List (String × String)) : Value → Option String
   | .path head names => (nameType file env head.text).bind (followParts file · names)
   | .call fn _ => (file.fnNamed? fn.text).map (·.result.text)
+  | .listAppend _ _ _ receiver => some receiver
   | .method _ fn _ receiver => (file.fnNamed? (methodKey receiver fn.text)).map (·.result.text)
   | _ => none
 
@@ -309,6 +310,11 @@ inductive Fits (file : File) (test : Bool) (env : List (String × String)) : Val
       (nonEmpty = true → items ≠ []) → FitsItems file test env items item.text →
       (test = false → file.platformDir? name ≠ some .in) →
       Fits file test env (.list items position) name
+  | listAppend {target item : Value} {name : Name} {type itemType : String} :
+      file.listItem? type = some itemType → Declares file type .append →
+      Fits file test env target type → Fits file test env item itemType →
+      (test = false → file.platformDir? type ≠ some .in) →
+      Fits file test env (.listAppend target item name type) type
   | method {target : Value} {fn : Name} {arguments : List Value} {receiver name : String} {f : FnDecl}
       {recv : ParamDecl} {params : List ParamDecl} :
       Value.typeOf? file env target = some receiver →
@@ -356,7 +362,7 @@ def FormFits : TypeBody → OpForm → Prop
     (r.text = "long" ∧ ∀ o ∈ ops, (o.op == .plus || o.op.isOrdering) = true) ∨
     (r.text = "string" ∧ ∀ o ∈ ops, o.op.isEquality = true)
   | .list _ nonEmpty, .short ops => ∀ o ∈ ops, o.op.onList = true ∧ (o.op = .first → nonEmpty = true)
-  | .parts _, .defined o .. => o.op.isComparison = false
+  | .parts _, .defined o .. => (o.op.isComparison || o.op.onList) = false
   | _, _ => False
 
 /-- A parameter's name (O5): a valid name, or `_` for a parameter that is never
@@ -381,6 +387,7 @@ def Value.heads : Value → List Name
   | .call _ arguments => Value.argHeads arguments
   | .range left right _ => Value.heads left ++ Value.heads right
   | .list items _ => Value.argHeads items
+  | .listAppend target item _ _ => Value.heads target ++ Value.heads item
   | .method target _ arguments _ => Value.heads target ++ Value.argHeads arguments
   | .matchValue subject _ _ => [subject]
   | .forValue _ collection _ _ initial _ _ => Value.heads collection ++ Value.heads initial
@@ -439,12 +446,6 @@ def File.paramTypes (file : File) (fn : String) : List String :=
   | some f => f.params.map (·.type.text)
   | none => []
 
-/-- A list type's item type. -/
-def File.listItem? (file : File) (type : String) : Option String :=
-  match file.typeNamed? type with
-  | some { body := .list item _, .. } => some item.text
-  | _ => none
-
 /-- Named lists and ranges both expose their declared item type to iteration. -/
 def File.iterationItem? (file : File) (type : String) : Option String :=
   (file.listItem? type).orElse fun _ => file.rangeItem? type
@@ -476,6 +477,8 @@ def Value.deps (file : File) (params : List String) : Value → String → List 
     Value.deps file params left item ++ Value.deps file params right item
   | .list items _, type =>
     Value.argDeps file params items (items.map fun _ => (file.listItem? type).getD "")
+  | .listAppend target item _ receiver, _ =>
+    Value.deps file params target receiver ++ Value.deps file params item ((file.listItem? receiver).getD "")
   | .method target fn arguments receiver, _ =>
     .fn (methodKey receiver fn.text) :: (Value.deps file params target receiver ++
       Value.argDeps file params arguments ((file.paramTypes (methodKey receiver fn.text)).drop 1))
@@ -935,6 +938,9 @@ def Value.uses (file : File) (scope : ValueScope) : Value → String → List Us
     Value.uses file scope left item ++ Value.uses file scope right item
   | .list items _, type =>
     Value.argUses file scope items (items.map fun _ => (file.listItem? type).getD "")
+  | .listAppend target item _ receiver, _ =>
+    .op receiver .append :: (Value.uses file scope target receiver ++
+      Value.uses file scope item ((file.listItem? receiver).getD ""))
   | .method target fn arguments receiver, _ =>
     .fn (methodKey receiver fn.text) :: (Value.uses file scope target receiver ++
       Value.argUses file scope arguments ((file.paramTypes (methodKey receiver fn.text)).drop 1))

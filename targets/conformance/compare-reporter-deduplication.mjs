@@ -36,13 +36,7 @@ let checked = 0;
 for (const staged of inputs([], 4)) {
   const result = finishImport({ ...checkpoint, staged }, previous);
   const input = staged.map(commit => ({ sha: commit.sha.value, committedAt: BigInt(commit.committedAt) }));
-  const appended = [];
-  const actual = deduplicateCommits({
-    append(history, commit) {
-      appended.push(commit);
-      return [...history, commit];
-    },
-  }, input);
+  const actual = deduplicateCommits(input);
 
   if (result === previous) {
     assert.equal(actual.$tag, "timestampConflict", "Reporter kept the previous history");
@@ -52,7 +46,6 @@ for (const staged of inputs([], 4)) {
     // Reporter sorts after deduplication. Compare the same rows in the same order.
     assert.deepEqual([...actual.commits].sort(bySha),
       result.history.map(commit => ({ sha: commit.sha.value, committedAt: BigInt(commit.committedAt) })));
-    assert.deepEqual(actual.commits, appended);
     assert.deepEqual(actual.commits.map(commit => commit.sha), [...new Set(input.map(commit => commit.sha))]);
   }
   checked++;

@@ -36,6 +36,8 @@ theorem Value.mapPositions_comp (g h : Position → Position) :
   | .call _ args => by simp [Value.mapPositions, Value.mapArgs_comp g h args]
   | .range left right _ => by simp [Value.mapPositions, Value.mapPositions_comp g h left, Value.mapPositions_comp g h right]
   | .list items _ => by simp [Value.mapPositions, Value.mapArgs_comp g h items]
+  | .listAppend target item _ _ => by
+    simp [Value.mapPositions, Value.mapPositions_comp g h target, Value.mapPositions_comp g h item]
   | .method target _ args _ => by
     simp [Value.mapPositions, Value.mapPositions_comp g h target, Value.mapArgs_comp g h args]
   | .matchValue _ arms _ => by simp [Value.mapPositions, Value.mapArms_comp g h arms]

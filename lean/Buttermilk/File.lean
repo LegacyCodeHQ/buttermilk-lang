@@ -176,6 +176,8 @@ def Value.mapPositions (f : Position → Position) : Value → Value
   | .call fn arguments => .call ⟨fn.text, f fn.position⟩ (Value.mapArgs f arguments)
   | .range left right position => .range (left.mapPositions f) (right.mapPositions f) (f position)
   | .list items position => .list (Value.mapArgs f items) (f position)
+  | .listAppend target item methodName receiver =>
+    .listAppend (Value.mapPositions f target) (Value.mapPositions f item) ⟨methodName.text, f methodName.position⟩ receiver
   | .method target fn arguments receiver =>
     .method (Value.mapPositions f target) ⟨fn.text, f fn.position⟩ (Value.mapArgs f arguments) receiver
   | .matchValue subject arms position =>

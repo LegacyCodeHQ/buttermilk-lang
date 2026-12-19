@@ -1,0 +1,52 @@
+platform Console {
+  fn print(value: any): unit
+}
+
+type Item: int
+type Items: list<Item>
+op Items: append
+
+type NonEmpty: list<Item>+
+op NonEmpty: append, first
+
+let empty: Items = []
+let created: Items = empty.append(1)
+let fixed: NonEmpty = [2]
+
+entry fn addTwice(items: Items, item: Item): Items {
+  return items.append(item).append(3)
+}
+
+entry fn preservesFirst(item: Item): Item {
+  let longer: NonEmpty = fixed.append(item)
+  return longer.first
+}
+
+entry fn addToCreated(item: Item): Items {
+  return created.append(item).append(3)
+}
+
+test appendsInOrder {
+  addToCreated(2)
+}
+
+test appendsToEmpty {
+  addTwice(empty, 2)
+}
+
+test extendsNonEmpty {
+  preservesFirst(7)
+}
+
+entry fn keepBothCopies(items: Items): Items needs { Console } {
+  let grown: Items = items.append(2).append(3)
+  let first: Items = grown.append(4)
+  let second: Items = grown.append(5)
+  Console.print(grown)
+  Console.print(first)
+  return second
+}
+
+test appendsWithoutChangingEarlierLists {
+  keepBothCopies([1])
+}

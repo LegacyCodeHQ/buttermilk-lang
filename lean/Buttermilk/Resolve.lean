@@ -36,7 +36,14 @@ private def Value.resolve (file : File) (env : ValueScope) (type : String) : Val
   | .method target fn arguments _ =>
     let target := target.resolve file env ""
     let receiver := (env.typeOf? file target).getD ""
-    .method target fn (Value.resolveArgs file env arguments ((file.paramTypes (methodKey receiver fn.text)).drop 1)) receiver
+    let key := methodKey receiver fn.text
+    let listItem := file.listItem? receiver
+    let appends := fn.text == "append" && listItem.isSome && (file.fnNamed? key).isNone
+    let params := if appends then listItem.toList else (file.paramTypes key).drop 1
+    let arguments := Value.resolveArgs file env arguments params
+    match arguments with
+    | [item] => if appends then .listAppend target item fn receiver else .method target fn arguments receiver
+    | _ => .method target fn arguments receiver
   | .matchValue subject arms position =>
     .matchValue subject (Value.resolveArms file env subject type arms) position
   | .ifValue op left right _ yes no position =>

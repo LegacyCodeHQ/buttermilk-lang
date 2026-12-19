@@ -11,9 +11,6 @@ private def source : String := include_str "../../targets/conformance/examples/d
 private def row (sha : String) (atTime : Nat) :=
   s!"(sha = \"{sha}\", committedAt = {atTime})"
 
-private def inserted (commits : List String) (commit : String) :=
-  s!"  CommitLists.append([{String.intercalate ", " commits}], {commit})"
-
 private def deduplicated (commits : List String) :=
   s!"  returns deduplicated(commits = [{String.intercalate ", " commits}])"
 
@@ -25,11 +22,11 @@ private def deduplicated (commits : List String) :=
     let b := row "b" 100
     let bLater := row "b" 101
     trace "acceptsEmptyHistory" == [deduplicated []] &&
-    trace "keepsFirstAppearanceOrder" == [inserted [] b, inserted [b] a, deduplicated [b, a]] &&
-    trace "keepsOneCopyOfAnIdenticalCommit" == [inserted [] a, inserted [a] bLater, deduplicated [a, bLater]] &&
-    trace "rejectsLaterTimestampForSameSha" == [inserted [] a, "  returns timestampConflict"] &&
+    trace "keepsFirstAppearanceOrder" == [deduplicated [b, a]] &&
+    trace "keepsOneCopyOfAnIdenticalCommit" == [deduplicated [a, bLater]] &&
+    trace "rejectsLaterTimestampForSameSha" == ["  returns timestampConflict"] &&
     trace "rejectsEarlierTimestampForSameSha" ==
-      [inserted [] (row "a" 9007199254740991), "  returns timestampConflict"]
+      ["  returns timestampConflict"]
   | .error _ => false
 
 end ButtermilkTest.ReporterDeduplication

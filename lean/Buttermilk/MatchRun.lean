@@ -54,6 +54,11 @@ inductive RunValue (file : File) (answers : List Answer) : Nat → Env → Value
       RunArgs file answers (depth + 1) env args (f.params.map (·.type.text)) calls results →
       RunBody file answers depth (bindParams f.params results) f.steps f.returnValue f.result.text [] result →
       RunValue file answers (depth + 1) env (.call name args) type calls result
+  | listAppend :
+      RunValue file answers depth env target receiver firstCalls (.list items) →
+      RunValue file answers depth env item ((file.listItem? receiver).getD "") lastCalls last →
+      RunValue file answers depth env (.listAppend target item methodName receiver) type
+        (firstCalls ++ lastCalls) (.list (appendItem items last))
   | method {name : Name} {f : FnDecl} :
       file.fnNamed? (methodKey receiver name.text) = some f → f.params ≠ [] →
       RunValue file answers (depth + 1) env target receiver recvCalls recv →

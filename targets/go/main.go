@@ -90,6 +90,8 @@ type expr struct {
 	Type    string  `json:"type"`
 	Apply   *string `json:"apply"`
 	List    *[]expr `json:"list"`
+	Append  *expr   `json:"append"`
+	Item    *expr   `json:"item"`
 	Args    []expr  `json:"arguments"`
 }
 
@@ -353,6 +355,8 @@ func (w writer) expr(e expr) string {
 			items[i] = w.expr(item)
 		}
 		return w.pkg + w.typ(e.Type) + "{" + strings.Join(items, ", ") + "}"
+	case e.Append != nil:
+		return fmt.Sprintf("%sBmAppend_(%s, %s)", w.pkg, w.expr(*e.Append), w.expr(*e.Item))
 	case e.Range != nil:
 		item := w.pkg + w.typ(e.Start.Type)
 		typeName := w.pkg + w.typ(e.Type)
@@ -720,13 +724,30 @@ func (w writer) checkDecl(t typeDecl) string {
 	return "func " + checkName(t.Name) + "(v " + w.typ(t.Name) + ", where string) {\n" + strings.Join(body, "\n") + "\n}"
 }
 
+// appendHelper builds a fresh slice so that no caller can observe changes to the original list.
+func appendHelper(operations []operation) string {
+	for _, operation := range operations {
+		if operation.Op == "append" {
+			return `func BmAppend_[L ~[]E, E any](items L, item E) L {
+	out := make(L, len(items)+1)
+	copy(out, items)
+	out[len(items)] = item
+	return out
+}
+
+`
+		}
+	}
+	return ""
+}
+
 // showSection is Show and the range constructor, written from the program's types.
 func (w writer) showSection(p Program) string {
 	boundary := ""
 	if len(w.guarded) > 0 {
 		boundary = boundaryError
 	}
-	return boundary + rangeHelper(p.Types) + "\n" + w.show(p.Types) + "\n\n" +
+	return boundary + rangeHelper(p.Types) + appendHelper(p.Operations) + "\n" + w.show(p.Types) + "\n\n" +
 		"// Show writes a value as Buttermilk does: (x = 3, y = 7).\nfunc Show(value any) string { return show(value) }\n"
 }
 

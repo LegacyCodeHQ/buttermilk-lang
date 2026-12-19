@@ -36,6 +36,8 @@ inductive Op where
   | count
   /-- `first`: a one-or-more list's first item. -/
   | first
+  /-- `append`: add an item at the end of a list. -/
+  | append
   deriving DecidableEq, Repr
 
 /-- How an operation is written. -/
@@ -50,10 +52,11 @@ def Op.symbol : Op → String
   | .greaterEqual => ">="
   | .count => "count"
   | .first => "first"
+  | .append => "append"
 
 /-- Whether an operation is a list's: `count` or `first`. -/
 def Op.onList : Op → Bool
-  | .count | .first => true
+  | .count | .first | .append => true
   | _ => false
 
 /-- Text comparisons use exact equality. -/
@@ -132,6 +135,7 @@ inductive Value where
   `price.withTip(50)`: the value it is called on, the function's name, its values,
   and the value's type, which the reader leaves empty and `File.resolve` fills
   (notebook: reference/functions#a-type-s-functions). -/
+  | listAppend (target item : Value) (methodName : Name) (receiver : String)
   | method (target : Value) (fn : Name) (arguments : List Value) (receiver : String)
   | forValue (item : Name) (collection : Value) (collectionType : String)
       (accumulator : Name) (initial : Value) (body : ConditionalBranch Value) (position : Position)
@@ -151,7 +155,7 @@ def Value.position : Value → Position
   | .call fn _ => fn.position
   | .range _ _ position => position
   | .list _ position => position
-  | .method target _ _ _ => target.position
+  | .method target _ _ _ | .listAppend target _ _ _ => target.position
   | .forValue _ _ _ _ _ _ position => position
   | .matchValue _ _ position => position
   | .ifValue _ _ _ _ _ _ position => position

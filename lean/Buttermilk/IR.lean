@@ -64,6 +64,7 @@ inductive Expr where
   /-- A call of a function: one value for each parameter. -/
   | apply (fn : String) (arguments : List Expr) (type : String)
   | range (type : String) (at_ : At) (start upper : Expr)
+  | listAppend (type : String) (items item : Expr)
   /-- A list of this type, its items in order. -/
   | list (type : String) (items : List Expr)
   deriving Repr
@@ -283,6 +284,9 @@ def lowerValue (file : File) (kind : String → RefKind) (names : List (String �
     .range type (atOf position) (lowerValue file kind names start item) (lowerValue file kind names upper item)
   | .list items _, type =>
     .list type (lowerArgs file kind names items (items.map fun _ => (file.listItem? type).getD ""))
+  | .listAppend target item _ receiver, type =>
+    .listAppend type (lowerValue file kind names target receiver)
+      (lowerValue file kind names item ((file.listItem? receiver).getD ""))
   | .method target fn arguments receiver, type =>
     .apply (methodKey receiver fn.text)
       (lowerValue file kind names target receiver ::
@@ -530,6 +534,10 @@ inductive EvalIR (p : Program) : List (String × Result) → Expr → Result →
       EvalIR p env left (.number a) → EvalIR p env right (.number b) →
       EvalIR p env (.call type op .primitive left right)
         (.number (op.arithmetic (p.isLong type) a b))
+  | listAppend {env : List (String × Result)} {type : String} {target item : Expr}
+      {items : List Result} {last : Result} :
+      EvalIR p env target (.list items) → EvalIR p env item last →
+      EvalIR p env (.listAppend type target item) (.list (appendItem items last))
   | range {env : List (String × Result)} {type : String} {at_ : At}
       {start upper : Expr} {a b : Int} :
       a ≤ b → EvalIR p env start (.number a) → EvalIR p env upper (.number b) →
@@ -714,6 +722,10 @@ def evalExpr (p : Program) : Nat → List (String × Result) → Expr → Option
     let b ← evalExpr p fuel env right
     let (l, r, body) ← p.definedOp? type op
     evalExpr p fuel [(l, a), (r, b)] body
+  | fuel + 1, env, .listAppend _ target item => do
+    let .list items ← evalExpr p fuel env target | none
+    let last ← evalExpr p fuel env item
+    some (.list (appendItem items last))
   | fuel + 1, env, .range _ _ start upper => do
     let .number a ← evalExpr p fuel env start | none
     let .number b ← evalExpr p fuel env upper | none
@@ -936,6 +948,15 @@ theorem evalExpr_sound (p : Program) : ∀ (fuel : Nat) (env : List (String × R
     obtain ⟨a, ha, b, hb, ⟨l, rr, body⟩, hd, h⟩ := h
     exact .defined hd (evalExpr_sound p fuel env left a ha) (evalExpr_sound p fuel env right b hb)
       (evalExpr_sound p fuel _ body r h)
+  | fuel + 1, env, .listAppend type target item, r, h => by
+    cases targetEv : evalExpr p fuel env target with
+    | none => simp [evalExpr, targetEv] at h
+    | some values =>
+      cases values <;> try (simp [evalExpr, targetEv] at h; done)
+      simp only [evalExpr, targetEv, Option.bind_eq_bind, Option.bind_some,
+        Option.bind_eq_some_iff, Option.some.injEq] at h
+      obtain ⟨last, lastEv, rfl⟩ := h
+      exact .listAppend (evalExpr_sound p fuel env target _ targetEv) (evalExpr_sound p fuel env item last lastEv)
   | fuel + 1, env, .range type at_ start upper, r, h => by
     cases ha : evalExpr p fuel env start with
     | none => simp [evalExpr, ha] at h
@@ -1166,7 +1187,7 @@ theorem runTestIR_sound (p : Program) : ∀ (answers : List Answer) (env : List 
       obtain ⟨⟨calls, r⟩, hb, rfl⟩ := h
       exact .run hg (evalArgsIR_sound p _ env arguments rs hrs) (runBodyIR_sound p _ _ _ _ calls r hb)
     · cases h
-  | _, _, [], .range .., _, h | _, _, [], .number .., _, h | _, _, [], .text .., _, h | _, _, [], .parts .., _, h
+  | _, _, [], .listAppend .., _, h | _, _, [], .range .., _, h | _, _, [], .number .., _, h | _, _, [], .text .., _, h | _, _, [], .parts .., _, h
   | _, _, [], .tag .., _, h | _, _, [], .ref .., _, h | _, _, [], .part .., _, h
   | _, _, [], .call .., _, h => by simp [runTestIR] at h
 -- #endregion run-ir
@@ -1437,6 +1458,10 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
       rw [hw, Option.map_some] at hfind
       have hinner := evaluates_lower file hv hev allLocal [] (fun _ => by simp [allLocal]) (fun n => by simp)
       exact lowerParts_eval file _ env parts _ _ _ r (.value hfind hinner) hp
+  | _, .listAppend target item name receiver, type, _, .listAppend endpoint first last, kind, names, hk, hs => by
+    simp only [lowerValue, endpoint, Option.getD_some]
+    exact .listAppend (evaluates_lower file hv first kind names hk hs)
+      (evaluates_lower file hv last kind names hk hs)
   | _, .range left right position, type, _, .range item ordered first last, kind, names, hk, hs => by
     simp only [lowerValue, item, Option.getD_some]
     exact .range ordered (evaluates_lower file hv first kind names hk hs)
@@ -1725,6 +1750,10 @@ theorem evalIR_det {p : Program} :
   | _, _, _, _, .primitive ha hb, .primitive ha' hb' => by
     have h1 := evalIR_det ha ha'; have h2 := evalIR_det hb hb'
     cases h1; cases h2; rfl
+  | _, _, _, _, .listAppend ha hb, .listAppend ha' hb' => by
+    cases evalIR_det ha ha'
+    cases evalIR_det hb hb'
+    rfl
   | _, _, _, _, .range _ ha hb, .range _ ha' hb' => by
     have h1 := evalIR_det ha ha'; have h2 := evalIR_det hb hb'
     cases h1; cases h2; rfl

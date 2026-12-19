@@ -298,6 +298,7 @@ mutual
 /-- Nested calls have obligations even when their enclosing call has none. -/
 def calls (file : File) (s : Scope) (records : RecordScope) : Value → List Obligation
   | .call fn args => obligation file s records fn.text args ++ argCalls file s records args
+  | .listAppend target item _ _ => calls file s records target ++ calls file s records item
   | .method v fn args receiver =>
     obligation file s records (methodKey receiver fn.text) (v :: args) ++ calls file s records v ++ argCalls file s records args
   | .range a b _ => calls file s records a ++ calls file s records b
@@ -462,7 +463,7 @@ a different literal or an expression is outside this slice. -/
 def firstToken : Value → String
   | .path n _ | .call n _ | .tag n _ => n.text
   | .number text _ => text
-  | .binary _ left _ | .range left _ _ | .method left .. => firstToken left
+  | .binary _ left _ | .range left _ _ | .listAppend left .. | .method left .. => firstToken left
   | .list .. => "["
   | .parts .. => "("
   | .text .. => "\""

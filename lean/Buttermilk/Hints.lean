@@ -66,6 +66,8 @@ def valueHints (file : File) : Value → String → List Hint
     let item := (file.rangeItem? expected).getD ""
     valueHints file left item ++ valueHints file right item
   | .list items _, expected => itemHints file items ((file.listItem? expected).getD "")
+  | .listAppend target item _ receiver, _ =>
+    valueHints file target receiver ++ valueHints file item ((file.listItem? receiver).getD "")
   | .method target fn arguments receiver, _ =>
     valueHints file target "" ++
       argHints file arguments

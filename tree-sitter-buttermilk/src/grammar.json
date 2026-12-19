@@ -1848,6 +1848,10 @@
           "value": "count"
         },
         {
+          "type": "STRING",
+          "value": "append"
+        },
+        {
           "type": "ALIAS",
           "content": {
             "type": "SYMBOL",

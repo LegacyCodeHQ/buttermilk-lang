@@ -64,6 +64,8 @@ def valueShape : Value → Shape
   | .call _ arguments => .node .call ([.token, .token] ++ sepBy (argShapes arguments) ++ [.token])
   | .range left right _ => .node .rangeValue [valueShape left, .token, .token, .token, valueShape right]
   | .list items _ => .node .listValue ([.token] ++ sepBy (argShapes items) ++ [.token])
+  | .listAppend target item _ _ =>
+    .node .methodCall [valueShape target, .token, .token, .token, valueShape item, .token]
   | .method target _ arguments _ =>
     .node .methodCall ([valueShape target, .token, .token, .token] ++ sepBy (argShapes arguments) ++ [.token])
   | .matchValue _ arms _ => .node .matchValue ([.token, .token, .token] ++ armShapes arms ++ [.token])

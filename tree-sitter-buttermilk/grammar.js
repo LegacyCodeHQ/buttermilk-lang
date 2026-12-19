@@ -251,7 +251,7 @@ export default grammar({
 
     // What a short op line grants: a symbol, or a list's `first` or `count`.
     // A short op line can grant predicate operators.
-    _granted: ($) => choice($._op_sym, "first", "count", alias($._predicate_op, $.comparison)),
+    _granted: ($) => choice($._op_sym, "first", "count", "append", alias($._predicate_op, $.comparison)),
 
     // A comparison uses one or two punctuation tokens.
     _predicate_op: () => choice(seq(choice("=", "!"), "="), seq(choice("<", ">"), optional("="))),

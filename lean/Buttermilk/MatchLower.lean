@@ -168,6 +168,11 @@ private def compute (file : File) (kind : String → RefKind) (scope : ValueScop
     let itemType := (file.listItem? type).getD ""
     let (steps, items) ← computeArgs file kind scope items (List.replicate items.length itemType)
     pure ⟨steps, .list type items⟩
+  | .listAppend target item _ receiver, type => do
+    let itemType := (file.listItem? receiver).getD ""
+    let a ← save target.position receiver (← compute file kind scope target receiver)
+    let b ← save item.position itemType (← compute file kind scope item itemType)
+    pure ⟨a.steps ++ b.steps, .listAppend type a.value b.value⟩
   | .method target name arguments receiver, type => do
     let key := methodKey receiver name.text
     let recv ← save target.position receiver (← compute file kind scope target receiver)
@@ -670,6 +675,31 @@ private theorem compute_range_computes (file : File) (p : Program) (answers : Li
         (Lower.run_le (save left.position item aCode.1) aCode.2))),
     combine (aRead after bKeep) (bRead after (keeps_refl bSaved.2 after))⟩
 
+private theorem compute_append_computes (file : File) (p : Program) (answers : List Answer)
+    (kind : String → RefKind) (scope : ValueScope) (left right : Value) (methodName : Name)
+    (type receiver item : String) (start : Nat) (env : RuntimeEnv) (aCalls bCalls : List Call) (a b r : Result)
+    (leftRun : Computes p answers ((compute file kind scope left receiver).run start).1 start env aCalls a)
+    (rightRun : ∀ {mid startRight}, Keeps start env mid →
+      Computes p answers ((compute file kind scope right item).run startRight).1 startRight mid bCalls b)
+    (combine : ∀ {after l rExpr}, EvalIR p after l a → EvalIR p after rExpr b →
+      EvalIR p after (.listAppend type l rExpr) r)
+    (endpoint : (file.listItem? receiver).getD "" = item) :
+    Computes p answers ((compute file kind scope (.listAppend left right methodName receiver) type).run start).1
+      start env (aCalls ++ bCalls) r := by
+  let aCode := (compute file kind scope left receiver).run start
+  let aSaved := (save left.position receiver aCode.1).run aCode.2
+  obtain ⟨middle, aRun, aKeep, aRead⟩ := compute_save aCode.1 p answers env aCalls a
+    left.position receiver start aCode.2 (Lower.run_le _ _) leftRun
+  let bCode := (compute file kind scope right item).run aSaved.2
+  let bSaved := (save right.position item bCode.1).run bCode.2
+  obtain ⟨after, bRun, bKeep, bRead⟩ := compute_save bCode.1 p answers middle bCalls b
+    right.position item aSaved.2 bCode.2 (Lower.run_le _ _) (rightRun aKeep)
+  rw [compute, endpoint]
+  exact ⟨after, aRun.then bRun, keeps_trans aKeep (keeps_at bKeep
+      (Nat.le_trans (Lower.run_le (compute file kind scope left receiver) start)
+        (Lower.run_le (save left.position receiver aCode.1) aCode.2))),
+    combine (aRead after bKeep) (bRead after (keeps_refl bSaved.2 after))⟩
+
 private theorem compute_if_computes (file : File) (p : Program) (answers : List Answer)
     (kind : String → RefKind) (scope : ValueScope) (left right : Value) (op : OpSym)
     (operandType type : String) (yesSteps noSteps : Option (List Buttermilk.Step)) (yes no : Value)
@@ -837,6 +867,11 @@ private theorem compute_value_lower (deps : Dependencies file p answers depth)
     obtain ⟨target, lookup, evaluation⟩ := deps.pureFunction (Nat.lt_succ_self _) found (params_length argRuns) body
     rw [compute, types]
     exact ⟨after, run, keeps, .apply lookup argsEval evaluation⟩
+  | _, .listAppend target item name receiver, type, _, _, .listAppend first last, scope, env, start, agrees =>
+    compute_append_computes file p answers kind scope target item name type receiver _ start env _ _ _ _ _
+      (compute_value_lower deps kind nonGlobal first scope env start agrees)
+      (fun keep => compute_value_lower deps kind nonGlobal last scope _ _ (agrees.keep keep))
+      (fun a b => .listAppend a b) rfl
   | _, .method target name args receiver, type, _, _, .method (f := fn) found nonEmpty recvRun argRuns body,
       scope, env, start, agrees => by
     let key := methodKey receiver name.text
@@ -1002,7 +1037,8 @@ mutual
 private def containsControl : Value → Bool
   | .matchValue .. | .ifValue .. | .forValue .. => true
   | .parts fields _ | .tag _ fields => fieldsContainControl fields
-  | .binary _ left right | .range left right _ => containsControl left || containsControl right
+  | .binary _ left right | .range left right _ | .listAppend left right _ _ =>
+    containsControl left || containsControl right
   | .list args _ | .call _ args => argsContainControl args
   | .method target _ args _ => containsControl target || argsContainControl args
   | _ => false
@@ -1124,6 +1160,12 @@ private theorem legacy_value_lower (deps : Dependencies file p answers depth)
     obtain ⟨fn, lookup, ran⟩ := deps.pureFunction (Nat.lt_succ_self _) found (params_length argsRun) body
     simp only [lowerValue, types]
     exact .apply lookup (legacy_args_lower deps kind nonGlobal argsRun without quiet names before agrees) ran
+  | _, .listAppend target item name receiver, type, _, _, .listAppend first last, without, quiet, names, before, agrees => by
+    obtain ⟨firstFree, lastFree⟩ := Bool.or_eq_false_iff.mp without
+    obtain ⟨firstQuiet, lastQuiet⟩ := List.append_eq_nil_iff.mp quiet
+    simp only [lowerValue]
+    exact .listAppend (legacy_value_lower deps kind nonGlobal first firstFree firstQuiet names before agrees)
+      (legacy_value_lower deps kind nonGlobal last lastFree lastQuiet names before agrees)
   | _, .method target name args receiver, _, _, _, .method (f := f) found nonEmpty recv argsRun body,
       without, quiet, names, before, agrees => by
     obtain ⟨recvFree, argsFree⟩ := Bool.or_eq_false_iff.mp without
@@ -1180,7 +1222,8 @@ private theorem legacy_value_silent :
     legacy_fields_silent fields free
   | .binary .., _, _, _, .primitive _ _ first rest, free |
     .binary .., _, _, _, .defined _ first rest _, free |
-    .range .., _, _, _, .range _ _ first rest, free => by
+    .range .., _, _, _, .range _ _ first rest, free |
+    .listAppend .., _, _, _, .listAppend first rest, free => by
     obtain ⟨a, b⟩ := Bool.or_eq_false_iff.mp free
     simp [legacy_value_silent first a, legacy_value_silent rest b]
   | _, _, _, _, .list args, free | _, _, _, _, .call _ args _, free =>
@@ -1260,7 +1303,7 @@ private theorem fitsContainsNoMatch {file : File} {test : Bool} {env : List (Str
     ∀ {v : Value} {type : String}, Fits file test env v type → containsControl v = false
   | _, _, .number .. | _, _, .text .. | _, _, .path .. | _, _, .tagAlone .. => rfl
   | _, _, .parts _ _ _ h | _, _, .tag _ _ _ h => fieldsFitContainNoMatch h
-  | _, _, .binary _ _ left right | _, _, .range _ _ left right _ =>
+  | _, _, .binary _ _ left right | _, _, .range _ _ left right _ | _, _, .listAppend _ _ left right _ =>
     by simp [containsControl, fitsContainsNoMatch left, fitsContainsNoMatch right]
   | _, _, .list _ _ _ h _ => itemsFitContainNoMatch h
   | _, _, .call _ _ _ h => argsFitContainNoMatch h

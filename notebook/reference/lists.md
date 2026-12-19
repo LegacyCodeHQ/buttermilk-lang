@@ -57,6 +57,26 @@ list. Buttermilk follows Dafny: a sequence, which every target has as an array.
   `import std.lists { Count }` (L5).
   It has no operations of its own: `op Count: +` grants one.
 
+## Adding one item
+
+Grant `append` on a named list type. Call it with one item of the list's declared
+element type. The result has the receiver's named type. It contains the existing
+elements in order, followed by the new item. Appending to an empty list produces
+a one-item list. A one-or-more list still yields its own type.
+
+```bm
+type Commit: string
+type Commits: list<Commit>
+op Commits: append
+
+let commits: Commits = ["a"]
+let updated: Commits = commits.append("b")
+```
+
+The receiver and the item are evaluated once, in that order. Append is a pure
+operation. The original list remains available as a value. A named list type
+must grant the operation before its values can use it.
+
 ## The standard library
 
 `Count` is in the standard library, `std/lists.bm`, an ordinary declaration a
@@ -109,11 +129,10 @@ compares the SHAs. Two ordered comparisons distinguish equal timestamps from
 a conflict. A lookup scans the accepted list, so this version can do quadratic
 work. A map would support direct lookup for larger histories.
 
-The new commit must be appended to the accepted list. In this example,
-`CommitLists.append` supplies that operation through a platform contract. Its
-test implementation returns a new list with the commit at the end. A native
-append is the collection operation needed to make this slice pure. The example
-does not require a native lookup operation.
+The deduplication fold uses `result.commits.append(commit)` when it accepts a
+new SHA. It uses the existing list when a repeated SHA has the same timestamp.
+Both lookup and append are pure, so the example can run without a collection
+adapter.
 
 The optional comparison uses the generated TypeScript and Reporter's actual
 `finishImport`. It covers every list of up to four commits drawn from three
