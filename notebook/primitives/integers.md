@@ -2,8 +2,8 @@
 
 **Status:** Decided
 
-Buttermilk's integers follow Java's. The first is `int`, a 32-bit signed integer,
-and `long` is a signed 64-bit integer. Each primitive stores a declared type.
+Buttermilk uses Java's signed integer widths. An `int` has a 32-bit range and
+a `long` has a 64-bit range. Each primitive stores a declared type.
 
 | Buttermilk | Java  | Size   | Range                              |
 | ---------- | ----- | ------ | ---------------------------------- |
@@ -59,8 +59,26 @@ stay within the range, so a checked deadline computes the exact mathematical sum
 
 ## Overflow
 
-For `int`, left to each target's language for now: Go's `int32` and Java's
-`int` wrap, so
-`2147483647 + 1` is `-2147483648`, while TypeScript's `number` and the Lean
-evaluator's whole numbers give `2147483648`. The examples stay within the range of
-an `int`, where every target agrees.
+An `int` addition has a portable result when the mathematical sum fits in
+the signed 32-bit range. Outside that range the target owns the result.
+For example, `2147483647 + 1` wraps to `-2147483648` in Go and Java. TypeScript
+and the Lean reference give `2147483648`.
+
+An application can leave overflow to its target. If it needs a portable
+result, an ordinary precondition can establish that the sum fits:
+
+```bm
+type Counter: int
+op Counter: +
+
+fn increment(count: Counter): Counter
+  requires count <= 2147483646
+{
+  return count + 1
+}
+```
+
+The caller must establish the precondition. An application can also check
+the limit with `if` and choose its own outcome, such as reporting that the
+counter is full. A proof that relies on a portable addition must establish
+that its sum fits in range.

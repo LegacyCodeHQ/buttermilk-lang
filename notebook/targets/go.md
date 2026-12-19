@@ -103,6 +103,8 @@ running it: `make go`, part of `make check`, for every example in
 `buttermilk-go`'s own tests are in `targets/go/main_test.go`, run by `go test`.
 `targets/go/go.mod` gives the Go version, `go 1.27`, and CI installs that one.
 
-## Not decided yet
+## Overflow
 
-- Overflow: left to Go for now, whose `int32` wraps ([Integers](../primitives/integers#overflow)).
+An `int` addition uses Go's `int32` addition. It wraps at the signed 32-bit
+boundary, so `2147483647 + 1` gives `-2147483648`.
+[Integer overflow](../primitives/integers#overflow)

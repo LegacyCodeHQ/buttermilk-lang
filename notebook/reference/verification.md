@@ -1039,13 +1039,14 @@ If lengths must also be nonnegative, use `requires length >= 0` as the lower
 bound. Then `ensures result >= length` follows too. The name `Meters` alone
 places no such restriction on an `int` today.
 
-[Overflow](../primitives/integers#overflow) is the first decision to settle.
-Lean evaluates with mathematical integers. For `2147483647 + 1`, Lean and
-TypeScript give 2147483648 while Go and Java wrap to −2147483648.
+An addition with an in-range sum has a portable result. When that sum
+exceeds the signed 32-bit range, the result follows the target. For
+`2147483647 + 1`, Lean and TypeScript give 2147483648 while Go and Java
+wrap to −2147483648. [Integer overflow](../primitives/integers#overflow)
 
-The proposal is to require a proof that **every arithmetic step** in verified
-code fits a signed 32-bit integer. Checking the final value alone misses this
-case in `grow`, with `length = 1073741823` and `by = 2`.
+A portable guarantee that depends on an addition needs an in-range sum at
+that step. Checking the final value alone misses this case in `grow`, with
+`length = 1073741823` and `by = 2`.
 
 | Step | Mathematical value | Fits |
 | --- | ---: | --- |

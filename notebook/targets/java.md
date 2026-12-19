@@ -115,9 +115,13 @@ running it: `make java`, part of `make check`, for every example in
   (`gradlew`) committed, so nobody needs Gradle installed.
 - **Jackson** reads the IR; **JUnit 5** runs `buttermilk-java`'s own tests.
 
+## Overflow
+
+An `int` addition uses Java's `int` addition. It wraps at the signed 32-bit
+boundary, so `2147483647 + 1` gives `-2147483648`.
+[Integer overflow](../primitives/integers#overflow)
+
 ## Not decided yet
 
 - Package names: they come from the folders, `generated` and `agent`, until
   Buttermilk has namespaces, which will decide them.
-
-- Overflow: left to Java for now, whose `int` wraps ([Integers](../primitives/integers#overflow)).

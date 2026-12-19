@@ -180,14 +180,18 @@ own `Map`, as it would in a script.
 
 ## Overflow
 
-Left to TypeScript for now, to be revisited: a number is TypeScript's, which does not wrap ([Integers](../primitives/integers#overflow)). The tests keep sums within the range of an `int`.
+An `int` addition uses TypeScript's `number` addition. It does not wrap at
+the signed 32-bit boundary, so `2147483647 + 1` gives `2147483648`.
+Portable addition tests keep the sum within the signed 32-bit range.
+[Integer overflow](../primitives/integers#overflow)
 
 ## In Lean
 
 What each value is comes from an evaluator in Lean, with whole numbers (`Int`), so
 it agrees with TypeScript on every sum and difference, `3 - 5` included. The
 theorem: every valid file evaluates, each value to a result with its type's shape,
-a number, its parts, or one of its tags. The range of `int` waits for overflow.
+a number, its parts, or one of its tags. For `int` addition the reference
+shares TypeScript's result at the signed 32-bit overflow boundary.
 
 <<< lean:lean/Buttermilk/Eval.lean#valid-evaluates
 

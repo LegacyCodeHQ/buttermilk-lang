@@ -26,9 +26,9 @@ short form:
 op Meters: +, -
 ```
 
-`Meters + Meters` gives a `Meters`. Overflow works as it does for the primitive,
-the same as in Rust: a debug build panics, and a release build wraps
-([Unsigned integers](../primitives/unsigned-integers)).
+`Meters + Meters` gives a `Meters`. For an `int` addition, the target
+determines what happens when the mathematical sum exceeds the signed
+32-bit range. [Integer overflow](../primitives/integers#overflow)
 
 A type stored as `long` can also opt into subtraction with `-`. Both operands
 and the result have that same declared type. Long subtraction wraps at signed

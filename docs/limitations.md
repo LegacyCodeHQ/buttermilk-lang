@@ -27,10 +27,11 @@
 
 ## Limitations and follow-up work
 
-- [ ] **Integer results can differ across targets.** A local check ran an `int`-backed
-  addition of `2147483647 + 1`. TypeScript and the Lean reference returned
-  `2147483648`. Go and Java returned `-2147483648`. Decide the intended
-  overflow behavior and add the boundary case to target conformance.
+- [x] **Decide who owns overflow for `int` addition.** Decided on 2026-12-19.
+  A sum that fits the signed 32-bit range is portable. The target owns
+  the result outside that range. In the assessment, `2147483647 + 1` gave
+  `2147483648` in TypeScript and Lean and `-2147483648` in Go and Java. An
+  application can use an ordinary precondition when it needs a portable sum.
   [Integer overflow](../notebook/primitives/integers.md#overflow)
 - [ ] **Code generation is tested against Lean.** The lowering proof covers
   the observations of a valid source test and its IR test. The TypeScript,
@@ -73,6 +74,6 @@
   reviewing the value conversions and transaction boundaries.
   [Generated and agent code](../notebook/targets/index.md#generated-and-agent-code)
 
-The first implementation priority is the cross-target integer mismatch.
-For Reporter, the first integration priority is checking regeneration and
-Lean, Buttermilk, and D1 parity in CI.
+The next language-toolchain question is which target code-generation
+guarantee to prove first. For Reporter, the first integration priority is
+checking regeneration and Lean, Buttermilk, and D1 parity in CI.
