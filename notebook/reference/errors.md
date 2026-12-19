@@ -83,7 +83,7 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 | P9  | Expected `,` or `)` after a part                          | `(x: Meters, y: Meters)`       |
 | P10 | Expected a choice after `\|`                              | `on \| off`                    |
 | P11 | A keyword used as a name                                  | a name that is not a keyword   |
-| P12 | Expected an operation, `+` or `-`                         | `op Meters: +, -`              |
+| P12 | Expected an operation: `+`, `-`, `*`, `/`, a comparison, `count`, `first` or `append` | `op Meters: +, -`              |
 | P13 | Expected a parameter's name                               | `op Point: + (p, q) = …`       |
 | P14 | Expected `,` or `)` in an operation's parameters          | `(p, q)`                       |
 | P15 | Expected `=` after an operation's parameters              | `(p, q) = …`                   |

@@ -211,7 +211,7 @@ def opSymAt (i : Nat) : Except Error (OpSym × Nat) :=
   | some (.word, "append") => .ok (⟨.append, indexPos i⟩, i + 1)
   | _ => match comparisonAt? ts i with
     | some (op, next) => .ok (⟨op, indexPos i⟩, next)
-    | none => .error (errorAt ts .P12 "expected an operation, `+`, `-`, `count` or `first`" "+" i)
+    | none => .error (errorAt ts .P12 "expected an operation: `+`, `-`, `*`, `/`, a comparison such as `<` or `==`, `count`, `first` or `append`" "+" i)
 
 /-- More operations, each after `,`. -/
 def moreOpsAt : Nat → Nat → List OpSym → Except Error (List OpSym × Nat)
