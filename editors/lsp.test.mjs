@@ -396,6 +396,38 @@ test("a guarantee compared with the input is marked after the input's name", asy
   ]);
 });
 
+test("a field the result copies from the input is marked after the input's field", async () => {
+  const sent = lsp.nextNotification();
+  const doc = { uri: "file:///field.bm", languageId: "buttermilk", version: 1, text: [
+    "type Cents: int",
+    "type Currency: string",
+    "type Money: (amount: Cents, currency: Currency)",
+    "fn (money: Money) kept(): Money",
+    "  ensures result.currency == money.currency",
+    "{",
+    "  return (amount = money.amount, currency = money.currency)",
+    "}",
+    "entry fn run(): Money {",
+    "  let price: Money = (amount = 5, currency = \"EUR\")",
+    "  return price.kept()",
+    "}",
+  ].join("\n") };
+  lsp.notify("textDocument/didOpen", { textDocument: doc });
+  assert.deepEqual((await sent).params.diagnostics, []);
+  const hints = await lsp.request("textDocument/inlayHint", {
+    textDocument: { uri: doc.uri },
+    range: { start: { line: 0, character: 0 }, end: { line: 12, character: 0 } },
+  });
+  const proved = hints.result.find((h) => h.label === "✓ proved");
+  assert.deepEqual([proved.position.line, proved.position.character], [4, 43]);
+  assert.match(proved.tooltip, /by copying the input field/);
+  const facts = await lsp.request("buttermilk/facts", {
+    textDocument: { uri: doc.uri }, position: { line: 4, character: 0 },
+  }).then((r) => r.result);
+  assert.deepEqual(facts.checks.map((c) => [c.proved, c.detail]),
+    [[true, "the result field is copied from the input"]]);
+});
+
 test("facts at the cursor: the ranges known after its line, and the checks on it", async () => {
   const facts = (line) => lsp.request("buttermilk/facts", {
     textDocument: { uri: "file:///proved.bm" }, position: { line, character: 0 },
