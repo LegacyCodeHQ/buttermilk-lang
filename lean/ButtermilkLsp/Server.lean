@@ -83,6 +83,22 @@ def verifierChecks (text : String) (sources : List (String × String) := []) :
     -- Imported declarations keep no positions (line 0): their checks are their file's.
     if (check file).isEmpty then (Verification.checks file).filter (·.position.line != 0) else []
 
+/-- The guarantees written as expressions (claims) the verifier proved, by function
+name and where their `ensures` is: it ran the function on every input its
+requirements accept. Only once the file checks, as for `verifierChecks`. -/
+def provedClaims (text : String) (sources : List (String × String) := []) :
+    List (String × Position) :=
+  match readProgram text sources with
+  | .error _ => []
+  | .ok p =>
+    let file := p.combined p.main
+    if !(check file).isEmpty then [] else
+    file.fns.flatMap fun f => f.claims.filterMap fun c =>
+      if c.keyword.line == 0 then none
+      else match Verification.claimOutcome file f c with
+        | .proved _ => some (f.name.text, c.keyword)
+        | .failed _ => none
+
 /-- Where a clause ends: after its bound, a literal or the input it compares with,
 `stock` in `ensures result + 1 == stock`. -/
 def clauseEnd (c : Predicate) : Position :=
@@ -369,6 +385,15 @@ requirement on a receiver field plus an argument, their sum. -/
 def requiredValue (c : Predicate) : String :=
   if c.sumField.isSome then "the sum" else "the argument"
 
+/-- A mark at the end of a proved claim's line. -/
+def claimHint (text : String) (claim : String × Position) : Json :=
+  let (name, at_) := claim
+  Json.mkObj [
+    ("position", lspPosition text ⟨at_.line, ((lines text)[at_.line - 1]?.getD "").length + 1⟩),
+    ("label", toJson "✓ proved"),
+    ("tooltip", toJson s!"`{name}` guarantees this for every input its requirements accept: the verifier ran it on each one"),
+    ("paddingLeft", toJson true)]
+
 /-- A mark for each check the verifier proved: after a return guarantee's clause,
 and at the end of the line of a call whose requirement holds. A failed check has an
 error instead. -/
@@ -507,7 +532,9 @@ def answer (docs : Documents) (method : String) (params : Json) : IO Json := do
   | "buttermilk/facts" =>
     return factsAt text (← sourcesFor (← docs.get) uri text) (position text line character)
   | "textDocument/inlayHint" =>
-    let proved := (verifierChecks text (← sourcesFor (← docs.get) uri text)).filterMap (provedHint text)
+    let sources ← sourcesFor (← docs.get) uri text
+    let proved := (verifierChecks text sources).filterMap (provedHint text) ++
+      (provedClaims text sources).map (claimHint text)
     return match parseProgram text with
       | .ok file => Json.arr ((file.inlayHints.map (inlayHint text)) ++ proved).toArray
       | .error _ => Json.arr #[]

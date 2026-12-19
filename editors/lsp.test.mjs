@@ -428,6 +428,33 @@ test("a field the result copies from the input is marked after the input's field
     [[true, "the result field is copied from the input"]]);
 });
 
+test("a guarantee written as an expression is marked when the verifier proves it", async () => {
+  const lines = [
+    "type Minute: int in 0..<60",
+    "op Minute: <=",
+    "type PushesPerHour: four | six",
+    "fn slotLength(pushesPerHour: PushesPerHour): Minute { return match pushesPerHour { four => 15 six => 10 } }",
+    "fn slotStart(pushesPerHour: PushesPerHour, minute: Minute): Minute",
+    "  ensures result == minute / slotLength(pushesPerHour) * slotLength(pushesPerHour)",
+    "{ return match pushesPerHour {",
+    "four => if 45 <= minute { 45 } else if 30 <= minute { 30 } else if 15 <= minute { 15 } else { 0 }",
+    "six => if 50 <= minute { 50 } else if 40 <= minute { 40 } else if 30 <= minute { 30 } " +
+      "else if 20 <= minute { 20 } else if 10 <= minute { 10 } else { 0 } } }",
+    "entry fn run(pushesPerHour: PushesPerHour, minute: Minute): Minute { return slotStart(pushesPerHour, minute) }",
+  ];
+  const sent = lsp.nextNotification();
+  const doc = { uri: "file:///slots.bm", languageId: "buttermilk", version: 1, text: lines.join("\n") };
+  lsp.notify("textDocument/didOpen", { textDocument: doc });
+  assert.deepEqual((await sent).params.diagnostics, []);
+  const hints = await lsp.request("textDocument/inlayHint", {
+    textDocument: { uri: doc.uri },
+    range: { start: { line: 0, character: 0 }, end: { line: 10, character: 0 } },
+  });
+  const claim = hints.result.find((h) => h.position.line === 5);
+  assert.deepEqual([claim.position.character, claim.label], [lines[5].length, "✓ proved"]);
+  assert.match(claim.tooltip, /`slotStart` guarantees this for every input its requirements accept/);
+});
+
 test("facts at the cursor: the ranges known after its line, and the checks on it", async () => {
   const facts = (line) => lsp.request("buttermilk/facts", {
     textDocument: { uri: "file:///proved.bm" }, position: { line, character: 0 },
