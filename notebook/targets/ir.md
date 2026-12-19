@@ -81,6 +81,12 @@ In a function body, lowering stores each operand's value before moving to the
 next operand when a nested match can introduce steps. Each arm keeps its own
 steps, and only the arm's result is visible afterward.
 
+For an `if`, lowering saves the left and right operands in order, then uses a
+`{ "compare", "type", "left", "right" }` expression as the subject of a
+selection. Its tag says whether the text comparison holds, and the selection
+runs the corresponding branch. This choice lives in the IR. Buttermilk source
+uses predicates only in control expressions.
+
 The reference runner, `buttermilk-reference`, lowers a file and runs each of its
 IR's tests with the Lean evaluator, `runTestsIR`, which is proved sound against
 `RunsTestIR`.
@@ -116,7 +122,9 @@ called functions, and defined operations by induction on dependency depth.
 
 For a successful finite source test in a checked program, the IR test records
 the same result and the same platform calls in the same order. This applies to
-function bodies with matches, including matches whose arms make platform calls.
+function bodies with matches and conditionals, including branches that make
+platform calls. Conditional lowering preserves the two operand evaluations
+before the selected branch and keeps each branch's local bindings within it.
 
 <<< lean:lean/Buttermilk/MatchLower.lean#checked-lower-source-preserves
 

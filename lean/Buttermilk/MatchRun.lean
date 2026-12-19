@@ -61,6 +61,14 @@ inductive RunValue (file : File) (answers : List Answer) : Nat → Env → Value
       RunBody file answers depth env (arm.steps.getD []) arm.result type calls result →
       RunValue file answers depth env (.matchValue subject arms position) type calls result
 
+  | ifValue {op : OpSym} {yes no : ConditionalBranch Value} :
+      RunValue file answers depth env left operandType leftCalls (.text a) →
+      RunValue file answers depth env right operandType rightCalls (.text b) →
+      (let branch := if op.op.compareText a b then yes else no
+       RunBody file answers depth env (branch.steps.getD []) branch.result type branchCalls result) →
+      RunValue file answers depth env (.ifValue op left right operandType yes no position) type
+        (leftCalls ++ rightCalls ++ branchCalls) result
+
 /-- A name reads its local binding, or a top-level value in an empty scope. -/
 inductive ReadName (file : File) (answers : List Answer) : Nat → Env → Name → Result → Prop where
   | local {env : Env} {head : Name} : env.lookup head.text = some result → ReadName file answers depth env head result

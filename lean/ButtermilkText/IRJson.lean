@@ -50,6 +50,8 @@ def exprJson : Expr → Json
     Json.mkObj [("call", opJson op),
       ("kind", match kind with | .primitive => "primitive" | .defined => "defined"),
       ("type", type), ("left", exprJson left), ("right", exprJson right)]
+  | .comparison op left right =>
+    Json.mkObj [("compare", opJson op), ("type", conditionType.name), ("left", exprJson left), ("right", exprJson right)]
   | .apply fn arguments type =>
     Json.mkObj [("apply", fn), ("arguments", Json.arr (argsList arguments).toArray), ("type", type)]
   | .list type items => Json.mkObj [("list", Json.arr (argsList items).toArray), ("type", type)]
@@ -161,7 +163,7 @@ def programJson (p : Program) (fileOf : String → String := fun _ => "")
     ("files", Json.arr (files.map fun (name, imports) => Json.mkObj [("name", name),
       ("imports", Json.arr (imports.map fun (file, names) => Json.mkObj [("file", file),
         ("names", Json.arr (names.map Json.str).toArray)]).toArray)]).toArray),
-    ("types", Json.arr (p.types.map fun t => inFile fileOf t.name (typeJson t)).toArray),
+    ("types", Json.arr (p.types.map fun t => inFile (if t.builtin then fun _ => "" else fileOf) t.name (typeJson t)).toArray),
     ("operations", Json.arr (p.operations.map fun o => inFile fileOf o.type (opDeclJson o)).toArray),
     ("contracts", Json.arr (p.contracts.map fun c => inFile fileOf c.name (contractJson c)).toArray),
     ("values", Json.arr (p.values.map fun v => inFile fileOf v.name (valueJson v)).toArray),

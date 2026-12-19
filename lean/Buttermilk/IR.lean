@@ -59,6 +59,8 @@ inductive Expr where
   | part (base : Expr) (name : String) (type : String)
   /-- An operation of a type: `left + right`. -/
   | call (type : String) (op : Op) (kind : OpKind) (left right : Expr)
+  /-- A text predicate, used as the subject of a lowered conditional. -/
+  | comparison (operator : Op) (left right : Expr)
   /-- A call of a function: one value for each parameter. -/
   | apply (fn : String) (arguments : List Expr) (type : String)
   /-- A list of this type, its items in order. -/
@@ -84,6 +86,14 @@ structure TypeDecl where
   /-- For a platform type, its direction: `in`, `out` or `in out`. -/
   platform : Option String := none
   deriving Repr
+
+/-- The internal choice that the conditional lowering passes to an IR selection.
+The underscore reserves its name from source declarations. -/
+def conditionType : TypeDecl :=
+  { name := "BmCondition_", builtin := true, at_ := none, body := .choices [("holds", []), ("fails", [])] }
+
+def conditionTag (operator : Op) (left right : String) : String :=
+  if operator.compareText left right then "holds" else "fails"
 
 /-- What an operation does: the primitive's own, or a result from two parameters. -/
 inductive OpBody where
@@ -322,7 +332,8 @@ def lowerType (builtin : Bool) (t : Buttermilk.TypeDecl) : TypeDecl :=
 def lowerOp (file : File) (d : Buttermilk.OpDecl) : List OpDecl :=
   let type := d.type.text
   match d.form with
-  | .short ops => ops.map fun o => { type, op := o.op, at_ := atOf o.position, body := .primitive }
+  | .short ops => (ops.filter (!·.op.isComparison)).map fun o =>
+    { type, op := o.op, at_ := atOf o.position, body := .primitive }
   | .defined o left right body =>
     [{ type, op := o.op, at_ := atOf o.position,
        body := .defined left.text right.text
@@ -489,6 +500,9 @@ inductive EvalIR (p : Program) : List (String × Result) → Expr → Result →
       EvalIR p env left (.number a) → EvalIR p env right (.number b) →
       EvalIR p env (.call type op .primitive left right)
         (.number (match op with | .plus => a + b | .minus => a - b | _ => a))
+  | comparison {env : List (String × Result)} {operator : Op} {left right : Expr} {a b : String} :
+      EvalIR p env left (.text a) → EvalIR p env right (.text b) →
+      EvalIR p env (.comparison operator left right) (.tag (conditionTag operator a b) [])
   | defined {env : List (String × Result)} {type : String} {op : Op} {left right : Expr}
       {l r : String} {body : Expr} {a b result : Result} :
       p.definedOp? type op = some (l, r, body) →
@@ -626,6 +640,10 @@ def evalExpr (p : Program) : Nat → List (String × Result) → Expr → Option
     let b ← evalExpr p fuel env right
     let (l, r, body) ← p.definedOp? type op
     evalExpr p fuel [(l, a), (r, b)] body
+  | fuel + 1, env, .comparison op left right => do
+    let .text a ← evalExpr p fuel env left | none
+    let .text b ← evalExpr p fuel env right | none
+    some (.tag (conditionTag op a b) [])
   | fuel + 1, env, .list _ items => (evalArgsIR p fuel env items).map .list
   | fuel + 1, env, .apply fn arguments _ =>
     match p.functions.find? (·.name == fn) with
@@ -802,6 +820,18 @@ theorem evalExpr_sound (p : Program) : ∀ (fuel : Nat) (env : List (String × R
     obtain ⟨a, ha, b, hb, ⟨l, rr, body⟩, hd, h⟩ := h
     exact .defined hd (evalExpr_sound p fuel env left a ha) (evalExpr_sound p fuel env right b hb)
       (evalExpr_sound p fuel _ body r h)
+  | fuel + 1, env, .comparison op left right, r, h => by
+    cases ha : evalExpr p fuel env left with
+    | none => simp [evalExpr, ha] at h
+    | some a =>
+      cases a <;> try (simp [evalExpr, ha] at h; done)
+      cases hb : evalExpr p fuel env right with
+      | none => simp [evalExpr, ha, hb] at h
+      | some b =>
+        cases b <;> try (simp [evalExpr, ha, hb] at h; done)
+        simp [evalExpr, ha, hb] at h
+        subst r
+        exact .comparison (evalExpr_sound p fuel env left _ ha) (evalExpr_sound p fuel env right _ hb)
   | fuel + 1, env, .apply fn arguments _, r, h => by
     simp only [evalExpr] at h
     split at h
@@ -1513,6 +1543,9 @@ theorem evalIR_det {p : Program} :
   | _, _, _, _, .first h1 _, .count h2 _ => by simp only [beq_iff_eq] at h1 h2; rw [h1] at h2; exact absurd h2 (by decide)
   | _, _, _, _, .list h, .list h' => by rw [evalArgsIR_det h h']
   | _, _, _, _, .primitive ha hb, .primitive ha' hb' => by
+    have h1 := evalIR_det ha ha'; have h2 := evalIR_det hb hb'
+    cases h1; cases h2; rfl
+  | _, _, _, _, .comparison ha hb, .comparison ha' hb' => by
     have h1 := evalIR_det ha ha'; have h2 := evalIR_det hb hb'
     cases h1; cases h2; rfl
   | _, _, _, _, .defined hd ha hb hbody, .defined hd' ha' hb' hbody' => by
