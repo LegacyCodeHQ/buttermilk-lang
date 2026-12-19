@@ -531,7 +531,7 @@ inductive EvalIR (p : Program) : List (String × Result) → Expr → Result →
       EvalArgsIR p env items rs → EvalIR p env (.list type items) (.list rs)
   | primitive {env : List (String × Result)} {type : String} {op : Op} {left right : Expr}
       {a b : Int} :
-      EvalIR p env left (.number a) → EvalIR p env right (.number b) →
+      EvalIR p env left (.number a) → EvalIR p env right (.number b) → op.canEvaluate b = true →
       EvalIR p env (.call type op .primitive left right)
         (.number (op.arithmetic (p.isLong type) a b))
   | listAppend {env : List (String × Result)} {type : String} {target item : Expr}
@@ -715,7 +715,7 @@ def evalExpr (p : Program) : Nat → List (String × Result) → Expr → Option
     let b ← evalExpr p fuel env right
     match a, b with
     | .number a, .number b =>
-      some (.number (op.arithmetic (p.isLong type) a b))
+      if op.canEvaluate b then some (.number (op.arithmetic (p.isLong type) a b)) else none
     | _, _ => none
   | fuel + 1, env, .call type op .defined left right => do
     let a ← evalExpr p fuel env left
@@ -940,8 +940,11 @@ theorem evalExpr_sound (p : Program) : ∀ (fuel : Nat) (env : List (String × R
     simp only [evalExpr, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
     obtain ⟨a, ha, b, hb, h⟩ := h
     split at h
-    · simp only [Option.some.injEq] at h; subst h
-      exact .primitive (evalExpr_sound p fuel env left _ ha) (evalExpr_sound p fuel env right _ hb)
+    · split at h
+      · rename_i allowed
+        simp only [Option.some.injEq] at h; subst h
+        exact .primitive (evalExpr_sound p fuel env left _ ha) (evalExpr_sound p fuel env right _ hb) allowed
+      · cases h
     · cases h
   | fuel + 1, env, .call type op .defined left right, r, h => by
     simp only [evalExpr, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
@@ -1466,13 +1469,13 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
     simp only [lowerValue, item, Option.getD_some]
     exact .range ordered (evaluates_lower file hv first kind names hk hs)
       (evaluates_lower file hv last kind names hk hs)
-  | _, .binary sym left right, type, _, .primitive (t := t) ht hb hl hr, kind, names, hk, hs => by
+  | _, .binary sym left right, type, _, .primitive (t := t) ht hb hl hr allowed, kind, names, hk, hs => by
     have hstored : isStored file type = true := by
       unfold isStored; rw [ht]; obtain ⟨tn, body⟩ := t; simp only at hb; subst hb; rfl
     simp only [lowerValue, hstored, ↓reduceIte]
     rw [← lower_isLong source file type]
     exact .primitive (evaluates_lower file hv hl kind names hk hs)
-      (evaluates_lower file hv hr kind names hk hs)
+      (evaluates_lower file hv hr kind names hk hs) allowed
   | _, .binary sym left right, type, _, .defined (p := p) (q := q) (body := body) hdef hl hr hbody,
       kind, names, hk, hs => by
     have hstored := definedOp_not_stored file hv type sym.op _ hdef
@@ -1747,7 +1750,7 @@ theorem evalIR_det {p : Program} :
   | _, _, _, _, .count h1 _, .first h2 _ => by simp only [beq_iff_eq] at h1 h2; rw [h1] at h2; exact absurd h2 (by decide)
   | _, _, _, _, .first h1 _, .count h2 _ => by simp only [beq_iff_eq] at h1 h2; rw [h1] at h2; exact absurd h2 (by decide)
   | _, _, _, _, .list h, .list h' => by rw [evalArgsIR_det h h']
-  | _, _, _, _, .primitive ha hb, .primitive ha' hb' => by
+  | _, _, _, _, .primitive ha hb _, .primitive ha' hb' _ => by
     have h1 := evalIR_det ha ha'; have h2 := evalIR_det hb hb'
     cases h1; cases h2; rfl
   | _, _, _, _, .listAppend ha hb, .listAppend ha' hb' => by

@@ -14,7 +14,7 @@ let b: Meters = 4
 let total: Meters = a + b
 ```
 
-For now the arithmetic operations are `+` and `-`. The first comparison
+The arithmetic operations are `+`, `-`, and `/`. The first comparison
 operators are decided below.
 
 ## Two forms
@@ -41,8 +41,27 @@ op Point: - (p, q) = (x = p.x - q.x, y = p.y - q.y)
 `p` and `q` are both `Point`, and the result is a `Point`. Inside the body,
 `p.x + q.x` uses `Meters`' own `+`.
 
-A type with choices can't declare operations yet. That waits for pattern
-matching.
+A type with choices can't declare arithmetic operations.
+
+## Integer division
+
+A type stored as `int` or `long` may grant `/` in its short `op` line.
+The two operands and the result have the same declared type. The quotient
+truncates toward zero. For example, `-5 / 2` gives `-2`. Division groups to
+the left and binds more tightly than addition and subtraction. Operands are
+evaluated left to right.
+
+Division by zero is illegal (O11). The checker rejects a divisor it can
+establish is zero. A divisor that turns out to be zero at runtime causes the
+program to fail. A `long` quotient follows signed 64-bit wraparound, including
+the smallest `long` divided by `-1`. An `int` quotient wraps at 32 bits for
+the corresponding `int` case. Outside function bodies, use a nonzero literal
+as the divisor.
+
+Reporter can represent a timestamp and a UTC day as records with a named
+integer field. A pure function on the timestamp divides the stored seconds
+by 86,400 and constructs the UTC day record. It uses a field read and record
+construction.
 
 ## Comparisons and conditionals
 
@@ -165,19 +184,19 @@ the overflow comes when the value is computed.
 ```
 op     = "op" name ":" opSym { "," opSym }
        | "op" name ":" opSym "(" name "," name ")" "=" value
-opSym  = "+" | "-"
-value  = term { opSym term }
-term   = number | name "(" fields ")" | name { "." name } | "(" fields ")"
+opSym  = "+" | "-" | "/"
+value  = quotient { ("+" | "-") quotient }
+quotient = term { "/" term }
+term   = ["-"] number | name "(" fields ")" | name { "." name } | "(" fields ")"
 ```
 
-`op` is a keyword. `+`, `-` and `.` are punctuation, so `p.x` and `a+b` are each
-three tokens. A name ends at `-`, as in Rust and TypeScript: `type Celsius-C: int`
-reads `Celsius`, then finds `-` where `:` belongs (P3), and `a-b` is `a - b`. There are no negative literals: `-1` is an error (P6). The reading
-errors are P12–P16 ([Errors](./errors#reading-errors)).
+`op` is a keyword. `+`, `-`, `/`, and `.` are punctuation. For example, `a/b`
+reads as `a / b`. A minus before a number can mark a negative literal, as in
+`a / -2`. The reading errors are P12–P16 ([Errors](./errors#reading-errors)).
 
 ## Layout
 
-`buttermilk fmt` writes one space on each side of `+` and `-`, none around `.`,
+`buttermilk fmt` writes one space on each side of `+`, `-`, and `/`, none around `.`,
 and an `op` line as `op Meters: +, -` or `op Point: + (p, q) = …`
 ([Formatting](./formatting), F5).
 
@@ -198,4 +217,4 @@ the valid files.
 - Operations on types with choices, once there is pattern matching.
 - Operations across types, such as `Meters / Seconds`.
 - Parentheses in values.
-- Operations other than `+` and `-`.
+- Other arithmetic operations.

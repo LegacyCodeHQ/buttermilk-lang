@@ -163,6 +163,8 @@ inductive ErrorId where
   | O8
   /-- A name or part has the type its context expects. -/
   | O9
+  | O10
+  | O11
   /-- The only function is `main`. -/
   | M1
   /-- A file has at most one `main`. -/
@@ -387,6 +389,8 @@ def ErrorId.code : ErrorId → String
   | .O7 => "O7"
   | .O8 => "O8"
   | .O9 => "O9"
+  | .O10 => "O10"
+  | .O11 => "O11"
   | .M1 => "M1"
   | .M2 => "M2"
   | .M3 => "M3"

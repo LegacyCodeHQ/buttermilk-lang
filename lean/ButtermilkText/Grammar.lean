@@ -203,6 +203,7 @@ def opSymAt (i : Nat) : Except Error (OpSym × Nat) :=
   match ts[i]? with
   | some (.plus, _) => .ok (⟨.plus, indexPos i⟩, i + 1)
   | some (.minus, _) => .ok (⟨.minus, indexPos i⟩, i + 1)
+  | some (.slash, _) => .ok (⟨.divide, indexPos i⟩, i + 1)
   | some (.word, "count") => .ok (⟨.count, indexPos i⟩, i + 1)
   | some (.word, "first") => .ok (⟨.first, indexPos i⟩, i + 1)
   | some (.word, "append") => .ok (⟨.append, indexPos i⟩, i + 1)
@@ -264,9 +265,11 @@ def valueAt : Nat → Nat → Except Error (Value × Nat)
   | 0, i => .error (errorAt ts .P6 "expected a value" "25" i)
   | depth + 1, i => do
     let (first, j) ← termAt depth i
+    let (first, j) ← divideAt depth ts.size first j
     let (left, j) ← chainAt depth ts.size first j
     if rangeOpAt ts j then do
       let (last, next) ← termAt depth (j + 3)
+      let (last, next) ← divideAt depth ts.size last next
       let (right, next) ← chainAt depth ts.size last next
       .ok (.range left right (indexPos j), next)
     else .ok (left, j)
@@ -279,9 +282,20 @@ def chainAt (depth : Nat) : Nat → Value → Nat → Except Error (Value × Nat
     match opAt? ts i with
     | some op => do
       let (right, j) ← termAt depth (i + 1)
+      let (right, j) ← divideAt depth ts.size right j
       chainAt depth count (.binary ⟨op, indexPos i⟩ left right) j
     | none => .ok (left, i)
 termination_by count _ _ => (8 * depth + 7, count)
+
+/-- Division groups to the left, before the additive chain. -/
+def divideAt (depth : Nat) : Nat → Value → Nat → Except Error (Value × Nat)
+  | 0, left, i => .ok (left, i)
+  | count + 1, left, i =>
+    if isAt ts .slash i then do
+      let (right, j) ← termAt depth (i + 1)
+      divideAt depth count (.binary ⟨.divide, indexPos i⟩ left right) j
+    else .ok (left, i)
+termination_by count _ _ => (8 * depth + 6, count)
 
 /-- One term: a number, text, a tag with parts, a call, a name and the parts it
 follows, or parts. A name, `(` and a part's name with `=` is a tag with parts; a

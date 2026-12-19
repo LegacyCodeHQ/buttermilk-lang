@@ -1,0 +1,37 @@
+type SmallCount: int
+op SmallCount: +, -, /
+
+type LargeCount: long
+op LargeCount: /
+
+entry fn group(value: SmallCount): SmallCount {
+  return value - 12 / 3 / 2 + 1
+}
+
+entry fn quotient(a: SmallCount, b: SmallCount): SmallCount {
+  return a / b
+}
+
+entry fn wideQuotient(a: LargeCount, b: LargeCount): LargeCount {
+  return a / b
+}
+
+test divisionBindsFirst {
+  group(8)
+}
+
+test truncatesTowardZero {
+  quotient(-5, 2)
+}
+
+test negativeDivisor {
+  quotient(5, -2)
+}
+
+test wrapsSmallCount {
+  quotient(-2147483648, -1)
+}
+
+test wrapsLargeCount {
+  wideQuotient(-9223372036854775808, -1)
+}

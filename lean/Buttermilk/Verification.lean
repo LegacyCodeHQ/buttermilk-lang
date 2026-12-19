@@ -1,5 +1,6 @@
 import Buttermilk.Precondition
 import Buttermilk.Postcondition
+import Buttermilk.DivisionCheck
 
 /-! Compile-time verification after ordinary validity checking, before IR lowering. -/
 
@@ -16,21 +17,25 @@ end Verification
 
 /-- Verify contracts before lowering. Errors are the failed checks in order. -/
 def verify (file : File) : List Error :=
-  (Verification.checks file).filterMap Verification.Check.error?
+  (Verification.checks file).filterMap Verification.Check.error? ++ Verification.divisionChecks file
 
 namespace Verification
 
 theorem verify_errors (file : File) :
-    verify file = preErrors file ++ file.fns.flatMap (postErrors file) := by
+    verify file = (preErrors file ++ file.fns.flatMap (postErrors file)) ++ divisionChecks file := by
   simp only [verify, checks, preErrors, List.filterMap_append, List.filterMap_flatMap]
   rfl
+
+private theorem contractErrorsOfVerified {file : File} (ok : verify file = []) :
+    preErrors file ++ file.fns.flatMap (postErrors file) = [] :=
+  (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).1
 
 /-- Every accepted obligation holds in all environments its bindings describe. -/
 theorem verified_calls {withMatch : Bool} {file : File} (ok : verify file = [])
     (o : Obligation) (mem : o ∈ obligations file) (ordinary : o.receiver = none) {env : Env} {r : Result}
     (hs : Models o.scope env) (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r = .number x ∧ Holds o.pre x :=
-  preconditions_sound file (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).1 o mem ordinary hs he
+  preconditions_sound file (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).1 o mem ordinary hs he
 
 /-- Every accepted call with a field-sum requirement meets it before machine arithmetic. -/
 theorem verified_sum_calls {withMatch : Bool} {file : File} (ok : verify file = [])
@@ -42,7 +47,7 @@ theorem verified_sum_calls {withMatch : Bool} {file : File} (ok : verify file = 
     (right : SourceEvaluates file withMatch env o.arg o.type argument) :
     ∃ x y, record.project [field] = some (.number x) ∧ argument = .number y ∧ Holds o.pre (x + y) :=
   sumArgumentCheck_sound file o
-    (obligation_passed file (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).1 o mem)
+    (obligation_passed file (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).1 o mem)
     sum hs records assumptions left right
 
 /-- A checked guarantee holds for every source result, including one computed
@@ -53,7 +58,7 @@ theorem verified_return_result {withMatch : Bool} {file : File} (ok : verify fil
     {r : Result}
     (he : SourceEvaluatesBody file withMatch (bindParams f.params [.number x])
       f.steps f.returnValue f.result.text r) : ∃ y, r = .number y ∧ HoldsFor post x y := by
-  have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).2 f mem
+  have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
   have perClause := List.flatMap_eq_nil_iff.mp
     (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) post hc
   simp [params, numeric] at perClause
@@ -68,7 +73,7 @@ theorem verified_return_many {withMatch : Bool} {file : File} (ok : verify file 
     (he : SourceEvaluatesBody file withMatch (bindParams f.params args)
       f.steps f.returnValue f.result.text r) :
     ∃ y, r = .number y ∧ HoldsWith post (bindParams f.params args) y := by
-  have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).2 f mem
+  have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
   have perClause := List.flatMap_eq_nil_iff.mp
     (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) post hc
   have many : (manyCheck file f post).error? = none := by
@@ -135,7 +140,7 @@ theorem verified_field_return {file : File} {f : FnDecl} {c : Predicate} {out in
     (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r)
     (bound : env.lookup root.text = some original) :
     ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
-  have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).2 f mem
+  have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
   have perClause := List.flatMap_eq_nil_iff.mp
     (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) c hc
   simp only [fields, copy, List.filterMap_cons, List.filterMap_nil] at perClause
@@ -159,7 +164,7 @@ theorem verified_field_addition {file : File} {f : FnDecl} {c : Predicate} {out 
       (integerBounds (file.integerStorage ty)).contains (.number x) ∧
       (addendBounds (file.integerStorage ty) a).contains (.number y)) :
     r.project [out] = some (.number (x + y)) := by
-  have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).2 f mem
+  have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
   have perClause := List.flatMap_eq_nil_iff.mp
     (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) c hc
   simp [fields, addition] at perClause

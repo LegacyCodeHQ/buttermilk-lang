@@ -824,7 +824,7 @@ private theorem compute_value_lower (deps : Dependencies file p answers depth)
       (compute_value_lower deps kind nonGlobal first scope env start agrees)
       (fun keep => compute_value_lower deps kind nonGlobal last scope _ _ (agrees.keep keep))
       (fun a b => .range ordered a b) (by simp [endpoint])
-  | _, .binary op left right, type, _, _, .primitive (decl := decl) found stored leftRun rightRun, scope, env, start, agrees =>
+  | _, .binary op left right, type, _, _, .primitive (decl := decl) found stored leftRun rightRun allowed, scope, env, start, agrees =>
     compute_binary_computes file p answers kind scope left right op type start env _ _ _ _ _
       (compute_value_lower deps kind nonGlobal leftRun scope env start agrees)
       (fun keep => compute_value_lower deps kind nonGlobal rightRun scope _ _ (agrees.keep keep))
@@ -837,7 +837,7 @@ private theorem compute_value_lower (deps : Dependencies file p answers depth)
           rfl
         simp only [primitive, ↓reduceIte]
         rw [← deps.isLong type]
-        exact .primitive a b)
+        exact .primitive a b allowed)
   | _, .binary op left right, type, _, _, .defined found leftRun rightRun inner, scope, env, start, agrees =>
     compute_binary_computes file p answers kind scope left right op type start env _ _ _ _ _
       (compute_value_lower deps kind nonGlobal leftRun scope env start agrees)
@@ -1129,7 +1129,7 @@ private theorem legacy_value_lower (deps : Dependencies file p answers depth)
     simp only [lowerValue, endpoint, Option.getD_some]
     exact .range ordered (legacy_value_lower deps kind nonGlobal first leftFree leftQuiet names before agrees)
       (legacy_value_lower deps kind nonGlobal last rightFree rightQuiet names before agrees)
-  | _, .binary op left right, type, _, _, .primitive (decl := decl) found stored a b,
+  | _, .binary op left right, type, _, _, .primitive (decl := decl) found stored a b allowed,
       without, quiet, names, before, agrees => by
     obtain ⟨leftFree, rightFree⟩ := Bool.or_eq_false_iff.mp without
     obtain ⟨leftQuiet, rightQuiet⟩ := List.append_eq_nil_iff.mp quiet
@@ -1142,7 +1142,7 @@ private theorem legacy_value_lower (deps : Dependencies file p answers depth)
     simp only [lowerValue, primitive, ↓reduceIte]
     rw [← deps.isLong type]
     exact .primitive (legacy_value_lower deps kind nonGlobal a leftFree leftQuiet names before agrees)
-      (legacy_value_lower deps kind nonGlobal b rightFree rightQuiet names before agrees)
+      (legacy_value_lower deps kind nonGlobal b rightFree rightQuiet names before agrees) allowed
   | _, .binary op left right, type, _, _, .defined found a b inner, without, quiet, names, before, agrees => by
     obtain ⟨leftFree, rightFree⟩ := Bool.or_eq_false_iff.mp without
     obtain ⟨leftQuiet, rightQuiet⟩ := List.append_eq_nil_iff.mp quiet
@@ -1220,7 +1220,7 @@ private theorem legacy_value_silent :
     _, _, _, _, .tagAlone _, _ | _, _, _, _, .path .., _ => rfl
   | _, _, _, _, .parts fields, free | _, _, _, _, .tag fields, free =>
     legacy_fields_silent fields free
-  | .binary .., _, _, _, .primitive _ _ first rest, free |
+  | .binary .., _, _, _, .primitive _ _ first rest _, free |
     .binary .., _, _, _, .defined _ first rest _, free |
     .range .., _, _, _, .range _ _ first rest, free |
     .listAppend .., _, _, _, .listAppend first rest, free => by
@@ -1303,7 +1303,7 @@ private theorem fitsContainsNoMatch {file : File} {test : Bool} {env : List (Str
     ∀ {v : Value} {type : String}, Fits file test env v type → containsControl v = false
   | _, _, .number .. | _, _, .text .. | _, _, .path .. | _, _, .tagAlone .. => rfl
   | _, _, .parts _ _ _ h | _, _, .tag _ _ _ h => fieldsFitContainNoMatch h
-  | _, _, .binary _ _ left right | _, _, .range _ _ left right _ | _, _, .listAppend _ _ left right _ =>
+  | _, _, .binary _ _ left right _ | _, _, .range _ _ left right _ | _, _, .listAppend _ _ left right _ =>
     by simp [containsControl, fitsContainsNoMatch left, fitsContainsNoMatch right]
   | _, _, .list _ _ _ h _ => itemsFitContainNoMatch h
   | _, _, .call _ _ _ h => argsFitContainNoMatch h
@@ -1624,8 +1624,8 @@ private theorem checked_parameter_names (passed : fnErrorsInMode file f true = [
     have reported : error ∈ fnErrors file f := by
       unfold fnErrors
       simp only [List.mem_append, walked, true_or, or_true]
-    have survives : (error.id != .MA0 && error.id != .IF0 && error.id != .R0 && error.id != .FO0) = true := by simp [errorId]
-    have kept : error ∈ (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0 && e.id != .FO0) :=
+    have survives : (error.id != .MA0 && error.id != .IF0 && error.id != .R0 && error.id != .FO0 && error.id != .O10) = true := by simp [errorId]
+    have kept : error ∈ (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0 && e.id != .FO0 && e.id != .O10) :=
       List.mem_filter.mpr ⟨reported, survives⟩
     simp only [fnErrorsInMode, ↓reduceIte] at passed
     rw [passed] at kept

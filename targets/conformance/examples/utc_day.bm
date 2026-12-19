@@ -1,0 +1,26 @@
+type TimeCount: long
+op TimeCount: /
+
+type UnixSeconds: (value: TimeCount)
+type UtcDay: (value: TimeCount)
+
+fn (timestamp: UnixSeconds) utcDay(): UtcDay {
+  return (value = timestamp.value / 86400)
+}
+
+entry fn commitDay(timestamp: UnixSeconds): TimeCount {
+  let day: UtcDay = timestamp.utcDay()
+  return day.value
+}
+
+test beforeMidnight {
+  commitDay((value = 86399))
+}
+
+test atMidnight {
+  commitDay((value = 86400))
+}
+
+test afterMidnight {
+  commitDay((value = 86401))
+}

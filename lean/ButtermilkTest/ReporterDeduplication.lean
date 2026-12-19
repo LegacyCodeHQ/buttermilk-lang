@@ -6,7 +6,9 @@ open Buttermilk ButtermilkText
 
 private def source : String := include_str "../../targets/conformance/examples/deduplicate_commits.bm"
 
-#guard (checkCommand "deduplicate_commits.bm" source).exit == 0
+private def clock : String := include_str "../../targets/conformance/examples/utc_day.bm"
+
+#guard (checkCommand "deduplicate_commits.bm" source [("utc_day", clock)]).exit == 0
 
 private def row (sha : String) (atTime : Nat) :=
   s!"(sha = \"{sha}\", committedAt = {atTime})"
@@ -14,9 +16,9 @@ private def row (sha : String) (atTime : Nat) :=
 private def deduplicated (commits : List String) :=
   s!"  returns deduplicated(commits = [{String.intercalate ", " commits}])"
 
-#guard match parseProgram source with
+#guard match readProgram source [("utc_day", clock)] with
   | .ok file =>
-    let traces := IR.runTestsIR (IR.lowerSource "deduplicate_commits.bm" file)
+    let traces := IR.runTestsIR (IR.lowerSource "deduplicate_commits.bm" file.forIR)
     let trace := fun name => ((traces.lookup name).join.getD []).drop 2
     let a := row "a" 100
     let b := row "b" 100

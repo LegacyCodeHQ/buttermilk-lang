@@ -668,8 +668,17 @@
                   "type": "FIELD",
                   "name": "operator",
                   "content": {
-                    "type": "SYMBOL",
-                    "name": "_op_sym"
+                    "type": "CHOICE",
+                    "members": [
+                      {
+                        "type": "SYMBOL",
+                        "name": "_op_sym"
+                      },
+                      {
+                        "type": "STRING",
+                        "value": "/"
+                      }
+                    ]
                   }
                 },
                 {
@@ -1841,6 +1850,10 @@
         },
         {
           "type": "STRING",
+          "value": "/"
+        },
+        {
+          "type": "STRING",
           "value": "first"
         },
         {
@@ -1941,6 +1954,24 @@
         },
         {
           "type": "SYMBOL",
+          "name": "_quotient"
+        }
+      ]
+    },
+    "_quotient": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_division"
+          },
+          "named": true,
+          "value": "binary"
+        },
+        {
+          "type": "SYMBOL",
           "name": "_term"
         }
       ]
@@ -1998,6 +2029,39 @@
             "content": {
               "type": "SYMBOL",
               "name": "_op_sym"
+            }
+          },
+          {
+            "type": "FIELD",
+            "name": "right",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_quotient"
+            }
+          }
+        ]
+      }
+    },
+    "_division": {
+      "type": "PREC_LEFT",
+      "value": 2,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "FIELD",
+            "name": "left",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_quotient"
+            }
+          },
+          {
+            "type": "FIELD",
+            "name": "operator",
+            "content": {
+              "type": "STRING",
+              "value": "/"
             }
           },
           {
@@ -2523,6 +2587,24 @@
         },
         {
           "type": "SYMBOL",
+          "name": "_lead_quotient"
+        }
+      ]
+    },
+    "_lead_quotient": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_lead_division"
+          },
+          "named": true,
+          "value": "binary"
+        },
+        {
+          "type": "SYMBOL",
           "name": "_lead_term"
         }
       ]
@@ -2584,6 +2666,39 @@
             "content": {
               "type": "SYMBOL",
               "name": "_op_sym"
+            }
+          },
+          {
+            "type": "FIELD",
+            "name": "right",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_quotient"
+            }
+          }
+        ]
+      }
+    },
+    "_lead_division": {
+      "type": "PREC_LEFT",
+      "value": 2,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "FIELD",
+            "name": "left",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_lead_quotient"
+            }
+          },
+          {
+            "type": "FIELD",
+            "name": "operator",
+            "content": {
+              "type": "STRING",
+              "value": "/"
             }
           },
           {
@@ -2785,7 +2900,7 @@
         "value": 1,
         "content": {
           "type": "PATTERN",
-          "value": "[A-Z][^ \\t\\r\\n:,()|=+\\-.{}\"<>!\\[\\]]*"
+          "value": "[A-Z][^ \\t\\r\\n:,()|=+\\/\\-.{}\"<>!\\[\\]]*"
         }
       }
     },
@@ -3205,7 +3320,7 @@
     },
     "name": {
       "type": "PATTERN",
-      "value": "[^ \\t\\r\\n:,()|=+\\-.{}\"<>!\\[\\]]+"
+      "value": "[^ \\t\\r\\n:,()|=+\\/\\-.{}\"<>!\\[\\]]+"
     }
   },
   "extras": [

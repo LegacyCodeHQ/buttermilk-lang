@@ -1,3 +1,5 @@
+import Buttermilk.Division
+import Buttermilk.DivisionCheck
 import Buttermilk.Primitive
 import Buttermilk.Type
 import Buttermilk.Match

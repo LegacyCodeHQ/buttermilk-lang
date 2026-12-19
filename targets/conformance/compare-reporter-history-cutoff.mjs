@@ -40,10 +40,7 @@ for (const date of ["2026-01-01", "2027-01-01", "2028-02-29"]) {
 
   for (let mask = 0; mask < 2 ** commits.length; mask++) {
     const staged = commits.filter((_, index) => (mask & (1 << index)) !== 0);
-    const input = staged.map(commit => ({
-      commit: project(commit),
-      day: BigInt(utcDay(commit.committedAt)),
-    }));
+    const input = staged.map(project);
 
     for (const start of startDays) {
       const checkpoint = {
@@ -58,7 +55,7 @@ for (const date of ["2026-01-01", "2027-01-01", "2028-02-29"]) {
       const publishedShas = new Set(published.history.map(commit => commit.sha.value));
       // Reporter sorts after filtering. Recover the accepted rows in input order.
       const expected = staged.filter(commit => publishedShas.has(commit.sha.value)).map(project);
-      const policy = start === undefined ? { $tag: "full" } : { $tag: "fromDay", start: BigInt(start) };
+      const policy = start === undefined ? { $tag: "full" } : { $tag: "fromDay", start: { value: BigInt(start) } };
       assert.deepEqual(filterCommitHistory(input, policy), expected, `${date}, mask ${mask}, start ${start}`);
       checked++;
     }

@@ -127,7 +127,7 @@ def limitsOK (t : TypeDecl) : Bool :=
   | some _, _ => false
 
 /-- An operation that can leave a range: `+` or `-`. -/
-def leavesRange (o : OpSym) : Bool := o.op == .plus || o.op == .minus
+def leavesRange (o : OpSym) : Bool := o.op == .plus || o.op == .minus || o.op == .divide
 
 /-- A type with a range declares no `+` or `-` (O2): every value it holds stays in
 its range. -/
@@ -251,6 +251,14 @@ theorem ValueScope.typeOf_empty (file : File) (env : List (String × String)) (v
   | path head parts => cases parts <;> rfl
   | _ => rfl
 
+/-- In the total fragment a divisor must be a nonzero literal. -/
+def literalDivisionOK (op : Op) (right : Value) : Bool :=
+  if op == .divide then
+    match right with
+    | .number text _ => text.toInt! != 0
+    | _ => false
+  else true
+
 mutual
 /-- V3, V5, O4, O6, O7 and O9: the value fits the type of this name, with `env` the
 parameters in scope. A number fits a type stored as `int` when it is in its range;
@@ -294,7 +302,7 @@ inductive Fits (file : File) (test : Bool) (env : List (String × String)) : Val
   | binary {op : OpSym} {left right : Value} {name : String} :
       Declares file name op.op → (op.op.onList || op.op.isComparison) = false → Fits file test env left name →
       Fits file test env right name →
-      Fits file test env (.binary op left right) name
+      literalDivisionOK op.op right = true → Fits file test env (.binary op left right) name
   | call {fn : Name} {arguments : List Value} {name : String} {f : FnDecl} :
       file.fnNamed? fn.text = some f → f.entry = false → f.result.text = name →
       FitsArgs file test env arguments f.params →
@@ -359,10 +367,10 @@ with choices. -/
 def FormFits : TypeBody → OpForm → Prop
   | .stored r, .short ops =>
     (r.text = "int" ∧ ∀ o ∈ ops, (o.op.onList || o.op.isEquality) = false) ∨
-    (r.text = "long" ∧ ∀ o ∈ ops, (o.op == .plus || o.op.isOrdering) = true) ∨
+    (r.text = "long" ∧ ∀ o ∈ ops, ((o.op == .plus || o.op == .divide) || o.op.isOrdering) = true) ∨
     (r.text = "string" ∧ ∀ o ∈ ops, o.op.isEquality = true)
   | .list _ nonEmpty, .short ops => ∀ o ∈ ops, o.op.onList = true ∧ (o.op = .first → nonEmpty = true)
-  | .parts _, .defined o .. => (o.op.isComparison || o.op.onList) = false
+  | .parts _, .defined o .. => (o.op.isComparison || o.op.onList || o.op == .divide) = false
   | _, _ => False
 
 /-- A parameter's name (O5): a valid name, or `_` for a parameter that is never

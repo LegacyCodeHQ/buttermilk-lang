@@ -33,6 +33,7 @@ inductive RunValue (file : File) (answers : List Answer) : Nat → Env → Value
       file.typeNamed? type = some decl → decl.body = .stored representation →
       RunValue file answers depth env left type aCalls (.number a) →
       RunValue file answers depth env right type bCalls (.number b) →
+      op.op.canEvaluate b = true →
       RunValue file answers depth env (.binary op left right) type (aCalls ++ bCalls)
         (.number (op.op.arithmetic (file.isLong type) a b))
   | defined {op : OpSym} {l r : Name} :

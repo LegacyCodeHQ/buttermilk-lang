@@ -174,7 +174,7 @@ type function struct {
 // `Doubled`. One named like an operation's method, `Plus` or `Minus`, gets `_`.
 func methodName(name string) string {
 	m := exported(name[strings.Index(name, ".")+1:])
-	if m == "Plus" || m == "Minus" {
+	if m == "Plus" || m == "Minus" || m == "Divide" {
 		return m + "_"
 	}
 	return m
@@ -270,10 +270,14 @@ func fieldName(part string) string {
 
 // method is an operation's method: `Plus` or `Minus`.
 func method(op string) string {
-	if op == "+" {
+	switch op {
+	case "+":
 		return "Plus"
+	case "/":
+		return "Divide"
+	default:
+		return "Minus"
 	}
-	return "Minus"
 }
 
 type writer struct {
@@ -554,7 +558,7 @@ func (w writer) section(p Program, in func(file string) bool) string {
 		}
 	}
 	for _, o := range p.Operations {
-		if in(o.File) && (o.Op == "+" || o.Op == "-") {
+		if in(o.File) && (o.Op == "+" || o.Op == "-" || o.Op == "/") {
 			b.WriteString(w.operation(o) + "\n\n")
 		}
 	}

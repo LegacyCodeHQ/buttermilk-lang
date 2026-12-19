@@ -320,73 +320,77 @@ def obligation (file : File) (s : Scope) (records : RecordScope) (assumptions : 
         (pairs.find? (·.1.name.text == c.subject.text)).map fun (p, v) => ⟨key, c, s, v, p.type.text, none, records, assumptions⟩
   | _, _ => []
 
+abbrev VisitValue (α : Type) := Scope → RecordScope → List Predicate → Value → List α
+
 mutual
-/-- Nested calls have obligations even when their enclosing call has none. -/
-def calls (file : File) (s : Scope) (records : RecordScope) (assumptions : List Predicate) : Value → List Obligation
-  | .call fn args => obligation file s records assumptions fn.text args ++ argCalls file s records assumptions args
-  | .listAppend target item _ _ => calls file s records assumptions target ++ calls file s records assumptions item
-  | .method v fn args receiver =>
-    obligation file s records assumptions (methodKey receiver fn.text) (v :: args) ++ calls file s records assumptions v ++ argCalls file s records assumptions args
-  | .range a b _ => calls file s records assumptions a ++ calls file s records assumptions b
-  | .binary _ a b => calls file s records assumptions a ++ calls file s records assumptions b
-  | .tag _ fields | .parts fields _ => fieldCalls file s records assumptions fields
-  | .list vs _ => argCalls file s records assumptions vs
-  | .matchValue _ arms _ => armCalls file s records assumptions arms
+/-- Visit the expression itself, then its subexpressions in their own scopes. -/
+def walkValue (visit : VisitValue α) (file : File) (s : Scope) (records : RecordScope)
+    (assumptions : List Predicate) (value : Value) : List α :=
+  visit s records assumptions value ++ match value with
+  | .call _ args => walkArguments visit file s records assumptions args
+  | .listAppend target item _ _ => walkValue visit file s records assumptions target ++ walkValue visit file s records assumptions item
+  | .method v _ args _ =>
+    walkValue visit file s records assumptions v ++ walkArguments visit file s records assumptions args
+  | .range a b _ => walkValue visit file s records assumptions a ++ walkValue visit file s records assumptions b
+  | .binary _ a b => walkValue visit file s records assumptions a ++ walkValue visit file s records assumptions b
+  | .tag _ fields | .parts fields _ => walkFields visit file s records assumptions fields
+  | .list vs _ => walkArguments visit file s records assumptions vs
+  | .matchValue _ arms _ => walkArms visit file s records assumptions arms
   | .forValue item collection _ accumulator initial body _ =>
-    calls file s records assumptions collection ++ calls file s records assumptions initial ++
-      branchCalls file ((accumulator.text, none) :: (item.text, none) :: s)
+    walkValue visit file s records assumptions collection ++ walkValue visit file s records assumptions initial ++
+      walkBranch visit file ((accumulator.text, none) :: (item.text, none) :: s)
         (updateRecord (updateRecord records item.text (fun _ => .unknown)) accumulator.text (fun _ => .unknown))
         (forgetSumName accumulator.text (forgetSumName item.text assumptions)) body
   | .ifValue op left right operandType yes no _ =>
-    calls file s records assumptions left ++ calls file s records assumptions right ++
-      branchCalls file (refineBranch file s operandType op.op true left right) records assumptions yes ++
-      branchCalls file (refineBranch file s operandType op.op false left right) records assumptions no
+    walkValue visit file s records assumptions left ++ walkValue visit file s records assumptions right ++
+      walkBranch visit file (refineBranch file s operandType op.op true left right) records assumptions yes ++
+      walkBranch visit file (refineBranch file s operandType op.op false left right) records assumptions no
   | _ => []
-termination_by value => sizeOf value
+termination_by sizeOf value
 
-def argCalls (file : File) (s : Scope) (records : RecordScope) (assumptions : List Predicate) : List Value → List Obligation
+def walkArguments (visit : VisitValue α) (file : File) (s : Scope) (records : RecordScope) (assumptions : List Predicate) : List Value → List α
   | [] => []
-  | v :: vs => calls file s records assumptions v ++ argCalls file s records assumptions vs
+  | v :: vs => walkValue visit file s records assumptions v ++ walkArguments visit file s records assumptions vs
 termination_by values => sizeOf values
 
-def fieldCalls (file : File) (s : Scope) (records : RecordScope) (assumptions : List Predicate) : List (Name × Value) → List Obligation
+def walkFields (visit : VisitValue α) (file : File) (s : Scope) (records : RecordScope) (assumptions : List Predicate) : List (Name × Value) → List α
   | [] => []
-  | (_, v) :: vs => calls file s records assumptions v ++ fieldCalls file s records assumptions vs
+  | (_, v) :: vs => walkValue visit file s records assumptions v ++ walkFields visit file s records assumptions vs
 termination_by fields => sizeOf fields
 
-def branchCalls (file : File) (s : Scope) (records : RecordScope) (assumptions : List Predicate) : ConditionalBranch Value → List Obligation
-  | ⟨none, value⟩ => calls file s records assumptions value
-  | ⟨some steps, value⟩ => bodyCalls file value s records assumptions steps
+def walkBranch (visit : VisitValue α) (file : File) (s : Scope) (records : RecordScope) (assumptions : List Predicate) : ConditionalBranch Value → List α
+  | ⟨none, value⟩ => walkValue visit file s records assumptions value
+  | ⟨some steps, value⟩ => walkBody visit file value s records assumptions steps
 termination_by branch => sizeOf branch
 
-def armCalls (file : File) (s : Scope) (records : RecordScope) (assumptions : List Predicate) : List (MatchArm Value) → List Obligation
+def walkArms (visit : VisitValue α) (file : File) (s : Scope) (records : RecordScope) (assumptions : List Predicate) : List (MatchArm Value) → List α
   | [] => []
-  | ⟨_, none, ret⟩ :: rest => calls file s records assumptions ret ++ armCalls file s records assumptions rest
-  | ⟨_, some steps, ret⟩ :: rest => bodyCalls file ret s records assumptions steps ++ armCalls file s records assumptions rest
+  | ⟨_, none, ret⟩ :: rest => walkValue visit file s records assumptions ret ++ walkArms visit file s records assumptions rest
+  | ⟨_, some steps, ret⟩ :: rest => walkBody visit file ret s records assumptions steps ++ walkArms visit file s records assumptions rest
 termination_by arms => sizeOf arms
 
-def bodyCalls (file : File) (ret : Value) : Scope → RecordScope → List Predicate → List Step → List Obligation
-  | s, records, assumptions, [] => calls file s records assumptions ret
+def walkBody (visit : VisitValue α) (file : File) (ret : Value) : Scope → RecordScope → List Predicate → List Step → List α
+  | s, records, assumptions, [] => walkValue visit file s records assumptions ret
   | s, records, assumptions, .bind n t v :: rest =>
-    calls file s records assumptions v ++
-      bodyCalls file ret (bindLocal file s n t v) (bindRecord file s records n t v)
+    walkValue visit file s records assumptions v ++
+      walkBody visit file ret (bindLocal file s n t v) (bindRecord file s records n t v)
         (forgetSumName n.text assumptions) rest
   | s, records, assumptions, .call _ _ args :: rest =>
-    argCalls file s records assumptions args ++ bodyCalls file ret s records assumptions rest
+    walkArguments visit file s records assumptions args ++ walkBody visit file ret s records assumptions rest
   | s, records, assumptions, .ask n _ _ _ args :: rest =>
-    argCalls file s records assumptions args ++
-      bodyCalls file ret ((n.text, none) :: s) (updateRecord records n.text (fun _ => .unknown))
+    walkArguments visit file s records assumptions args ++
+      walkBody visit file ret ((n.text, none) :: s) (updateRecord records n.text (fun _ => .unknown))
         (forgetSumName n.text assumptions) rest
 termination_by _ _ _ steps => sizeOf ret + sizeOf steps
 end
 
-def testCalls (file : File) : Scope → RecordScope → List TestLine → List Obligation
+def walkTest (visit : VisitValue α) (file : File) : Scope → RecordScope → List TestLine → List α
   | _, _, [] => []
   | s, records, .bind n t v :: rest =>
-    calls file s records [] v ++ testCalls file (bindLocal file s n t v) (bindRecord file s records n t v) rest
-  | s, records, .run _ args :: rest => argCalls file s records [] args ++ testCalls file s records rest
+    walkValue visit file s records [] v ++ walkTest visit file (bindLocal file s n t v) (bindRecord file s records n t v) rest
+  | s, records, .run _ args :: rest => walkArguments visit file s records [] args ++ walkTest visit file s records rest
   | s, records, .answer _ _ args v :: rest =>
-    argCalls file s records [] args ++ calls file s records [] v ++ testCalls file s records rest
+    walkArguments visit file s records [] args ++ walkValue visit file s records [] v ++ walkTest visit file s records rest
 
 /-- A typed parameter starts within its declared integer representation. -/
 def entryParameterBounds (file : File) (p : ParamDecl) : Option Bounds :=
@@ -438,13 +442,21 @@ theorem callerScope_sound {file : File} {f : FnDecl} {p : ParamDecl} {c : Predic
   simp only [callerScope, hp, nonempty, bindParams, Bool.not_false, Bool.true_or]
   exact empty_models.bind _ (by intro i hi; cases hi; exact input_contains hx)
 
-/-- Visit every syntactic context in which a pure function can be called. -/
-def obligations (file : File) : List Obligation :=
+/-- Visit every syntactic context in which a value occurs. -/
+def walkFileValues (file : File) (visit : VisitValue α) : List α :=
   file.decls.flatMap fun
-    | .value v => calls file [] emptyRecords [] v.value
-    | .fn f => bodyCalls file f.returnValue (callerScope file f) emptyRecords f.pre f.steps
-    | .op { form := .defined _ a b body, .. } => calls file [(a.text, none), (b.text, none)] emptyRecords [] body
-    | .test t => testCalls file [] emptyRecords t.lines
+    | .value v => walkValue visit file [] emptyRecords [] v.value
+    | .fn f => walkBody visit file f.returnValue (callerScope file f) emptyRecords f.pre f.steps
+    | .op { form := .defined _ a b body, .. } => walkValue visit file [(a.text, none), (b.text, none)] emptyRecords [] body
+    | .test t => walkTest visit file [] emptyRecords t.lines
+    | _ => []
+
+def obligations (file : File) : List Obligation :=
+  walkFileValues file fun s records assumptions value =>
+    match value with
+    | .call fn args => obligation file s records assumptions fn.text args
+    | .method target fn args receiver =>
+      obligation file s records assumptions (methodKey receiver fn.text) (target :: args)
     | _ => []
 
 /-- Project the visible names, respecting shadowing even by an unknown value. -/

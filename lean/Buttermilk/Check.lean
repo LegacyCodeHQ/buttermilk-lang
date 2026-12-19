@@ -616,6 +616,31 @@ private def comparisonErrors (file : File) (op : OpSym) (type : String) : List E
     else badType
   | _ => badType
 
+/-- Closed integer arithmetic is enough to diagnose a statically zero divisor. -/
+private def divisionConstant (wide : Bool) : Value → Option Int
+  | .number text _ => text.toInt?
+  | .binary op left right => do
+    let a ← divisionConstant wide left
+    let b ← divisionConstant wide right
+    if op.op.canEvaluate b then some (op.op.arithmetic wide a b) else none
+  | _ => none
+
+private def divisionErrors (file : File) (type : String) (op : OpSym) (right : Value) : List Error :=
+  if literalDivisionOK op.op right then []
+  else if divisionConstant (file.isLong type) right == some 0 then [{
+    id := .O11, position := op.position, found := .text "/",
+    message := "division by zero", fix := "use a nonzero divisor" }]
+  else [{
+    id := .O10, position := op.position, found := .text "/",
+    message := "division with a nonliteral divisor belongs in a function body",
+    fix := "divide inside a function or use a nonzero literal divisor" }]
+
+private theorem divisionErrors_eq_nil (file : File) (type : String) (op : OpSym) (right : Value) :
+    divisionErrors file type op right = [] ↔ literalDivisionOK op.op right = true := by
+  unfold divisionErrors
+  split <;> simp_all
+  split <;> simp
+
 mutual
 /-- The errors in a value given the type of this name and the parameters in scope
 (V3, V5, O4, O6, O7, O9). -/
@@ -729,7 +754,8 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
       position := op.position
       found := .text op.op.symbol
       fix := s!"add `op {name}: {op.op.symbol}`" }]) ++
-      fitErrors file test env needs left name ++ fitErrors file test env needs right name
+      fitErrors file test env needs left name ++ fitErrors file test env needs right name ++
+      divisionErrors file name op right
 
   | .call fn arguments, name =>
     match file.fnNamed? fn.text with
@@ -1025,14 +1051,14 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
                      else s!"`{o.op.symbol}` requires a string-backed type"
           position := o.position
           found := .text o.op.symbol
-          fix := "+, -, <, <=, >, or >=" }
+          fix := "+, -, /, <, <=, >, or >=" }
       else if r.text == "long" then
-        (ops.filter (fun o => !(o.op == .plus || o.op.isOrdering))).map fun o => {
+        (ops.filter (fun o => !((o.op == .plus || o.op == .divide) || o.op.isOrdering))).map fun o => {
           id := .O2
           message := s!"`{o.op.symbol}` is unavailable for a long-backed type"
           position := o.position
           found := .text o.op.symbol
-          fix := "+, <, <=, >, or >=" }
+          fix := "+, /, <, <=, >, or >=" }
       else if r.text == "string" then
         (ops.filter (!·.op.isEquality)).map fun o => {
           id := .O2
@@ -1047,8 +1073,8 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
         found := .text ((ops.head?.map (·.op.symbol)).getD d.type.text)
         fix := s!"remove the `op` line, or store `{d.type.text}` as `int`" }]
     | .parts _, .defined op left right body =>
-      (if op.op.isComparison || op.op.onList then [{
-        id := .O2, message := "comparisons and list operations take the short form",
+      (if op.op.isComparison || op.op.onList || op.op == .divide then [{
+        id := .O2, message := "comparisons, division and list operations take the short form",
         position := op.position, found := .text op.op.symbol, fix := "declare it on a type that supports this operation" }]
         else []) ++ paramErrors left ++ paramErrors right ++
         (if left.text == right.text && left.text != "_" then [{
@@ -1746,7 +1772,7 @@ def platformErrors (t : TypeDecl) : List Error :=
 
 /-- Function bodies accept match and if expressions. Other expression sites retain their original checks. -/
 def fnErrorsInMode (file : File) (f : FnDecl) (matchFunctions : Bool) : List Error :=
-  if matchFunctions then (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0 && e.id != .FO0) else fnErrors file f
+  if matchFunctions then (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0 && e.id != .FO0 && e.id != .O10) else fnErrors file f
 
 /-- The errors in declarations, given the type, value, function and contract names
 declared before them. The match lowering pass covers function bodies. -/
@@ -2472,20 +2498,20 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
       exact named (fun h => by cases h)
   | .binary op left right, name => by
     unfold fitErrors
-    rw [List.append_eq_nil_iff, List.append_eq_nil_iff, fitErrors_eq_nil_iff file test env left,
-      fitErrors_eq_nil_iff file test env right]
+    rw [List.append_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff, fitErrors_eq_nil_iff file test env left,
+      fitErrors_eq_nil_iff file test env right, divisionErrors_eq_nil]
     constructor
-    · rintro ⟨⟨hd, hl⟩, hr⟩
+    · rintro ⟨⟨⟨hd, hl⟩, hr⟩, divide⟩
       have : (declares file name op.op && !(op.op.onList || op.op.isComparison)) = true := by
         cases h : (declares file name op.op && !(op.op.onList || op.op.isComparison))
         · simp at hd
           simp [hd.1, hd.2.1, hd.2.2] at h
         · rfl
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at this
-      exact .binary ((declares_iff _ _ _).mp this.1) this.2 hl hr
+      exact .binary ((declares_iff _ _ _).mp this.1) this.2 hl hr divide
     · intro hf
       cases hf with
-      | binary hd hno hl hr => simp [(declares_iff _ _ _).mpr hd, hno, hl, hr]
+      | binary hd hno hl hr divide => simp [(declares_iff _ _ _).mpr hd, hno, hl, hr, divide]
   | .call fn arguments, name => by
     unfold fitErrors
     cases hf : file.fnNamed? fn.text with
@@ -2770,11 +2796,11 @@ theorem opErrors_eq_nil_iff (file : File) (d : OpDecl) :
       by_cases hi : r.text = "int" <;> by_cases hl : r.text = "long" <;> by_cases hs : r.text = "string" <;> simp_all [FormFits, List.filter_eq_nil_iff]
       constructor
       · intro ok o member
-        by_cases h : o.op = .plus
+        by_cases h : o.op = .plus ∨ o.op = .divide
         · exact .inl h
-        · exact .inr (ok o member h)
-      · intro ok o member different
-        exact (ok o member).resolve_left different
+        · exact .inr (ok o member (fun h' => h (.inl h')) (fun h' => h (.inr h')))
+      · intro ok o member hp hd
+        exact (ok o member).resolve_left (fun h => h.elim hp hd)
     case list.short item ne ops =>
       simp only [Option.some.injEq, exists_eq_left', FormFits, and_true, List.append_eq_nil_iff,
         List.map_eq_nil_iff, List.filter_eq_nil_iff]
@@ -2793,8 +2819,8 @@ theorem opErrors_eq_nil_iff (file : File) (d : OpDecl) :
           cases this
         · simp
     case parts.defined parts op left right body =>
-      cases hc : op.op.isComparison <;> cases hl : op.op.onList <;>
-        simp [FormFits, hc, hl, List.append_eq_nil_iff,
+      cases hc : op.op.isComparison <;> cases hl : op.op.onList <;> by_cases hd : op.op = .divide <;>
+        simp [FormFits, hc, hl, hd, List.append_eq_nil_iff,
           paramErrors_eq_nil_iff, fitErrors_eq_nil_iff, underscoreErrors_eq_nil_iff, ValidParams, and_assoc]
     all_goals
       simp [FormFits, List.append_eq_nil_iff, paramErrors_eq_nil_iff, fitErrors_eq_nil_iff,

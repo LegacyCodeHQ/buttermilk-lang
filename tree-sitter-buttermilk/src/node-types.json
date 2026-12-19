@@ -346,6 +346,10 @@
           {
             "type": "-",
             "named": false
+          },
+          {
+            "type": "/",
+            "named": false
           }
         ]
       },
@@ -353,6 +357,10 @@
         "multiple": false,
         "required": true,
         "types": [
+          {
+            "type": "binary",
+            "named": true
+          },
           {
             "type": "call",
             "named": true
@@ -1909,6 +1917,10 @@
             "named": false
           },
           {
+            "type": "/",
+            "named": false
+          },
+          {
             "type": "append",
             "named": false
           },
@@ -2954,6 +2966,10 @@
   },
   {
     "type": ".",
+    "named": false
+  },
+  {
+    "type": "/",
     "named": false
   },
   {

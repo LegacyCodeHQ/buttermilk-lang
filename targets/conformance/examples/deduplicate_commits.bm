@@ -1,12 +1,13 @@
+import utc_day { TimeCount }
+
 type CommitSha: string
 op CommitSha: ==
-type UnixSeconds: long
-op UnixSeconds: <
-type Commit: (sha: CommitSha, committedAt: UnixSeconds)
+op TimeCount: <
+type Commit: (sha: CommitSha, committedAt: TimeCount)
 type Commits: list<Commit>
 op Commits: append
 
-type Lookup: missing | found(at: UnixSeconds)
+type Lookup: missing | found(at: TimeCount)
 type Decision: addCommit | keepHistory | rejectHistory
 type Deduplication: deduplicated(commits: Commits) | timestampConflict
 

@@ -180,9 +180,9 @@ in Reporter's `finishImport`. Full history keeps every commit. A configured UTC
 start day keeps commits on or after that day. The filter preserves the input
 order.
 
-The input pairs each commit with its UTC day. The comparison script uses
-Reporter's existing timestamp conversion to prepare those inputs. It checks
-the retained commits against Reporter's publication and checks the order
+The filter takes the commit timestamps in Unix seconds and calls
+`committedAt.utcDay()` when there is a configured cutoff. The comparison script
+checks the retained commits against Reporter's publication and checks the order
 against the original input. Cases include empty histories, full history,
 and commits immediately before, exactly at, and immediately after midnight.
 

@@ -251,6 +251,7 @@ inductive SourceEvaluates (file : File) (withMatch : Bool) : List (String × Res
       {t : TypeDecl} {representation : Name} {a b : Int} :
       file.typeNamed? type = some t → t.body = .stored representation →
       SourceEvaluates file withMatch env left type (.number a) → SourceEvaluates file withMatch env right type (.number b) →
+      op.op.canEvaluate b = true →
       SourceEvaluates file withMatch env (.binary op left right) type
         (.number (op.op.arithmetic (file.isLong type) a b))
   | defined {env : List (String × Result)} {op : OpSym} {left right : Value} {type : String}
@@ -389,7 +390,7 @@ def evalSourceValue (file : File) (withMatch : Bool) : Nat → List (String × R
     let b ← evalSourceValue file withMatch fuel env right type
     match file.typeNamed? type, a, b with
     | some { body := .stored _, .. }, .number x, .number y =>
-      some (.number (sym.op.arithmetic (file.isLong type) x y))
+      if sym.op.canEvaluate y then some (.number (sym.op.arithmetic (file.isLong type) x y)) else none
     | some { body := .stored _, .. }, _, _ => none
     | _, _, _ =>
       match file.definedOp? type sym.op with
@@ -600,8 +601,11 @@ theorem evalSourceValue_sound (file : File) (withMatch : Bool) : ∀ (fuel : Nat
     have heb := evalSourceValue_sound file withMatch fuel env right type b hb
     split at h
     · rename_i t rep lim x y ht
-      simp only [Option.some.injEq] at h; subst h
-      exact .primitive (t := { name := t, body := .stored rep, limits := lim }) ht rfl hea heb
+      split at h
+      · rename_i allowed
+        simp only [Option.some.injEq] at h; subst h
+        exact .primitive (t := { name := t, body := .stored rep, limits := lim }) ht rfl hea heb allowed
+      · cases h
     · cases h
     · split at h
       · rename_i p q body hdef
@@ -1172,7 +1176,7 @@ theorem shape_admits {file : File} {r : Result} {type : String} (h : HasShape fi
 
 /-- In a valid file, a type that declares `+` or `-` has no range (O2). -/
 theorem arithmetic_unranged (file : File) (hv : Valid file) {type : String} {op : Op} {t : TypeDecl}
-    (hd : Declares file type op) (leaves : op = .plus ∨ op = .minus) (ht : file.typeNamed? type = some t) :
+    (hd : Declares file type op) (leaves : op = .plus ∨ op = .minus ∨ op = .divide) (ht : file.typeNamed? type = some t) :
     t.limits = none := by
   obtain ⟨hmem, hname⟩ := typeNamed?_mem ht
   have hvt := hv.1 t (by simpa [File.allTypes, builtinTypes] using hmem)
@@ -1203,7 +1207,7 @@ theorem arithmetic_unranged (file : File) (hv : Valid file) {type : String} {op 
       simp only [OpDecl.symbols, hf, List.mem_map] at hop
       obtain ⟨o, ho, hoop⟩ := hop
       have := List.all_eq_true.mp hd' o ho
-      rcases leaves with h | h <;> simp [leavesRange, hoop, h] at this
+      rcases leaves with h | h | h <;> simp [leavesRange, hoop, h] at this
 
 /-- A type a valid file declares an operation for has a defined operation, when it
 has parts; and it has no choices. -/
@@ -1343,18 +1347,26 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
       rw [hwt] at hsw
       obtain ⟨r', hr', hs'⟩ := project_shape file (valid_listOK file hv) parts rw _ type hsw hf
       exact ⟨r', .value hcond ((he.1 _ (value_ne_underscore file hv hw)).mp hl) hw (hwt ▸ hrw) hr' (shape_admits hs'), hs'⟩
-  | .binary op left right, type, .binary hd hno hl hr, hdeps => by
+  | .binary op left right, type, .binary hd hno hl hr division, hdeps => by
     simp only [Value.deps, List.mem_cons, List.mem_append] at hdeps
     obtain ⟨a, hea, hsa⟩ := fits_evaluates file hv env envR he hl (fun d h => hdeps d (Or.inr (Or.inl h)))
     obtain ⟨b, heb, hsb⟩ := fits_evaluates file hv env envR he hr (fun d h => hdeps d (Or.inr (Or.inr h)))
     cases hsa with
     | @number n _ t rep hn hbody _ =>
       cases hsb with
-      | number hn' _ _ =>
-        have leaves : op.op = .plus ∨ op.op = .minus := by
+      | @number divisor _ _ _ hn' _ _ =>
+        have leaves : op.op = .plus ∨ op.op = .minus ∨ op.op = .divide := by
           cases h : op.op <;> simp_all [Op.onList, Op.isComparison, Op.isEquality, Op.isOrdering]
         have unranged := arithmetic_unranged file hv hd leaves hn
-        exact ⟨_, .primitive hn hbody hea heb, .number hn hbody (by simp [TypeDecl.admits, unranged])⟩
+        have permitted : op.op.canEvaluate divisor = true := by
+          by_cases h : op.op = .divide
+          · have literal : ∃ text pos, right = .number text pos ∧ text.toInt! ≠ 0 := by
+              cases right <;> simp_all [literalDivisionOK]
+            obtain ⟨text, pos, rfl, nz⟩ := literal
+            cases heb
+            simpa [Op.canEvaluate, h] using nz
+          · simp [Op.canEvaluate, h]
+        exact ⟨_, .primitive hn hbody hea heb permitted, .number hn hbody (by simp [TypeDecl.admits, unranged])⟩
       | text hn' hb' hs' =>
         rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
         have := (declares_form file hv type op.op hd (Bool.or_eq_false_iff.mp hno).2 t hn).2.2.1 rep hbody

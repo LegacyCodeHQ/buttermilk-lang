@@ -22,6 +22,7 @@ def atJson (a : At) : Json := Json.mkObj [("line", a.line), ("column", a.column)
 def opJson : Op → Json
   | .plus => "+"
   | .minus => "-"
+  | .divide => "/"
   | .count => "count"
   | .first => "first"
   | .append => "append"

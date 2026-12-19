@@ -1,4 +1,5 @@
 import Buttermilk.Type
+import Buttermilk.Division
 
 /-!
 # Value declarations
@@ -24,6 +25,7 @@ inductive Op where
   | plus
   /-- `-` -/
   | minus
+  | divide
   /-- `==`, equality in a predicate. -/
   | equal
   /-- `!=`, inequality in a predicate. -/
@@ -44,6 +46,7 @@ inductive Op where
 def Op.symbol : Op → String
   | .plus => "+"
   | .minus => "-"
+  | .divide => "/"
   | .equal => "=="
   | .notEqual => "!="
   | .less => "<"
@@ -79,7 +82,17 @@ def wrapInteger (wide : Bool) (value : Int) : Int :=
 @[simp] theorem wrapInteger_false (value : Int) : wrapInteger false value = value := rfl
 
 def Op.arithmetic (op : Op) (wide : Bool) (a b : Int) : Int :=
-  wrapInteger wide (match op with | .plus => a + b | .minus => a - b | _ => a)
+  match op with
+  | .plus => wrapInteger wide (a + b)
+  | .minus => wrapInteger wide (a - b)
+  | .divide =>
+    let quotient := (integerQuotient a b).getD 0
+    if wide then wrapInteger true quotient else (Int32.ofInt quotient).toInt
+  | _ => wrapInteger wide a
+
+/-- An arithmetic evaluation has a result unless it divides by zero. -/
+def Op.canEvaluate (op : Op) (divisor : Int) : Bool :=
+  op != .divide || divisor != 0
 
 /-- An operation as written, and where. -/
 structure OpSym where

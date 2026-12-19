@@ -55,7 +55,7 @@ def leadsKeyword (t : Tok) : Bool :=
 it starts a value, after `=`, `(`, `,`, `+`, `-`, `return` or `in`. -/
 def signAfter (prev : Tok) : Bool :=
   prev.1 == .equals || prev.1 == .openParen || prev.1 == .comma || prev.1 == .plus ||
-    prev.1 == .minus || prev.1 == .greater || prev.1 == .less ||
+    prev.1 == .minus || prev.1 == .slash || prev.1 == .greater || prev.1 == .less ||
     (prev.1 == .word && (prev.2 == "return" || prev.2 == "in"))
 
 /-- Where the layout is after `next`, apart from a sign. -/

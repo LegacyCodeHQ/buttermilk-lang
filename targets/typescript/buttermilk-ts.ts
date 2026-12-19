@@ -18,7 +18,7 @@ import { join } from "node:path";
 const VERSION = "0.0.0";
 
 type At = { line: number; column: number };
-type Op = "+" | "-" | "count" | "first" | "append";
+type Op = "+" | "-" | "/" | "count" | "first" | "append";
 type PartType = { name: string; type: string };
 type Field = { name: string; value: Expr };
 type Expr =
@@ -128,7 +128,11 @@ export const implFile = (contract: string): string =>
 let qual = "";
 
 /** The function for a type's operation: `plusMeters`. */
-const opName = (type: string, op: Op): string => `${op === "+" ? "plus" : "minus"}${ty(type)}`;
+const opWords: Record<Op, string> = {
+  "+": "plus", "-": "minus", "/": "divide", count: "count", first: "first", append: "append",
+};
+const opName = (type: string, op: Op): string => `${opWords[op]}${ty(type)}`;
+const isArithmetic = (op: Op): boolean => op === "+" || op === "-" || op === "/";
 
 /** The program's types, by name, and those whose values hold a value of a type with a range. */
 let typesByName = new Map<string, TypeDecl>();
@@ -282,8 +286,11 @@ function operation(o: Operation): string {
   const name = opName(o.type, o.op);
   const t = ty(o.type);
   if ("primitive" in o) {
-    const arithmetic = longTypes.has(o.type) ? `BigInt.asIntN(64, a ${o.op} b)` : `(a ${o.op} b)`;
-    return `export function ${name}(a: ${t}, b: ${t}): ${t} { return ${arithmetic} as ${t}; }`;
+    const wide = longTypes.has(o.type);
+    const zeroCheck = o.op === "/" && !wide ? 'if (b === 0) throw new RangeError("division by zero"); ' : "";
+    const arithmetic = wide ? `BigInt.asIntN(64, a ${o.op} b)`
+      : o.op === "/" ? "(Math.trunc(a / b) | 0)" : `(a ${o.op} b)`;
+    return `export function ${name}(a: ${t}, b: ${t}): ${t} { ${zeroCheck}return ${arithmetic} as ${t}; }`;
   }
   // `_` is a parameter the result never reads; TypeScript allows each name once.
   const left = o.left === "_" ? "_left" : tsName(o.left);
@@ -406,7 +413,7 @@ export function typescript(p: Program): string {
     p.types.map(typeDecl),
     ...(guardedTypes.size > 0 ? [[BOUNDARY], p.types.filter((t) => guardedTypes.has(t.name)).map(checkDecl)] : []),
     p.contracts.map(contract),
-    p.operations.filter((o) => o.op === "+" || o.op === "-").map(operation),
+    p.operations.filter((o) => isArithmetic(o.op)).map(operation),
     p.functions.filter((f) => !f.entry && !f.method).map(fn),
     p.types.filter((t) => p.functions.some((f) => f.method && f.name.startsWith(`${t.name}.`)))
       .map((t) => companion(t.name, p.functions.filter((f) => f.method && f.name.startsWith(`${t.name}.`)))),
@@ -426,7 +433,7 @@ function sections(p: Program, inFile: (file: string) => boolean): string[][] {
     p.types.filter(at).map(typeDecl),
     p.types.filter((t) => at(t) && guardedTypes.has(t.name)).map(checkDecl),
     p.contracts.filter(at).map(contract),
-    p.operations.filter((o) => at(o) && (o.op === "+" || o.op === "-")).map(operation),
+    p.operations.filter((o) => at(o) && (isArithmetic(o.op))).map(operation),
     p.functions.filter((f) => at(f) && !f.entry && !f.method).map(fn),
     p.types.filter((t) => at(t) && methodsOf(t.name).length > 0).map((t) => companion(t.name, methodsOf(t.name))),
     p.values.filter(at).map((v) => `export const ${tsName(v.name)}: ${ty(v.type)} = ${expr(v.value)};`),
@@ -444,7 +451,7 @@ function exportsOf(p: Program, file: string): string[] {
     ...p.types.filter((t) => at(t) && guardedTypes.has(t.name)).map((t) => checkName(t.name)),
     ...(file === "" && guardedTypes.size > 0 ? ["BoundaryError"] : []),
     ...p.contracts.filter(at).map((c) => `type ${ty(c.name)}`),
-    ...p.operations.filter((o) => at(o) && (o.op === "+" || o.op === "-")).map((o) => opName(o.type, o.op)),
+    ...p.operations.filter((o) => at(o) && (isArithmetic(o.op))).map((o) => opName(o.type, o.op)),
     ...p.functions.filter((f) => at(f) && !f.method).map((f) => tsName(f.name)),
     ...p.values.filter(at).map((v) => tsName(v.name)),
   ];

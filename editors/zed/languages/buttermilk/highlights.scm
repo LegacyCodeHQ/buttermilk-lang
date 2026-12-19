@@ -74,7 +74,7 @@
 (text) @string
 (escape_sequence) @string.escape
 
-["+" "-"] @operator
+["+" "-" "/"] @operator
 
 [":" "," "|" "."] @punctuation.delimiter
 [(let_step "=") (value_decl "=") (field "=") (op_decl "=")] @punctuation.delimiter

@@ -1,39 +1,43 @@
 import deduplicate_commits { Commit, Commits }
+import utc_day { TimeCount, UnixSeconds, UtcDay }
 
-type UtcDay: long
-op UtcDay: >=
+op TimeCount: >=
 
 type HistoryScope: full | fromDay(start: UtcDay)
-type DatedCommit: (commit: Commit, day: UtcDay)
-type DatedCommits: list<DatedCommit>
 
-entry fn filterCommitHistory(input: DatedCommits, scope: HistoryScope): Commits {
+fn appendIfInScope(commit: Commit, start: UtcDay, kept: Commits): Commits {
+  let committedAt: UnixSeconds = (value = commit.committedAt)
+  let day: UtcDay = committedAt.utcDay()
+  return if day.value >= start.value {
+    kept.append(commit)
+  } else {
+    kept
+  }
+}
+
+entry fn filterCommitHistory(input: Commits, scope: HistoryScope): Commits {
   let empty: Commits = []
-  return for row in input with kept = empty {
+  return for commit in input with kept = empty {
     match scope {
-      full => kept.append(row.commit)
-      fromDay => if row.day >= scope.start {
-        kept.append(row.commit)
-      } else {
-        kept
-      }
+      full => kept.append(commit)
+      fromDay => appendIfInScope(commit, scope.start, kept)
     }
   }
 }
 
 test keepsFullHistory {
-  let first: DatedCommit = (commit = (sha = "b", committedAt = 86400), day = 1)
-  let second: DatedCommit = (commit = (sha = "a", committedAt = 86399), day = 0)
+  let first: Commit = (sha = "b", committedAt = 86400)
+  let second: Commit = (sha = "a", committedAt = 86399)
   filterCommitHistory([first, second], full)
 }
 
 test includesStartDay {
-  let before: DatedCommit = (commit = (sha = "a", committedAt = 86399), day = 0)
-  let midnight: DatedCommit = (commit = (sha = "c", committedAt = 86400), day = 1)
-  let later: DatedCommit = (commit = (sha = "b", committedAt = 86401), day = 1)
-  filterCommitHistory([before, midnight, later], fromDay(start = 1))
+  let before: Commit = (sha = "a", committedAt = 86399)
+  let midnight: Commit = (sha = "c", committedAt = 86400)
+  let later: Commit = (sha = "b", committedAt = 86401)
+  filterCommitHistory([before, midnight, later], fromDay(start = (value = 1)))
 }
 
 test acceptsEmptyHistory {
-  filterCommitHistory([], fromDay(start = 1))
+  filterCommitHistory([], fromDay(start = (value = 1)))
 }
