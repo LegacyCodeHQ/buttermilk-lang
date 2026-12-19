@@ -1,0 +1,166 @@
+import deduplicate_commits { CommitSha }
+import import_checkpoint { BackfillScope, ImportHistory, ScopeMatch, compareScope }
+
+platform ReporterWorkerDispatch {
+  in type ClaimObservation: claimUnavailable | leaseWithoutJob | leaseWithJob
+  out type ClaimAction: acknowledgeClaim | resolveInitialTip | resumeCheckpoint
+  in type WorkKind: tipCheck | refresh
+  in type PriorScope: noPriorScope | publishedScope(scope: BackfillScope)
+  out type PinAction: recordTip | startFullHistory | comparePublished(tip: CommitSha)
+  in type ReaderAccess: initialReader | replacementReader
+  in type ReadFailure: rateLimited | tokenRejected | transientRead | otherReadFailure
+  out type FailureAction: recordPause | requestReplacement | waitToRetry | stopRead
+  in type PageReadObservation: fetchedPage | missingPinnedTip | stoppedBeforePage
+  in type ImportBase: replacementHistory | incrementalHistory
+  out type PageAction: saveFetchedPage | recoverMissingTip | acknowledgePage
+  in type CheckpointState: noCheckpoint | paging | readyToPublish
+  out type CheckpointAction: publishCheckpoint | acknowledgeCheckpoint
+  in type DeliveryObservation: durableProgress | noWork | retryImport | unexpectedFailure | invalidTask | exhaustedDelivery
+  out type DeliveryAction: acknowledgeDelivery | retryDelivery(delaySeconds: DelaySeconds)
+  in type RegistrationObservation: newRegistration | existingRegistration | rejectedRegistration
+  out type RegistrationAction: enqueueFirstBackfill | ignoreRegistration | retryWebhook
+  in type QueueBinding: queueBound | queueMissing
+  out type HourlyAction: dispatchPending | reportMissingQueue
+  in type QueueIdentity: configuredWorkQueue | configuredDeadLetterQueue | unconfiguredQueue
+  out type QueueAction: runBackfillBatch | acknowledgeDeadLetters | rejectBatch
+  in type WebhookDelivery: webhookCommitted | webhookFailed
+  out type WebhookStatus: webhookAcknowledged | webhookUnavailable
+}
+
+type DelaySeconds: int
+
+entry fn afterClaim(observation: ClaimObservation): ClaimAction {
+  return match observation {
+    claimUnavailable => acknowledgeClaim
+    leaseWithoutJob => resolveInitialTip
+    leaseWithJob => resumeCheckpoint
+  }
+}
+
+fn pinUnderExistingSettings(current: BackfillScope, previous: BackfillScope): PinAction {
+  let settingsProbe: BackfillScope = (repositoryId = current.repositoryId, branch = current.branch, tip = previous.tip, cutoff = previous.cutoff, history = current.history)
+  let sameSettings: ScopeMatch = compareScope(previous, settingsProbe)
+  return match sameSettings {
+    differentScope => startFullHistory
+    sameScope => if previous.tip == current.tip {
+      recordTip
+    } else {
+      comparePublished(tip = previous.tip)
+    }
+  }
+}
+
+entry fn afterPin(work: WorkKind, current: BackfillScope, prior: PriorScope): PinAction {
+  return match work {
+    tipCheck => recordTip
+    refresh => match prior {
+      noPriorScope => startFullHistory
+      publishedScope => pinUnderExistingSettings(current, prior.scope)
+    }
+  }
+}
+
+entry fn afterReadFailure(access: ReaderAccess, failure: ReadFailure): FailureAction {
+  return match failure {
+    rateLimited => recordPause
+    transientRead => waitToRetry
+    otherReadFailure => stopRead
+    tokenRejected => match access {
+      initialReader => requestReplacement
+      replacementReader => stopRead
+    }
+  }
+}
+
+entry fn afterPage(base: ImportBase, page: PageReadObservation): PageAction {
+  return match page {
+    fetchedPage => saveFetchedPage
+    stoppedBeforePage => acknowledgePage
+    missingPinnedTip => match base {
+      replacementHistory => recoverMissingTip
+      incrementalHistory => acknowledgePage
+    }
+  }
+}
+
+entry fn afterPageBudget(checkpoint: CheckpointState): CheckpointAction {
+  return match checkpoint {
+    noCheckpoint => acknowledgeCheckpoint
+    paging => acknowledgeCheckpoint
+    readyToPublish => publishCheckpoint
+  }
+}
+
+entry fn afterDelivery(observation: DeliveryObservation): DeliveryAction {
+  return match observation {
+    durableProgress => acknowledgeDelivery
+    noWork => acknowledgeDelivery
+    invalidTask => acknowledgeDelivery
+    exhaustedDelivery => acknowledgeDelivery
+    retryImport => retryDelivery(delaySeconds = 300)
+    unexpectedFailure => retryDelivery(delaySeconds = 300)
+  }
+}
+
+entry fn afterRegistration(observation: RegistrationObservation): RegistrationAction {
+  return match observation {
+    newRegistration => enqueueFirstBackfill
+    existingRegistration => ignoreRegistration
+    rejectedRegistration => retryWebhook
+  }
+}
+
+entry fn afterWebhook(observation: WebhookDelivery): WebhookStatus {
+  return match observation {
+    webhookCommitted => webhookAcknowledged
+    webhookFailed => webhookUnavailable
+  }
+}
+
+test loadsTipAfterClaimWithoutJob {
+  afterClaim(leaseWithoutJob)
+}
+
+test recordsTipUnderMatchingSettings {
+  let scope: BackfillScope = (repositoryId = "42", branch = "main", tip = "a", cutoff = (value = 30), history = allHistory)
+  afterPin(refresh, scope, publishedScope(scope = scope))
+}
+
+test recoversOnlyReplacementHistory {
+  afterPage(replacementHistory, missingPinnedTip)
+}
+
+test guardedWriteRetryDelaysDelivery {
+  afterDelivery(retryImport)
+}
+
+test exhaustedDeliveryAcknowledges {
+  afterDelivery(exhaustedDelivery)
+}
+
+test onlyNewRegistrationEnqueues {
+  afterRegistration(newRegistration)
+}
+
+entry fn dispatchHourly(binding: QueueBinding): HourlyAction {
+  return match binding {
+    queueBound => dispatchPending
+    queueMissing => reportMissingQueue
+  }
+}
+
+entry fn routeQueue(queue: QueueIdentity): QueueAction {
+  return match queue {
+    configuredWorkQueue => runBackfillBatch
+    configuredDeadLetterQueue => acknowledgeDeadLetters
+    unconfiguredQueue => rejectBatch
+  }
+}
+
+test hourlyDispatchReportsMissingBinding {
+  dispatchHourly(queueMissing)
+}
+
+test routesDeadLettersWithoutRunningImport {
+  routeQueue(configuredDeadLetterQueue)
+}

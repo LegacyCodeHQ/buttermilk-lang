@@ -483,3 +483,25 @@ node targets/typescript/buttermilk-ts.ts /tmp/repository_onboarding.json /tmp/re
 node targets/conformance/Reporter/compare-reporter-repository-onboarding.mjs \
   ../legacy-code/apps/reporter /tmp/repository_onboarding/generated/repository_onboarding.ts
 ```
+
+## Reporter Worker decisions
+
+The Worker drives asynchronous reads and writes. It hands the results to
+Buttermilk at the decision points: claim, pin, page, progress write, queue
+delivery, and webhook registration. A successful claim without a checkpoint
+resolves a tip. A tip check or a matching current tip records verification.
+Changed history under the same settings is compared before choosing full
+or incremental fetching. At the delivery boundary, only a completed
+checkpoint can publish.
+
+Read failures can request an installation pause, a replacement token, or a
+bounded page retry. A guarded write that fails leaves the durable checkpoint
+in the database. The Worker performs queue acknowledgement, retry, logging,
+and cleanup using the typed decisions.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/worker_dispatch.bm > /tmp/worker_dispatch.json
+node targets/typescript/buttermilk-ts.ts /tmp/worker_dispatch.json /tmp/worker_dispatch
+node targets/conformance/Reporter/compare-reporter-worker-dispatch.mjs \
+  ../legacy-code/apps/reporter /tmp/worker_dispatch/generated/worker_dispatch.ts
+```
