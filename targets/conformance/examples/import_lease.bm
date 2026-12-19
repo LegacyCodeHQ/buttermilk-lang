@@ -1,0 +1,135 @@
+import utc_day { TimeCount, UnixSeconds }
+import refresh_schedule { RepositoryId }
+
+op TimeCount: +, <=
+op RepositoryId: !=
+
+type LeaseId: long
+op LeaseId: +, <, >=
+
+type Revision: long
+op Revision: <
+
+type Lease: noLease | held(id: LeaseId, expiresAt: UnixSeconds)
+type ImportLeaseState: (repositoryId: RepositoryId, lastLeaseId: LeaseId, revision: Revision, lease: Lease)
+type WriteGuard: (repositoryId: RepositoryId, leaseId: LeaseId, revision: Revision)
+
+platform ReporterLease {
+  out type LeaseUpdate: leaseUnavailable | accepted(state: ImportLeaseState) | leaseIdOutsideRange | deadlineOutsideRange
+}
+
+let latestSafeTimestamp: TimeCount = 9007199254740991
+let leaseDuration: TimeCount = 300
+let renewalWindow: TimeCount = 60
+
+fn withLease(state: ImportLeaseState, lastLeaseId: LeaseId, lease: Lease): ImportLeaseState {
+  return (repositoryId = state.repositoryId, lastLeaseId = lastLeaseId, revision = state.revision, lease = lease)
+}
+
+fn setDeadline(state: ImportLeaseState, id: LeaseId, lastLeaseId: LeaseId, now: UnixSeconds): LeaseUpdate {
+  return if now.value <= latestSafeTimestamp - leaseDuration {
+    let expiresAt: UnixSeconds = (value = now.value + leaseDuration)
+    accepted(state = withLease(state, lastLeaseId, held(id = id, expiresAt = expiresAt)))
+  } else {
+    deadlineOutsideRange
+  }
+}
+
+fn claimAvailable(state: ImportLeaseState, now: UnixSeconds): LeaseUpdate {
+  return if state.lastLeaseId >= 9007199254740991 {
+    leaseIdOutsideRange
+  } else {
+    let id: LeaseId = state.lastLeaseId + 1
+    setDeadline(state, id, id, now)
+  }
+}
+
+entry fn claimLease(state: ImportLeaseState, now: UnixSeconds): LeaseUpdate {
+  let lease: Lease = state.lease
+  return match lease {
+    noLease => claimAvailable(state, now)
+    held => if lease.expiresAt.value <= now.value {
+      claimAvailable(state, now)
+    } else {
+      leaseUnavailable
+    }
+  }
+}
+
+entry fn removeExpiredLease(state: ImportLeaseState, now: UnixSeconds): ImportLeaseState {
+  let lease: Lease = state.lease
+  return match lease {
+    noLease => state
+    held => if lease.expiresAt.value <= now.value {
+      withLease(state, state.lastLeaseId, noLease)
+    } else {
+      state
+    }
+  }
+}
+
+fn liveLease(state: ImportLeaseState, guard: WriteGuard, now: UnixSeconds): Lease {
+  let lease: Lease = state.lease
+  return match lease {
+    noLease => noLease
+    held => if guard.repositoryId != state.repositoryId {
+      noLease
+    } else if guard.revision < state.revision {
+      noLease
+    } else if state.revision < guard.revision {
+      noLease
+    } else if guard.leaseId < lease.id {
+      noLease
+    } else if lease.id < guard.leaseId {
+      noLease
+    } else if lease.expiresAt.value <= now.value {
+      noLease
+    } else {
+      lease
+    }
+  }
+}
+
+fn renewDeadline(state: ImportLeaseState, leaseId: LeaseId, expiresAt: UnixSeconds, now: UnixSeconds): LeaseUpdate {
+  return if now.value <= latestSafeTimestamp - renewalWindow {
+    if expiresAt.value <= now.value + renewalWindow {
+      setDeadline(state, leaseId, state.lastLeaseId, now)
+    } else {
+      accepted(state = state)
+    }
+  } else {
+    deadlineOutsideRange
+  }
+}
+
+entry fn renewForPage(state: ImportLeaseState, guard: WriteGuard, now: UnixSeconds): LeaseUpdate {
+  let lease: Lease = liveLease(state, guard, now)
+  return match lease {
+    noLease => leaseUnavailable
+    held => renewDeadline(state, lease.id, lease.expiresAt, now)
+  }
+}
+
+test claimsAtExpiry {
+  claimLease((repositoryId = "42", lastLeaseId = 1, revision = 2, lease = held(id = 1, expiresAt = (value = 300))), (value = 300))
+}
+
+test clearsAtExpiry {
+  removeExpiredLease((repositoryId = "42", lastLeaseId = 1, revision = 2, lease = held(id = 1, expiresAt = (value = 300))), (value = 300))
+}
+
+test renewsWhenSixtySecondsRemain {
+  renewForPage((repositoryId = "42", lastLeaseId = 1, revision = 2, lease = held(id = 1, expiresAt = (value = 300))), (repositoryId = "42", leaseId = 1, revision = 2), (value = 240))
+}
+
+test rejectsStaleRevision {
+  renewForPage((repositoryId = "42", lastLeaseId = 1, revision = 2, lease = held(id = 1, expiresAt = (value = 300))), (repositoryId = "42", leaseId = 1, revision = 1), (value = 240))
+}
+
+test rejectsLeaseIdOverflow {
+  claimLease((repositoryId = "42", lastLeaseId = 9007199254740991, revision = 2, lease = noLease), (value = 0))
+}
+
+test rejectsUnrepresentableDeadline {
+  claimLease((repositoryId = "42", lastLeaseId = 1, revision = 2, lease = noLease), (value = 9007199254740991))
+}

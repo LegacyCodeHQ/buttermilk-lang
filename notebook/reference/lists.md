@@ -376,3 +376,28 @@ node targets/typescript/buttermilk-ts.ts /tmp/installation_access.json /tmp/inst
 node targets/conformance/compare-reporter-installation-access.mjs \
   ../legacy-code/apps/reporter /tmp/installation_access/generated/installation_access.ts
 ```
+
+## Reporter import leases
+
+`targets/conformance/examples/import_lease.bm` ports the lease transitions.
+A claim succeeds when there is no lease or the current lease has expired.
+It increments the last lease ID and grants five minutes. A lease expires
+at its deadline, and cleanup clears only the lease itself.
+
+Renewal requires the repository ID, lease ID, and import revision to match,
+and the lease must still be live. If sixty seconds or less remain, renewal
+moves the deadline to five minutes from the current time. Otherwise the
+lease stays as it is. The port reports the same numeric limit failures as
+Reporter for the lease ID, renewal window, and expiry timestamp. The write guard
+rejects a numeric lease ID or revision that is smaller or larger than the stored
+value. Numeric equality is currently unavailable in `if` predicates.
+
+The lease state contains the fields these rules read or update. The Worker
+owns the atomic database write and preserves the rest of the import state.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/examples/import_lease.bm > /tmp/import_lease.json
+node targets/typescript/buttermilk-ts.ts /tmp/import_lease.json /tmp/import_lease
+node targets/conformance/compare-reporter-import-lease.mjs \
+  ../legacy-code/apps/reporter /tmp/import_lease/generated/import_lease.ts
+```
