@@ -199,7 +199,7 @@ function sep(r, mark, one) {
 }
 
 // Every word and mark the constructs write, and some they never do, for mutations.
-const tokens = ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "import", "requires", "ensures", "match", "if", "else", "!", "result", "list", "first", "count", "_", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", "[", "]", "<", ">", '"', '"a"', '"\\"', '"\\\\"'];
+const tokens = ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "import", "requires", "ensures", "match", "if", "else", "when", "and", "or", "!", "result", "list", "first", "count", "_", "A", "u8", "typed", "12", "12a", "é", "a b", ":", "(", ")", ",", "|", "=", "+", "-", ".", "{", "}", "[", "]", "<", ">", '"', '"a"', '"\\"', '"\\\\"'];
 
 // What goes between tokens. An empty one joins two words into one.
 const gaps = [" ", " ", " ", "\n", "\t", "\r\n", "  ", ""];

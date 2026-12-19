@@ -3658,6 +3658,18 @@
       {
         "type": "STRING",
         "value": "with"
+      },
+      {
+        "type": "STRING",
+        "value": "when"
+      },
+      {
+        "type": "STRING",
+        "value": "and"
+      },
+      {
+        "type": "STRING",
+        "value": "or"
       }
     ]
   }

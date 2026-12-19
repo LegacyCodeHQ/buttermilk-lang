@@ -15,7 +15,7 @@
 #define EXTERNAL_TOKEN_COUNT 0
 #define FIELD_COUNT 41
 #define MAX_ALIAS_SEQUENCE_LENGTH 12
-#define MAX_RESERVED_WORD_SET_SIZE 20
+#define MAX_RESERVED_WORD_SET_SIZE 23
 #define PRODUCTION_ID_COUNT 114
 #define SUPERTYPE_COUNT 0
 
@@ -3998,6 +3998,9 @@ static const TSSymbol ts_reserved_words[6][MAX_RESERVED_WORD_SET_SIZE] = {
     anon_sym_fn,
     anon_sym_requires,
     anon_sym_ensures,
+    anon_sym_when,
+    anon_sym_and,
+    anon_sym_or,
     anon_sym_test,
     anon_sym_returns,
     anon_sym_needs,
@@ -4017,6 +4020,9 @@ static const TSSymbol ts_reserved_words[6][MAX_RESERVED_WORD_SET_SIZE] = {
     anon_sym_fn,
     anon_sym_requires,
     anon_sym_ensures,
+    anon_sym_when,
+    anon_sym_and,
+    anon_sym_or,
     anon_sym_test,
     anon_sym_returns,
     anon_sym_needs,
@@ -4036,6 +4042,9 @@ static const TSSymbol ts_reserved_words[6][MAX_RESERVED_WORD_SET_SIZE] = {
     anon_sym_fn,
     anon_sym_requires,
     anon_sym_ensures,
+    anon_sym_when,
+    anon_sym_and,
+    anon_sym_or,
     anon_sym_test,
     anon_sym_returns,
     anon_sym_needs,
@@ -4057,6 +4066,9 @@ static const TSSymbol ts_reserved_words[6][MAX_RESERVED_WORD_SET_SIZE] = {
     anon_sym_fn,
     anon_sym_requires,
     anon_sym_ensures,
+    anon_sym_when,
+    anon_sym_and,
+    anon_sym_or,
     anon_sym_test,
     anon_sym_returns,
     anon_sym_needs,
@@ -4077,6 +4089,9 @@ static const TSSymbol ts_reserved_words[6][MAX_RESERVED_WORD_SET_SIZE] = {
     anon_sym_fn,
     anon_sym_requires,
     anon_sym_ensures,
+    anon_sym_when,
+    anon_sym_and,
+    anon_sym_or,
     anon_sym_test,
     anon_sym_returns,
     anon_sym_needs,
@@ -16693,7 +16708,7 @@ TS_PUBLIC const TSLanguage *tree_sitter_buttermilk(void) {
     .primary_state_ids = ts_primary_state_ids,
     .name = "buttermilk",
     .reserved_words = &ts_reserved_words[0][0],
-    .max_reserved_word_set_size = 20,
+    .max_reserved_word_set_size = 23,
     .metadata = {
       .major_version = 0,
       .minor_version = 0,
