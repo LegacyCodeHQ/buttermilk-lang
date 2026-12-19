@@ -18,6 +18,8 @@ import (
 	"fmt"
 	"go/format"
 	"maps"
+	"math"
+	"math/big"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -49,6 +51,13 @@ type typeDecl struct {
 	Choices  []choice   `json:"choices"`
 	// List is a list type's item type (notebook: reference/lists).
 	List *string `json:"list"`
+	// Limits is a type's range: its first value and the value after its last.
+	Limits *limits `json:"limits"`
+}
+
+type limits struct {
+	From  string `json:"from"`
+	Until string `json:"until"`
 }
 
 type field struct {
@@ -274,6 +283,8 @@ type writer struct {
 	// contracts are the contracts' names, which an exported value or function must not take.
 	contracts   map[string]bool
 	refinements map[reference]string
+	// guarded are the types whose values hold, at any depth, a value of a type with a range.
+	guarded map[string]bool
 }
 
 type reference struct {
@@ -512,8 +523,10 @@ func newWriter(p Program) writer {
 		w.impls[c.Name+"Impl"] = true
 		w.contracts[c.Name] = true
 	}
-	// An entry point, Main, and Show are exported: a type named like one gets `_`.
+	// An entry point, Main, Show and BoundaryError are exported: a type named like one gets `_`.
 	w.impls["Show"] = true
+	w.impls["BoundaryError"] = true
+	w.guarded = findGuarded(p.Types)
 	for _, f := range p.Functions {
 		if f.Entry {
 			w.impls[exported(f.Name)] = true
@@ -529,6 +542,11 @@ func (w writer) section(p Program, in func(file string) bool) string {
 	for _, t := range p.Types {
 		if in(t.File) {
 			b.WriteString(w.typeDecl(t) + "\n\n")
+		}
+	}
+	for _, t := range p.Types {
+		if in(t.File) && w.guarded[t.Name] {
+			b.WriteString(w.checkDecl(t) + "\n\n")
 		}
 	}
 	for _, o := range p.Operations {
@@ -576,9 +594,139 @@ func rangeHelper(types []typeDecl) string {
 	return ""
 }
 
+// findGuarded finds the types whose values hold, at any depth, a value of a type with a range.
+func findGuarded(types []typeDecl) map[string]bool {
+	guarded := map[string]bool{}
+	declared := map[string]bool{}
+	for _, t := range types {
+		declared[t.Name] = true
+		if t.Limits != nil {
+			guarded[t.Name] = true
+		}
+	}
+	inside := func(t typeDecl) []string {
+		var names []string
+		for _, q := range t.Parts {
+			names = append(names, q.Type)
+		}
+		for _, c := range t.Choices {
+			for _, q := range c.Parts {
+				names = append(names, q.Type)
+			}
+		}
+		if t.List != nil {
+			names = append(names, *t.List)
+		}
+		if t.Range != nil {
+			names = append(names, *t.Range)
+		}
+		return names
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, t := range types {
+			if guarded[t.Name] {
+				continue
+			}
+			for _, n := range inside(t) {
+				if guarded[n] && declared[n] {
+					guarded[t.Name] = true
+					changed = true
+					break
+				}
+			}
+		}
+	}
+	return guarded
+}
+
+// checkName is the function that checks a value of a type at the boundary:
+// `bmCheck_Minute`. A Buttermilk name has no `_`.
+func checkName(typ string) string { return "bmCheck_" + typ }
+
+// boundaryError is the error a value outside its type's range panics with.
+const boundaryError = `// BoundaryError is what a value the platform handed in panics with when it is
+// outside its type's range: the message says where it came in.
+type BoundaryError struct{ Message string }
+
+func (e BoundaryError) Error() string { return e.Message }
+
+`
+
+// checkDecl is a guarded type's check: each value with a range inside it, by the
+// path it is at.
+func (w writer) checkDecl(t typeDecl) string {
+	sub := func(typ, value, where string) []string {
+		if w.guarded[typ] {
+			return []string{checkName(typ) + "(" + value + ", " + where + ")"}
+		}
+		return nil
+	}
+	var body []string
+	switch {
+	case t.Stored != nil && t.Limits != nil:
+		from, _ := new(big.Int).SetString(t.Limits.From, 10)
+		until, _ := new(big.Int).SetString(t.Limits.Until, 10)
+		lowest, highest := big.NewInt(math.MinInt32), big.NewInt(math.MaxInt32)
+		if *t.Stored == "long" {
+			lowest, highest = big.NewInt(math.MinInt64), big.NewInt(math.MaxInt64)
+		}
+		// A comparison that can never fail is left out: its constant may not fit the type.
+		var outside []string
+		if from.Cmp(lowest) > 0 {
+			outside = append(outside, "v < "+t.Limits.From)
+		}
+		if until.Cmp(highest) <= 0 {
+			outside = append(outside, "v >= "+t.Limits.Until)
+		}
+		if len(outside) > 0 {
+			body = []string{"if " + strings.Join(outside, " || ") + " {",
+				"	panic(BoundaryError{fmt.Sprintf(\"%s: %d is outside " + t.Name + "'s range " + t.Limits.From + "..<" + t.Limits.Until + "\", where, v)})",
+				"}"}
+		}
+	case t.Parts != nil:
+		for _, q := range t.Parts {
+			body = append(body, sub(q.Type, "v."+fieldName(q.Name), "where+\"."+q.Name+"\"")...)
+		}
+	case t.Choices != nil:
+		var arms []string
+		for _, c := range t.Choices {
+			var checks []string
+			for _, q := range c.Parts {
+				checks = append(checks, sub(q.Type, "c."+fieldName(q.Name), "where+\"."+q.Name+"\"")...)
+			}
+			if len(checks) > 0 {
+				arms = append(arms, "case "+w.choiceStruct(t.Name, c.Tag)+":")
+				for _, l := range checks {
+					arms = append(arms, "\t"+l)
+				}
+			}
+		}
+		if len(arms) > 0 {
+			body = append([]string{"switch c := v.(type) {"}, append(arms, "}")...)
+		}
+	case t.List != nil:
+		body = []string{"for i, item := range v {",
+			"\t" + checkName(*t.List) + "(item, fmt.Sprintf(\"%s[%d]\", where, i))", "}"}
+	case t.Range != nil:
+		body = append(sub(*t.Range, "v.Start", "where+\".start\""), sub(*t.Range, "v.End", "where+\".end\"")...)
+	}
+	if len(body) == 0 {
+		body = []string{"_, _ = v, where"}
+	}
+	for i, l := range body {
+		body[i] = "\t" + l
+	}
+	return "func " + checkName(t.Name) + "(v " + w.typ(t.Name) + ", where string) {\n" + strings.Join(body, "\n") + "\n}"
+}
+
 // showSection is Show and the range constructor, written from the program's types.
 func (w writer) showSection(p Program) string {
-	return rangeHelper(p.Types) + "\n" + w.show(p.Types) + "\n\n" +
+	boundary := ""
+	if len(w.guarded) > 0 {
+		boundary = boundaryError
+	}
+	return boundary + rangeHelper(p.Types) + "\n" + w.show(p.Types) + "\n\n" +
 		"// Show writes a value as Buttermilk does: (x = 3, y = 7).\nfunc Show(value any) string { return show(value) }\n"
 }
 
@@ -673,7 +821,12 @@ func (w writer) stepLines(s step, indent string) []string {
 	}
 	call := needName(s.Contract) + "." + exported(s.Operation) + "(" + strings.Join(args, ", ") + ")"
 	if s.Let != nil && *s.Let != "_" {
-		return []string{indent + "var " + w.goName(*s.Let) + " " + w.typ(s.Type) + " = " + call}
+		lines := []string{indent + "var " + w.goName(*s.Let) + " " + w.typ(s.Type) + " = " + call}
+		// An answer the platform hands back is checked where it comes in.
+		if w.guarded[s.Type] {
+			lines = append(lines, indent+checkName(s.Type)+"("+w.goName(*s.Let)+", "+strconv.Quote(s.Contract+"."+s.Operation)+")")
+		}
+		return lines
 	}
 	return []string{indent + call}
 }
@@ -715,6 +868,12 @@ func (w writer) entry(f function) string {
 		params = append(params, w.goName(p.Name)+" "+w.typ(p.Type))
 	}
 	lines := []string{"func " + exported(f.Name) + "(" + strings.Join(params, ", ") + ") " + w.typ(f.Result) + " {"}
+	// What the platform hands in is checked before anything else runs.
+	for _, p := range f.Params {
+		if w.guarded[p.Type] {
+			lines = append(lines, "\t"+checkName(p.Type)+"("+w.goName(p.Name)+", "+strconv.Quote(f.Name+": "+p.Name)+")")
+		}
+	}
 	for _, s := range f.Steps {
 		lines = append(lines, w.stepLines(s, "\t")...)
 	}

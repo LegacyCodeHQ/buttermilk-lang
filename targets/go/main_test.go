@@ -3,6 +3,9 @@
 package main
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -263,4 +266,100 @@ func TestTestsRunEachTestThroughGenerated(t *testing.T) {
 		"func (ConsoleRecorder) Print(value any) {\n\tfmt.Println(\"  \" + \"Console.print(\" + generated.Show(value) + \")\")\n}",
 		"func (tests) small(answers map[string]any) generated.Request {\n\treturn generated.Request{Size: generated.One}\n}",
 		"\t\trequest := tests{}.small(answers)\n\t\trecord(\"small\", \"handle\", []any{request}, func() any { return generated.Handle(ConsoleRecorder{answers}, request) })")
+}
+
+// rangedProgram is an entry point that takes a platform value with ranged parts
+// and asks a platform operation for a ranged answer.
+func rangedProgram(until string) Program {
+	return program(func(p *Program) {
+		p.Types = []typeDecl{
+			{Name: "Minute", Stored: ptr("int"), Limits: &limits{"0", until}},
+			{Name: "Offset", Stored: ptr("long"), Limits: &limits{"-10", "10"}},
+			{Name: "Now", Platform: ptr("in"), Parts: []partType{{"minute", "Minute"}, {"offset", "Offset"}}},
+		}
+		p.Operations = nil
+		p.Contracts = []contract{{Name: "Store", Operations: []contractOp{{Name: "previous", Returns: "Minute"}}}}
+		p.Functions = []function{{
+			Name: "half", Entry: true, Params: []partType{{"now", "Now"}}, Result: "Minute", Needs: []string{"Store"},
+			Steps:       []step{{Let: ptr("before"), Type: "Minute", Contract: "Store", Operation: "previous"}},
+			ReturnValue: expr{Ref: ptr("before"), Kind: "local", Type: "Minute"},
+		}}
+	})
+}
+
+func TestARangedValueIsCheckedWhereThePlatformHandsItIn(t *testing.T) {
+	src := generate(t, rangedProgram("60"))
+	contains(t, src, `bmCheck_Now(now, "half: now")`, `bmCheck_Minute(before, "Store.previous")`,
+		`if v < 0 || v >= 60 {`, `if v < -10 || v >= 10 {`)
+	dir := t.TempDir()
+	write := func(name, text string) {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module ranged\n\ngo 1.27\n")
+	write("generated/buttermilk.go", src)
+	write("main.go", `package main
+
+import (
+	"fmt"
+	"ranged/generated"
+)
+
+type store struct{ answer generated.Minute }
+
+func (s store) Previous() generated.Minute { return s.answer }
+
+func run(answer generated.Minute, now generated.Now) {
+	defer func() {
+		if r := recover(); r != nil {
+			e := r.(generated.BoundaryError)
+			fmt.Println(e.Error())
+		}
+	}()
+	fmt.Println(generated.Half(store{answer}, now))
+}
+
+func main() {
+	run(45, generated.Now{Minute: 0, Offset: -10})
+	run(59, generated.Now{Minute: 59, Offset: 9})
+	run(45, generated.Now{Minute: 60, Offset: 0})
+	run(45, generated.Now{Minute: -1, Offset: 0})
+	run(45, generated.Now{Minute: 5, Offset: 10})
+	run(75, generated.Now{Minute: 5, Offset: 0})
+}
+`)
+	cmd := exec.Command("go", "run", ".")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	want := strings.Join([]string{"45", "59",
+		"half: now.minute: 60 is outside Minute's range 0..<60",
+		"half: now.minute: -1 is outside Minute's range 0..<60",
+		"half: now.offset: 10 is outside Offset's range -10..<10",
+		"Store.previous: 75 is outside Minute's range 0..<60", ""}, "\n")
+	if string(out) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestAComparisonThatCannotFailIsLeftOut(t *testing.T) {
+	src := generate(t, rangedProgram("2147483648"))
+	contains(t, src, "if v < 0 {")
+	if strings.Contains(src, "2147483648 {") {
+		t.Errorf("an upper limit past int32 is compared:\n%s", src)
+	}
+}
+
+func TestAProgramWithoutARangeWritesNoChecks(t *testing.T) {
+	src := generate(t, program(nil))
+	if strings.Contains(src, "BoundaryError") || strings.Contains(src, "bmCheck_") {
+		t.Errorf("checks written for a program without a range:\n%s", src)
+	}
 }
