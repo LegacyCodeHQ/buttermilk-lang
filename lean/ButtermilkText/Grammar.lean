@@ -708,7 +708,24 @@ def clauseAt (keyword : String) (i : Nat) : Except Error (Option Predicate × Na
   if ts[i]? != some (.word, keyword) then return (none, i)
   let fix := if keyword == "requires" then "requires stock > 0" else "ensures result >= 0"
   let (subject, j) ← nameAt ts .P31 s!"expected a name after `{keyword}`" fix (i + 1)
-  if keyword == "ensures" && isAt ts .dot j then
+  -- `ensures result.side >= 1`: a field compared with a literal, told from a field
+  -- equality by the number after the comparison.
+  let rangedField : Option (Name × Nat) :=
+    if keyword == "ensures" && isAt ts .dot j then
+      match nameAt ts .P31 "" fix (j + 1) with
+      | .ok (out, k) =>
+        match offsetsAt ts fix ts.size k with
+        | .ok (_, c) =>
+          let width := if isAt ts .equals (c + 1) then 2 else 1
+          let compares := isAt ts .greater c || isAt ts .less c ||
+            (width == 2 && (isAt ts .equals c || isAt ts .bang c))
+          let numberNext := isAt ts .minus (c + width) ||
+            (match ts[c + width]? with | some (.word, n) => isNumber n | _ => false)
+          if compares && numberNext then some (out, k) else none
+        | .error _ => none
+      | .error _ => none
+    else none
+  if keyword == "ensures" && isAt ts .dot j && rangedField.isNone then
     let fieldFix := "ensures result.currency == money.currency"
     let (out, k) ← nameAt ts .P31 "expected a result field" fieldFix (j + 1)
     let k ← expectAt ts .equals .P31 "expected equality between fields" fieldFix k
@@ -732,13 +749,19 @@ def clauseAt (keyword : String) (i : Nat) : Except Error (Option Predicate × Na
       else pure (none, k)
     return (some { subject, comparison := .eq, literal := "", position := input.position,
                    parameter := some parameter, fields := some (out, input), addend }, k)
-  let (sumField, addend, j) ←
-    if keyword == "requires" && isAt ts .dot j then do
+  let (sumField, addend, field, j) ←
+    if let some (out, k) := rangedField then pure (none, none, some out, k)
+    else if keyword == "requires" && isAt ts .dot j then do
       let (field, k) ← nameAt ts .P31 "expected an input field" fix (j + 1)
-      let k ← expectAt ts .plus .P31 "expected addition of the parameter" fix k
-      let (name, k) ← nameAt ts .P31 "expected the input parameter" fix k
-      pure (some field, some (FieldAddend.parameter name), k)
-    else pure (none, none, j)
+      -- `requires money.amount + tip <= …` adds a parameter; a number after `+`,
+      -- or no `+`, makes `requires square.side >= 0`, a field compared with a literal.
+      let sum := isAt ts .plus k &&
+        (match ts[k + 1]? with | some (.word, n) => !isNumber n | _ => false)
+      if sum then
+        let (name, k) ← nameAt ts .P31 "expected the input parameter" fix (k + 1)
+        pure (some field, some (FieldAddend.parameter name), none, k)
+      else pure (none, none, some field, k)
+    else pure (none, none, none, j)
   let (offsets, j) ← if sumField.isSome then pure ([], j) else offsetsAt ts fix ts.size j
   let inclusive := isAt ts .equals (j + 1)
   let cmp ←
@@ -748,7 +771,7 @@ def clauseAt (keyword : String) (i : Nat) : Except Error (Option Predicate × Na
     else if inclusive && isAt ts .bang j then pure Comparison.ne
     else throw (errorAt ts .P31 "expected an integer comparison in a predicate" fix j)
   let j := j + if inclusive then 2 else 1
-  if keyword == "ensures" then
+  if keyword == "ensures" && field.isNone then
     if let some (.word, n) := ts[j]? then
       if !isNumber n then
         let (parameter, k) ← nameAt ts .P31 "expected the input parameter" fix j
@@ -756,7 +779,7 @@ def clauseAt (keyword : String) (i : Nat) : Except Error (Option Predicate × Na
                        offsets, parameter := some parameter }, k)
   let (n, k) ← clauseNumberAt ts fix j
   return (some { subject, comparison := cmp, literal := n.text, position := n.position,
-                 offsets, sumField, addend }, k)
+                 offsets, sumField, addend, field }, k)
 
 private def clausesAt (keyword : String) : Nat → Nat → Except Error (List Predicate × Nat)
   | 0, i => pure ([], i)

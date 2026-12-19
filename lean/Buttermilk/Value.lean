@@ -287,6 +287,9 @@ structure Predicate where
   fields : Option (Name × Name) := none
   addend : Option FieldAddend := none
   sumField : Option Name := none
+  /-- A clause on a field of its subject compared with a literal,
+  `requires square.side >= 0` or `ensures result.side >= 1`. -/
+  field : Option Name := none
   deriving Repr
 
 /-- A function, `fn echo(body: Body): Response { steps; return value }`, or an entry

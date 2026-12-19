@@ -62,8 +62,10 @@ const constructs = [
     ...(r.int(2) ? ["entry"] : []), "fn", ...(r.int(3) ? [] : ["(", name(r), ":", name(r), ")"]),
     name(r), ...sigParams(r), ":", name(r),
     ...(r.int(2) ? ["needs", "{", ...sep(r, ",", () => [name(r)]), "}"] : []),
-    ...(r.int(2) ? ["requires", name(r), ...comparison(r)] : []),
-    ...(r.int(2) ? ["ensures", "result", ...comparison(r, true)] : []),
+    ...(r.int(2) ? ["requires", name(r), ...(r.int(3) ? [] : [".", name(r)]), ...comparison(r)] : []),
+    ...(r.int(2) ? (r.int(3)
+      ? ["ensures", "result", ...comparison(r, true)]
+      : ["ensures", "result", ".", name(r), ...comparison(r)]) : []),
     "{", ...Array.from({ length: r.int(4) }, () => step(r)).flat(), "return", ...value(r, 2), "}",
   ],
   (r) => ["let", name(r), ":", name(r), "=", "for", name(r), "in", name(r), "with", name(r), "=",

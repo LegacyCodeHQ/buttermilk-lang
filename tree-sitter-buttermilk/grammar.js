@@ -143,15 +143,23 @@ export default grammar({
       ),
 
     // The checker validates the subjects. Only the postcondition makes result special.
+    // A field takes a sum (`.amount + tip`) or literal offsets (`.side - 1`): the
+    // token after `+` tells them apart.
     precondition: ($) => seq("requires", field("subject", $.name),
       choice(
-        seq(".", field("input_field", $.name), "+", field("addend", $.name)),
+        seq(".", field("input_field", $.name),
+          choice(seq("+", field("addend", $.name)), repeat($._clause_offset))),
         repeat($._clause_offset),
       ), $._comparison, field("bound", $._clause_number)),
+    // A result field equals an input field (`== money.currency`) or compares with a
+    // literal (`>= 1`): the token after the comparison tells them apart.
     postcondition: ($) => seq("ensures", field("subject", $.name),
       choice(
-        seq(".", field("result_field", $.name), "=", "=", field("bound", $.name), ".", field("input_field", $.name),
-          optional(seq("+", field("addend", choice($.number, $.negative, $.name))))),
+        seq(".", field("result_field", $.name), choice(
+          seq("=", "=", field("bound", $.name), ".", field("input_field", $.name),
+            optional(seq("+", field("addend", choice($.number, $.negative, $.name))))),
+          seq(repeat($._clause_offset), $._comparison, field("bound", choice($.number, $.negative))),
+        )),
         seq(repeat($._clause_offset), $._comparison,
           field("bound", choice($.number, $.negative, $.name))),
       )),

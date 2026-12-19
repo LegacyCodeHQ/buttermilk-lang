@@ -6,7 +6,10 @@
 ((postcondition subject: (name) @keyword) (#eq? @keyword "result"))
 (postcondition bound: (name) @variable.parameter.reference)
 (postcondition addend: (name) @variable.parameter.reference)
-(postcondition result_field: (name) @property input_field: (name) @property)
+(postcondition result_field: (name) @property)
+(postcondition input_field: (name) @property)
+(precondition input_field: (name) @property)
+(precondition addend: (name) @variable.parameter.reference)
 (precondition [">" "<" "=" "!"] @operator)
 (postcondition [">" "<" "=" "!"] @operator)
 

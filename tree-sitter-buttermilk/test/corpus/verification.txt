@@ -74,3 +74,36 @@ fn quarterStart(minute: Minute): Minute
     (postcondition subject: (name) bound: (name))
     body: (body
       (return_step value: (name)))))
+
+================================================================================
+Field ranges in requirements and guarantees
+================================================================================
+
+fn (square: Square) grow(tip: Side): Square
+  requires square.side >= 0
+  requires square.side - 1 < 100
+  requires square.side + tip <= 10
+  ensures result.side >= 1
+  ensures result.side + 1 <= -5
+  ensures result.side == square.side + 1
+{
+  return square
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (fn_decl
+    receiver: (receiver (param name: (name) type: (name)))
+    name: (name)
+    params: (params
+      (param name: (name) type: (name)))
+    result: (name)
+    (precondition subject: (name) input_field: (name) bound: (number))
+    (precondition subject: (name) input_field: (name) (number) bound: (number))
+    (precondition subject: (name) input_field: (name) addend: (name) bound: (number))
+    (postcondition subject: (name) result_field: (name) bound: (number))
+    (postcondition subject: (name) result_field: (name) (number) bound: (negative (number)))
+    (postcondition subject: (name) result_field: (name) bound: (name) input_field: (name) addend: (number))
+    body: (body
+      (return_step value: (name)))))
