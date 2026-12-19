@@ -1,0 +1,120 @@
+import refresh_schedule { ReporterSchedule, RepositoryId }
+
+type InstallationId: string
+op InstallationId: ==
+
+type InstallationAccess: (installationId: InstallationId, phase: AccessPhase)
+type KnownAccess: noAccessRecord | accessRecord(state: InstallationAccess)
+type AccessDecision: syncAllowed | syncBlocked
+type RepositoryIds: list<RepositoryId>
+type RepositoryPresence: absent | present
+type DiscoveryRepository: (repositoryId: RepositoryId, installationId: InstallationId, monitoring: Monitoring)
+
+platform ReporterInstallation {
+  in out type AccessPhase: active | suspended | awaitingVerification
+  in type InstallationEvent: suspendAccess | restoreAccess | verifyAccess
+  in type Monitoring: monitored | unmonitored
+  out type RemovalDecision: keepRepository | removeRepository(repositoryId: RepositoryId, installationId: InstallationId)
+}
+
+fn phaseAfter(event: InstallationEvent, phase: AccessPhase): AccessPhase {
+  return match event {
+    suspendAccess => suspended
+    restoreAccess => match phase {
+      active => active
+      suspended => awaitingVerification
+      awaitingVerification => awaitingVerification
+    }
+    verifyAccess => match phase {
+      active => active
+      suspended => suspended
+      awaitingVerification => active
+    }
+  }
+}
+
+entry fn observeInstallation(access: InstallationAccess, id: InstallationId, event: InstallationEvent): InstallationAccess {
+  return if access.installationId == id {
+    (installationId = access.installationId, phase = phaseAfter(event, access.phase))
+  } else {
+    access
+  }
+}
+
+fn decideSync(access: KnownAccess, id: InstallationId): AccessDecision {
+  return match access {
+    noAccessRecord => syncAllowed
+    accessRecord => if access.state.installationId == id {
+      let phase: AccessPhase = access.state.phase
+      match phase {
+        active => syncAllowed
+        suspended => syncBlocked
+        awaitingVerification => syncBlocked
+      }
+    } else {
+      syncAllowed
+    }
+  }
+}
+
+entry fn allowsSync(access: KnownAccess, id: InstallationId): AccessDecision {
+  return decideSync(access, id)
+}
+
+fn repositoryPresence(repositoryId: RepositoryId, discovered: RepositoryIds): RepositoryPresence {
+  return for candidate in discovered with found = absent {
+    if candidate == repositoryId {
+      present
+    } else {
+      found
+    }
+  }
+}
+
+fn checkDiscovered(repo: DiscoveryRepository, access: KnownAccess, discovered: RepositoryIds): RemovalDecision {
+  let decision: AccessDecision = decideSync(access, repo.installationId)
+  return match decision {
+    syncBlocked => keepRepository
+    syncAllowed => {
+      let presence: RepositoryPresence = repositoryPresence(repo.repositoryId, discovered)
+      match presence {
+        present => keepRepository
+        absent => removeRepository(repositoryId = repo.repositoryId, installationId = repo.installationId)
+      }
+    }
+  }
+}
+
+entry fn removalFromDiscovery(repo: DiscoveryRepository, access: KnownAccess, outcome: DiscoveryOutcome, discovered: RepositoryIds): RemovalDecision {
+  return match outcome {
+    complete => {
+      let monitoring: Monitoring = repo.monitoring
+      match monitoring {
+        unmonitored => keepRepository
+        monitored => checkDiscovered(repo, access, discovered)
+      }
+    }
+    incomplete => keepRepository
+    failed => keepRepository
+  }
+}
+
+test reinstatementWaitsForVerification {
+  observeInstallation((installationId = "42", phase = suspended), "42", restoreAccess)
+}
+
+test verificationReactivatesInstallation {
+  observeInstallation((installationId = "42", phase = awaitingVerification), "42", verifyAccess)
+}
+
+test awaitingVerificationBlocksSync {
+  allowsSync(accessRecord(state = (installationId = "42", phase = awaitingVerification)), "42")
+}
+
+test completedDiscoveryCanRemoveMissingRepository {
+  removalFromDiscovery((repositoryId = "91", installationId = "42", monitoring = monitored), noAccessRecord, complete, ["92"])
+}
+
+test discoveryPreservesFoundRepository {
+  removalFromDiscovery((repositoryId = "91", installationId = "42", monitoring = monitored), noAccessRecord, complete, ["92", "91", "93"])
+}

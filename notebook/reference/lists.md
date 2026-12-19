@@ -356,3 +356,23 @@ only for the tracked repository and branch. A failed or premature tip check
 leaves the state alone. A due check records the day and either verifies the
 existing tip or queues a refresh. The caller maps the counter limit outcome
 to the range error Reporter raises when another request cannot be represented.
+
+## Reporter installation access
+
+`targets/conformance/examples/installation_access.bm` applies access changes
+only to the installation that received the event. A suspended installation
+moves to awaiting verification on reinstatement and becomes active when access
+is verified. Sync is blocked for the matching installation while it is
+suspended or awaiting verification.
+
+Only complete discovery can propose removing a monitored repository. The
+installation must allow syncing and the repository must be absent from the
+discovered IDs. A pure fold checks those IDs. The caller receives a removal
+decision and is responsible for any storage operation.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/examples/installation_access.bm > /tmp/installation_access.json
+node targets/typescript/buttermilk-ts.ts /tmp/installation_access.json /tmp/installation_access
+node targets/conformance/compare-reporter-installation-access.mjs \
+  ../legacy-code/apps/reporter /tmp/installation_access/generated/installation_access.ts
+```
