@@ -71,24 +71,75 @@ theorem fieldCopies_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : E
       obtain ⟨v, hv, hi⟩ := copiesField_sound passed ev bound
       exact ⟨v, by simpa [Result.project, hv], hi⟩
 
-def fieldPostCheck (f : FnDecl) (c : Predicate) (out input : Name) : Check :=
+private def calleeCopies (callee : FnDecl) (receiver : ParamDecl) (out input : Name)
+    (post : Predicate) : Bool :=
+  (post.fields.map (fun (o, i) => (o.text, i.text))) == some (out.text, input.text) &&
+    (post.parameter.map (·.text)) == some receiver.name.text && post.addend.isNone &&
+    fieldCopies callee out.text receiver.name.text input.text
+
+/-- A direct return can preserve the receiver field through a checked callee guarantee. -/
+def forwardedFieldCopies (file : File) (f : FnDecl) (out root input : Name) : Bool :=
+  match f.steps, f.returnValue with
+  | [], .method (.path receiver []) method _ ty =>
+    receiver.text == root.text && (choiceOf? file ty receiver.text).isNone &&
+      match file.fnNamed? (methodKey ty method.text) with
+      | some callee =>
+        match callee.params with
+        | p :: _ => callee.post.any (calleeCopies callee p out input)
+        | [] => false
+      | none => false
+  | _, _ => false
+
+theorem forwardedFieldCopies_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : Env}
+    {out input root : Name} {original r : Result}
+    (passed : forwardedFieldCopies file f out root input = true)
+    (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r)
+    (bound : env.lookup root.text = some original) :
+    ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
+  unfold forwardedFieldCopies at passed
+  split at passed <;> try contradiction
+  rename_i receiver fn args ty steps ret
+  simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at passed
+  obtain ⟨⟨receiverName, noTag⟩, validCallee⟩ := passed
+  rw [steps, ret] at ev
+  cases ev with
+  | ret called =>
+    cases called with
+    | method lookup nonempty receiverEv argsEv calleeEv =>
+      simp only [lookup] at validCallee
+      split at validCallee <;> try contradiction
+      rename_i p rest params
+      obtain ⟨post, _, checked⟩ := List.any_eq_true.mp validCallee
+      simp only [calleeCopies, Bool.and_eq_true] at checked
+      have copy := checked.2
+      have actual := evaluatedBoundName noTag (by simpa [receiverName] using bound) receiverEv
+      cases actual
+      rw [params] at calleeEv
+      exact fieldCopies_sound copy calleeEv (by simp [bindParams])
+
+def fieldPostCheck (file : File) (f : FnDecl) (c : Predicate) (out input : Name) : Check :=
   let outcome :=
-    if c.parameter.any (fun p => fieldCopies f out.text p.text input.text) then
+    if c.parameter.any (fun p => fieldCopies f out.text p.text input.text ||
+        forwardedFieldCopies file f out p input) then
       Outcome.proved { lo := none, hi := none }
     else Outcome.failed {
       id := .K5, position := c.subject.position, found := .text c.subject.text
       message := s!"cannot prove `{describe c}` for `{f.name.text}`"
-      fix := "return the field by copying it from the named input" }
+      fix := "copy the named input field or forward a call with the same guarantee" }
   ⟨.ensures, f.name.text, c, c.subject.position, outcome⟩
 
 theorem fieldPostCheck_sound {file : File} {f : FnDecl} {c : Predicate} {out input root : Name}
     {withMatch : Bool} {env : Env} {original r : Result}
-    (ok : (fieldPostCheck f c out input).error? = none) (param : c.parameter = some root)
+    (ok : (fieldPostCheck file f c out input).error? = none) (param : c.parameter = some root)
     (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r)
     (bound : env.lookup root.text = some original) :
     ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
   simp only [fieldPostCheck, Check.error?, param, Option.any] at ok
   split at ok <;> try contradiction
-  exact fieldCopies_sound (by assumption) ev bound
+  rename_i checked
+  simp only [Bool.or_eq_true] at checked
+  rcases checked with direct | forwarded
+  · exact fieldCopies_sound direct ev bound
+  · exact forwardedFieldCopies_sound forwarded ev bound
 
 end Buttermilk.Verification

@@ -457,6 +457,15 @@ The verifier still checks the callee's requirements at the call. This rule
 covers one direct delegation to a method that constructs the record. A
 guarantee about a different amount fails at the wrapper's `ensures`.
 
+### Forwarding a field-preservation guarantee
+
+If `withTip` promises `ensures result.currency == money.currency`, a wrapper
+that returns `invoice.withTip(service)` directly can promise
+`ensures result.currency == invoice.currency`. The verifier uses the callee's
+checked guarantee on the result and receiver fields. The callee must declare
+that guarantee. A wrapper claiming a different field will fail at its
+`ensures`. Field preservation and field sums can be checked on the same call.
+
 ### Deferred
 
 Revisit whether the two clauses should stay independently optional.

@@ -434,4 +434,26 @@ def forwardingGuarantee (addend : String) :=
 #guard ids ((forwardingGuarantee "service").replace "return price.addServiceTip(50)"
   "let tipped: Money = price.addServiceTip(50) return tipped.withTip(10)") == []
 
+def forwardingCurrency (calleeClause wrapperClause : String) :=
+  forwardingGuarantee "service"
+    |>.replace "type Money: (amount: Cents)"
+      "type Currency: string type Money: (amount: Cents, currency: Currency, alternate: Currency)"
+    |>.replace "amount = 500)" "amount = 500, currency = \"EUR\", alternate = \"USD\")"
+    |>.replace "amount = money.amount + tip)"
+      "amount = money.amount + tip, currency = money.currency, alternate = money.alternate)"
+    |>.replace "ensures result.amount == money.amount + tip"
+      ("ensures result.amount == money.amount + tip " ++ calleeClause)
+    |>.replace "ensures result.amount == invoice.amount + service"
+      ("ensures result.amount == invoice.amount + service " ++ wrapperClause)
+
+#guard ids (forwardingCurrency "ensures result.currency == money.currency"
+  "ensures result.currency == invoice.currency") == []
+#guard ids (forwardingCurrency "" "ensures result.currency == invoice.currency") == ["K5"]
+#guard ids (forwardingCurrency "ensures result.currency == money.currency"
+  "ensures result.currency == invoice.alternate") == ["K5"]
+#guard ids ((forwardingCurrency "ensures result.currency == money.currency"
+  "ensures result.currency == invoice.currency").replace
+  "currency = money.currency, alternate = money.alternate"
+  "currency = money.alternate, alternate = money.currency") == ["K5", "K5"]
+
 end ButtermilkTest.Verification

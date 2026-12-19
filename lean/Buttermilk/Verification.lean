@@ -139,8 +139,8 @@ theorem verified_field_return {file : File} {f : FnDecl} {c : Predicate} {out in
   have perClause := List.flatMap_eq_nil_iff.mp
     (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) c hc
   simp only [fields, copy, List.filterMap_cons, List.filterMap_nil] at perClause
-  have hcheck : (fieldPostCheck f c out input).error? = none := by
-    cases h : (fieldPostCheck f c out input).error? <;> simp_all
+  have hcheck : (fieldPostCheck file f c out input).error? = none := by
+    cases h : (fieldPostCheck file f c out input).error? <;> simp_all
   exact fieldPostCheck_sound hcheck param ev bound
 
 /-- Recover the field-sum guarantee from a successful file verification. -/

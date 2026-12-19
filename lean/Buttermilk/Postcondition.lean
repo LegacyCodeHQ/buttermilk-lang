@@ -238,7 +238,7 @@ def postChecks (file : File) (f : FnDecl) : List Check :=
     match c.fields, f.params with
     | some (out, input), _ =>
       [match c.addend with
-       | none => fieldPostCheck f c out input
+       | none => fieldPostCheck file f c out input
        | some a => fieldAdditionCheck file f c out input a]
     | none, [p] => [postCheck file f p c]
     | none, _ => [manyCheck file f c]
