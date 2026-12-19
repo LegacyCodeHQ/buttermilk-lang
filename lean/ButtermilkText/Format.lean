@@ -58,6 +58,13 @@ def signAfter (prev : Tok) : Bool :=
     prev.1 == .minus || prev.1 == .slash || prev.1 == .star || prev.1 == .greater || prev.1 == .less ||
     (prev.1 == .word && (prev.2 == "return" || prev.2 == "in"))
 
+/-- A keyword written inside a line, which starts none: `needs` and `returns` after
+what they follow, `if`, `for` and `match` where a value is, and `when`, `and` and
+`or` inside a guarantee. -/
+def inlineKeyword (word : String) : Bool :=
+  word == "needs" || word == "returns" || word == "if" || word == "for" || word == "match" ||
+    word == "when" || word == "and" || word == "or"
+
 /-- Where the layout is after `next`, apart from a sign. -/
 def FmtCtx.place (c : FmtCtx) (prev next : Tok) : FmtCtx :=
   if next.1 == .word && (next.2 == "requires" || next.2 == "ensures") then { c with clause := true }
@@ -121,8 +128,7 @@ def ordinaryGap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : Gap :=
   else if c.depth > 0 && next.1 == .openParen &&
       (prev.1 == .closeParen || prev.1 == .closeBrace || prev.1 == .closeBracket || prev.1 == .text ||
         (prev.1 == .word && isNumber prev.2)) then .line c.depth
-  else if next.1 == .word && isKeyword next.2 && next.2 != "needs" && next.2 != "returns" &&
-      next.2 != "if" && next.2 != "for" && next.2 != "match" && !leadsKeyword prev then
+  else if next.1 == .word && isKeyword next.2 && !inlineKeyword next.2 && !leadsKeyword prev then
     if c.depth > 0 then .line c.depth else if c.blankBefore next following then .blankLine else .line 0
   else if c.depth > 0 && next.1 == .word && next.2 != "returns" && next.2 != "if" && next.2 != "for" &&
       ((prev.1 == .word && !isKeyword prev.2) || prev.1 == .text || prev.1 == .closeParen ||

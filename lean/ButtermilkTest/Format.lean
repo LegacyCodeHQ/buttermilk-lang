@@ -134,4 +134,11 @@ def blockRecord := "type N: int\ntype P: (n: N)\ntype Mode: on | off\n\nplatform
 #guard formatsAs (blockRecord.replace "Store.next()\n      (n = n)" "Store.next() (n = n)") blockRecord
 #guard promisesHold blockRecord
 
+-- `when`, `and` and `or` stay on their guarantee's line.
+#guard formatsAs
+  ("type Attempt: first | retry\ntype Step: show | leave\nfn step(attempt: Attempt, other: Attempt): Step\n" ++
+   "  ensures result == show or result == leave when attempt == retry and other == first\n{\n  return show\n}\n")
+  ("type Attempt: first | retry\ntype Step: show | leave\n\nfn step(attempt: Attempt, other: Attempt): Step\n" ++
+   "  ensures result == show or result == leave when attempt == retry and other == first\n{\n  return show\n}\n")
+
 end ButtermilkTest.Format
