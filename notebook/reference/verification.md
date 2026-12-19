@@ -504,6 +504,27 @@ passes on. If the middle method omits a clause, the outer method cannot
 establish that clause by skipping the middle method. The checker follows at
 most the number of functions in the file, so a cycle cannot serve as proof.
 
+### Preserving a field through a conditional return
+
+A field-preservation guarantee must hold on both paths of a returned
+conditional. If the tip is zero, the method can return the original invoice
+and preserve its currency. Otherwise, it can return a call whose checked
+guarantee preserves that currency. Changing the currency in either branch
+invalidates the guarantee.
+
+```bm
+fn (invoice: Money) checkout(tip: Cents): Money
+  requires tip >= 0
+  ensures result.currency == invoice.currency
+{
+  return if tip <= 0 {
+    invoice
+  } else {
+    invoice.addServiceTip(tip)
+  }
+}
+```
+
 ### A field's range
 
 **Status:** Decided; not built yet

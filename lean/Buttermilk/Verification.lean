@@ -132,13 +132,14 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
   obtain ⟨r, hr, _⟩ := valid_nodeOK file valid (.fn name) f found clauses.1 _ hshape
   exact ⟨⟨r, hr⟩, fun _ he => verified_return_result ok mem hp hc numeric (by simpa [hp] using hx) (inTypeRange_of_admits inRange) he⟩
 
-/-- A verified field equality holds on every evaluated return. -/
+/-- A verified field equality preserves the named input field on every evaluated return. -/
 theorem verified_field_return {file : File} {f : FnDecl} {c : Predicate} {out input root : Name}
     {withMatch : Bool} {env : Env} {original r : Result}
     (ok : verify file = []) (mem : f ∈ file.fns) (hc : c ∈ f.post)
     (fields : c.fields = some (out, input)) (copy : c.addend = none) (param : c.parameter = some root)
     (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r)
-    (bound : env.lookup root.text = some original) :
+    (bound : env.lookup root.text = some original)
+    (present : ∃ v, original.project [input] = some v) :
     ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
   have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
   have perClause := List.flatMap_eq_nil_iff.mp
@@ -146,7 +147,7 @@ theorem verified_field_return {file : File} {f : FnDecl} {c : Predicate} {out in
   simp only [fields, copy, List.filterMap_cons, List.filterMap_nil] at perClause
   have hcheck : (fieldPostCheck file f c out input).error? = none := by
     cases h : (fieldPostCheck file f c out input).error? <;> simp_all
-  exact fieldPostCheck_sound hcheck param ev bound
+  exact fieldPostCheck_sound hcheck param ev bound present
 
 /-- Recover the field-sum guarantee from a successful file verification. -/
 theorem verified_field_addition {file : File} {f : FnDecl} {c : Predicate} {out input root : Name}

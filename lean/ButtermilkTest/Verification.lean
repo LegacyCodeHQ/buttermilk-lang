@@ -488,4 +488,21 @@ def checkoutProgram (middleCurrency : String) :=
   " ensures result.amount == invoice.amount + service" "")).map (·.message) ==
   ["cannot prove `result.amount == invoice.amount + tip` for `Money.checkout`"]
 
+def conditionalCheckout (yes no : String) :=
+  (checkoutProgram "ensures result.currency == invoice.currency" ++
+    " entry fn runMiddle(): Money { let price: Money = (amount = 500, currency = \"EUR\", alternate = \"USD\") return price.addServiceTip(50) }")
+    |>.replace "op Cents: +" "op Cents: +, <="
+    |>.replace "ensures result.amount == invoice.amount + tip ensures result.currency"
+      "ensures result.currency"
+    |>.replace "return invoice.addServiceTip(tip)"
+      ("return if tip <= 0 { " ++ yes ++ " } else { " ++ no ++ " }")
+
+def changedCurrency := "(amount = invoice.amount, currency = invoice.alternate, alternate = invoice.currency)"
+
+#guard ids (conditionalCheckout "invoice" "invoice.addServiceTip(tip)") == []
+#guard ids (conditionalCheckout changedCurrency "invoice.addServiceTip(tip)") == ["K5"]
+#guard ids (conditionalCheckout "invoice" changedCurrency) == ["K5"]
+#guard (errors (conditionalCheckout "invoice" changedCurrency)).map (·.message) ==
+  ["cannot prove `result.currency == invoice.currency` for `Money.checkout`"]
+
 end ButtermilkTest.Verification

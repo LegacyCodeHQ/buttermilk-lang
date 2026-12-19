@@ -3,7 +3,7 @@ platform Console {
 }
 
 type Cents: int
-op Cents: +
+op Cents: +, <=
 
 type Currency: string
 type Money: (amount: Cents, currency: Currency)
@@ -27,9 +27,14 @@ fn (invoice: Money) addServiceTip(service: Cents): Money
 }
 
 fn (invoice: Money) checkout(tip: Cents): Money
+  requires tip >= 0
   ensures result.currency == invoice.currency
 {
-  return invoice.addServiceTip(tip)
+  return if tip <= 0 {
+    invoice
+  } else {
+    invoice.addServiceTip(tip)
+  }
 }
 
 let price: Money = (amount = 500, currency = "EUR")
@@ -42,4 +47,12 @@ entry fn pay(): Money needs { Console } {
 
 test pays {
   pay()
+}
+
+entry fn payWithoutTip(): Money {
+  return price.checkout(0)
+}
+
+test paysWithoutTip {
+  payWithoutTip()
 }
