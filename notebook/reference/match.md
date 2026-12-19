@@ -70,9 +70,11 @@ decision. An inconclusive comparison or a comparison for a different base or
 head defers the refresh. A merge base equal to the published tip fetches the
 delta. A different merge base rebuilds the history.
 
-The example asks `Git.sameCommit` to compare two SHA strings for exact equality.
-The tests supply those answers and check the decisions against Reporter's
-TypeScript implementation.
+The `compared` arm compares SHA strings directly with `==` and `!=`. The planner
+has no platform dependencies. The conformance tests cover all five routes
+through the planner. The generated TypeScript planner also matched Reporter's
+TypeScript implementation on 252 input combinations drawn from three distinct
+commit SHAs.
 
 ## Deferred
 

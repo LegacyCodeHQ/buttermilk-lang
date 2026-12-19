@@ -12,9 +12,11 @@ private def planSource : String := include_str "../../targets/conformance/exampl
 -- These are the decisions of Reporter's TypeScript planner for the same cases.
 #guard match ButtermilkText.parseProgram planSource with
   | .ok file =>
-    let results := (IR.runTestsIR (IR.lowerSource "plan_refresh.bm" file)).map fun (name, record) =>
+    let records := IR.runTestsIR (IR.lowerSource "plan_refresh.bm" file)
+    let hasNoPlatformCalls := records.all fun (_, record) => (record.map List.length) == some 3
+    let results := records.map fun (name, record) =>
       (name, record.bind List.getLast?)
-    results == [
+    hasNoPlatformCalls && results == [
       ("inconclusiveComparison", some "  returns defer"),
       ("comparisonForDifferentBase", some "  returns defer"),
       ("comparisonForDifferentHead", some "  returns defer"),

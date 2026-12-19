@@ -1,37 +1,24 @@
 type CommitSha: string
+op CommitSha: ==, !=
+
 type TipComparison: inconclusive | compared(base: CommitSha, head: CommitSha, mergeBase: CommitSha)
 type RefreshPlan: defer | fetchDelta(base: CommitSha, head: CommitSha) | rebuild(head: CommitSha)
-type CommitEquality: same | different
-
-platform Git {
-  fn sameCommit(left: CommitSha, right: CommitSha): CommitEquality
-}
 
 platform Console {
   fn print(value: any): unit
 }
 
-entry fn planRefresh(publishedTip: CommitSha, pinnedTip: CommitSha, comparison: TipComparison): RefreshPlan needs { Git } {
+entry fn planRefresh(publishedTip: CommitSha, pinnedTip: CommitSha, comparison: TipComparison): RefreshPlan {
   return match comparison {
     inconclusive => defer
-    compared => {
-      let base: CommitEquality = Git.sameCommit(comparison.base, publishedTip)
-      match base {
-        different => defer
-        same => {
-          let head: CommitEquality = Git.sameCommit(comparison.head, pinnedTip)
-          match head {
-            different => defer
-            same => {
-              let mergeBase: CommitEquality = Git.sameCommit(comparison.mergeBase, publishedTip)
-              match mergeBase {
-                same => fetchDelta(base = publishedTip, head = pinnedTip)
-                different => rebuild(head = pinnedTip)
-              }
-            }
-          }
-        }
-      }
+    compared => if comparison.base != publishedTip {
+      defer
+    } else if comparison.head != pinnedTip {
+      defer
+    } else if comparison.mergeBase == publishedTip {
+      fetchDelta(base = publishedTip, head = pinnedTip)
+    } else {
+      rebuild(head = pinnedTip)
     }
   }
 }
@@ -46,25 +33,17 @@ test inconclusiveComparison {
 }
 
 test comparisonForDifferentBase {
-  Git.sameCommit("c", "a") returns different
   planRefresh("a", "b", compared(base = "c", head = "b", mergeBase = "a"))
 }
 
 test comparisonForDifferentHead {
-  Git.sameCommit("a", "a") returns same
-  Git.sameCommit("c", "b") returns different
   planRefresh("a", "b", compared(base = "a", head = "c", mergeBase = "a"))
 }
 
 test publishedTipIsMergeBase {
-  Git.sameCommit("a", "a") returns same
-  Git.sameCommit("b", "b") returns same
   planRefresh("a", "b", compared(base = "a", head = "b", mergeBase = "a"))
 }
 
 test publishedTipIsNotMergeBase {
-  Git.sameCommit("a", "a") returns same
-  Git.sameCommit("b", "b") returns same
-  Git.sameCommit("c", "a") returns different
   planRefresh("a", "b", compared(base = "a", head = "b", mergeBase = "c"))
 }
