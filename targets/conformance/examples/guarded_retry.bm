@@ -1,0 +1,41 @@
+type UnixSeconds: long
+op UnixSeconds: +, <=
+type RetryDeadline: scheduled(at: UnixSeconds) | outsideRange
+
+fn retryAfterSecondFailure(now: UnixSeconds): UnixSeconds
+  requires now <= 9223372036854775777
+  ensures result - 30 == now
+{
+  return now + 30
+}
+
+entry fn planRetryDeadline(now: UnixSeconds): RetryDeadline {
+  return if now <= 9223372036854775777 {
+    scheduled(at = retryAfterSecondFailure(now))
+  } else {
+    outsideRange
+  }
+}
+
+entry fn deadlineTime(deadline: RetryDeadline): UnixSeconds {
+  return match deadline {
+    scheduled => deadline.at
+    outsideRange => 0
+  }
+}
+
+test schedulesAfterThirtySeconds {
+  planRetryDeadline(100)
+}
+
+test schedulesAtLastSafeTime {
+  planRetryDeadline(9223372036854775777)
+}
+
+test declinesWhenDeadlineDoesNotFit {
+  planRetryDeadline(9223372036854775778)
+}
+
+test readsScheduledTime {
+  deadlineTime(scheduled(at = 130))
+}

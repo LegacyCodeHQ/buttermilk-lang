@@ -45,8 +45,10 @@ def calls (file : File) (s : Scope) : Value → List Obligation
   | .tag _ fields | .parts fields _ => fieldCalls file s fields
   | .list vs _ => argCalls file s vs
   | .matchValue _ arms _ => armCalls file s arms
-  | .ifValue _ left right _ yes no _ =>
-    calls file s left ++ calls file s right ++ branchCalls file s yes ++ branchCalls file s no
+  | .ifValue op left right operandType yes no _ =>
+    calls file s left ++ calls file s right ++
+      branchCalls file (refineBranch file s operandType op.op true left right) yes ++
+      branchCalls file (refineBranch file s operandType op.op false left right) no
   | _ => []
 termination_by value => sizeOf value
 
@@ -89,11 +91,37 @@ def testCalls (file : File) : Scope → List TestLine → List Obligation
   | s, .answer _ _ args v :: rest =>
     argCalls file s args ++ calls file s v ++ testCalls file s rest
 
+/-- The platform supplies an entry parameter within its declared representation. -/
+def entryParameterBounds (file : File) (p : ParamDecl) : Option Bounds :=
+  if intBacked file p.type.text then some (input (file.integerStorage p.type.text) none) else none
+
+def entryScope (file : File) (params : List ParamDecl) : Scope :=
+  params.map fun p => (p.name.text, entryParameterBounds file p)
+
+def EntryInputs (file : File) : List ParamDecl → List Result → Prop
+  | [], [] => True
+  | p :: ps, r :: rs => (∀ b, entryParameterBounds file p = some b → b.contains r) ∧ EntryInputs file ps rs
+  | _, _ => False
+
+/-- Typed entry inputs establish the initial ranges, including the input used
+by integer predicates before a function has any other evidence. -/
+theorem entryScope_sound (file : File) (params : List ParamDecl) (args : List Result)
+    (inputs : EntryInputs file params args) : Models (entryScope file params) (bindParams params args) := by
+  induction params generalizing args with
+  | nil =>
+    cases args
+    · exact empty_models
+    · contradiction
+  | cons p ps ih =>
+    cases args with
+    | nil => contradiction
+    | cons r rs => exact (ih rs inputs.2).bind p.name.text inputs.1
+
 /-- A contracted function starts with all its permitted integer inputs. -/
 def callerScope (file : File) (f : FnDecl) : Scope :=
   match f.pre.isSome || f.post.any (·.fields.isNone), f.params with
   | true, [p] => [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))]
-  | _, _ => f.params.map fun p => (p.name.text, none)
+  | _, _ => if f.entry then entryScope file f.params else f.params.map fun p => (p.name.text, none)
 
 /-- Every admitted argument represents the bounds assumed inside its caller. -/
 theorem callerScope_sound {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}

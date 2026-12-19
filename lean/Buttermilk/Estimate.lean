@@ -1,4 +1,4 @@
-import Buttermilk.Bounds
+import Buttermilk.BranchBounds
 
 namespace Buttermilk.Verification
 
@@ -89,8 +89,10 @@ def estimate (file : File) (s : Scope) (ty : String) : Value → Estimate
       arithmeticBounds op (file.isLong ty) (estimate file s ty a) (estimate file s ty b)
     else .unknown
   | .matchValue _ arms _ => estimateArms file s ty arms
-  | .ifValue _ _ _ _ ⟨yesSteps, yes⟩ ⟨noSteps, no⟩ _ =>
-    hull (estimateBody file ty yes s (yesSteps.getD [])) (estimateBody file ty no s (noSteps.getD []))
+  | .ifValue op left right operandType ⟨yesSteps, yes⟩ ⟨noSteps, no⟩ _ =>
+    hull
+      (estimateBody file ty yes (refineBranch file s operandType op.op true left right) (yesSteps.getD []))
+      (estimateBody file ty no (refineBranch file s operandType op.op false left right) (noSteps.getD []))
   | v => match atom file s file.values.length v ty with
     | some b => .known b
     | none => .unknown
@@ -143,15 +145,23 @@ theorem estimate_sound {file : File} {s : Scope} {env : Env} (hs : Models s env)
     obtain ⟨yesSteps, yesValue⟩ := yes
     obtain ⟨noSteps, noValue⟩ := no
     cases he with
-    | ifValue _ _ _ body =>
+    | ifValue _ first second body =>
       simp only [estimate] at hb
       dsimp only at body
-      cases yesBound : estimateBody file ty yesValue s (yesSteps.getD []) <;>
-        cases noBound : estimateBody file ty noValue s (noSteps.getD []) <;>
+      let yesScope := refineBranch file s operandType op.op true left right
+      let noScope := refineBranch file s operandType op.op false left right
+      change hull (estimateBody file ty yesValue yesScope (yesSteps.getD []))
+        (estimateBody file ty noValue noScope (noSteps.getD [])) = .known b at hb
+      cases yesBound : estimateBody file ty yesValue yesScope (yesSteps.getD []) <;>
+        cases noBound : estimateBody file ty noValue noScope (noSteps.getD []) <;>
         rw [yesBound, noBound] at hb <;> try contradiction
       split at body
-      · exact hull_contains hb (.inl ⟨_, rfl, estimateBody_sound hs yesBound body⟩)
-      · exact hull_contains hb (.inr ⟨_, rfl, estimateBody_sound hs noBound body⟩)
+      · rename_i taken
+        have model := refineBranch_sound hs first second taken
+        exact hull_contains hb (.inl ⟨_, rfl, estimateBody_sound model yesBound body⟩)
+      · rename_i skipped
+        have model := refineBranch_sound hs first second (by simpa using skipped)
+        exact hull_contains hb (.inr ⟨_, rfl, estimateBody_sound model noBound body⟩)
   case matchValue subject arms position =>
     cases he with
     | matchLocal _ _ selected body | matchGlobal _ _ _ _ selected body =>
