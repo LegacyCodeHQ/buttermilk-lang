@@ -48,8 +48,8 @@ def meters := "type Meters: int\nop Meters: +\n"
 -- Contracts are declared, with their operations and each one's parameters.
 #guard (irJson ("type M: int\nlet a: M = 1\nentry fn main(): ExitCode needs { Console } {\n  Console.print(a)\n  return 0\n}" ++
   "\nplatform Console {\n  fn print(value: any): unit\n}")).contains
-  ("\"contracts\":[{\"file\":\"\",\"name\":\"Console\",\"operations\":[{\"name\":\"print\"," ++
-    "\"params\":[{\"name\":\"value\",\"type\":\"any\"}],\"returns\":\"unit\"}]}]")
+  ("\"contracts\":[{\"file\":\"\",\"name\":\"Console\",\"operations\":[{\"assumes\":[],\"name\":\"print\"," ++
+    "\"params\":[{\"name\":\"value\",\"type\":\"any\"}],\"promises\":[],\"returns\":\"unit\"}]}]")
 
 -- Running the IR's tests records each call, and what the entry point returns.
 def program := meters ++ "type Point: (x: Meters, y: Meters)\nop Point: + (p, q) = (x = p.x + q.x, y = p.y + q.y)\n" ++

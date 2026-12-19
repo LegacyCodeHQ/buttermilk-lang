@@ -62,6 +62,12 @@ public final class ButtermilkJava {
         Files.writeString(path, file.getValue());
       }
     }
+    String review = Generator.reviewFile(program);
+    if (review.isEmpty()) {
+      Files.deleteIfExists(dir.resolve("review.md"));
+    } else {
+      Files.writeString(dir.resolve("review.md"), review);
+    }
   }
 
   /** Deletes a folder and all it holds, if it is there. */

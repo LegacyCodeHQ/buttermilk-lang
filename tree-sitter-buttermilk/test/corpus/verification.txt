@@ -169,3 +169,39 @@ fn step(shown: Shown, attempt: Attempt): Step
       right: (name))
     body: (body
       (return_step value: (name)))))
+
+================================================================================
+An operation promises and assumes
+================================================================================
+
+platform Notifications {
+  fn current(path: Path): Shown
+  fn syncFailed(path: Path, outcome: Outcome): unit
+    promises current(path) == showing(outcome = outcome)
+    assumes "the system replaces a notification with the same identifier"
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (platform_decl
+    name: (name)
+    body: (platform_body
+      (op_sig
+        name: (name)
+        params: (params
+          (param name: (name) type: (name)))
+        result: (name))
+      (op_sig
+        name: (name)
+        params: (params
+          (param name: (name) type: (name))
+          (param name: (name) type: (name)))
+        result: (name)
+        (promise
+          left: (call function: (name) argument: (name))
+          right: (tag_value
+            tag: (name)
+            fields: (fields
+              (field name: (name) value: (name)))))
+        (assumption text: (text))))))

@@ -55,9 +55,27 @@ type Step =
 type TestStep =
   | { let: string; type: string; at: At; value: Expr }
   | { contract: string; operation: string; at: At; arguments: Expr[]; returns: Expr };
+/** A value a promise reads (notebook: reference/promises). */
+export type PromiseTerm =
+  | { param: string; parts: string[] }
+  | { query: string; arguments: PromiseTerm[] }
+  | { tag: string; type: string; parts: { name: string; value: PromiseTerm }[] }
+  | { number: string }
+  | { text: string };
+/** What a promise says. */
+export type PromiseCondition =
+  | { compare: string; left: PromiseTerm; right: PromiseTerm }
+  | { and: [PromiseCondition, PromiseCondition] }
+  | { or: [PromiseCondition, PromiseCondition] };
 type Contract = InFile & {
   name: string;
-  operations: { name: string; params: { name: string; type: string }[]; returns: string }[];
+  operations: {
+    name: string;
+    params: { name: string; type: string }[];
+    returns: string;
+    promises: PromiseCondition[];
+    assumes: string[];
+  }[];
 };
 type Fn = {
   name: string;
@@ -274,11 +292,53 @@ function typeDecl(t: TypeDecl): string {
 /** What an operation returns: `void` for `unit`, or a declared type. */
 const returned = (type: string): string => (type === "unit" ? "void" : ty(type));
 
+/** A value a promise reads, as Buttermilk writes it. */
+export function termText(t: PromiseTerm): string {
+  if ("param" in t) return [t.param, ...t.parts].join(".");
+  if ("query" in t) return `${t.query}(${t.arguments.map(termText).join(", ")})`;
+  if ("tag" in t) return t.parts.length === 0 ? t.tag : `${t.tag}(${t.parts.map((p) => `${p.name} = ${termText(p.value)}`).join(", ")})`;
+  if ("number" in t) return t.number;
+  return JSON.stringify(t.text);
+}
+
+/** What a promise says, as Buttermilk writes it. */
+export function promiseText(c: PromiseCondition): string {
+  if ("compare" in c) return `${termText(c.left)} ${c.compare} ${termText(c.right)}`;
+  if ("and" in c) return `${promiseText(c.and[0])} and ${promiseText(c.and[1])}`;
+  return `${promiseText(c.or[0])} or ${promiseText(c.or[1])}`;
+}
+
+/** What an operation promises and assumes, as a doc comment for its implementation. */
+function promisesComment(o: Contract["operations"][number], indent: string): string {
+  if (o.promises.length === 0 && o.assumes.length === 0) return "";
+  const lines = [
+    ...o.promises.map((p) => `Promises: once it has run, ${promiseText(p)}. Its tests check this.`),
+    ...o.assumes.map((a) => `Assumes: ${a}. Nothing can check this; a reviewer reads the implementation for it.`),
+  ];
+  return `${indent}/**\n${lines.map((l) => `${indent} * ${l}`).join("\n")}\n${indent} */\n`;
+}
+
 /** A contract as an interface, exported for its implementation: `any` is `unknown`. */
 function contract(c: Contract): string {
-  const ops = c.operations.map((o) =>
+  const ops = c.operations.map((o) => promisesComment(o, "  ") +
     `  ${o.name}(${o.params.map((p) => `${tsName(p.name)}: ${p.type === "any" ? "unknown" : ty(p.type)}`).join(", ")}): ${returned(o.returns)};`);
   return `export interface ${ty(c.name)} {\n${ops.join("\n")}\n}`;
+}
+
+/**
+ * review.md: each operation's assumptions, which nothing can check, with the file and
+ * method of the agent's implementation a reviewer reads for each; nothing when no
+ * operation assumes anything.
+ */
+export function reviewFile(p: Program): string | undefined {
+  takeNames(p);
+  const items = p.contracts.flatMap((c) => c.operations.flatMap((o) => o.assumes.map((a) =>
+    `## ${c.name}.${o.name}\n\n- read: \`agent/${implFile(c.name)}\`, method \`${o.name}\` of \`${implName(c.name)}\`\n` +
+    `- check that it holds: ${a}\n`)));
+  if (items.length === 0) return undefined;
+  return `# Review\n\nWritten by buttermilk-ts from ${p.source} on every run. Each item is an assumption of a ` +
+    `platform's operation that nothing can check: read the implementation it names and confirm it holds. ` +
+    `Everything else is checked by the verifier, the promises' tests or the tests' snapshots.\n\n${items.join("\n")}`;
 }
 
 /** An operation as a function. */
@@ -607,7 +667,9 @@ export function agentFiles(p: Program): Map<string, string> {
     const ops = c.operations.map((o) =>
       `  ${o.name}(${o.params.map((q) => `${tsName(q.name)}: ${q.type === "any" ? "unknown" : ty(q.type)}`).join(", ")}): ${returned(o.returns)} {\n` +
       `    throw new Error("${c.name}.${o.name} is not written yet");\n  }`);
-    files.set(implFile(c.name), owned(p, `Implement the contract \`${c.name}\`: Buttermilk calls it, and you decide what it does.`) +
+    const bound = c.operations.some((o) => o.promises.length > 0 || o.assumes.length > 0)
+      ? " Keep what each operation promises and assumes: its interface says what." : "";
+    files.set(implFile(c.name), owned(p, `Implement the contract \`${c.name}\`: Buttermilk calls it, and you decide what it does.${bound}`) +
       `import type { ${[ty(c.name), ...types].join(", ")} } from "../generated/index.ts";\n\n` +
       `export class ${implName(c.name)} implements ${ty(c.name)} {\n${ops.join("\n\n")}\n}\n`);
   }
@@ -649,6 +711,9 @@ if (import.meta.main) {
       const file = join(dir, "agent", name);
       if (!existsSync(file)) writeFileSync(file, text);
     }
+    const review = reviewFile(program);
+    if (review === undefined) rmSync(join(dir, "review.md"), { force: true });
+    else writeFileSync(join(dir, "review.md"), review);
   } catch (e) {
     process.stderr.write(`error: ${e instanceof Error ? e.message : String(e)}\n`);
     process.exitCode = 1;

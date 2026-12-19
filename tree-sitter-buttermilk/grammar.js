@@ -202,7 +202,7 @@ export default grammar({
     run_step: ($) =>
       seq(field("function", $._word), "(", optional(commaSep1(field("argument", $._value))), ")"),
 
-    // opSig = "fn" name "(" [ param { "," param } ] ")" ":" name
+    // opSig = "fn" name "(" [ param { "," param } ] ")" ":" name { promise } { assumption }
     op_sig: ($) =>
       seq(
         "fn",
@@ -210,7 +210,14 @@ export default grammar({
         field("params", alias($._sig_params, $.params)),
         ":",
         field("result", $.name),
+        repeat($.promise),
+        repeat($.assumption),
       ),
+
+    // What an operation promises, read through its platform's queries, and what it
+    // assumes, which a reviewer verifies.
+    promise: ($) => seq("promises", $._claim_condition),
+    assumption: ($) => seq("assumes", field("text", $.text)),
 
     // receiver = "(" param ")"   -- the value a type's function is called on
     receiver: ($) => seq("(", $.param, ")"),

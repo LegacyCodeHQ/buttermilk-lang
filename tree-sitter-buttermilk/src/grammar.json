@@ -1548,6 +1548,50 @@
             "type": "SYMBOL",
             "name": "name"
           }
+        },
+        {
+          "type": "REPEAT",
+          "content": {
+            "type": "SYMBOL",
+            "name": "promise"
+          }
+        },
+        {
+          "type": "REPEAT",
+          "content": {
+            "type": "SYMBOL",
+            "name": "assumption"
+          }
+        }
+      ]
+    },
+    "promise": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "promises"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_claim_condition"
+        }
+      ]
+    },
+    "assumption": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "assumes"
+        },
+        {
+          "type": "FIELD",
+          "name": "text",
+          "content": {
+            "type": "SYMBOL",
+            "name": "text"
+          }
         }
       ]
     },

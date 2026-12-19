@@ -242,7 +242,9 @@ def TypeDecl.mapPositions (f : Position → Position) (t : TypeDecl) : TypeDecl 
 def ContractOpDecl.mapPositions (f : Position → Position) (o : ContractOpDecl) : ContractOpDecl :=
   { name := o.name.mapPosition f,
     params := o.params.map fun p => { name := p.name.mapPosition f, type := p.type.mapPosition f },
-    result := o.result.mapPosition f }
+    result := o.result.mapPosition f,
+    promises := o.promises.map fun p => { holds := p.holds.mapValues (·.mapPositions f), keyword := f p.keyword },
+    assumes := o.assumes.map fun a => { a with keyword := f a.keyword } }
 
 /-- A declaration with each position replaced. -/
 def Decl.mapPositions (f : Position → Position) : Decl → Decl

@@ -663,10 +663,92 @@ final class Generator {
     return b.append("    return ").append(expr(f.returnValue(), Place.MAIN)).append(";\n  }\n").toString();
   }
 
+  /** A term of a promise as Buttermilk writes it. */
+  static String termText(Ir.PromiseTerm t) {
+    if (t.param() != null) {
+      StringBuilder b = new StringBuilder(t.param());
+      if (t.parts() != null) {
+        t.parts().forEach(part -> b.append(".").append(part.asText()));
+      }
+      return b.toString();
+    }
+    if (t.query() != null) {
+      List<String> args = new ArrayList<>();
+      for (Ir.PromiseTerm a : t.arguments()) {
+        args.add(termText(a));
+      }
+      return t.query() + "(" + String.join(", ", args) + ")";
+    }
+    if (t.tag() != null) {
+      List<String> parts = new ArrayList<>();
+      if (t.parts() != null) {
+        t.parts().forEach(part -> parts.add(part.get("name").asText() + " = "
+            + termText(new com.fasterxml.jackson.databind.ObjectMapper().convertValue(part.get("value"), Ir.PromiseTerm.class))));
+      }
+      return parts.isEmpty() ? t.tag() : t.tag() + "(" + String.join(", ", parts) + ")";
+    }
+    if (t.number() != null) {
+      return t.number();
+    }
+    return javaString(t.text());
+  }
+
+  /** A promise as Buttermilk writes it. */
+  static String promiseText(Ir.Promise p) {
+    if (p.and() != null) {
+      return promiseText(p.and().get(0)) + " and " + promiseText(p.and().get(1));
+    }
+    if (p.or() != null) {
+      return promiseText(p.or().get(0)) + " or " + promiseText(p.or().get(1));
+    }
+    return termText(p.left()) + " " + p.compare() + " " + termText(p.right());
+  }
+
+  /** What an operation promises and assumes, as a doc comment for its implementation. */
+  private static String promisesComment(ContractOp o) {
+    if (o.promises().isEmpty() && o.assumes().isEmpty()) {
+      return "";
+    }
+    StringBuilder b = new StringBuilder("  /**\n");
+    for (Ir.Promise p : o.promises()) {
+      b.append("   * Promises: once it has run, ").append(promiseText(p)).append(". Its tests check this.\n");
+    }
+    for (String a : o.assumes()) {
+      b.append("   * Assumes: ").append(a).append(". Nothing can check this; a reviewer reads the implementation for it.\n");
+    }
+    return b.append("   */\n").toString();
+  }
+
+  /**
+   * review.md: each operation's assumptions, which nothing can check, with the file and
+   * method of the agent's implementation a reviewer reads; empty when no operation assumes
+   * anything.
+   */
+  static String reviewFile(Program program) throws Refused {
+    Generator g = new Generator(program);
+    List<String> items = new ArrayList<>();
+    for (Contract c : program.contracts()) {
+      for (ContractOp o : c.operations()) {
+        for (String a : o.assumes()) {
+          items.add("## " + c.name() + "." + o.name() + "\n\n- read: `agent/" + g.implName(c.name()) + ".java`, method `"
+              + g.name(o.name()) + "` of `" + g.implName(c.name()) + "`\n- check that it holds: " + a + "\n");
+        }
+      }
+    }
+    if (items.isEmpty()) {
+      return "";
+    }
+    return "# Review\n\nWritten by buttermilk-java from " + program.source() + " on every run. Each item is an assumption of a "
+        + "platform's operation that nothing can check: read the implementation it names and confirm it holds. "
+        + "Everything else is checked by the verifier, the promises' tests or the tests' snapshots.\n\n"
+        + String.join("\n", items);
+  }
+
   /** A contract as an interface: `any` is `java.lang.Object`. */
   private String contract(Contract c) {
     StringBuilder b = new StringBuilder("public interface " + typeName(c.name()) + " {\n");
     for (ContractOp o : c.operations()) {
+      b.append(promisesComment(o));
       List<String> ps = new ArrayList<>();
       for (Param p : o.params()) {
         ps.add((p.type().equals("any") ? "java.lang.Object" : javaType(p.type())) + " " + name(p.name()));
@@ -1027,7 +1109,9 @@ final class Generator {
             + " is not written yet\");\n  }\n");
       }
       files.put(implName(c.name()) + ".java",
-          owned("Implement the contract `" + c.name() + "`: Buttermilk calls it, and you decide what it does.")
+          owned("Implement the contract `" + c.name() + "`: Buttermilk calls it, and you decide what it does."
+              + (c.operations().stream().anyMatch(o -> !o.promises().isEmpty() || !o.assumes().isEmpty())
+                  ? " Keep what each operation promises and assumes: its interface says what." : ""))
               + "final class " + implName(c.name()) + " implements " + typeName(c.name()) + " {\n"
               + String.join("\n", ops) + "}\n");
     }

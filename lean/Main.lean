@@ -14,12 +14,14 @@ import ButtermilkLsp.Server
   it; it prints nothing when they match, and each difference when they do not.
   `buttermilk test --update <file>` writes the snapshot files from the recordings,
   printing the tests whose recordings changed (notebook: reference/tests#snapshots).
+- `buttermilk review <file>` prints each assumption of a platform's operation, which
+  nothing can check, with where it is declared: what a reviewer verifies by hand.
 - `buttermilk lsp` is a language server for editors, on standard input and output
   (notebook: reference/editors).
 - `buttermilk fmt <file>` rewrites the file in the canonical layout, printing
   nothing; a file that cannot be read is left as it is, and its error printed.
 
-`check`, `ir`, `test` and `fmt` first check the file's name (N1): a name that is not
+`check`, `ir`, `test`, `review` and `fmt` first check the file's name (N1): a name that is not
 snake_case stops them before the file is read.
 
 Each exits with 0 on success and with 1 on any failure: an error in the file, a
@@ -38,7 +40,7 @@ def cannotRead : IO.Error → String
 
 def usage : String :=
   "usage: buttermilk ast <file>\n       buttermilk check <file>\n       buttermilk ir <file>\n" ++
-    "       buttermilk test [--update] <file>\n       buttermilk fmt <file>\n       buttermilk lsp"
+    "       buttermilk test [--update] <file>\n       buttermilk review <file>\n       buttermilk fmt <file>\n       buttermilk lsp"
 
 /-- The file name in a path: `examples/points.bm` gives `points.bm`. -/
 def fileNameOf (path : String) : String := (System.FilePath.mk path).fileName.getD path
@@ -147,6 +149,7 @@ def main (args : List String) : IO UInt32 := do
   | ["check", path] => runProgram (fun n t s => checkCommand n t s) path
   | ["ir", path] => runProgram (fun n t s => irCommand n t s) path
   | ["fmt", path] => fmt path
+  | ["review", path] => runProgram (fun n t s => reviewCommand n t s) path
   | ["test", path] => test false path
   | ["test", "--update", path] => test true path
   | ["lsp"] => ButtermilkLsp.serve

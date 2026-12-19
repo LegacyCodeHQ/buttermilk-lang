@@ -96,6 +96,7 @@ export default defineConfig({
           page("Imports and the standard library", "/reference/imports"),
           page("Platforms", "/reference/platforms"),
           page("Platform types", "/reference/platform-types"),
+          page("Promises and assumptions", "/reference/promises"),
           page("Tests", "/reference/tests"),
           page("Files", "/reference/files"),
           page("Errors", "/reference/errors"),

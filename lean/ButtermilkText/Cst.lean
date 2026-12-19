@@ -68,6 +68,10 @@ inductive NodeKind where
   | platformBody
   /-- An operation of a contract, `fn print(value: any): unit`. -/
   | opSig
+  /-- What an operation promises, `promises current(path) == showing(outcome)`. -/
+  | promise
+  /-- What an operation assumes, `assumes "…"`. -/
+  | assumption
   /-- One parameter of a function or a contract's operation, `value: any`. -/
   | param
   /-- A call of a function in a value, `echo(request.body)`. -/

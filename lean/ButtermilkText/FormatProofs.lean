@@ -93,16 +93,16 @@ theorem TypeDecl.mapPositions_comp (g h : Position → Position) (t : TypeDecl) 
   obtain ⟨name, body⟩ := t
   cases body <;> simp [TypeDecl.mapPositions, Name.mapPosition, Function.comp_def]
 
-theorem ContractOpDecl.mapPositions_comp (g h : Position → Position) (o : ContractOpDecl) :
-    (o.mapPositions g).mapPositions h = o.mapPositions (h ∘ g) := by
-  simp [ContractOpDecl.mapPositions, Name.mapPosition, Function.comp_def]
-
 theorem Condition.mapValues_comp (a b : Value → Value) (c : Condition) :
     (c.mapValues b).mapValues a = c.mapValues (a ∘ b) := by
   induction c with
   | compare => rfl
   | both _ _ ihl ihr => simp [Condition.mapValues, ihl, ihr]
   | either _ _ ihl ihr => simp [Condition.mapValues, ihl, ihr]
+
+theorem ContractOpDecl.mapPositions_comp (g h : Position → Position) (o : ContractOpDecl) :
+    (o.mapPositions g).mapPositions h = o.mapPositions (h ∘ g) := by
+  simp [ContractOpDecl.mapPositions, Name.mapPosition, Function.comp_def, Condition.mapValues_comp, Value.mapPositions_comp]
 
 theorem Decl.mapPositions_comp (g h : Position → Position) (d : Decl) :
     (d.mapPositions g).mapPositions h = d.mapPositions (h ∘ g) := by

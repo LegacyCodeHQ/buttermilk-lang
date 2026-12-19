@@ -47,9 +47,38 @@ final class Ir {
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Param(String name, String type) {}
 
-  /** An operation of a contract: its parameters, each `any` or a declared type. */
+  /**
+   * An operation of a contract: its parameters, each `any` or a declared type; what it
+   * promises once it has run, and what it assumes, which a reviewer verifies (notebook:
+   * reference/promises).
+   */
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record ContractOp(String name, List<Param> params, String returns) {}
+  record ContractOp(String name, List<Param> params, String returns, List<Promise> promises, List<String> assumes) {
+    ContractOp {
+      promises = promises == null ? List.of() : promises;
+      assumes = assumes == null ? List.of() : assumes;
+    }
+  }
+
+  /** What a promise says: a comparison of two terms, or two promises joined by `and` or `or`. */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  record Promise(String compare, PromiseTerm left, PromiseTerm right, List<Promise> and, List<Promise> or) {}
+
+  /**
+   * A value a promise reads: a parameter and its parts, a query and its arguments, a tag
+   * of a type with its parts, a number or text; `parts` is names for a parameter and
+   * named values for a tag.
+   */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  record PromiseTerm(
+      String param,
+      String query,
+      List<PromiseTerm> arguments,
+      String tag,
+      String type,
+      com.fasterxml.jackson.databind.JsonNode parts,
+      String number,
+      String text) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Contract(String name, List<ContractOp> operations, String file) {}

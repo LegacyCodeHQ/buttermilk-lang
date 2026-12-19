@@ -1,4 +1,5 @@
 import Buttermilk.ForFold
+import Buttermilk.Promises
 
 /-!
 # The intermediate representation
@@ -128,11 +129,32 @@ structure Param where
   type : String
   deriving Repr
 
-/-- An operation of a contract. -/
+/-- A value a promise reads (notebook: reference/promises): an operation's
+parameter and the parts it follows, what a query of its platform answers, a tag of a
+type with its parts, a number or text. -/
+inductive PromiseTerm where
+  | param (name : String) (parts : List String)
+  | query (operation : String) (arguments : List PromiseTerm)
+  | tag (tag : String) (type : String) (parts : List (String × PromiseTerm))
+  | number (text : String)
+  | text (value : String)
+  deriving Repr
+
+/-- What a promise says: comparisons of terms, joined by `and` and `or`. -/
+inductive PromiseCondition where
+  | compare (comparison : String) (left right : PromiseTerm)
+  | both (left right : PromiseCondition)
+  | either (left right : PromiseCondition)
+  deriving Repr
+
+/-- An operation of a contract, with what it promises, checked against its
+implementation, and what it assumes, which a reviewer verifies. -/
 structure ContractOp where
   name : String
   params : List Param
   returns : String
+  promises : List PromiseCondition := []
+  assumes : List String := []
   deriving Repr
 
 /-- A contract, with its operations (notebook: reference/contracts). -/
@@ -221,12 +243,58 @@ def Program.isLong (p : Program) (name : String) : Bool :=
 /-- Where a name starts. -/
 def atOf (p : Position) : At := ⟨p.line, p.column⟩
 
+/-- A comparison as the IR writes it. -/
+def comparisonText : Comparison → String
+  | .gt => ">" | .ge => ">=" | .lt => "<" | .le => "<=" | .eq => "==" | .ne => "!="
+
+mutual
+/-- A value a promise reads, in the IR; `other` the type it is compared with, which a
+tag is a choice of. -/
+def lowerPromiseTerm (file : File) (c : ContractDecl) (o : ContractOpDecl) (other : Option String) :
+    Value → PromiseTerm
+  | .number text _ => .number text
+  | .text value _ => .text value
+  | .path head parts =>
+    if o.params.any (·.name.text == head.text) then .param head.text (parts.map (·.text))
+    else .tag head.text (other.getD "") []
+  | .call fn args => .query fn.text (lowerPromiseArgs file c o args)
+  | .tag tag fields =>
+    let type := other.getD ""
+    let partTypes := ((choiceOf? file type tag.text).map fun ch => ch.parts.map (·.type.text)).getD []
+    .tag tag.text type (lowerPromiseFields file c o partTypes fields)
+  | _ => .number "0"
+termination_by v => sizeOf v
+
+def lowerPromiseArgs (file : File) (c : ContractDecl) (o : ContractOpDecl) : List Value → List PromiseTerm
+  | [] => []
+  | a :: rest => lowerPromiseTerm file c o none a :: lowerPromiseArgs file c o rest
+termination_by args => sizeOf args
+
+def lowerPromiseFields (file : File) (c : ContractDecl) (o : ContractOpDecl) (types : List String) :
+    List (Name × Value) → List (String × PromiseTerm)
+  | [] => []
+  | (n, v) :: rest =>
+    (n.text, lowerPromiseTerm file c o types.head? v) :: lowerPromiseFields file c o types.tail rest
+termination_by fields => sizeOf fields
+end
+
+/-- A promise's condition, in the IR. -/
+def lowerPromise (file : File) (c : ContractDecl) (o : ContractOpDecl) : Condition → PromiseCondition
+  | .compare l cmp r =>
+    .compare (comparisonText cmp)
+      (lowerPromiseTerm file c o (Verification.promiseSideType file c o r) l)
+      (lowerPromiseTerm file c o (Verification.promiseSideType file c o l) r)
+  | .both a b => .both (lowerPromise file c o a) (lowerPromise file c o b)
+  | .either a b => .either (lowerPromise file c o a) (lowerPromise file c o b)
+
 /-- A contract in the IR. -/
-def lowerContract (c : ContractDecl) : Contract :=
+def lowerContract (file : File) (c : ContractDecl) : Contract :=
   { name := c.name.text,
     operations := c.ops.map fun o =>
       { name := o.name.text, params := o.params.map fun p => { name := p.name.text, type := p.type.text },
-        returns := o.result.text } }
+        returns := o.result.text,
+        promises := o.promises.map fun p => lowerPromise file c o p.holds
+        assumes := o.assumes.map (·.text) } }
 
 /-- A name followed through parts, from a base value of a type. -/
 def lowerParts (file : File) : Expr → String → List Name → Expr
@@ -452,7 +520,7 @@ def lower (source : String) (file : File) : Program :=
         { lowerType false t with platform := (file.platformDir? t.name.text).map Direction.name }) ++
       builtinTypes.map (lowerType true),
     operations := file.ops.flatMap (lowerOp file),
-    contracts := file.contracts.map lowerContract,
+    contracts := file.contracts.map (lowerContract file),
     values := (valueOrder file).map (lowerValueDecl file),
     functions := file.fns.map (lowerFn file),
     tests := file.tests.map (lowerTest file) }

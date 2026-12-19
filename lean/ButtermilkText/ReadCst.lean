@@ -128,9 +128,18 @@ def testLineShape : TestLine → Shape
 def paramsShape (params : List ParamDecl) : Shape :=
   .node .params ([.token] ++ sepBy (params.map fun _ => .node .param [.token, .token, .token]) ++ [.token])
 
-/-- A contract's operation's shape: `fn print(value: any): unit`. -/
+/-- A condition's shapes: each comparison, and `and` or `or` between them. -/
+def conditionShapes : Condition → List Shape
+  | .compare l c r => [valueShape l, .token] ++
+    (if c == .ge || c == .le || c == .eq || c == .ne then [.token] else []) ++ [valueShape r]
+  | .both a b | .either a b => conditionShapes a ++ [.token] ++ conditionShapes b
+
+/-- A contract's operation's shape: `fn print(value: any): unit`, then each
+`promises` and `assumes`. -/
 def opSigShape (o : ContractOpDecl) : Shape :=
-  .node .opSig [.token, .token, paramsShape o.params, .token, .token]
+  .node .opSig ([.token, .token, paramsShape o.params, .token, .token] ++
+    o.promises.map (fun p => .node .promise ([.token] ++ conditionShapes p.holds)) ++
+    o.assumes.map (fun a => .node .assumption [.token, valueShape (.text a.text a.keyword)]))
 
 /-- A platform's item's shape: `in type Request: (body: Body)`, or an operation. -/
 def platformItemShape : PlatformItem → Shape
@@ -159,12 +168,6 @@ def clauseShape (kind : NodeKind) : Option Predicate → List Shape
       c.offsets.flatMap (fun o => [.token, valueShape (.number o.amount.text o.amount.position)]) ++ [.token] ++
       (if c.comparison == .ge || c.comparison == .le || c.comparison == .eq || c.comparison == .ne then [.token] else []) ++
       [if c.parameter.isSome then .token else valueShape (.number c.literal c.position)])]
-
-/-- A condition's shapes: each comparison, and `and` or `or` between them. -/
-def conditionShapes : Condition → List Shape
-  | .compare l c r => [valueShape l, .token] ++
-    (if c == .ge || c == .le || c == .eq || c == .ne then [.token] else []) ++ [valueShape r]
-  | .both a b | .either a b => conditionShapes a ++ [.token] ++ conditionShapes b
 
 /-- A guarantee written as expressions: `ensures`, each comparison with its
 comparison's one or two tokens, `and` or `or` between them, and `when` before the

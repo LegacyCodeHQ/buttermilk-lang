@@ -211,11 +211,62 @@ structure ParamDecl where
   type : Name
   deriving Repr
 
-/-- An operation of a contract, `fn print(value: any): unit`: no body. -/
+/-- A comparison used only in a function specification. -/
+inductive Comparison where
+  | gt
+  | ge
+  | lt
+  | le
+  | eq
+  | ne
+  deriving DecidableEq, Repr
+
+/-- What a guarantee says or when it applies: comparisons of two expressions, joined
+by `and` and `or`, `and` binding tighter: `result == showNew or result == updateShown`. -/
+inductive Condition where
+  | compare (left : Value) (comparison : Comparison) (right : Value)
+  | both (left right : Condition)
+  | either (left right : Condition)
+  deriving Repr
+
+/-- A condition's comparisons, in the order they are written. -/
+def Condition.comparisons : Condition → List (Value × Comparison × Value)
+  | .compare l c r => [(l, c, r)]
+  | .both a b | .either a b => a.comparisons ++ b.comparisons
+
+/-- A condition with each value changed by `g`. -/
+def Condition.mapValues (g : Value → Value) : Condition → Condition
+  | .compare l c r => .compare (g l) c (g r)
+  | .both a b => .both (a.mapValues g) (b.mapValues g)
+  | .either a b => .either (a.mapValues g) (b.mapValues g)
+
+/-- What a platform's operation promises: a condition that holds once the operation
+has run, read through its platform's queries, `promises current(path) ==
+showing(outcome)`. Buttermilk checks it against the implementation (notebook:
+reference/promises). -/
+structure Promise where
+  holds : Condition
+  /-- Where `promises` is, for diagnostics. -/
+  keyword : Position
+  deriving Repr
+
+/-- What a platform's operation assumes of the world, which nothing can check: a
+sentence a reviewer verifies in its implementation, `assumes "macOS replaces a
+delivered notification that has the same identifier"`. -/
+structure Assumption where
+  text : String
+  /-- Where `assumes` is, for diagnostics. -/
+  keyword : Position
+  deriving Repr
+
+/-- An operation of a contract, `fn print(value: any): unit`: no body; what it
+promises, then what it assumes. -/
 structure ContractOpDecl where
   name : Name
   params : List ParamDecl
   result : Name
+  promises : List Promise := []
+  assumes : List Assumption := []
   deriving Repr
 
 /-- A contract, `contract Console { fn print(value: any): unit }`, as written
@@ -242,16 +293,6 @@ def Step.contract? : Step → Option String
   | .call contract _ _ => some contract.text
   | .ask _ _ contract _ _ => some contract.text
   | .bind .. => none
-
-/-- A comparison used only in a function specification. -/
-inductive Comparison where
-  | gt
-  | ge
-  | lt
-  | le
-  | eq
-  | ne
-  deriving DecidableEq, Repr
 
 /-- Add or subtract a signed literal in a mathematical clause expression. -/
 structure ClauseOffset where
@@ -291,25 +332,6 @@ structure Predicate where
   `requires square.side >= 0` or `ensures result.side >= 1`. -/
   field : Option Name := none
   deriving Repr
-
-/-- What a guarantee says or when it applies: comparisons of two expressions, joined
-by `and` and `or`, `and` binding tighter: `result == showNew or result == updateShown`. -/
-inductive Condition where
-  | compare (left : Value) (comparison : Comparison) (right : Value)
-  | both (left right : Condition)
-  | either (left right : Condition)
-  deriving Repr
-
-/-- A condition's comparisons, in the order they are written. -/
-def Condition.comparisons : Condition → List (Value × Comparison × Value)
-  | .compare l c r => [(l, c, r)]
-  | .both a b | .either a b => a.comparisons ++ b.comparisons
-
-/-- A condition with each value changed by `g`. -/
-def Condition.mapValues (g : Value → Value) : Condition → Condition
-  | .compare l c r => .compare (g l) c (g r)
-  | .both a b => .both (a.mapValues g) (b.mapValues g)
-  | .either a b => .either (a.mapValues g) (b.mapValues g)
 
 /-- A guarantee written as comparisons of expressions, `ensures result == minute
 / length * length`, perhaps only `when` a condition holds (notebook:

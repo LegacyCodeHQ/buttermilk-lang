@@ -103,6 +103,89 @@
     }
   },
   "$defs": {
+    "promise": {
+      "description": "What a promise says: comparisons of terms joined by `and` and `or`, `and` binding tighter.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["compare", "left", "right"],
+          "additionalProperties": false,
+          "properties": {
+            "compare": { "enum": ["==", "!=", "<", "<=", ">", ">="] },
+            "left": { "$ref": "#/$defs/promiseTerm" },
+            "right": { "$ref": "#/$defs/promiseTerm" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["and"],
+          "additionalProperties": false,
+          "properties": { "and": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/promise" } } }
+        },
+        {
+          "type": "object",
+          "required": ["or"],
+          "additionalProperties": false,
+          "properties": { "or": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/promise" } } }
+        }
+      ]
+    },
+    "promiseTerm": {
+      "description": "A value a promise reads: a parameter and the parts it follows, what a query of the platform answers, a tag of a type with its parts, a number or text.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["param", "parts"],
+          "additionalProperties": false,
+          "properties": {
+            "param": { "$ref": "#/$defs/name" },
+            "parts": { "type": "array", "items": { "$ref": "#/$defs/name" } }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["query", "arguments"],
+          "additionalProperties": false,
+          "properties": {
+            "query": { "$ref": "#/$defs/name" },
+            "arguments": { "type": "array", "items": { "$ref": "#/$defs/promiseTerm" } }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["tag", "type", "parts"],
+          "additionalProperties": false,
+          "properties": {
+            "tag": { "$ref": "#/$defs/name" },
+            "type": { "$ref": "#/$defs/name" },
+            "parts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["name", "value"],
+                "additionalProperties": false,
+                "properties": {
+                  "name": { "$ref": "#/$defs/name" },
+                  "value": { "$ref": "#/$defs/promiseTerm" }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["number"],
+          "additionalProperties": false,
+          "properties": { "number": { "type": "string", "pattern": "^-?[0-9]+$" } }
+        },
+        {
+          "type": "object",
+          "required": ["text"],
+          "additionalProperties": false,
+          "properties": { "text": { "type": "string" } }
+        }
+      ]
+    },
     "name": {
       "type": "string"
     },
@@ -341,7 +424,9 @@
             "required": [
               "name",
               "params",
-              "returns"
+              "returns",
+              "promises",
+              "assumes"
             ],
             "additionalProperties": false,
             "properties": {
@@ -371,6 +456,16 @@
               "returns": {
                 "description": "unit, or a declared type.",
                 "$ref": "#/$defs/name"
+              },
+              "promises": {
+                "description": "What the operation promises once it has run, read through its platform's queries: checked against the implementation (notebook: reference/promises).",
+                "type": "array",
+                "items": { "$ref": "#/$defs/promise" }
+              },
+              "assumes": {
+                "description": "What the operation assumes of the world, which nothing can check: each a sentence a reviewer verifies in the implementation.",
+                "type": "array",
+                "items": { "type": "string" }
               }
             }
           }

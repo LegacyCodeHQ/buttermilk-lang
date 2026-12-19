@@ -270,6 +270,22 @@
     }
   },
   {
+    "type": "assumption",
+    "named": true,
+    "fields": {
+      "text": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "text",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "binary",
     "named": true,
     "fields": {
@@ -2002,6 +2018,20 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "assumption",
+          "named": true
+        },
+        {
+          "type": "promise",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -2540,6 +2570,136 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "promise",
+    "named": true,
+    "fields": {
+      "left": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "binary",
+            "named": true
+          },
+          {
+            "type": "call",
+            "named": true
+          },
+          {
+            "type": "fields",
+            "named": true
+          },
+          {
+            "type": "for_value",
+            "named": true
+          },
+          {
+            "type": "if_value",
+            "named": true
+          },
+          {
+            "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "match_value",
+            "named": true
+          },
+          {
+            "type": "method_call",
+            "named": true
+          },
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "path",
+            "named": true
+          },
+          {
+            "type": "tag_value",
+            "named": true
+          },
+          {
+            "type": "text",
+            "named": true
+          }
+        ]
+      },
+      "right": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "binary",
+            "named": true
+          },
+          {
+            "type": "call",
+            "named": true
+          },
+          {
+            "type": "fields",
+            "named": true
+          },
+          {
+            "type": "for_value",
+            "named": true
+          },
+          {
+            "type": "if_value",
+            "named": true
+          },
+          {
+            "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "match_value",
+            "named": true
+          },
+          {
+            "type": "method_call",
+            "named": true
+          },
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "path",
+            "named": true
+          },
+          {
+            "type": "tag_value",
+            "named": true
+          },
+          {
+            "type": "text",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -3141,6 +3301,10 @@
     "named": false
   },
   {
+    "type": "assumes",
+    "named": false
+  },
+  {
     "type": "count",
     "named": false
   },
@@ -3226,6 +3390,10 @@
   },
   {
     "type": "platform",
+    "named": false
+  },
+  {
+    "type": "promises",
     "named": false
   },
   {

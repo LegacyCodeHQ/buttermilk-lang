@@ -70,7 +70,7 @@ def isKeyword (text : String) : Bool :=
     text == "return" || text == "entry" || text == "platform" ||
     text == "in" || text == "out" || text == "test" || text == "returns" || text == "import" ||
     text == "requires" || text == "ensures" || text == "match" || text == "if" || text == "else" || text == "for" || text == "with" ||
-    text == "when" || text == "and" || text == "or"
+    text == "when" || text == "and" || text == "or" || text == "promises" || text == "assumes"
 
 /-- A token's index, recorded as a position until `parseTokens` resolves it. -/
 def indexPos (i : Nat) : Position := ⟨0, i⟩
@@ -561,6 +561,67 @@ def paramsAt (op : Name) : Nat → Nat → List ParamDecl → Except Error (List
         s!"fn {op.text}({name.text}: {type.text})" i
       .ok (({ name, type } :: acc).reverse, i)
 
+/-- Two expressions compared: `result <= minute`. -/
+private def comparisonAt (i : Nat) : Except Error (Condition × Nat) := do
+  let fix := "ensures result <= minute"
+  let (left, j) ← valueAt ts ts.size i
+  let inclusive := isAt ts .equals (j + 1)
+  let comparison ←
+    if isAt ts .greater j then pure (if inclusive then Comparison.ge else .gt)
+    else if isAt ts .less j then pure (if inclusive then Comparison.le else .lt)
+    else if inclusive && isAt ts .equals j then pure Comparison.eq
+    else if inclusive && isAt ts .bang j then pure Comparison.ne
+    else throw (errorAt ts .P31 "expected a comparison between two expressions" fix j)
+  let (right, k) ← valueAt ts ts.size (j + if inclusive then 2 else 1)
+  return (.compare left comparison right, k)
+
+/-- Comparisons joined by `and`. -/
+private def conjunctionAt : Nat → Nat → Except Error (Condition × Nat)
+  | 0, i => comparisonAt ts i
+  | fuel + 1, i => do
+    let (c, j) ← comparisonAt ts i
+    if ts[j]? == some (.word, "and") then
+      let (rest, k) ← conjunctionAt fuel (j + 1)
+      return (.both c rest, k)
+    else return (c, j)
+
+/-- Conjunctions joined by `or`: `and` binds tighter. -/
+private def disjunctionAt : Nat → Nat → Except Error (Condition × Nat)
+  | 0, i => conjunctionAt ts ts.size i
+  | fuel + 1, i => do
+    let (c, j) ← conjunctionAt ts ts.size i
+    if ts[j]? == some (.word, "or") then
+      let (rest, k) ← disjunctionAt fuel (j + 1)
+      return (.either c rest, k)
+    else return (c, j)
+
+/-- What an operation promises, each after `promises`. -/
+private def promisesAt : Nat → Nat → Except Error (List Promise × Nat)
+  | 0, i => pure ([], i)
+  | fuel + 1, i =>
+    if ts[i]? == some (.word, "promises") then do
+      let (holds, j) ← disjunctionAt ts ts.size (i + 1)
+      let (rest, k) ← promisesAt fuel j
+      return ({ holds, keyword := indexPos i } :: rest, k)
+    else pure ([], i)
+
+/-- What an operation assumes, each after `assumes`, in quotes. -/
+private def assumesAt : Nat → Nat → Except Error (List Assumption × Nat)
+  | 0, i => pure ([], i)
+  | fuel + 1, i =>
+    if ts[i]? == some (.word, "assumes") then
+      match ts[i + 1]? with
+      | some (.text, token) =>
+        match textOf? token with
+        | some text => do
+          let (rest, k) ← assumesAt fuel (i + 2)
+          return ({ text, keyword := indexPos i } :: rest, k)
+        | none => throw (errorAt ts .P24 "a `\\` that starts no escape in text"
+            "an escape: `\\\"`, `\\\\`, `\\n` or `\\t`" (i + 1))
+      | _ => throw (errorAt ts .P37 "expected what the operation assumes, in quotes, after `assumes`"
+          "assumes \"the system replaces a notification with the same identifier\"" (i + 1))
+    else pure ([], i)
+
 /-- An operation of a contract: `fn name(params): Type`, from `fn`. -/
 def contractOpAt (i : Nat) : Except Error (ContractOpDecl × Nat) := do
   let (name, i) ← nameAt ts .P2 "expected the operation's name after `fn`"
@@ -572,7 +633,12 @@ def contractOpAt (i : Nat) : Except Error (ContractOpDecl × Nat) := do
   let i ← expectAt ts .colon .P3 "expected `:` after the parameters" s!"fn {name.text}(…): unit" i
   let (result, i) ← nameAt ts .P4 "expected what the operation returns after `:`"
     s!"fn {name.text}(…): unit" i
-  .ok ({ name, params, result }, i)
+  let (promises, i) ← promisesAt ts ts.size i
+  let (assumes, i) ← assumesAt ts ts.size i
+  if ts[i]? == some (.word, "promises") then
+    throw (errorAt ts .P37 "write every `promises` before the `assumes` clauses"
+      "promises current(path) == showing(outcome) assumes \"…\"" i)
+  .ok ({ name, params, result, promises, assumes }, i)
 
 /-- A function's steps, up to `return`, its value and `}`. -/
 def stepsAt : Nat → Nat → List Step → Except Error (List Step × Value × Nat)
@@ -812,40 +878,6 @@ private def formGuaranteesAt (params : List String) : Nat → Nat → Except Err
     | .ok (none, _) => pure ([], i)
     | .error _ => pure ([], i)
 
-/-- Two expressions compared: `result <= minute`. -/
-private def comparisonAt (i : Nat) : Except Error (Condition × Nat) := do
-  let fix := "ensures result <= minute"
-  let (left, j) ← valueAt ts ts.size i
-  let inclusive := isAt ts .equals (j + 1)
-  let comparison ←
-    if isAt ts .greater j then pure (if inclusive then Comparison.ge else .gt)
-    else if isAt ts .less j then pure (if inclusive then Comparison.le else .lt)
-    else if inclusive && isAt ts .equals j then pure Comparison.eq
-    else if inclusive && isAt ts .bang j then pure Comparison.ne
-    else throw (errorAt ts .P31 "expected a comparison between two expressions" fix j)
-  let (right, k) ← valueAt ts ts.size (j + if inclusive then 2 else 1)
-  return (.compare left comparison right, k)
-
-/-- Comparisons joined by `and`. -/
-private def conjunctionAt : Nat → Nat → Except Error (Condition × Nat)
-  | 0, i => comparisonAt ts i
-  | fuel + 1, i => do
-    let (c, j) ← comparisonAt ts i
-    if ts[j]? == some (.word, "and") then
-      let (rest, k) ← conjunctionAt fuel (j + 1)
-      return (.both c rest, k)
-    else return (c, j)
-
-/-- Conjunctions joined by `or`: `and` binds tighter. -/
-private def disjunctionAt : Nat → Nat → Except Error (Condition × Nat)
-  | 0, i => conjunctionAt ts ts.size i
-  | fuel + 1, i => do
-    let (c, j) ← conjunctionAt ts ts.size i
-    if ts[j]? == some (.word, "or") then
-      let (rest, k) ← disjunctionAt fuel (j + 1)
-      return (.either c rest, k)
-    else return (c, j)
-
 /-- A guarantee written as expressions: `ensures left <= right`, comparisons joined
 by `and` and `or`, and perhaps `when` and the condition it applies under. -/
 private def claimAt (i : Nat) : Except Error (Claim × Nat) := do
@@ -899,6 +931,9 @@ def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
   if ts[i]? == some (.word, "requires") || ts[i]? == some (.word, "ensures") then
     throw (errorAt ts .P31 "write every `requires` before the `ensures` clauses"
       "requires stock > 0 ensures result >= 0" i)
+  if ts[i]? == some (.word, "promises") || ts[i]? == some (.word, "assumes") then
+    throw (errorAt ts .P38 s!"`{(ts[i]?.map (·.2)).getD ""}` belongs to a platform's operation; a function states what it guarantees with `ensures`"
+      "ensures result >= 0" i)
   let i ← expectAt ts .openBrace .P19 "expected `{` to start the function's body"
     s!"fn {name.text}(): {result.text} \{ return 0 }" i
   let (steps, returnValue, i) ← stepsAt ts ts.size i []

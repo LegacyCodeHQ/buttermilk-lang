@@ -108,13 +108,34 @@ def opDeclJson (wide : String → Bool) (d : OpDecl) : Json :=
     | .defined left right body =>
       [("left", Json.str left), ("right", Json.str right), ("body", exprJson wide body)])
 
-/-- A contract and its operations, each with its parameters. -/
+/-- A value a promise reads. -/
+partial def promiseTermJson : PromiseTerm → Json
+  | .param name parts => Json.mkObj [("param", name), ("parts", Json.arr (parts.map Json.str).toArray)]
+  | .query operation arguments =>
+    Json.mkObj [("query", operation), ("arguments", Json.arr (arguments.map promiseTermJson).toArray)]
+  | .tag tag type parts =>
+    Json.mkObj [("tag", tag), ("type", type),
+      ("parts", Json.arr (parts.map fun (n, v) => Json.mkObj [("name", n), ("value", promiseTermJson v)]).toArray)]
+  | .number text => Json.mkObj [("number", text)]
+  | .text value => Json.mkObj [("text", value)]
+
+/-- What a promise says. -/
+partial def promiseJson : PromiseCondition → Json
+  | .compare comparison left right =>
+    Json.mkObj [("compare", comparison), ("left", promiseTermJson left), ("right", promiseTermJson right)]
+  | .both left right => Json.mkObj [("and", Json.arr #[promiseJson left, promiseJson right])]
+  | .either left right => Json.mkObj [("or", Json.arr #[promiseJson left, promiseJson right])]
+
+/-- A contract and its operations, each with its parameters, its promises and its
+assumptions. -/
 def contractJson (c : Contract) : Json :=
   Json.mkObj [("name", c.name),
     ("operations", Json.arr (c.operations.map fun o =>
       Json.mkObj [("name", o.name),
         ("params", Json.arr (o.params.map fun p => Json.mkObj [("name", p.name), ("type", p.type)]).toArray),
-        ("returns", o.returns)]).toArray)]
+        ("returns", o.returns),
+        ("promises", Json.arr (o.promises.map promiseJson).toArray),
+        ("assumes", Json.arr (o.assumes.map Json.str).toArray)]).toArray)]
 
 /-- A top-level value. -/
 def valueJson (wide : String → Bool) (v : ValueDecl) : Json :=

@@ -1,3 +1,4 @@
+import ButtermilkTest.Promises
 import ButtermilkTest.Snapshots
 import ButtermilkTest.Division
 import ButtermilkTest.Multiplication

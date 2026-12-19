@@ -209,4 +209,23 @@ def updateCommand (name text : String) (sources : List (String × String))
     said := { stdout := updateSummary (snapshotFolder name) recorded was, stderr := "", exit := 0 } }
 -- #endregion snapshots
 
+-- #region review
+/-- `buttermilk review`: each assumption of a platform's operation, which nothing can
+check, with where it is declared; nothing when no operation assumes anything. Each
+target's `review.md` names the implementation's file and method to read (notebook:
+reference/promises). -/
+def reviewCommand (name text : String) (sources : List (String × String) := []) : Outcome :=
+  if let some outcome := fileNameOutcome? name then outcome else
+  match readProgram text sources with
+  | .error errors => { stdout := "", stderr := renderAll errors, exit := 1 }
+  | .ok program =>
+    match program.errors with
+    | [] =>
+      let file := program.combined program.main
+      let items := file.contracts.flatMap fun c => c.ops.flatMap fun o => o.assumes.map fun a =>
+        s!"{c.name.text}.{o.name.text} ({name}:{a.keyword.line}): {a.text}"
+      { stdout := "\n".intercalate items, stderr := "", exit := 0 }
+    | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
+-- #endregion review
+
 end ButtermilkText

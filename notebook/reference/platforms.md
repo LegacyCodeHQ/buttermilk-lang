@@ -46,6 +46,9 @@ platform Store {
 | -- | ---- |
 | C1 | A platform's name is no type's, no built-in's and no other platform's |
 | C6 | A platform declares something: a type or an operation |
+| C7 | A promise reads only its operation's parameters, its platform's queries, numbers, text and choices of what a side is compared with, and compares values of one type ([Promises and assumptions](./promises)) |
+| C8 | A promise reads one of its platform's queries: otherwise nothing could check it |
+| C9 | An assumption says something |
 | U8 | A platform with operations is needed by an entry point |
 
 Its types follow [Platform types](./platform-types)' rules, including B2, and its

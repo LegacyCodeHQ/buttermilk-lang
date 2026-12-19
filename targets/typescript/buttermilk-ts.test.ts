@@ -21,7 +21,7 @@ const program = (over: { main?: MainOver; functions?: object[] } & Record<string
   return { version: "0.0.0", source: "points.bm", types: [meters], operations: [plus], contracts: [console],
     values: [], functions: [...functions, ...mainFn], ...rest };
 };
-const console = { name: "Console", operations: [{ name: "print", params: [{ name: "value", type: "any" }], returns: "unit" }] };
+const console = { name: "Console", operations: [{ name: "print", params: [{ name: "value", type: "any" }], returns: "unit" , promises: [], assumes: [] }] };
 const print = (argument: object) => ({ contract: "Console", operation: "print", at, arguments: [argument] });
 const lines = (text: string) => text.split("\n");
 
@@ -154,8 +154,8 @@ test("a parameter named `_` gets a name of its own, as TypeScript allows each on
 
 test("a contract with several parameters, or none, and its implementation's file", () => {
   const log = { name: "Log", operations: [
-    { name: "write", params: [{ name: "size", type: "Meters" }, { name: "new", type: "any" }], returns: "unit" },
-    { name: "flush", params: [], returns: "unit" },
+    { name: "write", params: [{ name: "size", type: "Meters" }, { name: "new", type: "any" }], returns: "unit" , promises: [], assumes: [] },
+    { name: "flush", params: [], returns: "unit" , promises: [], assumes: [] },
   ] };
   const out = lines(typescript(program({
     types: [meters, { name: "LogImpl", builtin: false, at, stored: "int" }],
@@ -265,7 +265,7 @@ test("a value the platform hands in is checked against its type's range where it
       ] },
     ],
     operations: [],
-    contracts: [{ name: "Store", operations: [{ name: "previous", params: [], returns: "Minute" }] }],
+    contracts: [{ name: "Store", operations: [{ name: "previous", params: [], returns: "Minute" , promises: [], assumes: [] }] }],
     functions: [{
       name: "half", entry: true, at, params: [{ name: "now", type: "Now" }], result: "Minute", needs: ["Store"],
       steps: [{ let: "before", type: "Minute", at, contract: "Store", operation: "previous", arguments: [] }],

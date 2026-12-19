@@ -98,6 +98,10 @@ inductive ErrorId where
 
   /-- Malformed or repeated function clause. -/
   | P31
+  /-- A malformed `promises` or `assumes` of a platform's operation. -/
+  | P37
+  /-- `promises` or `assumes` on a function, not a platform's operation. -/
+  | P38
   /-- A contract needs one integer input and an integer result on a pure function. -/
   | K1
   /-- Wrong subject for a predicate. -/
@@ -225,6 +229,13 @@ inductive ErrorId where
   | C5
   /-- A platform declares a type or an operation. -/
   | C6
+  /-- A promise reads only the operation's parameters, its platform's queries and
+  values of the types it compares. -/
+  | C7
+  /-- A promise reads one of its platform's queries, or nothing could check it. -/
+  | C8
+  /-- An assumption says something. -/
+  | C9
   /-- `any` is only a contract operation's parameter's type. -/
   | B3
   /-- `unit` is only a contract operation's result. -/
@@ -344,6 +355,8 @@ def ErrorId.code : ErrorId → String
   | .P35 => "P35"
   | .P36 => "P36"
   | .P34 => "P34"
+  | .P37 => "P37"
+  | .P38 => "P38"
   | .MA0 => "MA0"
   | .MA1 => "MA1"
   | .MA2 => "MA2"
@@ -421,6 +434,9 @@ def ErrorId.code : ErrorId → String
   | .C4 => "C4"
   | .C5 => "C5"
   | .C6 => "C6"
+  | .C7 => "C7"
+  | .C8 => "C8"
+  | .C9 => "C9"
   | .B3 => "B3"
   | .B4 => "B4"
   | .B2 => "B2"

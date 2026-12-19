@@ -139,6 +139,119 @@ type contractOp struct {
 	Name    string  `json:"name"`
 	Params  []param `json:"params"`
 	Returns string  `json:"returns"`
+	// Promises is what the operation promises once it has run, read through its
+	// platform's queries (notebook: reference/promises), as the IR writes it.
+	Promises []promise `json:"promises"`
+	// Assumes is what it assumes of the world, which a reviewer verifies.
+	Assumes []string `json:"assumes"`
+}
+
+// promise is what a promise says: a comparison of two terms, or two promises
+// joined by `and` or `or`.
+type promise struct {
+	Compare string       `json:"compare,omitempty"`
+	Left    *promiseTerm `json:"left,omitempty"`
+	Right   *promiseTerm `json:"right,omitempty"`
+	And     []promise    `json:"and,omitempty"`
+	Or      []promise    `json:"or,omitempty"`
+}
+
+// promiseTerm is a value a promise reads: a parameter and its parts, a query and
+// its arguments, a tag of a type with its parts, a number or text.
+type promiseTerm struct {
+	Param     *string         `json:"param,omitempty"`
+	Query     *string         `json:"query,omitempty"`
+	Arguments []promiseTerm   `json:"arguments,omitempty"`
+	Tag       *string         `json:"tag,omitempty"`
+	Type      string          `json:"type,omitempty"`
+	Parts     json.RawMessage `json:"parts,omitempty"`
+	Number    *string         `json:"number,omitempty"`
+	Text      *string         `json:"text,omitempty"`
+}
+
+// termText writes a term as Buttermilk does.
+func termText(t promiseTerm) string {
+	switch {
+	case t.Param != nil:
+		var parts []string
+		_ = json.Unmarshal(t.Parts, &parts)
+		return strings.Join(append([]string{*t.Param}, parts...), ".")
+	case t.Query != nil:
+		args := make([]string, len(t.Arguments))
+		for i, a := range t.Arguments {
+			args[i] = termText(a)
+		}
+		return *t.Query + "(" + strings.Join(args, ", ") + ")"
+	case t.Tag != nil:
+		var parts []struct {
+			Name  string      `json:"name"`
+			Value promiseTerm `json:"value"`
+		}
+		_ = json.Unmarshal(t.Parts, &parts)
+		if len(parts) == 0 {
+			return *t.Tag
+		}
+		ps := make([]string, len(parts))
+		for i, p := range parts {
+			ps[i] = p.Name + " = " + termText(p.Value)
+		}
+		return *t.Tag + "(" + strings.Join(ps, ", ") + ")"
+	case t.Number != nil:
+		return *t.Number
+	case t.Text != nil:
+		return strconv.Quote(*t.Text)
+	}
+	return ""
+}
+
+// promiseText writes a promise as Buttermilk does.
+func promiseText(p promise) string {
+	switch {
+	case len(p.And) == 2:
+		return promiseText(p.And[0]) + " and " + promiseText(p.And[1])
+	case len(p.Or) == 2:
+		return promiseText(p.Or[0]) + " or " + promiseText(p.Or[1])
+	case p.Left != nil && p.Right != nil:
+		return termText(*p.Left) + " " + p.Compare + " " + termText(*p.Right)
+	}
+	return ""
+}
+
+// promisesComment is what an operation promises and assumes, as comment lines for
+// its implementation.
+func promisesComment(o contractOp, indent string) string {
+	var lines []string
+	for _, p := range o.Promises {
+		lines = append(lines, indent+"// Promises: once it has run, "+promiseText(p)+". Its tests check this.")
+	}
+	for _, a := range o.Assumes {
+		lines = append(lines, indent+"// Assumes: "+a+". Nothing can check this; a reviewer reads the implementation for it.")
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// ReviewFile is review.md: each operation's assumptions, which nothing can check,
+// with the file and method of the agent's implementation a reviewer reads; "" when
+// no operation assumes anything.
+func ReviewFile(p Program) string {
+	var items []string
+	for _, c := range p.Contracts {
+		for _, o := range c.Operations {
+			for _, a := range o.Assumes {
+				items = append(items, "## "+c.Name+"."+o.Name+"\n\n- read: `agent/"+implFile(c.Name)+"`, method `"+
+					exported(o.Name)+"` of `"+c.Name+"Impl`\n- check that it holds: "+a+"\n")
+			}
+		}
+	}
+	if len(items) == 0 {
+		return ""
+	}
+	return "# Review\n\nWritten by buttermilk-go from " + p.Source + " on every run. Each item is an assumption of a " +
+		"platform's operation that nothing can check: read the implementation it names and confirm it holds. " +
+		"Everything else is checked by the verifier, the promises' tests or the tests' snapshots.\n\n" + strings.Join(items, "\n")
 }
 
 type contract struct {
@@ -465,7 +578,7 @@ func (w writer) contract(c contract) string {
 		if o.Returns != "unit" {
 			result = " " + w.typ(o.Returns)
 		}
-		lines = append(lines, "\t"+exported(o.Name)+"("+strings.Join(ps, ", ")+")"+result)
+		lines = append(lines, promisesComment(o, "\t")+"\t"+exported(o.Name)+"("+strings.Join(ps, ", ")+")"+result)
 	}
 	return strings.Join(append(lines, "}"), "\n")
 }
@@ -1138,7 +1251,13 @@ func AgentFiles(p Program, module string) []File {
 			ops = append(ops, "func ("+w.typ(c.Name)+"Impl) "+exported(o.Name)+"("+strings.Join(params, ", ")+")"+result+" {\n"+
 				"\tpanic(\""+c.Name+"."+o.Name+" is not written yet\")\n}")
 		}
-		text := owned(p, "Implement the contract `"+c.Name+"`, generated."+w.typ(c.Name)+": Buttermilk calls it, and you decide what it does.") +
+		bound := ""
+		for _, o := range c.Operations {
+			if len(o.Promises) > 0 || len(o.Assumes) > 0 {
+				bound = " Keep what each operation promises and assumes: its interface says what."
+			}
+		}
+		text := owned(p, "Implement the contract `"+c.Name+"`, generated."+w.typ(c.Name)+": Buttermilk calls it, and you decide what it does."+bound) +
 			"package main\n\n"
 		if usesGenerated {
 			text += imports + "\n"
@@ -1255,6 +1374,14 @@ func run(args []string) error {
 				return err
 			}
 		}
+	}
+	review := filepath.Join(dir, "review.md")
+	if text := ReviewFile(p); text == "" {
+		if err := os.Remove(review); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	} else if err := os.WriteFile(review, []byte(text), 0o644); err != nil {
+		return err
 	}
 	return nil
 }

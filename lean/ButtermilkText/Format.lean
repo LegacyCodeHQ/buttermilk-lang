@@ -67,12 +67,15 @@ def inlineKeyword (word : String) : Bool :=
 
 /-- Where the layout is after `next`, apart from a sign. -/
 def FmtCtx.place (c : FmtCtx) (prev next : Tok) : FmtCtx :=
-  if next.1 == .word && (next.2 == "requires" || next.2 == "ensures") then { c with clause := true }
+  if next.1 == .word && (next.2 == "requires" || next.2 == "ensures" || next.2 == "promises" || next.2 == "assumes") then
+    { c with clause := true }
+  else if c.clause && next.1 == .word && (next.2 == "fn" || next.2 == "in" || next.2 == "out") && c.depth > 0 then
+    { c with clause := false }
   else if next.1 == .openBrace then
     if (prev.1 == .word && prev.2 == "needs") || c.decl == "import" then { c with needs := true }
     else { c with depth := c.depth + 1, clause := false }
   else if next.1 == .closeBrace then
-    if c.needs then { c with needs := false } else { c with depth := c.depth - 1 }
+    if c.needs then { c with needs := false } else { c with depth := c.depth - 1, clause := false }
   else if c.starts next && !leadsKeyword prev then { c with decl := next.2, name := "" }
   else if leadsKeyword prev && next.1 == .word && isKeyword next.2 then c
   else if c.name == "" && next.1 == .word then { c with name := next.2 }
@@ -130,7 +133,7 @@ def ordinaryGap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : Gap :=
         (prev.1 == .word && isNumber prev.2)) then .line c.depth
   else if next.1 == .word && isKeyword next.2 && !inlineKeyword next.2 && !leadsKeyword prev then
     if c.depth > 0 then .line c.depth else if c.blankBefore next following then .blankLine else .line 0
-  else if c.depth > 0 && next.1 == .word && next.2 != "returns" && next.2 != "if" && next.2 != "for" &&
+  else if c.depth > 0 && !c.clause && next.1 == .word && next.2 != "returns" && next.2 != "if" && next.2 != "for" &&
       ((prev.1 == .word && !isKeyword prev.2) || prev.1 == .text || prev.1 == .closeParen ||
         prev.1 == .closeBrace || prev.1 == .closeBracket) then
     .line c.depth
@@ -146,6 +149,7 @@ def ordinaryGap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : Gap :=
 the token after `next`, if any. -/
 def gapKind (c : FmtCtx) (prev next : Tok) (following : Option Tok) : Gap :=
   if next.1 == .word && (next.2 == "requires" || next.2 == "ensures") then .line 1
+  else if next.1 == .word && (next.2 == "promises" || next.2 == "assumes") then .line (c.depth + 1)
   else if c.clause && next.1 == .openBrace then .line 0
   else if c.clause && (next.1 == .greater || next.1 == .less) then .space
   else if c.clause && (prev.1 == .greater || prev.1 == .less || prev.1 == .bang || prev.1 == .equals) then
