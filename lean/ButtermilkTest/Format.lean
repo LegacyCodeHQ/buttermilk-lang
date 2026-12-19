@@ -126,4 +126,12 @@ def blockMatch := "type Mode: on | off\ntype N: int\n\nfn f(mode: Mode, other: M
 #guard formatsAs "type Name: string\nplatform Process {\n  in type Arguments: list < Name >\n}\n"
   "type Name: string\n\nplatform Process {\n  in type Arguments: list<Name>\n}\n"
 
+-- A block's last value written with parts starts a line after the step before it.
+def blockRecord := "type N: int\ntype P: (n: N)\ntype Mode: on | off\n\nplatform Store {\n  fn next(): N\n}\n\n" ++
+  "entry fn f(mode: Mode): P needs { Store } {\n  return match mode {\n    on => {\n      let n: N = Store.next()\n" ++
+  "      (n = n)\n    }\n    off => (n = 0)\n  }\n}\n"
+#guard formatsAs blockRecord blockRecord
+#guard formatsAs (blockRecord.replace "Store.next()\n      (n = n)" "Store.next() (n = n)") blockRecord
+#guard promisesHold blockRecord
+
 end ButtermilkTest.Format

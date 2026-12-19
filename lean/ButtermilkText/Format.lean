@@ -117,6 +117,10 @@ def ordinaryGap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : Gap :=
   else if next == (.word, "in") && c.depth == 0 && c.decl == "type" &&
       (following.any fun f => f.1 == .minus || (f.1 == .word && isNumber f.2)) then .space
   else if prev.1 == .openBrace && c.depth > 0 && !c.needs then .line c.depth
+  -- A block's last value written with parts, after a step that ends a value, starts a line.
+  else if c.depth > 0 && next.1 == .openParen &&
+      (prev.1 == .closeParen || prev.1 == .closeBrace || prev.1 == .closeBracket || prev.1 == .text ||
+        (prev.1 == .word && isNumber prev.2)) then .line c.depth
   else if next.1 == .word && isKeyword next.2 && next.2 != "needs" && next.2 != "returns" &&
       next.2 != "if" && next.2 != "for" && next.2 != "match" && !leadsKeyword prev then
     if c.depth > 0 then .line c.depth else if c.blankBefore next following then .blankLine else .line 0
