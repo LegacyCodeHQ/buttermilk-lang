@@ -408,6 +408,26 @@ test("facts at the cursor: the ranges known after its line, and the checks on it
   assert.equal(await facts(0), null);
 });
 
+test("facts on a long: a long's limits are no bound", async () => {
+  const uri = "file:///deadline.bm";
+  lsp.notify("textDocument/didOpen", { textDocument: { uri, languageId: "buttermilk", version: 1, text: [
+    "type Seconds: long",
+    "op Seconds: +",
+    "fn later(now: Seconds): Seconds",
+    "  requires now <= 9223372036854775777",
+    "{",
+    "  return now + 30",
+    "}",
+    "entry fn run(): Seconds {",
+    "  return later(100)",
+    "}",
+  ].join("\n") } });
+  const result = await lsp.request("buttermilk/facts", {
+    textDocument: { uri }, position: { line: 2, character: 0 },
+  }).then((r) => r.result);
+  assert.deepEqual(result.facts, [{ name: "now", range: "at most 9223372036854775777" }]);
+});
+
 test("a document's imports load from its folder, an open one as it stands", async () => {
   const dir = mkdtempSync(join(tmpdir(), "buttermilk lsp-"));
   writeFileSync(join(dir, "shapes.bm"), "type Side: int\ntype Square: (side: Side)\n");

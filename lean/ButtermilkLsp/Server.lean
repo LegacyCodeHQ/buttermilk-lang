@@ -397,12 +397,15 @@ def declStarts (text : String) : List Position :=
 /-- Whether one position comes before another. -/
 def before (a b : Position) : Bool := a.line < b.line || (a.line == b.line && a.column < b.column)
 
-/-- A range in words: `5`, `1 to 9`, `at least 1`, `at most 9`, `any int`. -/
+/-- A range in words: `5`, `1 to 9`, `at least 1`, `at most 9`, `any int`,
+`any long`. An end at an `int` or `long` limit is no bound. -/
 def boundsText (b : Verification.Bounds) : String :=
+  let low := b.lo == intMin || b.lo == longMin
+  let high := b.hi == intMax || b.hi == longMax
   if b.lo == b.hi then s!"{b.lo}"
-  else if b.lo == intMin && b.hi == intMax then "any int"
-  else if b.hi == intMax then s!"at least {b.lo}"
-  else if b.lo == intMin then s!"at most {b.hi}"
+  else if low && high then (if b.hi == longMax then "any long" else "any int")
+  else if high then s!"at least {b.lo}"
+  else if low then s!"at most {b.hi}"
   else s!"{b.lo} to {b.hi}"
 
 /-- What the verifier knows after the cursor's line, as Lean's infoview shows the
