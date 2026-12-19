@@ -91,6 +91,10 @@ name with the keyword before it (`type Point`, `entry fn main`, `test hello`), a
 its parts and choices, inside a platform its types and operations. `make check` runs it on
 the sample too.
 
+`queries/brackets.scm` pairs `(` `)`, `{` `}` and `[` `]`, so Zed highlights the bracket
+that matches the one at the cursor. `make check` runs it on the sample, and the Zed
+extension keeps a copy of it, as of the other two.
+
 ## In editors
 
 Editors that read tree-sitter, such as Zed, Neovim and Helix, use the grammar

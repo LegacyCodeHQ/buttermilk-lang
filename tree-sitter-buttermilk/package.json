@@ -30,7 +30,7 @@
     "prepack": "npm run wasm",
     "generate": "tree-sitter generate",
     "wasm": "tree-sitter generate && tree-sitter build --wasm -o tree-sitter-buttermilk.wasm",
-    "test": "tree-sitter generate && npm run generated && tree-sitter test --config-path config.json && tree-sitter query --config-path config.json -p . queries/highlights.scm test/sample.bm > /dev/null && tree-sitter query --config-path config.json -p . queries/outline.scm test/sample.bm > /dev/null && node --test test/node.test.cjs",
+    "test": "tree-sitter generate && npm run generated && tree-sitter test --config-path config.json && tree-sitter query --config-path config.json -p . queries/highlights.scm test/sample.bm > /dev/null && tree-sitter query --config-path config.json -p . queries/outline.scm test/sample.bm > /dev/null && tree-sitter query --config-path config.json -p . queries/brackets.scm test/sample.bm > /dev/null && node --test test/node.test.cjs",
     "conform": "node conform.mjs ../lean/.lake/build/bin/buttermilk",
     "check": "npm run test && npm run conform",
     "conform:strict": "node conform.mjs --strict ../lean/.lake/build/bin/buttermilk",
