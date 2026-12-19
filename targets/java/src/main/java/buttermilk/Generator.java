@@ -265,6 +265,9 @@ final class Generator {
     if (e.number() != null) {
       return e.type().equals("int") ? e.number().toString() : "new " + pkg + typeName(e.type()) + "(" + e.number() + ")";
     }
+    if (e.longValue() != null) {
+      return "new " + pkg + typeName(e.type()) + "(" + e.longValue() + "L)";
+    }
     if (e.text() != null) {
       return "new " + pkg + typeName(e.type()) + "(" + javaString(e.text()) + ")";
     }
@@ -433,7 +436,7 @@ final class Generator {
       return ops.isEmpty() ? header + " {}\n" : header + " {\n" + ops + "}\n";
     }
     String stored = t.stored() == null ? null
-        : t.stored().equals("string") ? "java.lang.String" : javaType(t.stored());
+        : t.stored().equals("string") ? "java.lang.String" : t.stored().equals("long") ? "long" : javaType(t.stored());
     String header = "public record " + n + "(" + (stored != null ? stored + " value" : components(t.parts())) + ")";
     String ops = operations(t, "  ", false);
     return ops.isEmpty() ? header + " {}\n" : header + " {\n" + ops + "}\n";
@@ -462,7 +465,8 @@ final class Generator {
     b.append("public final class Show {\n  private Show() {}\n\n")
         .append("  public static java.lang.String show(java.lang.Object value) {\n")
         .append("    return switch (value) {\n")
-        .append("      case java.lang.Integer v -> java.lang.String.valueOf(v);\n");
+        .append("      case java.lang.Integer v -> java.lang.String.valueOf(v);\n")
+        .append("      case java.lang.Long v -> java.lang.String.valueOf(v);\n");
     for (TypeDecl t : program.types()) {
       String n = typeName(t.name());
       if (t.stored() != null && t.stored().equals("string")) {

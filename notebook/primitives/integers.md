@@ -3,12 +3,12 @@
 **Status:** Decided
 
 Buttermilk's integers follow Java's. The first is `int`, a 32-bit signed integer,
-and it is the only primitive so far: it replaces `u8`. `byte`, `short` and `long`
-can follow, with Java's widths.
+and `long` is a signed 64-bit integer. Each primitive stores a declared type.
 
 | Buttermilk | Java  | Size   | Range                              |
 | ---------- | ----- | ------ | ---------------------------------- |
-| `int`      | `int` | 32-bit | −2,147,483,648 to 2,147,483,647    |
+| `int` | `int` | 32-bit | −2,147,483,648 to 2,147,483,647 |
+| `long` | `long` | 64-bit | −9,223,372,036,854,775,808 to 9,223,372,036,854,775,807 |
 
 There are no unsigned integers: like Java, Buttermilk has none.
 
@@ -23,18 +23,20 @@ let below: Meters = -40
 let back: Meters = below - -2
 ```
 
-A literal must fit an `int` (V5). A `-` directly before a number, where a value
+A literal must fit the integer representation of its declared type (V5).
+Both representations use the same literal syntax. A `-` directly before a number, where a value
 starts, makes it negative; anywhere else, `-` subtracts. `- a` is not a value:
 there is no negation of a name yet.
 
 ## In each target
 
-| Buttermilk | TypeScript | Go      | Kotlin | Rust  |
-| ---------- | ---------- | ------- | ------ | ----- |
-| `int`      | `number`   | `int32` | `Int`  | `i32` |
-| `long`, later | `bigint` | `int64` | `Long` | `i64` |
+| Buttermilk | TypeScript | Go | Java |
+| ---------- | ---------- | -- | ---- |
+| `int` | `number` | `int32` | `int` |
+| `long` | `bigint` | `int64` | `long` |
 
-TypeScript's `number` holds every `int` exactly; a `long` would need `bigint`.
+The IR writes a `long` literal as decimal text so JSON consumers preserve the
+whole value. TypeScript callers use a `bigint`, such as `100n`.
 
 ## `ExitCode`
 

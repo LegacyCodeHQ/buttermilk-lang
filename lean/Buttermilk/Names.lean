@@ -54,6 +54,7 @@ def Name.isBuiltin (name : Name) : Bool := name.position.line == 0
 def builtinDescription? (text : String) : Option String :=
   match Primitive.ofName? text with
   | some .int => some "`int`: a primitive, a signed 32-bit integer"
+  | some .long => some "`long`: a primitive, a signed 64-bit integer"
   | some .string => some "`string`: a primitive, text"
   | none =>
     none

@@ -607,18 +607,19 @@ mutual
 def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List String) : Value → String → List Error
   | .number text position, name =>
     madeInErrors file test name position text ++
-    let doesNotFit : List Error := [{
+    let doesNotFit (representation : String) : List Error := [{
       id := .V5
       message := s!"`{text}` does not fit `{name}`"
       position
       found := .text text
-      fix := s!"a number `{name}` can hold, from -2147483648 to 2147483647" }]
+      fix := s!"a number `{name}` can hold, from {integerMin representation} to {integerMax representation}" }]
     match file.typeNamed? name with
     | some { body := .stored representation, .. } =>
-      if representation.text == "int" && isNumeral text && decide (intMin ≤ text.toInt!) &&
-          decide (text.toInt! ≤ intMax) then []
-      else doesNotFit
-    | _ => doesNotFit
+      if (representation.text == "int" || representation.text == "long") && isNumeral text &&
+          decide (integerMin representation.text ≤ text.toInt!) &&
+          decide (text.toInt! ≤ integerMax representation.text) then []
+      else doesNotFit representation.text
+    | _ => doesNotFit "int"
   | .text _ position, name =>
     madeInErrors file test name position "\"" ++
     match file.typeNamed? name with

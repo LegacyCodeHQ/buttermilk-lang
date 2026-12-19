@@ -43,36 +43,37 @@ def partsJson (parts : List (String × String)) : Json :=
 
 mutual
 /-- An IR value. -/
-def exprJson : Expr → Json
-  | .number n type => Json.mkObj [("number", n), ("type", type)]
+def exprJson (wide : String → Bool) : Expr → Json
+  | .number n type =>
+    Json.mkObj [(if wide type then ("long", Json.str (toString n)) else ("number", Lean.toJson n)), ("type", type)]
   | .text s type => Json.mkObj [("text", s), ("type", type)]
-  | .parts type fields => Json.mkObj [("parts", fieldsJson fields), ("type", type)]
-  | .tag type tag fields => Json.mkObj [("tag", tag), ("parts", fieldsJson fields), ("type", type)]
+  | .parts type fields => Json.mkObj [("parts", fieldsJson wide fields), ("type", type)]
+  | .tag type tag fields => Json.mkObj [("tag", tag), ("parts", fieldsJson wide fields), ("type", type)]
   | .ref kind name type => Json.mkObj [("ref", name), ("kind", refKindJson kind), ("type", type)]
-  | .part base name type => Json.mkObj [("part", name), ("of", exprJson base), ("type", type)]
+  | .part base name type => Json.mkObj [("part", name), ("of", exprJson wide base), ("type", type)]
   | .call type op kind left right =>
     Json.mkObj [("call", opJson op),
       ("kind", match kind with | .primitive => "primitive" | .defined => "defined"),
-      ("type", type), ("left", exprJson left), ("right", exprJson right)]
+      ("type", type), ("left", exprJson wide left), ("right", exprJson wide right)]
   | .comparison op left right =>
-    Json.mkObj [("compare", opJson op), ("type", conditionType.name), ("left", exprJson left), ("right", exprJson right)]
+    Json.mkObj [("compare", opJson op), ("type", conditionType.name), ("left", exprJson wide left), ("right", exprJson wide right)]
   | .apply fn arguments type =>
-    Json.mkObj [("apply", fn), ("arguments", Json.arr (argsList arguments).toArray), ("type", type)]
-  | .list type items => Json.mkObj [("list", Json.arr (argsList items).toArray), ("type", type)]
+    Json.mkObj [("apply", fn), ("arguments", Json.arr (argsList wide arguments).toArray), ("type", type)]
+  | .list type items => Json.mkObj [("list", Json.arr (argsList wide items).toArray), ("type", type)]
 
 /-- Given parts: each part's name and value. -/
-def fieldsJson : List (String × Expr) → Json
-  | fields => Json.arr (fieldsList fields).toArray
+def fieldsJson (wide : String → Bool) : List (String × Expr) → Json
+  | fields => Json.arr (fieldsList wide fields).toArray
 
 /-- Given parts, one by one. -/
-def fieldsList : List (String × Expr) → List Json
+def fieldsList (wide : String → Bool) : List (String × Expr) → List Json
   | [] => []
-  | (name, e) :: fields => Json.mkObj [("name", name), ("value", exprJson e)] :: fieldsList fields
+  | (name, e) :: fields => Json.mkObj [("name", name), ("value", exprJson wide e)] :: fieldsList wide fields
 
 /-- A call's values, one by one. -/
-def argsList : List Expr → List Json
+def argsList (wide : String → Bool) : List Expr → List Json
   | [] => []
-  | e :: es => exprJson e :: argsList es
+  | e :: es => exprJson wide e :: argsList wide es
 end
 
 /-- A type. -/
@@ -88,12 +89,12 @@ def typeJson (t : TypeDecl) : Json :=
     | .list item nonEmpty => [("list", Json.str item), ("nonEmpty", Json.bool nonEmpty)])
 
 /-- An operation. -/
-def opDeclJson (d : OpDecl) : Json :=
+def opDeclJson (wide : String → Bool) (d : OpDecl) : Json :=
   Json.mkObj ([("type", Json.str d.type), ("op", opJson d.op), ("at", atJson d.at_)] ++
     match d.body with
     | .primitive => [("primitive", Json.bool true)]
     | .defined left right body =>
-      [("left", Json.str left), ("right", Json.str right), ("body", exprJson body)])
+      [("left", Json.str left), ("right", Json.str right), ("body", exprJson wide body)])
 
 /-- A contract and its operations, each with its parameters. -/
 def contractJson (c : Contract) : Json :=
@@ -104,55 +105,55 @@ def contractJson (c : Contract) : Json :=
         ("returns", o.returns)]).toArray)]
 
 /-- A top-level value. -/
-def valueJson (v : ValueDecl) : Json :=
-  Json.mkObj [("name", v.name), ("type", v.type), ("at", atJson v.at_), ("value", exprJson v.value)]
+def valueJson (wide : String → Bool) (v : ValueDecl) : Json :=
+  Json.mkObj [("name", v.name), ("type", v.type), ("at", atJson v.at_), ("value", exprJson wide v.value)]
 
 mutual
 /-- One of a function's or arm's steps. -/
-def stepJson : Step → Json
+def stepJson (wide : String → Bool) : Step → Json
   | .bind name type at_ value =>
-    Json.mkObj [("let", name), ("type", type), ("at", atJson at_), ("value", exprJson value)]
+    Json.mkObj [("let", name), ("type", type), ("at", atJson at_), ("value", exprJson wide value)]
   | .call contract operation at_ arguments =>
     Json.mkObj [("contract", contract), ("operation", operation), ("at", atJson at_),
-      ("arguments", Json.arr (arguments.map exprJson).toArray)]
+      ("arguments", Json.arr (arguments.map (exprJson wide)).toArray)]
   | .ask name type at_ contract operation arguments =>
     Json.mkObj [("let", name), ("type", type), ("at", atJson at_), ("contract", contract),
-      ("operation", operation), ("arguments", Json.arr (arguments.map exprJson).toArray)]
+      ("operation", operation), ("arguments", Json.arr (arguments.map (exprJson wide)).toArray)]
   | .select name type at_ subject arms =>
     Json.mkObj [("let", name), ("type", type), ("at", atJson at_),
-      ("match", exprJson subject), ("arms", Json.arr (armsList arms).toArray)]
+      ("match", exprJson wide subject), ("arms", Json.arr (armsList wide arms).toArray)]
 
-def stepsList : List Step → List Json
+def stepsList (wide : String → Bool) : List Step → List Json
   | [] => []
-  | step :: steps => stepJson step :: stepsList steps
+  | step :: steps => stepJson wide step :: stepsList wide steps
 
-def armsList : List (String × (List Step × Expr)) → List Json
+def armsList (wide : String → Bool) : List (String × (List Step × Expr)) → List Json
   | [] => []
   | (tag, steps, result) :: arms =>
-    Json.mkObj [("tag", tag), ("steps", Json.arr (stepsList steps).toArray),
-      ("result", exprJson result)] :: armsList arms
+    Json.mkObj [("tag", tag), ("steps", Json.arr (stepsList wide steps).toArray),
+      ("result", exprJson wide result)] :: armsList wide arms
 end
 
 /-- One of a test's lines before its call: a value of its own, or an answer. -/
-def testStepJson : TestStep → Json
+def testStepJson (wide : String → Bool) : TestStep → Json
   | .bind name type at_ value =>
-    Json.mkObj [("let", name), ("type", type), ("at", atJson at_), ("value", exprJson value)]
+    Json.mkObj [("let", name), ("type", type), ("at", atJson at_), ("value", exprJson wide value)]
   | .answer contract operation at_ arguments value =>
     Json.mkObj [("contract", contract), ("operation", operation), ("at", atJson at_),
-      ("arguments", Json.arr (arguments.map exprJson).toArray), ("returns", exprJson value)]
+      ("arguments", Json.arr (arguments.map (exprJson wide)).toArray), ("returns", exprJson wide value)]
 
 /-- A function, with its parameters, needs, steps and what it returns. -/
-def functionJson (f : Function) : Json :=
+def functionJson (wide : String → Bool) (f : Function) : Json :=
   Json.mkObj [("name", f.name), ("entry", f.entry), ("at", atJson f.at_),
     ("params", partsJson f.params), ("result", f.result),
     ("needs", Json.arr (f.needs.map Json.str).toArray),
-    ("steps", Json.arr (f.steps.map stepJson).toArray), ("returnValue", exprJson f.returnValue),
+    ("steps", Json.arr (f.steps.map (stepJson wide)).toArray), ("returnValue", exprJson wide f.returnValue),
     ("method", f.method)]
 
 /-- A test: its values, then its call to an entry point. -/
-def testJson (t : Test) : Json :=
+def testJson (wide : String → Bool) (t : Test) : Json :=
   Json.mkObj [("name", t.name), ("at", atJson t.at_),
-    ("steps", Json.arr (t.steps.map testStepJson).toArray), ("call", exprJson t.call)]
+    ("steps", Json.arr (t.steps.map (testStepJson wide)).toArray), ("call", exprJson wide t.call)]
 
 /-- A declaration's JSON with the file it is declared in. -/
 def inFile (fileOf : String → String) (name : String) (j : Json) : Json :=
@@ -163,16 +164,19 @@ name, `""` for a built-in; `files` lists the program's files, each after those i
 imports, with what each imports (notebook: reference/imports). -/
 def programJson (p : Program) (fileOf : String → String := fun _ => "")
     (files : List (String × List (String × List String)) := []) : Json :=
+  let wide := fun name => p.types.any fun t => t.name == name && match t.body with
+    | .stored "long" => true
+    | _ => false
   Json.mkObj [("version", p.version), ("source", p.source),
     ("files", Json.arr (files.map fun (name, imports) => Json.mkObj [("name", name),
       ("imports", Json.arr (imports.map fun (file, names) => Json.mkObj [("file", file),
         ("names", Json.arr (names.map Json.str).toArray)]).toArray)]).toArray),
     ("types", Json.arr (p.types.map fun t => inFile (if t.builtin then fun _ => "" else fileOf) t.name (typeJson t)).toArray),
-    ("operations", Json.arr (p.operations.map fun o => inFile fileOf o.type (opDeclJson o)).toArray),
+    ("operations", Json.arr (p.operations.map fun o => inFile fileOf o.type (opDeclJson wide o)).toArray),
     ("contracts", Json.arr (p.contracts.map fun c => inFile fileOf c.name (contractJson c)).toArray),
-    ("values", Json.arr (p.values.map fun v => inFile fileOf v.name (valueJson v)).toArray),
-    ("functions", Json.arr (p.functions.map fun f => inFile fileOf f.name (functionJson f)).toArray),
-    ("tests", Json.arr (p.tests.map testJson).toArray)]
+    ("values", Json.arr (p.values.map fun v => inFile fileOf v.name (valueJson wide v)).toArray),
+    ("functions", Json.arr (p.functions.map fun f => inFile fileOf f.name (functionJson wide f)).toArray),
+    ("tests", Json.arr (p.tests.map (testJson wide)).toArray)]
 -- #endregion ir-json
 
 end ButtermilkText

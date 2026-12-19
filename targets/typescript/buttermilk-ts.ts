@@ -23,6 +23,7 @@ type PartType = { name: string; type: string };
 type Field = { name: string; value: Expr };
 type Expr =
   | { number: number; type: string }
+  | { long: string; type: string }
   | { text: string; type: string }
   | { parts: Field[]; type: string }
   | { tag: string; parts: Field[]; type: string }
@@ -140,6 +141,7 @@ const object = (members: string[]): string => (members.length === 0 ? "{}" : `{ 
 function expr(e: Expr, matched: ReadonlyMap<string, string> = new Map()): string {
   const render = (value: Expr) => expr(value, matched);
   if ("number" in e) return `${e.number} as ${qual}${ty(e.type)}`;
+  if ("long" in e) return `${BigInt(e.long)}n as ${qual}${ty(e.type)}`;
   if ("text" in e) return `${JSON.stringify(e.text)} as ${qual}${ty(e.type)}`;
   if ("tag" in e) return object([`$tag: "${e.tag}"`, ...e.parts.map((f) => `${f.name}: ${render(f.value)}`)]);
   if ("parts" in e) return object(e.parts.map((f) => `${f.name}: ${render(f.value)}`));
@@ -168,7 +170,7 @@ const members = (parts: PartType[]): string[] => parts.map((p) => `readonly ${p.
 function typeDecl(t: TypeDecl): string {
   const name = ty(t.name);
   if ("stored" in t) {
-    const base = t.stored === "string" ? "string" : "number";
+    const base = t.stored === "string" ? "string" : t.stored === "long" ? "bigint" : "number";
     return `export type ${name} = ${base} & { readonly __type: "${t.name}" };`;
   }
   if ("parts" in t) return t.parts.length === 0 ? `export type ${name} = {};` : `export type ${name} = { ${members(t.parts).join("; ")} };`;
@@ -256,7 +258,7 @@ function companion(type: string, methods: Fn[]): string {
 /** `show`, which writes a value as Buttermilk does: an implementation may use it. */
 const SHOW = [
   "export function show(v: unknown): string {",
-  '  if (typeof v === "number") return String(v);',
+  '  if (typeof v === "number" || typeof v === "bigint") return String(v);',
   '  if (Array.isArray(v)) return `[${v.map((x) => show(x)).join(", ")}]`;',
   String.raw`  if (typeof v === "string") return '"' + v.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("\n", "\\n").replaceAll("\t", "\\t") + '"';`,
   "  const o = v as { readonly [k: string]: unknown };",

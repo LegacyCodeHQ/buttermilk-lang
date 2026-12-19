@@ -58,6 +58,7 @@ type field struct {
 // A value: exactly one of number, tag (with parts), parts, ref, part or call.
 type expr struct {
 	Number  *int64   `json:"number"`
+	Long    *int64   `json:"long,string"`
 	Text    *string  `json:"text"`
 	Tag     *string  `json:"tag"`
 	Parts   *[]field `json:"parts"`
@@ -284,6 +285,8 @@ func (w writer) expr(e expr) string {
 	switch {
 	case e.Number != nil:
 		return fmt.Sprint(*e.Number)
+	case e.Long != nil:
+		return fmt.Sprint(*e.Long)
 	case e.Text != nil:
 		return strconv.Quote(*e.Text)
 	case e.Tag != nil:
@@ -332,7 +335,7 @@ func (w writer) expr(e expr) string {
 			"{} }; return " + w.choiceStruct(e.Type, "fails") + "{} }()"
 	default:
 		left := w.expr(*e.Left)
-		if e.Left.Number != nil {
+		if e.Left.Number != nil || e.Left.Long != nil {
 			left = w.pkg + w.typ(e.Left.Type) + "(" + left + ")"
 		}
 		return left + "." + method(*e.Call) + "(" + w.expr(*e.Right) + ")"
@@ -353,6 +356,8 @@ func (w writer) typeDecl(t typeDecl) string {
 		return "type " + w.typ(t.Name) + " []" + w.typ(*t.List)
 	case t.Stored != nil && *t.Stored == "string":
 		return "type " + w.typ(t.Name) + " string"
+	case t.Stored != nil && *t.Stored == "long":
+		return "type " + w.typ(t.Name) + " int64"
 	case t.Stored != nil:
 		return "type " + w.typ(t.Name) + " int32"
 	case t.Choices != nil:
@@ -445,7 +450,7 @@ func (w writer) show(types []typeDecl) string {
 		case t.Stored != nil && *t.Stored == "string":
 			lines = append(lines, "\tcase "+w.typ(t.Name)+":", "\t\treturn showText(string(v))")
 		case t.Stored != nil:
-			lines = append(lines, "\tcase "+w.typ(t.Name)+":", "\t\treturn fmt.Sprint(int32(v))")
+			lines = append(lines, "\tcase "+w.typ(t.Name)+":", "\t\treturn fmt.Sprint(int64(v))")
 		case t.Choices != nil:
 			for _, c := range t.Choices {
 				lines = append(lines, "\tcase "+w.choiceStruct(t.Name, c.Tag)+":", "\t\treturn "+parts(c.Tag, c.Parts))
@@ -703,7 +708,7 @@ func TestRunner(p Program, module string) string {
 	}
 	// typed is a value of its type, so that Show knows it: `generated.UserId(7)`.
 	typed := func(e expr) string {
-		if e.Number != nil || e.Text != nil {
+		if e.Number != nil || e.Long != nil || e.Text != nil {
 			return "generated." + w.typ(e.Type) + "(" + w.expr(e) + ")"
 		}
 		return w.expr(e)

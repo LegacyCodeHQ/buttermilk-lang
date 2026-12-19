@@ -35,7 +35,7 @@ def ValidLowerName (name : String) : Prop :=
     IsAsciiLower first ∧ ∀ c ∈ rest, IsAsciiLetterOrDigit c
 
 /-- A word that names a primitive: `int` or `string`. -/
-def IsPrimitive (word : String) : Prop := word = "int" ∨ word = "string"
+def IsPrimitive (word : String) : Prop := word = "int" ∨ word = "long" ∨ word = "string"
 
 /-- One part of a type: a valid name (T6), and a type that is no primitive (T2) and
 is declared in the file (T10). -/
@@ -97,6 +97,18 @@ def intMin : Int := -2147483648
 
 /-- The largest `int`, as Java's. -/
 def intMax : Int := 2147483647
+
+/-- The endpoints of a signed 64-bit integer. -/
+def longMin : Int := -9223372036854775808
+
+def longMax : Int := 9223372036854775807
+
+def integerMin (representation : String) : Int :=
+  if representation == "long" then longMin else intMin
+
+def integerMax (representation : String) : Int :=
+  if representation == "long" then longMax else intMax
+
 
 /-- The type of a name in scope: a parameter of the `op` being defined, from `env`,
 or else a top-level value. -/
@@ -215,8 +227,8 @@ inductive Fits (file : File) (test : Bool) (env : List (String × String)) : Val
   | number {text : String} {position : Position} {name : String} {t : TypeDecl}
       {representation : Name} :
       file.typeNamed? name = some t → t.body = .stored representation →
-      representation.text = "int" → IsNumeral text → intMin ≤ text.toInt! →
-      text.toInt! ≤ intMax → (test = false → file.platformDir? name ≠ some .in) →
+      (representation.text = "int" ∨ representation.text = "long") → IsNumeral text →
+      integerMin representation.text ≤ text.toInt! → text.toInt! ≤ integerMax representation.text → (test = false → file.platformDir? name ≠ some .in) →
       Fits file test env (.number text position) name
   | text {text : String} {position : Position} {name : String} {t : TypeDecl}
       {representation : Name} :

@@ -81,6 +81,7 @@ final class Ir {
   record Expr(
       String type,
       Long number,
+      @com.fasterxml.jackson.annotation.JsonProperty("long") Long longValue,
       String text,
       String tag,
       List<Field> parts,

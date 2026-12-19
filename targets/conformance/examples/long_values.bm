@@ -1,0 +1,13 @@
+type UnixSeconds: long
+
+entry fn roundTrip(value: UnixSeconds): UnixSeconds {
+  return value
+}
+
+test largestLong {
+  roundTrip(9223372036854775807)
+}
+
+test smallestLong {
+  roundTrip(-9223372036854775808)
+}

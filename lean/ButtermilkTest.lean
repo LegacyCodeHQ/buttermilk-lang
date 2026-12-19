@@ -28,6 +28,7 @@ import ButtermilkTest.Lists
 import ButtermilkTest.TypeFunctions
 import ButtermilkTest.Imports
 
+import ButtermilkTest.Long
 import ButtermilkTest.Verification
 import ButtermilkTest.Axioms
 
