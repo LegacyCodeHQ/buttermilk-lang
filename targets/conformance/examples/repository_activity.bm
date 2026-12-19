@@ -21,6 +21,7 @@ platform ReporterRepositories {
   in type PublicationCoverage: noPublishedHistory | publishedThrough(verifiedThrough: TimeCount, history: HistoryStart)
   in type DatabaseActivityRow: (repositoryId: RepositoryId, repository: RepositoryName, monitoring: Monitoring, publication: PublicationCoverage, dailyCount: DatabaseDayCount)
   out type RepositoryActivity: (repositoryId: RepositoryId, repository: RepositoryName, monitoring: Monitoring, activity: Activity)
+  out type RepositoryActivityResponse: (window: ActivityDateWindow, repositories: RepositoryActivities)
 }
 
 type DatabaseActivityRows: list<DatabaseActivityRow>
@@ -150,6 +151,11 @@ entry fn repositoryActivities(now: UnixSeconds, period: ActivityPeriod, rows: Da
   return assembleRepositories(activitySelection(now, period), rows)
 }
 
+entry fn activityResponse(now: UnixSeconds, period: ActivityPeriod, rows: DatabaseActivityRows): RepositoryActivityResponse {
+  let selection: ActivitySelection = activitySelection(now, period)
+  return (window = selection.display, repositories = assembleRepositories(selection, rows))
+}
+
 test monthlyHistoryStartsAfterFirstDay {
   repositoryActivityDays((value = 1036800), month(window = (startDay = 0, endDay = 30)), startsOn(day = 10), 950400)
 }
@@ -179,4 +185,9 @@ test groupsDatabaseRows {
 
 test noRepositories {
   repositoryActivities((value = 1036800), rolling, [])
+}
+
+test returnsDisplayWindowWithShorterRepositoryCoverage {
+  let row: DatabaseActivityRow = (repositoryId = "42", repository = "example/activity", monitoring = monitored, publication = publishedThrough(verifiedThrough = 950400, history = startsOn(day = 10)), dailyCount = countedDay(day = 11, count = 3))
+  activityResponse((value = 1036800), month(window = (startDay = 0, endDay = 30)), [row])
 }

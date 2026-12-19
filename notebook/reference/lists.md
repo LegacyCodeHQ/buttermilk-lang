@@ -316,3 +316,19 @@ their publication metadata comes from the same snapshot. The fold buffers
 those rows and flushes one result when the repository changes or the input
 ends. Without a published history it returns the unavailable choice. The
 repository ID and name are separate named text types.
+
+`activityResponse` pairs the display window with the repository results. A
+repository can have a shorter counted window while the response continues to
+show the full selected month. The adapter formats UTC days and verification
+timestamps and writes JSON.
+
+The comparison script supplies ordered database-result fixtures to Reporter's
+D1 adapter and checks the corresponding Buttermilk coverage, daily counts,
+repository results, and HTTP response.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/examples/repository_activity.bm > /tmp/repository_activity.json
+node targets/typescript/buttermilk-ts.ts /tmp/repository_activity.json /tmp/repository_activity
+node targets/conformance/compare-reporter-activity-assembly.mjs \
+  ../legacy-code/apps/reporter /tmp/repository_activity/generated/repository_activity.ts
+```

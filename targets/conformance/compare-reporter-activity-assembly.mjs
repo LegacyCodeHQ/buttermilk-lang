@@ -9,10 +9,11 @@ if (!reporterRoot || !generated) {
 }
 
 const root = pathToFileURL(resolve(reporterRoot) + sep);
+const { createReporterHttp } = await import(new URL("src/adapters/http/activity.ts", root));
 const { readPublishedActivity } = await import(new URL("src/adapters/d1/activity.ts", root));
 const { parseActivityMonth } = await import(new URL("src/domain/calendar-activity.ts", root));
-const { parseUtcDate, unixSeconds } = await import(new URL("src/domain/time.ts", root));
-const { repositoryActivityDays, repositoryActivityWithCounts, repositoryActivities } = await import(pathToFileURL(resolve(generated)));
+const { formatUtcDate, parseUtcDate, unixSeconds } = await import(new URL("src/domain/time.ts", root));
+const { repositoryActivityDays, repositoryActivityWithCounts, repositoryActivities, activityResponse } = await import(pathToFileURL(resolve(generated)));
 
 const seconds = iso => unixSeconds(Date.parse(iso) / 1000);
 const projectTime = value => ({ value: BigInt(value) });
@@ -135,3 +136,48 @@ for (const period of periods) {
   }
 }
 console.log(`Reporter and Buttermilk agree on ${assembled} repository assembly cases.`);
+
+function toHttpResponse({ window, repositories }) {
+  return {
+    window: {
+      startDate: formatUtcDate(Number(window.startDay)),
+      endDate: formatUtcDate(Number(window.endDay)),
+    },
+    repositories: repositories.map(({ repositoryId, repository, monitoring, activity }) => {
+      const common = { repositoryId, repository, monitoringStatus: monitoring.$tag };
+      if (activity.$tag === "unavailable") {
+        return { ...common, activity: { status: "unavailable", dailyCounts: [] } };
+      }
+      return {
+        ...common,
+        activity: {
+          status: "available",
+          verifiedThrough: new Date(Number(activity.verifiedThrough) * 1000).toISOString().replace(".000Z", "Z"),
+          dailyCounts: activity.dailyCounts.map(({ day, count }) => ({ date: formatUtcDate(Number(day.value)), count: Number(count) })),
+        },
+      };
+    }),
+  };
+}
+
+let responses = 0;
+const token = "reporter-test-token";
+for (const [period, query] of [[periods[0], ""], [february, "?month=2028-02"], [march, "?month=2028-03"]]) {
+  for (const now of times) {
+    for (const rows of groupedExamples) {
+      const app = createReporterHttp({
+        token,
+        now: () => now,
+        readRepositories: (asOf, selectedPeriod) => readPublishedActivity(fixtureBinding(rows), asOf, selectedPeriod),
+      });
+      const expected = await app.request(`/v1/activity${query}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.equal(expected.status, 200);
+      const actual = activityResponse(projectTime(now), projectPeriod(period), rows.map(projectRow));
+      assert.deepEqual(toHttpResponse(actual), await expected.json(), `HTTP response case ${responses + 1}`);
+      responses++;
+    }
+  }
+}
+console.log(`Reporter and Buttermilk agree on ${responses} activity responses.`);
