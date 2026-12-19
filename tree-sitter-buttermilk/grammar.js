@@ -22,7 +22,15 @@ export default grammar({
 
   // Where a `let` step's value starts, a word may be a call's target, a path's head
   // or a platform's name until `.name` and what follows it tell.
-  conflicts: ($) => [[$._lead_method_call, $._word], [$.ask_step, $._word], [$._arm_call_step, $._word], [$._lead_method_call, $._path_prefix], [$.method_call, $._path_prefix]],
+  conflicts: ($) => [
+    [$._lead_method_call, $._word], [$.ask_step, $._word], [$._arm_call_step, $._word],
+    [$._lead_method_call, $._path_prefix], [$.method_call, $._path_prefix],
+    // A dot can extend a path or method call, or start a range.
+    [$._term, $.method_call], [$._lead_term, $._lead_method_call],
+    [$._term, $.method_call, $._path_prefix],
+    [$.method_call, $.path, $._path_prefix], [$._lead_method_call, $.path, $._path_prefix],
+    [$._lead_term, $._path_prefix],
+  ],
 
   // No name may be a keyword, wherever it is.
   reserved: {
@@ -71,14 +79,16 @@ export default grammar({
     //      | "(" part { "," part } ")"   -- parts
     //      | choice { "|" choice }       -- choices
     // A name alone is a primitive; it is a choice when parts or `|` follow it.
-    _body: ($) => choice($._body_word, $.list_type, $.parts, $.choices),
+    _body: ($) => choice($._body_word, $.list_type, $.range_type, $.parts, $.choices),
 
     // `list` is no keyword: where a body starts, it is the word `list` unless `<` follows.
-    _body_word: ($) => choice($.name, alias("list", $.name)),
+    _body_word: ($) => choice($.name, alias("list", $.name), alias("range", $.name)),
 
     // body = "list" "<" name ">" [ "+" ]   -- a list: zero or more, or with + one or more
     list_type: ($) =>
       seq("list", "<", field("item", $.name), ">", optional(field("one_or_more", "+"))),
+
+    range_type: ($) => seq("range", "<", field("item", $.name), ">"),
 
     choices: ($) =>
       choice(seq($.choice, repeat1(seq("|", $.choice))), alias($._choice_with_parts, $.choice)),
@@ -236,10 +246,13 @@ export default grammar({
     _predicate_op: () => choice(seq(choice("=", "!"), "="), seq(choice("<", ">"), optional("="))),
 
     // value = term { opSym term }   -- read left to right
-    _value: ($) => choice($.binary, $._term),
+    _value: ($) => choice($.range_value, $._arith_value),
+    _arith_value: ($) => choice($.binary, $._term),
+
+    range_value: ($) => seq(field("start", $._arith_value), ".", ".", "<", field("end", $._arith_value)),
 
     binary: ($) =>
-      prec.left(seq(field("left", $._value), field("operator", $._op_sym), field("right", $._term))),
+      prec.left(seq(field("left", $._arith_value), field("operator", $._op_sym), field("right", $._term))),
 
     // term = [ "-" ] number
     //      | name "(" field { "," field } ")"   -- a tag with parts
@@ -309,12 +322,15 @@ export default grammar({
 
     // The same values where a `let` step's value starts: there `Upper.word(` is a
     // platform's operation, so no call of a type's function is on a bare capitalized name.
-    _lead_value: ($) => choice(alias($._lead_binary, $.binary), $._lead_term),
+    _lead_value: ($) => choice(alias($._lead_range, $.range_value), $._lead_arith_value),
+    _lead_arith_value: ($) => choice(alias($._lead_binary, $.binary), $._lead_term),
+
+    _lead_range: ($) => prec.right(seq(field("start", $._lead_arith_value), ".", ".", "<", field("end", $._arith_value))),
 
     // In an arm's block, `let a: T = x - 1` keeps `- 1`, as Lean reads it, and is not
     // followed by the block's value `-1`.
     _lead_binary: ($) =>
-      prec.left(1, seq(field("left", $._lead_value), field("operator", $._op_sym), field("right", $._term))),
+      prec.left(1, seq(field("left", $._lead_arith_value), field("operator", $._op_sym), field("right", $._term))),
 
     _lead_term: ($) =>
       choice(

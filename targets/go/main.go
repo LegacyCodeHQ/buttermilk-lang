@@ -43,6 +43,7 @@ type typeDecl struct {
 	File     string     `json:"file"`
 	Platform *string    `json:"platform"`
 	Builtin  bool       `json:"builtin"`
+	Range    *string    `json:"range"`
 	Stored   *string    `json:"stored"`
 	Parts    []partType `json:"parts"`
 	Choices  []choice   `json:"choices"`
@@ -57,23 +58,30 @@ type field struct {
 
 // A value: exactly one of number, tag (with parts), parts, ref, part or call.
 type expr struct {
-	Number  *int64   `json:"number"`
-	Long    *int64   `json:"long,string"`
-	Text    *string  `json:"text"`
-	Tag     *string  `json:"tag"`
-	Parts   *[]field `json:"parts"`
-	Ref     *string  `json:"ref"`
-	Kind    string   `json:"kind"`
-	Part    *string  `json:"part"`
-	Of      *expr    `json:"of"`
-	Call    *string  `json:"call"`
-	Compare *string  `json:"compare"`
-	Left    *expr    `json:"left"`
-	Right   *expr    `json:"right"`
-	Type    string   `json:"type"`
-	Apply   *string  `json:"apply"`
-	List    *[]expr  `json:"list"`
-	Args    []expr   `json:"arguments"`
+	Number *int64   `json:"number"`
+	Long   *int64   `json:"long,string"`
+	Text   *string  `json:"text"`
+	Tag    *string  `json:"tag"`
+	Parts  *[]field `json:"parts"`
+	Ref    *string  `json:"ref"`
+	Kind   string   `json:"kind"`
+	Part   *string  `json:"part"`
+	Of     *expr    `json:"of"`
+	Call   *string  `json:"call"`
+	Range  *string  `json:"range"`
+	Start  *expr    `json:"start"`
+	End    *expr    `json:"end"`
+	At     struct {
+		Line   int
+		Column int
+	} `json:"at"`
+	Compare *string `json:"compare"`
+	Left    *expr   `json:"left"`
+	Right   *expr   `json:"right"`
+	Type    string  `json:"type"`
+	Apply   *string `json:"apply"`
+	List    *[]expr `json:"list"`
+	Args    []expr  `json:"arguments"`
 }
 
 type operation struct {
@@ -328,6 +336,11 @@ func (w writer) expr(e expr) string {
 			items[i] = w.expr(item)
 		}
 		return w.pkg + w.typ(e.Type) + "{" + strings.Join(items, ", ") + "}"
+	case e.Range != nil:
+		item := w.pkg + w.typ(e.Start.Type)
+		typeName := w.pkg + w.typ(e.Type)
+		return fmt.Sprintf("%sBmRange_(%s, %s, %d, %d, func(start, end %s) %s { return %s{Start: start, End: end} })",
+			w.pkg, w.expr(*e.Start), w.expr(*e.End), e.At.Line, e.At.Column, item, typeName, typeName)
 	case e.Compare != nil:
 		typeName := w.pkg + w.typ(e.Type)
 		test := w.expr(*e.Left) + " " + *e.Compare + " " + w.expr(*e.Right)
@@ -352,6 +365,8 @@ func (w writer) structOf(parts []partType) string {
 
 func (w writer) typeDecl(t typeDecl) string {
 	switch {
+	case t.Range != nil:
+		return "type " + w.typ(t.Name) + " " + w.structOf(rangeParts(*t.Range))
 	case t.List != nil:
 		return "type " + w.typ(t.Name) + " []" + w.typ(*t.List)
 	case t.Stored != nil && *t.Stored == "string":
@@ -430,6 +445,10 @@ func (w writer) contract(c contract) string {
 
 // show writes each value as Buttermilk does: 3, (x = 0, y = 0),
 // circle(radius = 5), dot. An implementation may use it.
+func rangeParts(item string) []partType {
+	return []partType{{Name: "start", Type: item}, {Name: "end", Type: item}}
+}
+
 func (w writer) show(types []typeDecl) string {
 	lines := []string{"func show(value any) string {", "\tswitch v := value.(type) {"}
 	parts := func(prefix string, ps []partType) string {
@@ -455,6 +474,8 @@ func (w writer) show(types []typeDecl) string {
 			for _, c := range t.Choices {
 				lines = append(lines, "\tcase "+w.choiceStruct(t.Name, c.Tag)+":", "\t\treturn "+parts(c.Tag, c.Parts))
 			}
+		case t.Range != nil:
+			lines = append(lines, "\tcase "+w.typ(t.Name)+":", "\t\treturn "+parts("", rangeParts(*t.Range)))
 		case t.List != nil:
 			lines = append(lines, "\tcase "+w.typ(t.Name)+":", "\t\titems := make([]string, len(v))",
 				"\t\tfor i, item := range v {", "\t\t\titems[i] = show(item)", "\t\t}",
@@ -532,9 +553,26 @@ func (w writer) section(p Program, in func(file string) bool) string {
 	return b.String()
 }
 
-// showSection is Show, written from the program's types.
+// rangeHelper checks endpoint order before constructing a range.
+func rangeHelper(types []typeDecl) string {
+	for _, t := range types {
+		if t.Range != nil {
+			return `func BmRange_[T ~int32 | ~int64, R any](start, end T, line, column int, makeRange func(T, T) R) R {
+	if start > end {
+		panic(fmt.Sprintf("line %d, column %d: cannot create range: start %d is greater than end %d", line, column, start, end))
+	}
+	return makeRange(start, end)
+}
+
+`
+		}
+	}
+	return ""
+}
+
+// showSection is Show and the range constructor, written from the program's types.
 func (w writer) showSection(p Program) string {
-	return "\n" + w.show(p.Types) + "\n\n" +
+	return rangeHelper(p.Types) + "\n" + w.show(p.Types) + "\n\n" +
 		"// Show writes a value as Buttermilk does: (x = 3, y = 7).\nfunc Show(value any) string { return show(value) }\n"
 }
 

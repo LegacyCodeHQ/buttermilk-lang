@@ -154,6 +154,9 @@ def valueUses (file : File) (scope : Scope) : Value → String → List Occurren
     match file.fnNamed? fn.text with
     | some f => ⟨fn, some f.name, ""⟩ :: argUses file scope arguments f.params
     | none => argUses file scope arguments []
+  | .range left right _, expected =>
+    let item := (file.rangeItem? expected).getD ""
+    valueUses file scope left item ++ valueUses file scope right item
   | .list items _, expected => itemUses file scope items ((file.listItem? expected).getD "")
   | .method target fn arguments receiver, _ =>
     match file.fnNamed? (methodKey receiver fn.text) with
@@ -232,7 +235,7 @@ def typeDeclNames (file : File) (t : TypeDecl) : List Occurrence :=
     | .parts ps => ps.flatMap (partDeclNames file)
     | .choices cs =>
       cs.flatMap fun c => ⟨c.tag, some c.tag, t.name.text⟩ :: c.parts.flatMap (partDeclNames file)
-    | .list item _ => typeUse file item
+    | .list item _ | .range item => typeUse file item
 
 /-- The names in an operation a platform declares. -/
 def opDeclNames (file : File) (o : ContractOpDecl) : List Occurrence :=

@@ -65,6 +65,7 @@ final class Ir {
   record TypeDecl(
       String name,
       boolean builtin,
+      String range,
       String stored,
       List<PartType> parts,
       List<Choice> choices,
@@ -90,6 +91,10 @@ final class Ir {
       String part,
       Expr of,
       String call,
+      String range,
+      Expr start,
+      Expr end,
+      At at,
       String compare,
       Expr left,
       Expr right,

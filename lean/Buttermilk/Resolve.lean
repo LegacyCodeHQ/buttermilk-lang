@@ -20,6 +20,7 @@ private def Value.resolve (file : File) (env : ValueScope) : Value → Value
   | .tag name fields => .tag name (Value.resolveFields file env fields)
   | .binary op left right => .binary op (Value.resolve file env left) (Value.resolve file env right)
   | .call fn arguments => .call fn (Value.resolveArgs file env arguments)
+  | .range left right position => .range (left.resolve file env) (right.resolve file env) position
   | .list items position => .list (Value.resolveArgs file env items) position
   | .method target fn arguments _ =>
     let target := Value.resolve file env target

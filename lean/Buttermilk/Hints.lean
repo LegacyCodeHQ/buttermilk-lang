@@ -62,6 +62,9 @@ def valueHints (file : File) : Value → String → List Hint
     | none => fieldHints file fields []
   | .binary _ left right, expected => valueHints file left expected ++ valueHints file right expected
   | .call fn arguments, _ => argHints file arguments ((file.fnNamed? fn.text).map (·.params) |>.getD [])
+  | .range left right _, expected =>
+    let item := (file.rangeItem? expected).getD ""
+    valueHints file left item ++ valueHints file right item
   | .list items _, expected => itemHints file items ((file.listItem? expected).getD "")
   | .method target fn arguments receiver, _ =>
     valueHints file target "" ++

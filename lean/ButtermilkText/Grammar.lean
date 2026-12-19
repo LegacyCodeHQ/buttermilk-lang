@@ -28,10 +28,12 @@ param  = name ":" name
 body   = name                                  -- a primitive
        | "(" part { "," part } ")"             -- parts
        | choice { "|" choice }                 -- choices
+       | "range" "<" name ">"                    -- half-open range
 choice = name [ "(" part { "," part } ")" ]
 part   = name ":" name
 opSym  = "+" | "-"
-value  = term { opSym term }                   -- read left to right
+value  = arithmetic [ "." "." "<" arithmetic ]
+arithmetic = term { opSym term }               -- read left to right
 term   = [ "-" ] number                        -- a number, negative after "-"
        | text                                  -- text: "hello"
        | name "(" field { "," field } ")"      -- a tag with parts
@@ -154,6 +156,10 @@ def bodyAt (i : Nat) : Except Error (TypeBody × Nat) :=
         let (first, j) ← choiceAt ts i
         let (rest, j) ← moreChoicesAt ts ts.size j []
         .ok (.choices (first :: rest), j)
+      else if text == "range" && isAt ts .less (i + 1) then do
+        let (item, j) ← nameAt ts .P35 "expected the endpoint type after `range<`" "range<Name>" (i + 2)
+        let j ← expectAt ts .greater .P35 "expected `>` after the endpoint type" ">" j
+        .ok (.range item, j)
       else if text == "list" && isAt ts .less (i + 1) then do
         let (item, j) ← nameAt ts .P30 "expected the items' type after `list<`" "list<Name>" (i + 2)
         let j ← expectAt ts .greater .P30 s!"expected `>` after `list<{item.text}`" s!"list<{item.text}>" j
@@ -216,11 +222,14 @@ def moreOpsAt : Nat → Nat → List OpSym → Except Error (List OpSym × Nat)
 def methodAt (i : Nat) : Bool :=
   isAt ts .dot i && isAt ts .word (i + 1) && isAt ts .openParen (i + 2)
 
+private def rangeOpAt (i : Nat) : Bool :=
+  isAt ts .dot i && isAt ts .dot (i + 1) && isAt ts .less (i + 2)
+
 /-- The parts a name follows, each after `.`, up to a call of a type's function. -/
 def pathAt : Nat → Nat → List Name → Except Error (List Name × Nat)
   | 0, i, acc => .ok (acc.reverse, i)
   | fuel + 1, i, acc =>
-    if isAt ts .dot i && !methodAt ts i then do
+    if isAt ts .dot i && !methodAt ts i && !rangeOpAt ts i then do
       let (part, i) ← nameAt ts .P16 "expected a part's name after `.`" "p.x" (i + 1)
       pathAt fuel i (part :: acc)
     else .ok (acc.reverse, i)
@@ -253,8 +262,13 @@ deeply values nest. -/
 def valueAt : Nat → Nat → Except Error (Value × Nat)
   | 0, i => .error (errorAt ts .P6 "expected a value" "25" i)
   | depth + 1, i => do
-    let (left, j) ← termAt depth i
-    chainAt depth ts.size left j
+    let (first, j) ← termAt depth i
+    let (left, j) ← chainAt depth ts.size first j
+    if rangeOpAt ts j then do
+      let (last, next) ← termAt depth (j + 3)
+      let (right, next) ← chainAt depth ts.size last next
+      .ok (.range left right (indexPos j), next)
+    else .ok (left, j)
 termination_by depth _ => (8 * depth, 0)
 
 /-- After a value so far, each further `+ term` or `- term`. -/

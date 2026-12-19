@@ -167,6 +167,11 @@ def bodyErrors (file : File) (t : TypeDecl) : List Error :=
       found := .text t.name.text
       fix := "add a second choice, such as `on | off`" }] else []) ++
       walk (·.tag) (choiceErrors file) .T8 "choice" [] choices
+  | .range item =>
+    if rangeItemOK file item.text then [] else [{
+      id := .R1, position := item.position, found := .text item.text,
+      message := "a range needs a declared integer endpoint type",
+      fix := "a type stored as int or long" }]
   | .list item _ =>
     if isPrimitive item.text then [{
       id := .L1
@@ -211,7 +216,7 @@ def canWrite (file : File) (known : List String) (name : String) : Bool :=
   | none => false
   | some t =>
     match t.body with
-    | .stored _ => true
+    | .stored _ | .range _ => true
     | .parts parts => parts.all (fun part => known.contains part.type.text)
     | .choices choices =>
       choices.any (fun choice => choice.parts.all (fun part => known.contains part.type.text))
@@ -265,6 +270,11 @@ def followErrors (file : File) (head : Name) (whole : List Name) (expected : Str
           position := part.position
           found := .text part.text
           fix := s!"one of the parts of `{type}`: {", ".intercalate (ps.map (·.name.text))}" }]
+    | some { body := .range item, .. } =>
+      if part.text == "start" || part.text == "end" then followErrors file head whole expected item.text parts
+      else [{
+        id := .O7, position := part.position, found := .text part.text,
+        message := s!"`{type}` has no part `{part.text}`", fix := "start or end" }]
     | some { body := .list item _, .. } =>
       if part.text == "count" then
         if file.declaredOps.contains (type, .count) then followErrors file head whole expected "Count" parts
@@ -406,6 +416,11 @@ def followAnyErrors (file : File) (head : Name) (whole : List Name) :
           position := part.position
           found := .text part.text
           fix := s!"one of the parts of `{type}`: {", ".intercalate (ps.map (·.name.text))}" }]
+    | some { body := .range item, .. } =>
+      if part.text == "start" || part.text == "end" then followAnyErrors file head whole item.text parts
+      else [{
+        id := .O7, position := part.position, found := .text part.text,
+        message := s!"`{type}` has no part `{part.text}`", fix := "start or end" }]
     | some { body := .list item _, .. } =>
       if part.text == "count" then
         if file.declaredOps.contains (type, .count) then followAnyErrors file head whole "Count" parts
@@ -779,6 +794,22 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
     match matchFormError? file env.values subject arms position with
     | none => matchArmErrors file test env needs subject type arms ++ [matchUnavailable position]
     | some error => [error]
+  | .range start upper position, name =>
+    madeInErrors file test name position "..<" ++
+    match file.rangeItem? name with
+    | some item =>
+      let order := match literalRangeOrder start upper with
+        | some true => []
+        | some false => [{
+          id := .R2, position, found := .text "..<",
+          message := "range start is greater than its end", fix := "put the endpoints in ascending order" }]
+        | none => [{
+          id := .R0, position, found := .text "..<",
+          message := "dynamic ranges are supported in function bodies", fix := "construct the range inside a function" }]
+      fitErrors file test env needs start item ++ fitErrors file test env needs upper item ++ order
+    | none => [{
+      id := .R3, position, found := .text "..<",
+      message := s!"`{name}` is not a range type", fix := "use a type declared with range<Item>" }]
   | .list items position, name =>
     madeInErrors file test name position "[" ++
     match file.typeNamed? name with
@@ -1012,6 +1043,9 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
           position := o.position
           found := .text "first"
           fix := "make it one or more, `list<…>+`, or remove `first`" })
+    | .range _, _ => [{
+        id := .O2, position := d.type.position, found := .text d.type.text,
+        message := "range types do not declare operations", fix := "remove the op declaration" }]
     | .list .., .defined .. => [{
         id := .O2
         message := s!"`{d.type.text}` is a list, so it takes the short form"
@@ -1614,7 +1648,7 @@ def platformErrors (t : TypeDecl) : List Error :=
 
 /-- Function bodies accept match and if expressions. Other expression sites retain their original checks. -/
 def fnErrorsInMode (file : File) (f : FnDecl) (matchFunctions : Bool) : List Error :=
-  if matchFunctions then (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0) else fnErrors file f
+  if matchFunctions then (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0) else fnErrors file f
 
 /-- The errors in declarations, given the type, value, function and contract names
 declared before them. The match lowering pass covers function bodies. -/
@@ -1933,6 +1967,9 @@ theorem bodyErrors_eq_nil_iff (file : File) (t : TypeDecl) :
       constructor
       · rintro ⟨hown, hnd, _⟩; exact ⟨by omega, hnd, hown⟩
       · rintro ⟨_, hnd, hown⟩; exact ⟨hown, hnd, by simp⟩
+  | range item =>
+    simp only [ValidBody]
+    cases rangeItemOK file item.text <;> simp
   | list item _ =>
     simp only [ValidBody]
     by_cases hp : isPrimitive item.text = true
@@ -1960,6 +1997,7 @@ theorem canWrite_sound (file : File) (known : List String)
     simp only [hn] at h
     cases hb : t.body with
     | stored r => exact .stored hn hb
+    | range _ => exact .range hn hb
     | parts ps =>
       simp only [hb, List.all_eq_true, List.contains_iff_mem] at h
       exact .parts hn hb (fun part hp => hknown _ (h part hp))
@@ -2028,6 +2066,11 @@ theorem mem_writable_iff (file : File) (name : String) :
       have hc := (writableFrom_closed file []).2 name
         (List.mem_map.mpr ⟨t, (typeNamed?_mem hn).1, (typeNamed?_mem hn).2⟩) hout
       simp [canWrite, hn, hb] at hc
+    | @range name t item hn hb =>
+      refine Classical.byContradiction fun hout => ?_
+      have hc := (writableFrom_closed file []).2 name
+        (List.mem_map.mpr ⟨t, (typeNamed?_mem hn).1, (typeNamed?_mem hn).2⟩) hout
+      simp [canWrite, hn, hb] at hc
     | @parts name t ps hn hb _ ih =>
       refine Classical.byContradiction fun hout => ?_
       have hc := (writableFrom_closed file []).2 name
@@ -2074,6 +2117,11 @@ theorem followErrors_eq_nil_iff (file : File) (head : Name) (whole : List Name)
         | some p => exact followErrors_eq_nil_iff file head whole expected p.type.text parts
       | stored _ => simp
       | choices _ => simp
+      | range item =>
+        simp only
+        split
+        · exact followErrors_eq_nil_iff file head whole expected item.text parts
+        · simp
       | list item _ =>
         simp only
         by_cases hc : part.text = "count"
@@ -2158,7 +2206,7 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
       | choices cs =>
         simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
-      | list item ne =>
+      | list item ne | range item =>
         simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
   | .text _ position, name => by
@@ -2190,7 +2238,7 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
       | choices cs =>
         simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
-      | list item ne =>
+      | list item ne | range item =>
         simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
   | .parts fields position, name => by
@@ -2217,7 +2265,7 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
       | choices cs =>
         simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
-      | list item ne =>
+      | list item ne | range item =>
         simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
   | .tag tag fields, name => by
@@ -2252,7 +2300,7 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
       | parts ps =>
         simp only [reduceCtorEq, false_iff]
         intro hf; cases hf; simp_all
-      | list item ne =>
+      | list item ne | range item =>
         simp only [reduceCtorEq, false_iff]
         intro hf; cases hf; simp_all
   | .path head parts, name => by
@@ -2433,6 +2481,31 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
     simp only [fitErrors]
     split <;> simp only [List.append_eq_nil_iff, reduceCtorEq, and_false, false_iff] <;>
       intro h <;> cases h
+  | .range start upper position, name => by
+    simp only [fitErrors, List.append_eq_nil_iff, madeInErrors_eq_nil_iff]
+    cases item : file.rangeItem? name with
+    | none =>
+      simp only [reduceCtorEq, and_false, false_iff]
+      intro valid
+      cases valid with
+      | range found _ _ _ _ => rw [item] at found; contradiction
+    | some endpoint =>
+      simp only [List.append_eq_nil_iff, fitErrors_eq_nil_iff file test env start endpoint,
+        fitErrors_eq_nil_iff file test env upper endpoint]
+      constructor
+      · rintro ⟨made, ⟨first, last⟩, order⟩
+        cases h : literalRangeOrder start upper with
+        | none => simp [h] at order
+        | some decision =>
+          cases decision
+          · simp [h] at order
+          · exact .range item h first last made
+      · intro h
+        cases h with
+        | range found order first last made =>
+          rw [item] at found
+          cases found
+          exact ⟨made, ⟨first, last⟩, by simp [order]⟩
   | .list items position, name => by
     unfold fitErrors
     rw [List.append_eq_nil_iff, madeInErrors_eq_nil_iff]
@@ -2459,7 +2532,7 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
             · cases items with
               | nil => exact absurd rfl (hne rfl)
               | cons _ _ => simp
-      | stored r =>
+      | stored r | range _ =>
         simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
       | parts ps =>
@@ -2799,6 +2872,11 @@ theorem followAnyErrors_eq_nil_iff (file : File) (head : Name) (whole : List Nam
         | some p => exact followAnyErrors_eq_nil_iff file head whole p.type.text parts
       | stored _ => simp
       | choices _ => simp
+      | range item =>
+        simp only
+        split
+        · exact followAnyErrors_eq_nil_iff file head whole item.text parts
+        · simp
       | list item _ =>
         simp only
         by_cases hc : part.text = "count"

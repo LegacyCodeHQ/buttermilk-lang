@@ -42,6 +42,8 @@ const constructs = [
   (r) => ["type", name(r), ":", name(r)],
   // body = "list" "<" name ">" [ "+" ]
   (r) => ["type", name(r), ":", "list", "<", name(r), ">", ...(r.int(2) ? ["+"] : [])],
+  (r) => ["type", name(r), ":", "range", "<", name(r), ">"],
+  (r) => ["let", name(r), ":", name(r), "=", ...value(r, 1), ".", ".", "<", ...value(r, 1)],
   // body = "(" part { "," part } ")";  part = name ":" name
   (r) => ["type", name(r), ":", ...parts(r)],
   // body = choice { "|" choice };  choice = name [ "(" part { "," part } ")" ]

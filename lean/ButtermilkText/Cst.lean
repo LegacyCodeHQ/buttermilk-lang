@@ -88,6 +88,8 @@ inductive NodeKind where
   /-- A test's call to an entry point, `handle((body = "hi"))`. -/
   | runStep
   /-- A list type, `list<Name>` or `list<Name>+`. -/
+  | rangeType
+  | rangeValue
   | listType
   /-- A list, `["Ada", "Bo"]`. -/
   | listValue

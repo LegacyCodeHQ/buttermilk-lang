@@ -174,6 +174,7 @@ def Value.mapPositions (f : Position → Position) : Value → Value
   | .binary sym left right =>
     .binary ⟨sym.op, f sym.position⟩ (Value.mapPositions f left) (Value.mapPositions f right)
   | .call fn arguments => .call ⟨fn.text, f fn.position⟩ (Value.mapArgs f arguments)
+  | .range left right position => .range (left.mapPositions f) (right.mapPositions f) (f position)
   | .list items position => .list (Value.mapArgs f items) (f position)
   | .method target fn arguments receiver =>
     .method (Value.mapPositions f target) ⟨fn.text, f fn.position⟩ (Value.mapArgs f arguments) receiver
@@ -231,7 +232,8 @@ def TypeDecl.mapPositions (f : Position → Position) (t : TypeDecl) : TypeDecl 
       | .stored r => .stored (r.mapPosition f)
       | .parts ps => .parts (ps.map part)
       | .choices cs => .choices (cs.map fun c => { tag := c.tag.mapPosition f, parts := c.parts.map part })
-      | .list item nonEmpty => .list (item.mapPosition f) nonEmpty }
+      | .list item nonEmpty => .list (item.mapPosition f) nonEmpty
+      | .range item => .range (item.mapPosition f) }
 
 /-- A contract's operation with each position replaced. -/
 def ContractOpDecl.mapPositions (f : Position → Position) (o : ContractOpDecl) : ContractOpDecl :=

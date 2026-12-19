@@ -41,6 +41,7 @@ def calls (file : File) (s : Scope) : Value → List Obligation
   | .call fn args => obligation file s fn.text args ++ argCalls file s args
   | .method v fn args receiver =>
     obligation file s (methodKey receiver fn.text) (v :: args) ++ calls file s v ++ argCalls file s args
+  | .range a b _ => calls file s a ++ calls file s b
   | .binary _ a b => calls file s a ++ calls file s b
   | .tag _ fields | .parts fields _ => fieldCalls file s fields
   | .list vs _ => argCalls file s vs
@@ -188,7 +189,7 @@ a different literal or an expression is outside this slice. -/
 def firstToken : Value → String
   | .path n _ | .call n _ | .tag n _ => n.text
   | .number text _ => text
-  | .binary _ left _ | .method left .. => firstToken left
+  | .binary _ left _ | .range left _ _ | .method left .. => firstToken left
   | .list .. => "["
   | .parts .. => "("
   | .text .. => "\""

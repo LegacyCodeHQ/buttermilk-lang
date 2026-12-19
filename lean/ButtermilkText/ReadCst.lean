@@ -41,6 +41,7 @@ def bodyShape : TypeBody → List Shape
   | .choices choices =>
     [.node .choices (sepBy (choices.map fun c =>
       .node .choice (.token :: if c.parts.isEmpty then [] else [partsShape c.parts])))]
+  | .range _ => [.node .rangeType [.token, .token, .token, .token]]
   | .list _ nonEmpty =>
     [.node .listType ([.token, .token, .token, .token] ++ if nonEmpty then [.token] else [])]
 
@@ -54,6 +55,7 @@ def valueShape : Value → Shape
   | .path _ parts => if parts.isEmpty then .token else .node .path (.token :: parts.flatMap fun _ => [.token, .token])
   | .binary _ left right => .node .binary [valueShape left, .token, valueShape right]
   | .call _ arguments => .node .call ([.token, .token] ++ sepBy (argShapes arguments) ++ [.token])
+  | .range left right _ => .node .rangeValue [valueShape left, .token, .token, .token, valueShape right]
   | .list items _ => .node .listValue ([.token] ++ sepBy (argShapes items) ++ [.token])
   | .method target _ arguments _ =>
     .node .methodCall ([valueShape target, .token, .token, .token] ++ sepBy (argShapes arguments) ++ [.token])

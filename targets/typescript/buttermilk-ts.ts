@@ -30,11 +30,13 @@ type Expr =
   | { ref: string; kind: "value" | "local" | "param"; type: string }
   | { part: string; of: Expr; type: string }
   | { call: Op; kind: "primitive" | "defined"; type: string; left: Expr; right: Expr }
+  | { range: string; type: string; start: Expr; end: Expr; at: At }
   | { compare: "==" | "!=" | "<" | "<=" | ">" | ">="; type: string; left: Expr; right: Expr }
   | { apply: string; arguments: Expr[]; type: string }
   | { list: Expr[]; type: string };
 type TypeDecl = { platform?: string } & InFile & (
   | { name: string; builtin: boolean; at: At | null; stored: string }
+  | { name: string; builtin: boolean; at: At | null; range: string }
   | { name: string; builtin: boolean; at: At | null; parts: PartType[] }
   | { name: string; builtin: boolean; at: At | null; choices: { tag: string; parts: PartType[] }[] }
   | { name: string; builtin: boolean; at: At | null; list: string; nonEmpty: boolean });
@@ -158,6 +160,13 @@ function expr(e: Expr, matched: ReadonlyMap<string, string> = new Map()): string
     return `[${e.list.map(render).join(", ")}] as readonly ${qual}${ty(lists.get(e.type) ?? "")}[] as ${qual}${ty(e.type)}`;
   }
   if ("apply" in e) return `${qual}${tsName(e.apply)}(${e.arguments.map(render).join(", ")})`;
+  if ("range" in e) {
+    const item = `${qual}${ty(e.start.type)}`;
+    return `((start: ${item}, end: ${item}) => {
+      if (start > end) throw new globalThis.RangeError(\`line ${e.at.line}, column ${e.at.column}: cannot create range: start \${start} is greater than end \${end}\`);
+      return { start, end };
+    })(${render(e.start)}, ${render(e.end)})`;
+  }
   if ("compare" in e) {
     const operator = e.compare === "==" ? "===" : e.compare === "!=" ? "!==" : e.compare;
     return `((${render(e.left)}) ${operator} (${render(e.right)}) ? { $tag: "holds" } : { $tag: "fails" })`;
@@ -175,6 +184,7 @@ function typeDecl(t: TypeDecl): string {
     const base = t.stored === "string" ? "string" : t.stored === "long" ? "bigint" : "number";
     return `export type ${name} = ${base} & { readonly __type: "${t.name}" };`;
   }
+  if ("range" in t) return `export type ${name} = { readonly start: ${ty(t.range)}; readonly end: ${ty(t.range)} };`;
   if ("parts" in t) return t.parts.length === 0 ? `export type ${name} = {};` : `export type ${name} = { ${members(t.parts).join("; ")} };`;
   if ("list" in t) return `export type ${name} = readonly ${ty(t.list)}[] & { readonly __type: "${t.name}" };`;
   const choices = t.choices.map((c) => `  | { ${[`readonly $tag: "${c.tag}"`, ...members(c.parts)].join("; ")} }`);

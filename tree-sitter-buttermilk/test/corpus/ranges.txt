@@ -1,0 +1,23 @@
+==================
+Half-open ranges
+==================
+
+type PageRange: range<PageIndex>
+let pages: PageRange = -2..<2
+entry fn span(first: PageIndex, last: PageIndex): PageRange {
+  let window: PageRange = first..<last
+  return window
+}
+
+---
+
+(file
+  (type_decl (name) (range_type (name)))
+  (value_decl (name) (name) (range_value (negative (number)) (number)))
+  (fn_decl
+    (name)
+    (params (param (name) (name)) (param (name) (name)))
+    (name)
+    (body
+      (let_step (name) (name) (range_value (name) (name)))
+      (return_step (name)))))

@@ -27,6 +27,10 @@ inductive Result where
   | list (items : List Result)
   deriving Repr, Inhabited
 
+/-- A range value stores its two endpoints using the ordinary field projection. -/
+def rangeResult (start upper : Int) : Result :=
+  .parts [("start", .number start), ("end", .number upper)]
+
 /-- Test exact text equality or signed integer ordering on checked operands. -/
 def Op.test : Op → Result → Result → Bool
   | .equal, .text a, .text b => a == b
@@ -141,6 +145,9 @@ inductive HasShape (file : File) : Result → String → Prop where
       file.typeNamed? name = some t → t.body = .choices choices →
       choices.find? (·.tag.text == tag) = some choice → ShapeParts file fields choice.parts →
       HasShape file (.tag tag fields) name
+  | range {a b : Int} {name : String} {item : String} :
+      file.rangeItem? name = some item → a ≤ b → HasShape file (.number a) item →
+      HasShape file (.number b) item → HasShape file (rangeResult a b) name
   | list {items : List Result} {name : String} {t : TypeDecl} {item : Name} {nonEmpty : Bool} :
       file.typeNamed? name = some t → t.body = .list item nonEmpty →
       (nonEmpty = true → items ≠ []) → ShapeItems file items item.text →
@@ -214,6 +221,12 @@ inductive SourceEvaluates (file : File) (withMatch : Bool) : List (String × Res
       SourceEvaluates file withMatch env left type a → SourceEvaluates file withMatch env right type b →
       SourceEvaluates file withMatch [(p.text, a), (q.text, b)] body type result →
       SourceEvaluates file withMatch env (.binary op left right) type result
+  | range {env : List (String × Result)} {start upper : Value} {type item : String}
+      {a b : Int} {position : Position} :
+      file.rangeItem? type = some item → a ≤ b →
+      SourceEvaluates file withMatch env start item (.number a) →
+      SourceEvaluates file withMatch env upper item (.number b) →
+      SourceEvaluates file withMatch env (.range start upper position) type (rangeResult a b)
   | list {env : List (String × Result)} {items : List Value} {position : Position} {type : String}
       {rs : List Result} :
       SourceEvaluatesItems file withMatch env items ((file.listItem? type).getD "") rs →
@@ -336,6 +349,11 @@ def evalSourceValue (file : File) (withMatch : Bool) : Nat → List (String × R
       match file.definedOp? type sym.op with
       | some (p, q, body) => evalSourceValue file withMatch fuel [(p.text, a), (q.text, b)] body type
       | none => none
+  | fuel + 1, env, .range start upper _, type => do
+    let item ← file.rangeItem? type
+    let .number a ← evalSourceValue file withMatch fuel env start item | none
+    let .number b ← evalSourceValue file withMatch fuel env upper item | none
+    if a ≤ b then some (rangeResult a b) else none
   | fuel + 1, env, .list items _, type =>
     (evalSourceItems file withMatch fuel env items ((file.listItem? type).getD "")).map .list
   | fuel + 1, env, .call fn arguments, _ =>
@@ -527,6 +545,23 @@ theorem evalSourceValue_sound (file : File) (withMatch : Bool) : ∀ (fuel : Nat
       · rename_i p q body hdef
         exact .defined hdef hea heb (evalSourceValue_sound file withMatch fuel _ body type r h)
       · cases h
+  | fuel + 1, env, .range start upper _, type, r, h => by
+    cases hi : file.rangeItem? type with
+    | none => simp [evalSourceValue, hi] at h
+    | some item =>
+      cases ha : evalSourceValue file withMatch fuel env start item with
+      | none => simp [evalSourceValue, hi, ha] at h
+      | some a =>
+        cases a <;> try (simp [evalSourceValue, hi, ha] at h; done)
+        cases hb : evalSourceValue file withMatch fuel env upper item with
+        | none => simp [evalSourceValue, hi, ha, hb] at h
+        | some b =>
+          cases b <;> try (simp [evalSourceValue, hi, ha, hb] at h; done)
+          simp [evalSourceValue, hi, ha, hb] at h
+          obtain ⟨ordered, rfl⟩ := h
+          exact .range hi ordered
+            (evalSourceValue_sound file withMatch fuel env start item _ ha)
+            (evalSourceValue_sound file withMatch fuel env upper item _ hb)
   | fuel + 1, env, .list items _, type, r, h => by
     simp only [evalSourceValue, Option.map_eq_some_iff] at h
     obtain ⟨rs, hrs, rfl⟩ := h
@@ -956,7 +991,29 @@ theorem project_shape (file : File) (hl : ListOK file) : ∀ (parts : List Name)
             obtain ⟨f, hf', hfs⟩ := shapeParts_lookup file fields ps part.text pd hsp hp
             obtain ⟨r', hr', hs'⟩ := project_shape file hl parts f pd.type.text target hfs hf
             exact ⟨r', by simp [Result.project, hf', hr'], hs'⟩
+          | range found _ _ _ => simp [File.rangeItem?, ht] at found
           | list ht' hb _ _ => rw [ht] at ht'; cases ht'; cases hb
+      | range item =>
+        have endpoint : file.rangeItem? type = some item.text := by simp [File.rangeItem?, ht]
+        cases hs with
+        | range found _ a b =>
+          rw [endpoint] at found
+          cases found
+          rw [ht] at hf
+          by_cases first : part.text = "start"
+          · simp [first] at hf
+            obtain ⟨r', hr', hs'⟩ := project_shape file hl parts _ item.text target a hf
+            exact ⟨r', by simp [rangeResult, Result.project, first, hr'], hs'⟩
+          · by_cases last : part.text = "end"
+            · simp [last] at hf
+              obtain ⟨r', hr', hs'⟩ := project_shape file hl parts _ item.text target b hf
+              exact ⟨r', by simp [rangeResult, Result.project, List.lookup, last, hr'], hs'⟩
+            · simp [first, last] at hf
+        | number seen body => rw [ht] at seen; cases seen; cases body
+        | text seen body _ => rw [ht] at seen; cases seen; cases body
+        | parts seen body _ => rw [ht] at seen; cases seen; cases body
+        | tag seen body _ _ => rw [ht] at seen; cases seen; cases body
+        | list seen body _ _ => rw [ht] at seen; cases seen; cases body
       | list item ne =>
         rw [ht] at hf
         simp only at hf
@@ -965,6 +1022,7 @@ theorem project_shape (file : File) (hl : ListOK file) : ∀ (parts : List Name)
         | text ht' hb _ => rw [ht] at ht'; cases ht'; cases hb
         | parts ht' hb _ => rw [ht] at ht'; cases ht'; cases hb
         | tag ht' hb _ _ => rw [ht] at ht'; cases ht'; cases hb
+        | range found _ _ _ => simp [File.rangeItem?, ht] at found
         | @list items _ _ _ _ ht' hb hne hsi =>
           rw [ht] at ht'; cases ht'; cases hb
           by_cases hc : part.text = "count"
@@ -1169,6 +1227,20 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
       | parts hn' hb' _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
       | tag hn' hb' _ _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
       | list hn' hb' _ _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
+      | range found _ _ _ =>
+        obtain ⟨tn, body⟩ := t
+        simp only at hbody
+        subst body
+        simp [File.rangeItem?, hn] at found
+    | range found _ _ _ =>
+      obtain ⟨d, member, same, _⟩ := hd
+      obtain ⟨t, named, form, _⟩ := hv.2.2.2.2.2.1 d member
+      rw [same] at named
+      cases t with
+      | mk name body =>
+        cases body <;> simp [File.rangeItem?, named] at found
+        exfalso
+        cases hdform : d.form <;> rw [hdform] at form <;> exact form
     | @list _ _ t item ne hn hbody _ _ =>
       have := (declares_form file hv type op.op hd (Bool.or_eq_false_iff.mp hno).2 t hn).2.2.2 item ne hbody
       have notList := (Bool.or_eq_false_iff.mp hno).1
@@ -1203,6 +1275,14 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
       rw [hp]; exact .cons (by rw [hrt]; exact hsa) hs
     obtain ⟨r, hb, hsr⟩ := hdeps (.fn (methodKey receiver fn.text)) (Or.inl rfl) f hf hent (a :: rs) hsh
     exact ⟨r, .method hf (by simp [hp]) hea (by rw [hp]; exact hev) hb, hr ▸ hsr⟩
+  | .range start upper _, type, .range item ordered left right _, _ => by
+    cases start <;> cases upper <;> try contradiction
+    simp [literalRangeOrder] at ordered
+    cases left with
+    | number ha ba _ _ _ _ _ =>
+      cases right with
+      | number hb bb _ _ _ _ _ =>
+        exact ⟨_, .range item ordered .number .number, .range item ordered (.number ha ba) (.number hb bb)⟩
   | .list items _, type, .list (t := t) (item := item) hn hb hne hfi _, hdeps => by
     have hitem : file.listItem? type = some item.text := by
       obtain ⟨tn, tb⟩ := t; simp only at hb; subst hb; simp [File.listItem?, hn]

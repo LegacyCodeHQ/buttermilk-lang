@@ -63,6 +63,7 @@ inductive Expr where
   | comparison (operator : Op) (left right : Expr)
   /-- A call of a function: one value for each parameter. -/
   | apply (fn : String) (arguments : List Expr) (type : String)
+  | range (type : String) (at_ : At) (start upper : Expr)
   /-- A list of this type, its items in order. -/
   | list (type : String) (items : List Expr)
   deriving Repr
@@ -72,6 +73,7 @@ inductive TypeBody where
   | stored (primitive : String)
   | parts (parts : List (String × String))
   | choices (choices : List (String × List (String × String)))
+  | range (item : String)
   /-- A list: its item type, and whether it holds one or more. -/
   | list (item : String) (nonEmpty : Bool)
   deriving Repr
@@ -271,6 +273,9 @@ def lowerValue (file : File) (kind : String → RefKind) (names : List (String �
       (lowerValue file kind names left type) (lowerValue file kind names right type)
   | .call fn arguments, type =>
     .apply fn.text (lowerArgs file kind names arguments (file.paramTypes fn.text)) type
+  | .range start upper position, type =>
+    let item := (file.rangeItem? type).getD ""
+    .range type (atOf position) (lowerValue file kind names start item) (lowerValue file kind names upper item)
   | .list items _, type =>
     .list type (lowerArgs file kind names items (items.map fun _ => (file.listItem? type).getD ""))
   | .method target fn arguments receiver, type =>
@@ -332,6 +337,7 @@ def lowerType (builtin : Bool) (t : Buttermilk.TypeDecl) : TypeDecl :=
       | .stored r => .stored r.text
       | .parts ps => .parts (parts ps)
       | .choices cs => .choices (cs.map fun c => (c.tag.text, parts c.parts))
+      | .range item => .range item.text
       | .list item nonEmpty => .list item.text nonEmpty }
 
 /-- An `op` line's operations in the IR. -/
@@ -518,6 +524,10 @@ inductive EvalIR (p : Program) : List (String × Result) → Expr → Result →
       EvalIR p env left (.number a) → EvalIR p env right (.number b) →
       EvalIR p env (.call type op .primitive left right)
         (.number (op.arithmetic (p.isLong type) a b))
+  | range {env : List (String × Result)} {type : String} {at_ : At}
+      {start upper : Expr} {a b : Int} :
+      a ≤ b → EvalIR p env start (.number a) → EvalIR p env upper (.number b) →
+      EvalIR p env (.range type at_ start upper) (rangeResult a b)
   | comparison {env : List (String × Result)} {operator : Op} {left right : Expr} {a b : Result} :
       EvalIR p env left a → EvalIR p env right b →
       EvalIR p env (.comparison operator left right) (.tag (conditionTag operator a b) [])
@@ -658,6 +668,10 @@ def evalExpr (p : Program) : Nat → List (String × Result) → Expr → Option
     let b ← evalExpr p fuel env right
     let (l, r, body) ← p.definedOp? type op
     evalExpr p fuel [(l, a), (r, b)] body
+  | fuel + 1, env, .range _ _ start upper => do
+    let .number a ← evalExpr p fuel env start | none
+    let .number b ← evalExpr p fuel env upper | none
+    if a ≤ b then some (rangeResult a b) else none
   | fuel + 1, env, .comparison op left right => do
     let a ← evalExpr p fuel env left
     let b ← evalExpr p fuel env right
@@ -838,6 +852,18 @@ theorem evalExpr_sound (p : Program) : ∀ (fuel : Nat) (env : List (String × R
     obtain ⟨a, ha, b, hb, ⟨l, rr, body⟩, hd, h⟩ := h
     exact .defined hd (evalExpr_sound p fuel env left a ha) (evalExpr_sound p fuel env right b hb)
       (evalExpr_sound p fuel _ body r h)
+  | fuel + 1, env, .range type at_ start upper, r, h => by
+    cases ha : evalExpr p fuel env start with
+    | none => simp [evalExpr, ha] at h
+    | some a =>
+      cases a <;> try (simp [evalExpr, ha] at h; done)
+      cases hb : evalExpr p fuel env upper with
+      | none => simp [evalExpr, ha, hb] at h
+      | some b =>
+        cases b <;> try (simp [evalExpr, ha, hb] at h; done)
+        simp [evalExpr, ha, hb] at h
+        obtain ⟨ordered, rfl⟩ := h
+        exact .range ordered (evalExpr_sound p fuel env start _ ha) (evalExpr_sound p fuel env upper _ hb)
   | fuel + 1, env, .comparison op left right, r, h => by
     simp only [evalExpr, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
     obtain ⟨a, ha, b, hb, rfl⟩ := h
@@ -1002,7 +1028,7 @@ theorem runTestIR_sound (p : Program) : ∀ (answers : List Answer) (env : List 
       obtain ⟨⟨calls, r⟩, hb, rfl⟩ := h
       exact .run hg (evalArgsIR_sound p _ env arguments rs hrs) (runBodyIR_sound p _ _ _ _ calls r hb)
     · cases h
-  | _, _, [], .number .., _, h | _, _, [], .text .., _, h | _, _, [], .parts .., _, h
+  | _, _, [], .range .., _, h | _, _, [], .number .., _, h | _, _, [], .text .., _, h | _, _, [], .parts .., _, h
   | _, _, [], .tag .., _, h | _, _, [], .ref .., _, h | _, _, [], .part .., _, h
   | _, _, [], .call .., _, h => by simp [runTestIR] at h
 -- #endregion run-ir
@@ -1136,6 +1162,7 @@ theorem definedOp_not_stored (file : File) (hv : Valid file) (type : String) (op
       | parts _ => rfl
       | choices _ => rfl
       | list _ _ => rfl
+      | range _ => rfl
     · cases hfd
   · cases hfd
 
@@ -1272,6 +1299,10 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
       rw [hw, Option.map_some] at hfind
       have hinner := evaluates_lower file hv hev allLocal [] (fun _ => by simp [allLocal]) (fun n => by simp)
       exact lowerParts_eval file _ env parts _ _ _ r (.value hfind hinner) hp
+  | _, .range left right position, type, _, .range item ordered first last, kind, names, hk, hs => by
+    simp only [lowerValue, item, Option.getD_some]
+    exact .range ordered (evaluates_lower file hv first kind names hk hs)
+      (evaluates_lower file hv last kind names hk hs)
   | _, .binary sym left right, type, _, .primitive (t := t) ht hb hl hr, kind, names, hk, hs => by
     have hstored : isStored file type = true := by
       unfold isStored; rw [ht]; obtain ⟨tn, body⟩ := t; simp only at hb; subst hb; rfl
@@ -1554,6 +1585,9 @@ theorem evalIR_det {p : Program} :
   | _, _, _, _, .first h1 _, .count h2 _ => by simp only [beq_iff_eq] at h1 h2; rw [h1] at h2; exact absurd h2 (by decide)
   | _, _, _, _, .list h, .list h' => by rw [evalArgsIR_det h h']
   | _, _, _, _, .primitive ha hb, .primitive ha' hb' => by
+    have h1 := evalIR_det ha ha'; have h2 := evalIR_det hb hb'
+    cases h1; cases h2; rfl
+  | _, _, _, _, .range _ ha hb, .range _ ha' hb' => by
     have h1 := evalIR_det ha ha'; have h2 := evalIR_det hb hb'
     cases h1; cases h2; rfl
   | _, _, _, _, .comparison ha hb, .comparison ha' hb' => by

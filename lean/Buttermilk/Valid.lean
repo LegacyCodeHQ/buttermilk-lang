@@ -1,5 +1,6 @@
 import Buttermilk.File
 import Buttermilk.Match
+import Buttermilk.Range
 
 /-!
 # Valid files
@@ -58,6 +59,7 @@ def ValidBody (file : File) : TypeBody → Prop
     2 ≤ choices.length ∧ (choices.map (·.tag.text)).Nodup ∧
       ∀ choice ∈ choices, ValidLowerName choice.tag.text ∧ ValidParts file choice.parts
   | .list item _ => ¬ IsPrimitive item.text ∧ (file.typeNamed? item.text).isSome
+  | .range item => rangeItemOK file item.text = true
 
 /-- T9: the types that have at least one value that can be written. A type stored as
 a primitive has one; a type with parts has one when every part's type does; a type
@@ -71,6 +73,8 @@ inductive Writable (file : File) : String → Prop where
   | choice {name : String} {t : TypeDecl} {choices : List ChoiceDecl} {choice : ChoiceDecl} :
       file.typeNamed? name = some t → t.body = .choices choices → choice ∈ choices →
       (∀ part ∈ choice.parts, Writable file part.type.text) → Writable file name
+  | range {name : String} {t : TypeDecl} {item : Name} :
+      file.typeNamed? name = some t → t.body = .range item → Writable file name
   | list {name : String} {t : TypeDecl} {item : Name} {nonEmpty : Bool} :
       file.typeNamed? name = some t → t.body = .list item nonEmpty →
       (nonEmpty = true → Writable file item.text) → Writable file name
@@ -130,6 +134,8 @@ def followParts (file : File) : String → List Name → Option String
       match ps.find? (·.name.text == part.text) with
       | some p => followParts file p.type.text parts
       | none => none
+    | some { body := .range item, .. } =>
+      if part.text == "start" || part.text == "end" then followParts file item.text parts else none
     | some { body := .list item _, .. } =>
       if part.text == "count" && file.declaredOps.contains (type, .count) then
         followParts file "Count" parts
@@ -260,6 +266,11 @@ inductive Fits (file : File) (test : Bool) (env : List (String × String)) : Val
       file.fnNamed? fn.text = some f → f.entry = false → f.result.text = name →
       FitsArgs file test env arguments f.params →
       Fits file test env (.call fn arguments) name
+  | range {start upper : Value} {position : Position} {name item : String} :
+      file.rangeItem? name = some item → literalRangeOrder start upper = some true →
+      Fits file test env start item → Fits file test env upper item →
+      (test = false → file.platformDir? name ≠ some .in) →
+      Fits file test env (.range start upper position) name
   | list {items : List Value} {position : Position} {name : String} {t : TypeDecl} {item : Name}
       {nonEmpty : Bool} :
       file.typeNamed? name = some t → t.body = .list item nonEmpty →
@@ -336,6 +347,7 @@ def Value.heads : Value → List Name
   | .path head _ => [head]
   | .binary _ left right => Value.heads left ++ Value.heads right
   | .call _ arguments => Value.argHeads arguments
+  | .range left right _ => Value.heads left ++ Value.heads right
   | .list items _ => Value.argHeads items
   | .method target _ arguments _ => Value.heads target ++ Value.argHeads arguments
   | .matchValue subject _ _ => [subject]
@@ -422,6 +434,9 @@ def Value.deps (file : File) (params : List String) : Value → String → List 
     .op type sym.op :: (Value.deps file params left type ++ Value.deps file params right type)
   | .call fn arguments, _ =>
     .fn fn.text :: Value.argDeps file params arguments (file.paramTypes fn.text)
+  | .range left right _, type =>
+    let item := (file.rangeItem? type).getD ""
+    Value.deps file params left item ++ Value.deps file params right item
   | .list items _, type =>
     Value.argDeps file params items (items.map fun _ => (file.listItem? type).getD "")
   | .method target fn arguments receiver, _ =>
@@ -835,6 +850,9 @@ def Value.uses (file : File) (scope : ValueScope) : Value → String → List Us
     .op type sym.op :: (Value.uses file scope left type ++ Value.uses file scope right type)
   | .call fn arguments, _ =>
     .fn fn.text :: Value.argUses file scope arguments (file.paramTypes fn.text)
+  | .range left right _, type =>
+    let item := (file.rangeItem? type).getD ""
+    Value.uses file scope left item ++ Value.uses file scope right item
   | .list items _, type =>
     Value.argUses file scope items (items.map fun _ => (file.listItem? type).getD "")
   | .method target fn arguments receiver, _ =>
@@ -939,14 +957,14 @@ def TypeDecl.partDecls (t : TypeDecl) : List (Option String × PartDecl) :=
   | .stored _ => []
   | .parts ps => ps.map fun p => (none, p)
   | .choices cs => cs.flatMap fun c => c.parts.map fun p => (some c.tag.text, p)
-  | .list .. => []
+  | .list .. | .range .. => []
 
 /-- The types a type is made of: its parts' types, or its list's item type. Its own
 type among them, a part of its own type, does not count as a use of it. -/
 def TypeDecl.typeUses (t : TypeDecl) : List Use :=
   ((t.partDecls.map fun (_, p) => Use.type p.type.text) ++
     match t.body with
-    | .list item _ => [Use.type item.text]
+    | .list item _ | .range item => [Use.type item.text]
     | _ => []).filter (· != .type t.name.text)
 
 /-- A type's choices; none for a type without choices. -/
@@ -1057,7 +1075,7 @@ private def inputChoices (file : File) : Nat → List String → List String →
       | none => inputChoices file (fuel + 1) seen pending
       | some t =>
         let children := match t.body with
-          | .list item _ => [item.text]
+          | .list item _ | .range item => [item.text]
           | _ => t.partDecls.map (fun (_, part) => part.type.text)
         t.choiceDecls.map (fun choice => Use.choice type choice.tag.text) ++
           inputChoices file fuel (type :: seen) (children ++ pending)

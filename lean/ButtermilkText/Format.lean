@@ -36,6 +36,8 @@ structure FmtCtx where
   name : String := ""
   /-- Whether the last token is a `-` that makes a number negative. -/
   sign : Bool := false
+  /-- Whether the last token is the final character of a range operator. -/
+  rangeRight : Bool := false
 
 /-- Whether a token starts a declaration: `type`, `let`, `op`, `fn`, `entry`, `platform` or `test`
 outside a body. -/
@@ -70,7 +72,9 @@ def FmtCtx.place (c : FmtCtx) (prev next : Tok) : FmtCtx :=
 
 /-- Where the layout is after `next`, which follows `prev`. -/
 def FmtCtx.step (c : FmtCtx) (prev next : Tok) : FmtCtx :=
-  { c.place prev next with sign := next.1 == .minus && signAfter prev }
+  { c.place prev next with
+    sign := next.1 == .minus && signAfter prev
+    rangeRight := prev.1 == .dot && next.1 == .less }
 
 /-- F7: whether a blank line comes before the declaration that `next` starts, the
 name after it being `following`. Not before the first, nor between declarations
@@ -101,6 +105,7 @@ def Gap.text : Gap → String
 the token after `next`, if any. -/
 def ordinaryGap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : Gap :=
   if c.sign && prev.1 == .minus && next.1 == .word && isNumber next.2 then .none
+  else if c.rangeRight && prev.1 == .less then .none
   else if next.1 == .equals && (prev.1 == .equals || prev.1 == .bang || prev.1 == .less || prev.1 == .greater) then .none
   else if next.1 == .closeBrace then
     if c.needs then .space else .line (c.depth - 1)

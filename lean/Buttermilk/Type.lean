@@ -52,6 +52,7 @@ inductive TypeBody where
   /-- A list of items of one type, `list<Name>`; one or more of them, `list<Name>+`
   (notebook: reference/lists). -/
   | list (item : Name) (nonEmpty : Bool)
+  | range (item : Name)
   deriving DecidableEq, Repr
 
 /-- Which way a platform type goes (notebook: reference/platform-types): in, made

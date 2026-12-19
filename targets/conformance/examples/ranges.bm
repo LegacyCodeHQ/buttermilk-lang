@@ -1,0 +1,60 @@
+platform Console {
+  fn print(value: any): unit
+}
+
+type PageIndex: int
+op PageIndex: <=
+type PageRange: range<PageIndex>
+
+type Tick: long
+type TickRange: range<Tick>
+
+let firstPages: PageRange = 0..<2
+
+entry fn pages(from: PageIndex, until: PageIndex): PageRange {
+  let interval: PageRange = from..<until
+  return interval
+}
+
+entry fn firstPage(): PageIndex {
+  return firstPages.start
+}
+
+entry fn lastTick(from: Tick, until: Tick): Tick {
+  let interval: TickRange = from..<until
+  return interval.end
+}
+
+entry fn tracedPages(from: PageIndex, until: PageIndex): PageRange needs { Console } {
+  return if from <= until {
+    Console.print(from)
+    from
+  } else {
+    until
+  }..<if from <= until {
+    Console.print(until)
+    until
+  } else {
+    from
+  }
+}
+
+test readsStart {
+  firstPage()
+}
+
+test usesSignedBounds {
+  pages(-2, 2)
+}
+
+test allowsEmpty {
+  pages(-1, -1)
+}
+
+test usesFullLongWidth {
+  lastTick(-9223372036854775808, 9223372036854775807)
+}
+
+test evaluatesBoundsOnceInOrder {
+  tracedPages(-2, 2)
+}

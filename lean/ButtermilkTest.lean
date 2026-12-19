@@ -31,6 +31,7 @@ import ButtermilkTest.TypeFunctions
 import ButtermilkTest.Imports
 
 import ButtermilkTest.Long
+import ButtermilkTest.Range
 import ButtermilkTest.Verification
 import ButtermilkTest.Axioms
 

@@ -20,6 +20,8 @@
 (op_decl type: (name) @type)
 (list_type "list" @type)
 (list_type item: (name) @type)
+(range_type "range" @type)
+(range_type item: (name) @type)
 (op_decl ["first" "count"] @function.method)
 (fn_decl result: (name) @type)
 (let_step type: (name) @type)
@@ -50,6 +52,7 @@
 (match_arm tag: (name) @constructor)
 (match_arm ["=" ">"] @operator)
 (comparison ["=" "!" "<" ">"] @operator)
+(range_value ["." "<"] @operator)
 
 ; Parts of types and of values.
 (part name: (name) @property)
@@ -72,7 +75,7 @@
 [":" "," "|" "."] @punctuation.delimiter
 [(let_step "=") (value_decl "=") (field "=") (op_decl "=")] @punctuation.delimiter
 ["(" ")" "{" "}" "[" "]"] @punctuation.bracket
-(list_type ["<" ">"]) @punctuation.bracket
+[(list_type ["<" ">"]) (range_type ["<" ">"])] @punctuation.bracket
 
 ; Imports: the file a name comes from.
 (import_decl path: (name) @module)

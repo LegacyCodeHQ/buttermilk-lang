@@ -41,6 +41,11 @@ inductive RunValue (file : File) (answers : List Answer) : Nat → Env → Value
       RunValue file answers (depth + 1) env right type bCalls b →
       RunValue file answers depth [(l.text, a), (r.text, b)] body type [] result →
       RunValue file answers (depth + 1) env (.binary op left right) type (aCalls ++ bCalls) result
+  | range :
+      file.rangeItem? type = some item → a ≤ b →
+      RunValue file answers depth env start item leftCalls (.number a) →
+      RunValue file answers depth env upper item rightCalls (.number b) →
+      RunValue file answers depth env (.range start upper position) type (leftCalls ++ rightCalls) (rangeResult a b)
   | list :
       RunArgs file answers depth env items (List.replicate items.length ((file.listItem? type).getD "")) calls results →
       RunValue file answers depth env (.list items position) type calls (.list results)

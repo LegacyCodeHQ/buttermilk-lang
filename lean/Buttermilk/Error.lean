@@ -77,6 +77,7 @@ inductive ErrorId where
   /-- An import names a file, then the names it takes in braces. -/
   | P33
   /-- Expected the name, braces, tag, or arrow of a match. -/
+  | P35
   | P34
   /-- A match is readable while its checker is under development. -/
   | MA0
@@ -84,6 +85,10 @@ inductive ErrorId where
   | MA1
   /-- The arms must cover each choice exactly once. -/
   | MA2
+  | R0
+  | R1
+  | R2
+  | R3
   | IF0
   | IF1
 
@@ -328,10 +333,15 @@ def ErrorId.code : ErrorId → String
   | .P30 => "P30"
   | .P32 => "P32"
   | .P33 => "P33"
+  | .P35 => "P35"
   | .P34 => "P34"
   | .MA0 => "MA0"
   | .MA1 => "MA1"
   | .MA2 => "MA2"
+  | .R0 => "R0"
+  | .R1 => "R1"
+  | .R2 => "R2"
+  | .R3 => "R3"
   | .IF0 => "IF0"
   | .IF1 => "IF1"
 

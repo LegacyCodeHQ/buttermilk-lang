@@ -126,6 +126,7 @@ inductive Value where
   /-- A call of a function, `echo(request.body)`: one value for each parameter. -/
   | call (fn : Name) (arguments : List Value)
   /-- A list, `["Ada", "Bo"]` or `[]`, and where `[` is. -/
+  | range (start upper : Value) (position : Position)
   | list (items : List Value) (position : Position)
   /-- A call of a type's function on a value, `price.doubled()` or
   `price.withTip(50)`: the value it is called on, the function's name, its values,
@@ -146,6 +147,7 @@ def Value.position : Value → Position
   | .path name _ => name.position
   | .binary _ left _ => left.position
   | .call fn _ => fn.position
+  | .range _ _ position => position
   | .list _ position => position
   | .method target _ _ _ => target.position
   | .matchValue _ _ position => position

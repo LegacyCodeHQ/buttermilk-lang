@@ -55,6 +55,9 @@ def exprJson (wide : String → Bool) : Expr → Json
     Json.mkObj [("call", opJson op),
       ("kind", match kind with | .primitive => "primitive" | .defined => "defined"),
       ("type", type), ("left", exprJson wide left), ("right", exprJson wide right)]
+  | .range type at_ start upper =>
+    Json.mkObj [("range", type), ("type", type), ("at", atJson at_),
+      ("start", exprJson wide start), ("end", exprJson wide upper)]
   | .comparison op left right =>
     Json.mkObj [("compare", opJson op), ("type", conditionType.name), ("left", exprJson wide left), ("right", exprJson wide right)]
   | .apply fn arguments type =>
@@ -86,6 +89,7 @@ def typeJson (t : TypeDecl) : Json :=
     | .parts parts => [("parts", partsJson parts)]
     | .choices choices => [("choices", Json.arr (choices.map fun (tag, parts) =>
         Json.mkObj [("tag", tag), ("parts", partsJson parts)]).toArray)]
+    | .range item => [("range", Json.str item)]
     | .list item nonEmpty => [("list", Json.str item), ("nonEmpty", Json.bool nonEmpty)])
 
 /-- An operation. -/

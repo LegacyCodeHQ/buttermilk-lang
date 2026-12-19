@@ -284,6 +284,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "range_type"
+        },
+        {
+          "type": "SYMBOL",
           "name": "parts"
         },
         {
@@ -304,6 +308,15 @@
           "content": {
             "type": "STRING",
             "value": "list"
+          },
+          "named": true,
+          "value": "name"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "STRING",
+            "value": "range"
           },
           "named": true,
           "value": "name"
@@ -348,6 +361,31 @@
               "type": "BLANK"
             }
           ]
+        }
+      ]
+    },
+    "range_type": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "range"
+        },
+        {
+          "type": "STRING",
+          "value": "<"
+        },
+        {
+          "type": "FIELD",
+          "name": "item",
+          "content": {
+            "type": "SYMBOL",
+            "name": "name"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ">"
         }
       ]
     },
@@ -1750,11 +1788,57 @@
       "members": [
         {
           "type": "SYMBOL",
+          "name": "range_value"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_arith_value"
+        }
+      ]
+    },
+    "_arith_value": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SYMBOL",
           "name": "binary"
         },
         {
           "type": "SYMBOL",
           "name": "_term"
+        }
+      ]
+    },
+    "range_value": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "FIELD",
+          "name": "start",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_arith_value"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "."
+        },
+        {
+          "type": "STRING",
+          "value": "."
+        },
+        {
+          "type": "STRING",
+          "value": "<"
+        },
+        {
+          "type": "FIELD",
+          "name": "end",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_arith_value"
+          }
         }
       ]
     },
@@ -1769,7 +1853,7 @@
             "name": "left",
             "content": {
               "type": "SYMBOL",
-              "name": "_value"
+              "name": "_arith_value"
             }
           },
           {
@@ -2213,6 +2297,24 @@
           "type": "ALIAS",
           "content": {
             "type": "SYMBOL",
+            "name": "_lead_range"
+          },
+          "named": true,
+          "value": "range_value"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_lead_arith_value"
+        }
+      ]
+    },
+    "_lead_arith_value": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
             "name": "_lead_binary"
           },
           "named": true,
@@ -2223,6 +2325,43 @@
           "name": "_lead_term"
         }
       ]
+    },
+    "_lead_range": {
+      "type": "PREC_RIGHT",
+      "value": 0,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "FIELD",
+            "name": "start",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_lead_arith_value"
+            }
+          },
+          {
+            "type": "STRING",
+            "value": "."
+          },
+          {
+            "type": "STRING",
+            "value": "."
+          },
+          {
+            "type": "STRING",
+            "value": "<"
+          },
+          {
+            "type": "FIELD",
+            "name": "end",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_arith_value"
+            }
+          }
+        ]
+      }
     },
     "_lead_binary": {
       "type": "PREC_LEFT",
@@ -2235,7 +2374,7 @@
             "name": "left",
             "content": {
               "type": "SYMBOL",
-              "name": "_lead_value"
+              "name": "_lead_arith_value"
             }
           },
           {
@@ -2889,6 +3028,33 @@
     ],
     [
       "method_call",
+      "_path_prefix"
+    ],
+    [
+      "_term",
+      "method_call"
+    ],
+    [
+      "_lead_term",
+      "_lead_method_call"
+    ],
+    [
+      "_term",
+      "method_call",
+      "_path_prefix"
+    ],
+    [
+      "method_call",
+      "path",
+      "_path_prefix"
+    ],
+    [
+      "_lead_method_call",
+      "path",
+      "_path_prefix"
+    ],
+    [
+      "_lead_term",
       "_path_prefix"
     ]
   ],

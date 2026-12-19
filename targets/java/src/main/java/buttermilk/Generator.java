@@ -290,6 +290,11 @@ final class Generator {
       }
       return name(e.ref());
     }
+    if (e.range() != null) {
+      return pkg + "Show.range(" + expr(e.start(), place) + ", " + expr(e.end(), place)
+          + ", " + e.at().line() + ", " + e.at().column() + ", "
+          + pkg + typeName(e.start().type()) + "::value, " + pkg + typeName(e.type()) + "::new)";
+    }
     if (e.compare() != null) {
       String left = expr(e.left(), place);
       String right = expr(e.right(), place);
@@ -435,6 +440,12 @@ final class Generator {
       String header = "public record " + n + "(java.util.List<" + javaType(t.list()) + "> value)";
       return ops.isEmpty() ? header + " {}\n" : header + " {\n" + ops + "}\n";
     }
+    if (t.range() != null) {
+      String item = javaType(t.range());
+      String header = "public record " + n + "(" + item + " start, " + item + " end)";
+      String ops = operations(t, "  ", false);
+      return ops.isEmpty() ? header + " {}\n" : header + " {\n" + ops + "}\n";
+    }
     String stored = t.stored() == null ? null
         : t.stored().equals("string") ? "java.lang.String" : t.stored().equals("long") ? "long" : javaType(t.stored());
     String header = "public record " + n + "(" + (stored != null ? stored + " value" : components(t.parts())) + ")";
@@ -473,6 +484,8 @@ final class Generator {
         b.append("      case ").append(n).append(" v -> showText(v.value());\n");
       } else if (t.stored() != null) {
         b.append("      case ").append(n).append(" v -> show(v.value());\n");
+      } else if (t.range() != null) {
+        b.append("      case ").append(n).append(" v -> \"(start = \" + show(v.start()) + \", end = \" + show(v.end()) + \")\";\n");
       } else if (t.list() != null) {
         b.append("      case ").append(n).append(" v -> \"[\" + v.value().stream().map(Show::show)")
             .append(".collect(java.util.stream.Collectors.joining(\", \")) + \"]\";\n");
@@ -487,6 +500,12 @@ final class Generator {
     }
     return b.append("      default -> throw new java.lang.IllegalArgumentException(\"no way to show \" + value);\n")
         .append("    };\n  }\n\n")
+        .append("  public static <T, R> R range(T start, T end, int line, int column,\n")
+        .append("      java.util.function.ToLongFunction<T> number, java.util.function.BiFunction<T, T, R> construct) {\n")
+        .append("    long a = number.applyAsLong(start);\n    long b = number.applyAsLong(end);\n")
+        .append("    if (a > b) throw new java.lang.IllegalArgumentException(\"line \" + line + \", column \" + column\n")
+        .append("        + \": cannot create range: start \" + a + \" is greater than end \" + b);\n")
+        .append("    return construct.apply(start, end);\n  }\n\n")
         .append("  /** Text as a literal writes it: a quote, a backslash, a line break and a tab escaped. */\n")
         .append("  static java.lang.String showText(java.lang.String s) {\n")
         .append("    return \"\\\"\" + s.replace(\"\\\\\", \"\\\\\\\\\").replace(\"\\\"\", \"\\\\\\\"\")\n")
