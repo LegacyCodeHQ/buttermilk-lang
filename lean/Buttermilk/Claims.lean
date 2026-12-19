@@ -30,9 +30,15 @@ def ClaimValue.ofResult : Result → ClaimValue
 /-- How long the evaluator may run the function, or a call in a claim. -/
 def claimFuel : Nat := 10000
 
+/-- A side's value as a result: an integer is a number. -/
+def ClaimValue.toResult : ClaimValue → Result
+  | .int n => .number n
+  | .other r => r
+
+mutual
 /-- One side of a claim, in an environment that binds the parameters and `result`.
 Arithmetic is mathematical. A call runs as it runs anywhere. A name that nothing
-binds is a tag. -/
+binds is a tag; a tag or a record written with parts has the parts' values. -/
 def claimValue (file : File) (env : List (String × Result)) : Value → Option ClaimValue
   | .number text _ => text.toInt?.map .int
   | .path head parts =>
@@ -50,7 +56,20 @@ def claimValue (file : File) (env : List (String × Result)) : Value → Option 
       | _ => none
     | _, _ => none
   | .call fn args => (evalSourceValue file true claimFuel env (.call fn args) "").map .ofResult
+  | .tag tag fields => (claimFields file env fields).map fun rs => .other (.tag tag.text rs)
+  | .parts fields _ => (claimFields file env fields).map fun rs => .other (.parts rs)
   | _ => none
+termination_by v => sizeOf v
+
+/-- The values of a tag's or a record's parts, in order. -/
+def claimFields (file : File) (env : List (String × Result)) : List (Name × Value) → Option (List (String × Result))
+  | [] => some []
+  | (name, v) :: rest =>
+    match claimValue file env v, claimFields file env rest with
+    | some a, some rs => some ((name.text, a.toResult) :: rs)
+    | _, _ => none
+termination_by fields => sizeOf fields
+end
 
 /-- Whether two sides compare as the claim says: integers in any order, other
 values only as equal or not. -/
@@ -71,70 +90,153 @@ def claimTrue (file : File) (env : List (String × Result)) (c : Claim) : Bool :
   | some a, some b => compareClaim c.comparison a b
   | _, _ => false
 
-/-- Every value of a type, when there are finitely many: each number in a type's
-range, or each tag of a type whose choices have no parts. -/
-def domainOf (file : File) (type : String) : Option (List Result) :=
-  match file.typeNamed? type with
-  | some t =>
-    match t.body, t.limits with
-    | .stored r, some (lo, hi) =>
-      if r.text == "int" || r.text == "long" then
-        some ((List.range (hi.text.toInt! - lo.text.toInt!).toNat).map fun (i : Nat) => Result.number (lo.text.toInt! + Int.ofNat i))
-      else none
-    | .choices cs, _ =>
-      if cs.all (·.parts.isEmpty) then some (cs.map fun c => .tag c.tag.text []) else none
-    | _, _ => none
-  | none => none
+/-- How deep a parameter's type may nest types inside it before the check stops. -/
+def domainDepth : Nat := 8
 
-/-- Every value a type's result can have is in its domain. -/
-theorem domainOf_complete {file : File} {type : String} {r : Result} {d : List Result}
-    (shape : HasShape file r type) (hd : domainOf file type = some d) : r ∈ d := by
-  unfold domainOf at hd
-  cases shape with
-  | @number n _ t rep hn hb ha =>
-    rw [hn] at hd
-    simp only [hb] at hd
-    cases hl : t.limits with
-    | none => simp [hl] at hd
-    | some ends =>
-      obtain ⟨lo, hi⟩ := ends
-      simp only [hl] at hd
-      split at hd
-      · cases hd
-        simp only [TypeDecl.admits, hl, Bool.and_eq_true, decide_eq_true_eq] at ha
-        refine List.mem_map.mpr ⟨(n - lo.text.toInt!).toNat, ?_, ?_⟩
-        · simp only [List.mem_range]; omega
-        · simp only [Result.number.injEq, Int.ofNat_eq_natCast]
-          rw [Int.toNat_of_nonneg (by omega)]
-          omega
-      · cases hd
-  | text hn hb hs =>
-    rw [hn] at hd
-    simp only [hb] at hd
-    split at hd <;> (try split at hd) <;> simp_all
-  | parts hn hb => rw [hn] at hd; simp [hb] at hd
-  | @tag tag fields _ t cs c hn hb hc hp =>
-    rw [hn] at hd
-    simp only [hb] at hd
-    split at hd
-    · rename_i allEmpty
-      cases hd
-      have mem := List.mem_of_find?_eq_some hc
-      have named : c.tag.text = tag := by simpa using List.find?_some hc
-      have empty : c.parts = [] := by
-        simpa using (List.all_eq_true.mp allEmpty) c mem
-      rw [empty] at hp
-      cases hp
-      exact List.mem_map.mpr ⟨c, mem, by rw [named]⟩
-    · cases hd
-  | range found =>
-    simp only [File.rangeItem?] at found
-    cases ht : file.typeNamed? type with
-    | none => simp [ht] at found
+mutual
+/-- Every value of a type, when there are finitely many: each number in a type's
+range, each tag with every value of its choice's parts, or every record of its
+parts' values. `fuel` bounds how deep types nest, so a type that holds itself has
+none. -/
+def domainAt (file : File) : Nat → String → Option (List Result)
+  | 0, _ => none
+  | fuel + 1, type =>
+    match file.typeNamed? type with
     | some t =>
-      rw [ht] at hd found
-      split at found <;> simp_all
-  | list hn hb => rw [hn] at hd; simp [hb] at hd
+      match t.body, t.limits with
+      | .stored r, some (lo, hi) =>
+        if r.text == "int" || r.text == "long" then
+          some ((List.range (hi.text.toInt! - lo.text.toInt!).toNat).map fun (i : Nat) =>
+            Result.number (lo.text.toInt! + Int.ofNat i))
+        else none
+      | .choices cs, _ => choicesDomain file fuel cs
+      | .parts ps, _ => (partsDomain file fuel ps).map (·.map .parts)
+      | _, _ => none
+    | none => none
+termination_by fuel _ => (fuel, 0, 0)
+
+/-- Every tag of these choices, with every value of its parts. -/
+def choicesDomain (file : File) (fuel : Nat) : List ChoiceDecl → Option (List Result)
+  | [] => some []
+  | c :: cs =>
+    match partsDomain file fuel c.parts, choicesDomain file fuel cs with
+    | some fs, some rest => some (fs.map (.tag c.tag.text ·) ++ rest)
+    | _, _ => none
+termination_by cs => (fuel, 2, cs.length)
+
+/-- Every list of values for these parts, named and in order. -/
+def partsDomain (file : File) (fuel : Nat) : List PartDecl → Option (List (List (String × Result)))
+  | [] => some [[]]
+  | p :: ps =>
+    match domainAt file fuel p.type.text, partsDomain file fuel ps with
+    | some d, some rest => some (d.flatMap fun a => rest.map ((p.name.text, a) :: ·))
+    | _, _ => none
+termination_by ps => (fuel, 1, ps.length)
+end
+
+/-- Every value of a type, when there are finitely many. -/
+def domainOf (file : File) (type : String) : Option (List Result) := domainAt file domainDepth type
+
+mutual
+/-- Every value with a type's shape is in its domain. -/
+theorem domainAt_complete {file : File} : ∀ {fuel : Nat} {type : String} {r : Result} {d : List Result},
+    HasShape file r type → domainAt file fuel type = some d → r ∈ d
+  | 0, _, _, _, _, hd => by simp [domainAt] at hd
+  | fuel + 1, type, r, d, shape, hd => by
+    unfold domainAt at hd
+    cases shape with
+    | @number n _ t rep hn hb ha =>
+      rw [hn] at hd
+      simp only [hb] at hd
+      cases hl : t.limits with
+      | none => simp [hl] at hd
+      | some ends =>
+        obtain ⟨lo, hi⟩ := ends
+        simp only [hl] at hd
+        split at hd
+        · cases hd
+          simp only [TypeDecl.admits, hl, Bool.and_eq_true, decide_eq_true_eq] at ha
+          refine List.mem_map.mpr ⟨(n - lo.text.toInt!).toNat, ?_, ?_⟩
+          · simp only [List.mem_range]; omega
+          · simp only [Result.number.injEq, Int.ofNat_eq_natCast]
+            rw [Int.toNat_of_nonneg (by omega)]
+            omega
+        · cases hd
+    | text hn hb hs =>
+      rw [hn] at hd
+      simp only [hb] at hd
+      split at hd <;> (try split at hd) <;> simp_all
+    | @parts fields _ t ps hn hb hp =>
+      rw [hn] at hd
+      simp only [hb] at hd
+      cases hpd : partsDomain file fuel ps with
+      | none => simp [hpd] at hd
+      | some D =>
+        simp only [hpd, Option.map_some, Option.some.injEq] at hd
+        subst hd
+        exact List.mem_map.mpr ⟨fields, partsDomain_complete hp hpd, rfl⟩
+    | @tag tag fields _ t cs c hn hb hc hp =>
+      rw [hn] at hd
+      simp only [hb] at hd
+      have named : c.tag.text = tag := by simpa using List.find?_some hc
+      exact choicesDomain_complete (List.mem_of_find?_eq_some hc) named hp hd
+    | range found =>
+      simp only [File.rangeItem?] at found
+      cases ht : file.typeNamed? type with
+      | none => simp [ht] at found
+      | some t =>
+        rw [ht] at hd found
+        split at found <;> simp_all
+    | list hn hb => rw [hn] at hd; simp [hb] at hd
+termination_by fuel _ _ _ _ _ => (fuel, 0, 0)
+
+/-- A tag of one of these choices, with parts of its shape, is in their domain. -/
+theorem choicesDomain_complete {file : File} {fuel : Nat} :
+    ∀ {cs : List ChoiceDecl} {c : ChoiceDecl} {tag : String} {fields : List (String × Result)}
+      {D : List Result},
+    c ∈ cs → c.tag.text = tag → ShapeParts file fields c.parts → choicesDomain file fuel cs = some D →
+    Result.tag tag fields ∈ D
+  | [], _, _, _, _, mem, _, _, _ => by cases mem
+  | head :: rest, c, tag, fields, D, mem, named, hp, hd => by
+    unfold choicesDomain at hd
+    cases hf : partsDomain file fuel head.parts with
+    | none => simp [hf] at hd
+    | some fs =>
+      cases hr : choicesDomain file fuel rest with
+      | none => simp [hf, hr] at hd
+      | some others =>
+        simp only [hf, hr, Option.some.injEq] at hd
+        subst hd
+        rcases List.mem_cons.mp mem with same | later
+        · subst same
+          exact List.mem_append_left _ (List.mem_map.mpr ⟨fields, partsDomain_complete hp hf, by rw [named]⟩)
+        · exact List.mem_append_right _ (choicesDomain_complete later named hp hr)
+termination_by cs => (fuel, 2, cs.length)
+
+/-- Parts of the parts' shapes are in their domain. -/
+theorem partsDomain_complete {file : File} {fuel : Nat} :
+    ∀ {ps : List PartDecl} {fields : List (String × Result)} {D : List (List (String × Result))},
+    ShapeParts file fields ps → partsDomain file fuel ps = some D → fields ∈ D
+  | [], _, _, .nil, hd => by simp [partsDomain] at hd; subst hd; simp
+  | p :: ps, _, D, .cons named shape rest, hd => by
+    unfold partsDomain at hd
+    cases hd₁ : domainAt file fuel p.type.text with
+    | none => simp [hd₁] at hd
+    | some d =>
+      cases hr : partsDomain file fuel ps with
+      | none => simp [hd₁, hr] at hd
+      | some others =>
+        simp only [hd₁, hr, Option.some.injEq] at hd
+        subst hd
+        subst named
+        exact List.mem_flatMap.mpr ⟨_, domainAt_complete shape hd₁, List.mem_map.mpr ⟨_, partsDomain_complete rest hr, rfl⟩⟩
+termination_by ps => (fuel, 1, ps.length)
+end
+
+/-- Every value with a type's shape is in its domain. -/
+theorem domainOf_complete {file : File} {type : String} {r : Result} {d : List Result}
+    (shape : HasShape file r type) (hd : domainOf file type = some d) : r ∈ d :=
+  domainAt_complete shape hd
 
 /-- Each value is in the list in its place. -/
 inductive AllIn : List Result → List (List Result) → Prop
@@ -178,7 +280,7 @@ theorem holdsB_iff (c : Predicate) (x : Int) : holdsB c x = true ↔ Holds c x :
 
 /-- A requirement a run can check: a bound on one parameter's number. -/
 def plainRequirement (c : Predicate) : Bool :=
-  c.fields.isNone && c.sumField.isNone && c.parameter.isNone && c.addend.isNone
+  c.fields.isNone && c.sumField.isNone && c.parameter.isNone && c.addend.isNone && c.field.isNone
 
 /-- Whether arguments meet the function's requirements. -/
 def requirementsHold (f : FnDecl) (args : List Result) : Bool :=
@@ -211,8 +313,23 @@ def claimSideType (file : File) (f : FnDecl) : Value → Option String
   | .call fn _ => (file.fnNamed? fn.text).map (·.result.text)
   | _ => none
 
+/-- The parts a tag or a record of a type has, each with its type. -/
+def partTypesOf (file : File) (type : Option String) (tag : Option String) : List (String × String) :=
+  match type, tag with
+  | some t, some name =>
+    match choiceOf? file t name with
+    | some c => c.parts.map fun p => (p.name.text, p.type.text)
+    | none => []
+  | some t, none =>
+    match file.typeNamed? t with
+    | some { body := .parts ps, .. } => ps.map fun p => (p.name.text, p.type.text)
+    | _ => []
+  | none, _ => []
+
+mutual
 /-- Every bare name a side reads is a parameter, `result`, or a tag of the type it
-is compared with. -/
+is compared with; a tag or a record written with parts is one of that type, and
+so is each of its parts. -/
 def claimNamesOK (file : File) (f : FnDecl) (other : Option String) : Value → Bool
   | .path head [] =>
     head.text == "result" || f.params.any (·.name.text == head.text) ||
@@ -224,7 +341,23 @@ def claimNamesOK (file : File) (f : FnDecl) (other : Option String) : Value → 
     | .number .. => true
     | _ => false
   | .number .. => true
+  | .tag tag fields =>
+    other.any (fun t => (choiceOf? file t tag.text).isSome) &&
+      claimFieldsOK file f (partTypesOf file other (some tag.text)) fields
+  | .parts fields _ => other.isSome && claimFieldsOK file f (partTypesOf file other none) fields
   | _ => false
+termination_by v => sizeOf v
+
+/-- Each part is a declared part, in order, and its value reads only names its
+type allows. -/
+def claimFieldsOK (file : File) (f : FnDecl) (types : List (String × String)) : List (Name × Value) → Bool
+  | [] => types.isEmpty
+  | (name, v) :: rest =>
+    match types with
+    | (part, type) :: more => name.text == part && claimNamesOK file f (some type) v && claimFieldsOK file f more rest
+    | [] => false
+termination_by fields => sizeOf fields
+end
 
 def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
   let bad := fun (why : String) => Outcome.failed {

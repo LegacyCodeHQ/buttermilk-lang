@@ -692,12 +692,21 @@ entry fn run(pushesPerHour: PushesPerHour, minute: Minute): Minute {
   with (K2).
 - **A clause form is read as one:** `ensures result <= minute` keeps its own
   proof by ranges. A guarantee the clause forms do not read, and every guarantee
-  after it, is read as an expression.
+  after it, is read as an expression. So is a clause form on a function the clause
+  forms cannot prove, one whose result is no integer or whose one parameter is no
+  integer: `ensures result >= 15` on a function of a record is proved by every
+  input.
+- **A tag or a record written with parts** is a value too:
+  `ensures result != finished(outcome = pushed)`. Its parts are named as its type
+  declares them (K2).
 
 **Proved by every input.** When each parameter takes finitely many values, the
 verifier runs the function on each combination that meets the requirements, up
 to 100,000, and checks the guarantee on each result. A type with a range takes
-each number in it; a type whose choices have no parts takes each tag.
+each number in it; a type with choices takes each tag with every value of its
+parts, so `showing(outcome: Outcome)` takes one `showing` for each outcome; and a
+record takes every combination of its parts' values. A type that holds itself,
+directly or through others, has no finite set of values.
 `slotStart` takes 2 rates and 60 minutes, 120 inputs. A guarantee that fails
 names the input: moving the `six` boundary from 50 to 51 gives `for
 pushesPerHour = six, minute = 50 the result is 40, where it does not hold`. A
@@ -719,8 +728,7 @@ Built so far:
 - **Guarantees as expressions, proved by every input**, as above.
 
 Not built yet: requirements written as expressions, which a call must then
-establish; parameters whose values are records or choices with parts; and the
-editor's mark on a proved expression guarantee.
+establish.
 
 ### Deferred
 

@@ -114,6 +114,34 @@ def resolveTestLines (file : File) : List (String × String) → List TestLine �
     .answer contract operation (Value.resolveArgs file ⟨env, []⟩ arguments []) (value.resolve file ⟨env, []⟩ "") ::
       resolveTestLines file env lines
 
+/-- A clause form as a claim: `result + 1 == stock` compares `result + 1` with
+`stock`. -/
+def Predicate.asClaim (c : Predicate) : Claim :=
+  { left := c.offsets.foldl (fun acc o =>
+        .binary ⟨if o.subtract then .minus else .plus, o.amount.position⟩ acc (.number o.amount.text o.amount.position))
+        (.path c.subject [])
+    comparison := c.comparison
+    right := match c.parameter with
+      | some n => .path n []
+      | none => .number c.literal c.position
+    keyword := c.subject.position
+    form := some c }
+
+/-- Whether the clause forms can prove a function's guarantees: a pure function with
+an integer result and, when it takes one parameter, an integer parameter. -/
+def clauseFormsApply (file : File) (f : FnDecl) : Bool :=
+  !f.entry && intBacked file f.result.text &&
+    match f.params with
+    | [p] => intBacked file p.type.text
+    | _ => true
+
+/-- A guarantee in a clause form the clause forms cannot prove, on a function whose
+signature they do not take, is a claim. -/
+def promoteGuarantees (file : File) (f : FnDecl) : List Predicate × List Claim :=
+  let plain := fun (c : Predicate) => c.fields.isNone && c.sumField.isNone && c.addend.isNone && c.field.isNone
+  if f.entry || clauseFormsApply file f || !f.post.all plain then (f.post, f.claims)
+  else ([], f.post.map Predicate.asClaim ++ f.claims)
+
 /-- A declaration resolved. -/
 def Decl.resolve (file : File) : Decl → Decl
   | .value v => .value { v with value := v.value.resolve file ⟨[], []⟩ v.type.text }
@@ -125,7 +153,8 @@ def Decl.resolve (file : File) : Decl → Decl
     | .short _ => .op d
   | .fn f =>
     let (steps, env) := resolveSteps file ⟨f.scope, []⟩ f.steps
-    .fn { f with steps, returnValue := f.returnValue.resolve file env f.result.text }
+    let (post, claims) := promoteGuarantees file f
+    .fn { f with steps, returnValue := f.returnValue.resolve file env f.result.text, post, claims }
   | .test t => .test { t with lines := resolveTestLines file [] t.lines }
   | d => d
 

@@ -81,4 +81,52 @@ def half (bound : String) : String :=
   "fn f(m: M): M\n  ensures result==m/length(m)*length(m)\n{\n  return m\n}\n"
   "fn f(m: M): M\n  ensures result == m / length(m) * length(m)\n{\n  return m\n}\n"
 
+-- A choice whose parts take finitely many values takes each tag with each of them,
+-- and a claim can name such a value.
+def notices (step : String) : String :=
+  "type Outcome: ok | failed\ntype Shown: nothing | showing(outcome: Outcome)\ntype Step: show | update | leave\n" ++
+  "fn step(shown: Shown): Step\n  ensures result != update\n" ++
+  "{ return match shown { nothing => show showing => { let previous: Outcome = shown.outcome " ++
+  "match previous { ok => " ++ step ++ " failed => leave } } } }\n" ++
+  "entry fn run(shown: Shown): Step { return step(shown) }\n" ++
+  "entry fn updates(): Step { return update }\n"
+
+#guard firstLine "notices.bm" (notices "leave") == "ok"
+#guard firstLine "notices.bm" (notices "update") ==
+  "error[K5]: cannot prove this guarantee of `step`: for shown = showing(outcome = ok) the result is update, where it does not hold"
+
+def finishes (upToDate : String) : String :=
+  "type Outcome: pushed | upToDate\ntype Step: push | finished(outcome: Outcome)\ntype Fetch: ahead | same\n" ++
+  "fn stepFor(fetch: Fetch): Step\n  ensures result != finished(outcome = pushed)\n" ++
+  "{ return match fetch { ahead => push same => finished(outcome = " ++ upToDate ++ ") } }\n" ++
+  "entry fn run(fetch: Fetch): Outcome { let step: Step = stepFor(fetch) " ++
+  "return match step { push => pushed finished => step.outcome } }\n" ++
+  "entry fn current(): Outcome { return upToDate }\n"
+
+#guard firstLine "finishes.bm" (finishes "upToDate") == "ok"
+#guard firstLine "finishes.bm" (finishes "pushed") ==
+  "error[K5]: cannot prove this guarantee of `stepFor`: for fetch = same the result is finished(outcome = pushed), where it does not hold"
+-- A tag's parts are named as the choice declares them.
+#guard (firstLine "finishes.bm" ((finishes "upToDate").replace "finished(outcome = pushed)\n" "finished(result = pushed)\n")).startsWith
+  "error[K2]"
+
+-- A record of finitely many values takes each combination of its parts.
+def policies (four : String) : String :=
+  "type Minute: int in 0..<60\ntype Rate: one | four\ntype Delay: short | long\ntype Policy: (rate: Rate, delay: Delay)\n" ++
+  "fn length(policy: Policy): Minute\n  ensures result >= 15\n" ++
+  "{ let rate: Rate = policy.rate let delay: Delay = policy.delay return match rate { one => 59 " ++
+  "four => match delay { short => " ++ four ++ " long => 15 } } }\n" ++
+  "entry fn run(policy: Policy): Minute { return length(policy) }\n"
+
+#guard firstLine "policies.bm" (policies "15") == "ok"
+#guard firstLine "policies.bm" (policies "14") ==
+  "error[K5]: cannot prove this guarantee of `length`: for policy = (rate = four, delay = short) the result is 14, where it does not hold"
+
+-- A type that holds itself has no finite set of values.
+#guard firstLine "path.bm"
+  ("type Path: stop | step(rest: Path)\nfn same(path: Path): Path\n  ensures result == path\n" ++
+   "{ return match path { stop => path step => path.rest } }\n" ++
+   "entry fn run(path: Path): Path { return same(path) }\n") ==
+  "error[K5]: cannot prove this guarantee of `same`: a parameter takes too many values to run the function on each; give it a type with a range or with choices"
+
 end ButtermilkTest.Claims

@@ -163,6 +163,7 @@ def clauseShape (kind : NodeKind) : Option Predicate → List Shape
 /-- A guarantee written as an expression: `ensures`, the left side, the comparison's
 one or two tokens, and the right side. -/
 def claimShape (c : Claim) : Shape :=
+  if let some p := c.form then (clauseShape .postcondition (some p)).headD (.node .postcondition []) else
   .node .postcondition ([.token, valueShape c.left, .token] ++
     (if c.comparison == .ge || c.comparison == .le || c.comparison == .eq || c.comparison == .ne then [.token] else []) ++
     [valueShape c.right])

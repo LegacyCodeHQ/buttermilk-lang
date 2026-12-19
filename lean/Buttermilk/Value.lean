@@ -301,6 +301,8 @@ structure Claim where
   right : Value
   /-- Where `ensures` is, for diagnostics. -/
   keyword : Position
+  /-- The clause form it was written in, when it was one: kept for its layout. -/
+  form : Option Predicate := none
   deriving Repr
 
 /-- A function, `fn echo(body: Body): Response { steps; return value }`, or an entry
