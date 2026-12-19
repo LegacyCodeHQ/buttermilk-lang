@@ -1,0 +1,39 @@
+import deduplicate_commits { Commit, Commits }
+
+type UtcDay: long
+op UtcDay: >=
+
+type HistoryScope: full | fromDay(start: UtcDay)
+type DatedCommit: (commit: Commit, day: UtcDay)
+type DatedCommits: list<DatedCommit>
+
+entry fn filterCommitHistory(input: DatedCommits, scope: HistoryScope): Commits {
+  let empty: Commits = []
+  return for row in input with kept = empty {
+    match scope {
+      full => kept.append(row.commit)
+      fromDay => if row.day >= scope.start {
+        kept.append(row.commit)
+      } else {
+        kept
+      }
+    }
+  }
+}
+
+test keepsFullHistory {
+  let first: DatedCommit = (commit = (sha = "b", committedAt = 86400), day = 1)
+  let second: DatedCommit = (commit = (sha = "a", committedAt = 86399), day = 0)
+  filterCommitHistory([first, second], full)
+}
+
+test includesStartDay {
+  let before: DatedCommit = (commit = (sha = "a", committedAt = 86399), day = 0)
+  let midnight: DatedCommit = (commit = (sha = "c", committedAt = 86400), day = 1)
+  let later: DatedCommit = (commit = (sha = "b", committedAt = 86401), day = 1)
+  filterCommitHistory([before, midnight, later], fromDay(start = 1))
+}
+
+test acceptsEmptyHistory {
+  filterCommitHistory([], fromDay(start = 1))
+}

@@ -172,3 +172,23 @@ node targets/typescript/buttermilk-ts.ts /tmp/sort_commits.json /tmp/sort_commit
 node targets/conformance/compare-reporter-sha-sort.mjs \\
   ../legacy-code/apps/reporter /tmp/sort_commits/generated/sort_commits.ts
 ```
+
+## Reporter history cutoff
+
+`targets/conformance/examples/filter_commit_history.bm` ports the date filter
+in Reporter's `finishImport`. Full history keeps every commit. A configured UTC
+start day keeps commits on or after that day. The filter preserves the input
+order.
+
+The input pairs each commit with its UTC day. The comparison script uses
+Reporter's existing timestamp conversion to prepare those inputs. It checks
+the retained commits against Reporter's publication and checks the order
+against the original input. Cases include empty histories, full history,
+and commits immediately before, exactly at, and immediately after midnight.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/examples/filter_commit_history.bm > /tmp/filter_commit_history.json
+node targets/typescript/buttermilk-ts.ts /tmp/filter_commit_history.json /tmp/filter_commit_history
+node targets/conformance/compare-reporter-history-cutoff.mjs \
+  ../legacy-code/apps/reporter /tmp/filter_commit_history/generated/filter_commit_history.ts
+```
