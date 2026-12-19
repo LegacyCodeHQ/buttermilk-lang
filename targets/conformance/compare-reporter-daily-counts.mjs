@@ -8,7 +8,7 @@ if (!reporterRoot || !generated) {
   process.exit(2);
 }
 
-const { readPublishedActivity } = await import(pathToFileURL(resolve(generated)));
+const { readActivity } = await import(pathToFileURL(resolve(generated)));
 const root = pathToFileURL(resolve(reporterRoot) + sep);
 const { activityWindow, readActivity: reporterReadActivity } = await import(new URL("src/domain/backfill.ts", root));
 const { commitSha } = await import(new URL("src/domain/git.ts", root));
@@ -18,7 +18,9 @@ const daySeconds = 86_400;
 const [tip, otherTip, firstSha, secondSha] = ["a", "b", "c", "d"].map(digit => commitSha(digit.repeat(40)));
 
 function projectPublication(publication) {
+  if (publication === undefined) return { $tag: "noPublication" };
   return {
+    $tag: "published",
     tip: publication.tip.value,
     cutoff: BigInt(publication.cutoff),
     commits: publication.history.map(commit => ({ sha: commit.sha.value, committedAt: BigInt(commit.committedAt) })),
@@ -32,8 +34,13 @@ function projectVerification(verification) {
 }
 
 function projectActivity(activity) {
+  if (activity.status === "unavailable") {
+    assert.deepEqual(activity.dailyCounts, []);
+    return { $tag: "unavailable", dailyCounts: [] };
+  }
   assert.equal(activity.status, "available");
   return {
+    $tag: "available",
     verifiedThrough: BigInt(activity.verifiedThrough),
     dailyCounts: activity.dailyCounts.map(({ day, count }) => ({
       day: { value: BigInt(day) },
@@ -76,16 +83,17 @@ for (const timestamp of [0, 86_401, 87 * daySeconds + 1, Number.MAX_SAFE_INTEGER
 
   for (const verification of verifications) {
     function compare(publication) {
-      const actual = readPublishedActivity({ value: BigInt(now) }, projectPublication(publication), projectVerification(verification));
+      const actual = readActivity({ value: BigInt(now) }, projectPublication(publication), projectVerification(verification));
       const expected = reporterReadActivity(now, publication, verification);
       assert.deepEqual(actual, projectActivity(expected), `timestamp ${now}, case ${checked + 1}`);
       checked++;
     }
 
+    compare(undefined);
     for (const cutoff of cutoffs) {
       for (const history of histories(rows)) compare({ tip, cutoff, history });
     }
   }
 }
 
-console.log(`Reporter and Buttermilk agree on ${checked} published activity results.`);
+console.log(`Reporter and Buttermilk agree on ${checked} activity results.`);

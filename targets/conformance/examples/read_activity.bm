@@ -1,14 +1,14 @@
 import utc_day { TimeCount, UnixSeconds, UtcDay }
 import deduplicate_commits { Commit, CommitSha, Commits }
+import finish_import { Publication }
 import activity_days { ActivityDateWindow, ActivityDays, DailyCommitCount, activityWindow, zeroActivityDays }
 
 op DailyCommitCount: +
 
 type TipVerification: unverified | verified(tip: CommitSha, checkedAt: TimeCount)
-type ActivityPublication: (tip: CommitSha, cutoff: TimeCount, commits: Commits)
 
-platform ReporterPublishedActivity {
-  out type PublishedActivity: (verifiedThrough: TimeCount, dailyCounts: ActivityDays)
+platform ReporterActivityResponse {
+  out type Activity: unavailable(dailyCounts: ActivityDays) | available(verifiedThrough: TimeCount, dailyCounts: ActivityDays)
 }
 
 type SeenShas: list<CommitSha>
@@ -86,17 +86,26 @@ fn countActivity(commits: Commits, now: UnixSeconds, cutoff: TimeCount): Activit
   return totals.rows
 }
 
-entry fn readPublishedActivity(now: UnixSeconds, publication: ActivityPublication, verification: TipVerification): PublishedActivity {
-  let cutoff: TimeCount = verificationCutoff(publication.tip, publication.cutoff, verification)
-  return (verifiedThrough = cutoff, dailyCounts = countActivity(publication.commits, now, cutoff))
+entry fn readActivity(now: UnixSeconds, publication: Publication, verification: TipVerification): Activity {
+  return match publication {
+    noPublication => unavailable(dailyCounts = [])
+    published => {
+      let cutoff: TimeCount = verificationCutoff(publication.tip, publication.cutoff, verification)
+      available(verifiedThrough = cutoff, dailyCounts = countActivity(publication.commits, now, cutoff))
+    }
+  }
+}
+
+test noPublicationReturnsUnavailable {
+  readActivity((value = 86401), noPublication, verified(tip = "a", checkedAt = 86401))
 }
 
 test ignoresIneligibleCopyAndCountsEachShaOnce {
-  let publication: ActivityPublication = (tip = "a", cutoff = 86400, commits = [(sha = "b", committedAt = 86402), (sha = "b", committedAt = 86401), (sha = "b", committedAt = 86401), (sha = "c", committedAt = 86399)])
-  readPublishedActivity((value = 86401), publication, verified(tip = "a", checkedAt = 86401))
+  let publication: Publication = published(tip = "a", cutoff = 86400, commits = [(sha = "b", committedAt = 86402), (sha = "b", committedAt = 86401), (sha = "b", committedAt = 86401), (sha = "c", committedAt = 86399)])
+  readActivity((value = 86401), publication, verified(tip = "a", checkedAt = 86401))
 }
 
 test ignoresVerificationForAnotherTip {
-  let publication: ActivityPublication = (tip = "a", cutoff = 86400, commits = [(sha = "b", committedAt = 86401)])
-  readPublishedActivity((value = 86401), publication, verified(tip = "c", checkedAt = 86401))
+  let publication: Publication = published(tip = "a", cutoff = 86400, commits = [(sha = "b", committedAt = 86401)])
+  readActivity((value = 86401), publication, verified(tip = "c", checkedAt = 86401))
 }

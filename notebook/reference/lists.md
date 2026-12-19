@@ -245,10 +245,10 @@ node targets/conformance/compare-reporter-activity-days.mjs \
 
 ## Reporter daily commit counts
 
-`targets/conformance/examples/read_activity.bm` ports the available branch
-of Reporter's `readActivity`. A matching tip verification can extend the
-publication's cutoff. Count commits at or
-before the resulting time and within the UTC window. A SHA is remembered
+`targets/conformance/examples/read_activity.bm` ports Reporter's
+`readActivity`. Without a publication it returns unavailable activity. A
+matching tip verification can extend the publication's cutoff. Count commits
+at or before the resulting time and within the UTC window. A SHA is remembered
 after its first eligible commit, so an earlier ineligible row cannot suppress
 a later eligible row with the same SHA.
 
@@ -266,10 +266,7 @@ node targets/conformance/compare-reporter-daily-counts.mjs \
 
 ### Returning activity status
 
-Reporter returns either unavailable activity or available activity with
-`verifiedThrough` and `dailyCounts`. Those fields are read by the caller.
-An ordinary Buttermilk choice reports U3 when its parts are read only outside
-the program. Declaring the same choice as a platform `out` type reports B1,
-because platform types cannot have choices. The example returns the
-published activity as an output record. A direct status-bearing output still
-needs platform output choices.
+The `Activity` output choice has an `unavailable` variant with an empty
+`dailyCounts` list and an `available` variant with `verifiedThrough` and
+`dailyCounts`. Both variants are constructed by Buttermilk. The external
+caller reads the fields of whichever variant is returned.
