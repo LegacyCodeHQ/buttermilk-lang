@@ -1351,6 +1351,40 @@
     }
   },
   {
+    "type": "limits",
+    "named": true,
+    "fields": {
+      "from": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          }
+        ]
+      },
+      "until": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "list_type",
     "named": true,
     "fields": {
@@ -2164,6 +2198,16 @@
           }
         ]
       },
+      "limits": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "limits",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,
@@ -2758,6 +2802,16 @@
           },
           {
             "type": "range_type",
+            "named": true
+          }
+        ]
+      },
+      "limits": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "limits",
             "named": true
           }
         ]

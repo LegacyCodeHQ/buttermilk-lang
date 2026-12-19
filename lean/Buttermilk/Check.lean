@@ -629,10 +629,16 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
       found := .text text
       fix := s!"a number `{name}` can hold, from {integerMin representation} to {integerMax representation}" }]
     match file.typeNamed? name with
-    | some { body := .stored representation, .. } =>
+    | some t@{ body := .stored representation, .. } =>
       if (representation.text == "int" || representation.text == "long") && isNumeral text &&
           decide (integerMin representation.text ≤ text.toInt!) &&
-          decide (text.toInt! ≤ integerMax representation.text) then []
+          decide (text.toInt! ≤ integerMax representation.text) then
+        if t.admits text.toInt! then [] else [{
+          id := .V5
+          message := s!"`{text}` is outside `{name}`'s range"
+          position
+          found := .text text
+          fix := s!"a number in {(t.limits.map fun (lo, hi) => s!"{lo.text}..<{hi.text}").getD ""}" }]
       else doesNotFit representation.text
     | _ => doesNotFit "int"
   | .text _ position, name =>
@@ -1667,8 +1673,33 @@ def contractErrors (file : File) (c : ContractDecl) : List Error :=
 -- #endregion contracts
 
 -- #region check
+/-- A declared range's error (T12). -/
+def limitErrors (t : TypeDecl) : List Error :=
+  if limitsOK t then [] else
+    let at_ := (t.limits.map (·.1)).getD t.name
+    [{ id := .T12, position := at_.position, found := .text at_.text,
+       message := s!"`{t.name.text}`'s range must be on a type stored as `int` or `long`, ascending, and fit its storage",
+       fix := s!"type {t.name.text}: int in 0..<60" }]
+
+/-- Each `+` or `-` declared for a type with a range (O2). -/
+def rangedOpErrors (file : File) (t : TypeDecl) : List Error :=
+  if rangedOpsOK file t then [] else
+    let found := file.ops.flatMap fun d =>
+      if d.type.text != t.name.text then [] else
+        match d.form with
+        | .short ops => (ops.filter leavesRange).map fun o =>
+            ({ id := .O2, position := o.position, found := .text o.op.symbol,
+               message := s!"`{o.op.symbol}` could leave `{t.name.text}`'s range",
+               fix := "compare values of a ranged type, `<`, `<=`, `>` or `>=`" } : Error)
+        | .defined .. => []
+    match found with
+    | [] => [{ id := .O2, position := t.name.position, found := .text t.name.text,
+               message := s!"an operation could leave `{t.name.text}`'s range",
+               fix := "compare values of a ranged type, `<`, `<=`, `>` or `>=`" }]
+    | errors => errors
+
 /-- A type declaration's own errors: what it is stored as, then its name (T3), then,
-when what it is stored as is valid, whether it can be written (T9). -/
+when what it is stored as is valid, whether it can be written (T9), then its range (T12, O2). -/
 def typeErrors (file : File) (writableNames : List String) (t : TypeDecl) : List Error :=
   let body := bodyErrors file t
   body ++ (typeNameError? t.name.text t.name.position).toList ++
@@ -1683,7 +1714,8 @@ def typeErrors (file : File) (writableNames : List String) (t : TypeDecl) : List
       message := s!"no value of `{t.name.text}` can be written: it always needs another"
       position := t.name.position
       found := .text t.name.text
-      fix := "add a choice that ends it, such as `| end`" }] else [])
+      fix := "add a choice that ends it, such as `| end`" }] else []) ++
+    limitErrors t ++ rangedOpErrors file t
 
 /-- A platform type's own error (B1): it has parts. -/
 def platformErrors (t : TypeDecl) : List Error :=
@@ -2230,7 +2262,7 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
       simp only [reduceCtorEq, and_false, false_iff]
       intro hf; cases hf; simp_all
     | some t =>
-      obtain ⟨tn, body⟩ := t
+      obtain ⟨tn, body, limits⟩ := t
       cases body with
       | stored r =>
         simp only
@@ -2238,18 +2270,23 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
         · rintro ⟨hd, h⟩
           split at h
           · rename_i hc
-            simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-            obtain ⟨⟨⟨hp, hnum⟩, hlo⟩, hhi⟩ := hc
-            exact .number hn rfl (by simpa using hp) ((isNumeral_iff _).mp hnum) hlo hhi hd
+            split at h
+            · rename_i ha
+              simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+              obtain ⟨⟨⟨hp, hnum⟩, hlo⟩, hhi⟩ := hc
+              exact .number hn rfl (by simpa using hp) ((isNumeral_iff _).mp hnum) hlo hhi ha hd
+            · simp at h
           · simp at h
         · intro hf
           cases hf with
-          | number hn' hb hp hnum hlo hhi hd =>
+          | number hn' hb hp hnum hlo hhi ha hd =>
             rw [hn] at hn'; cases hn'; cases hb
             refine ⟨hd, ?_⟩
-            rw [ite_eq_left]
-            simp only [Bool.and_eq_true, decide_eq_true_eq]
-            exact ⟨⟨⟨by simpa using hp, (isNumeral_iff _).mpr hnum⟩, hlo⟩, hhi⟩
+            have hc : ((r.text == "int" || r.text == "long") && isNumeral text &&
+                decide (integerMin r.text ≤ text.toInt!) && decide (text.toInt! ≤ integerMax r.text)) = true := by
+              simp only [Bool.and_eq_true, decide_eq_true_eq]
+              exact ⟨⟨⟨by simpa using hp, (isNumeral_iff _).mpr hnum⟩, hlo⟩, hhi⟩
+            simp only [hc, ha, ↓reduceIte]
       | parts ps =>
         simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
@@ -2886,6 +2923,18 @@ theorem loopErrors_eq_nil_iff (file : File) :
 
 /-- The checker finds no error in a type declaration exactly when it is valid and its
 type can be written. -/
+theorem limitErrors_eq_nil_iff (t : TypeDecl) : limitErrors t = [] ↔ limitsOK t = true := by
+  unfold limitErrors
+  by_cases h : limitsOK t = true <;> simp [h]
+
+theorem rangedOpErrors_eq_nil_iff (file : File) (t : TypeDecl) :
+    rangedOpErrors file t = [] ↔ rangedOpsOK file t = true := by
+  unfold rangedOpErrors
+  by_cases h : rangedOpsOK file t = true
+  · simp [h]
+  · simp only [h, Bool.false_eq_true, ↓reduceIte, iff_false]
+    split <;> simp_all
+
 theorem typeErrors_eq_nil_iff (file : File) (w : List String) (t : TypeDecl) :
     typeErrors file w t = [] ↔ ValidTypeDecl file t ∧ t.name.text ∈ w := by
   unfold typeErrors ValidTypeDecl
@@ -2904,7 +2953,10 @@ theorem typeErrors_eq_nil_iff (file : File) (w : List String) (t : TypeDecl) :
       exact fun hm => h (List.contains_iff_mem.mpr hm)
   rw [hb']
   cases hb : bodyErrors file t with
-  | nil => simp [and_assoc]
+  | nil =>
+    simp only [limitErrors_eq_nil_iff, rangedOpErrors_eq_nil_iff]
+    simp [and_assoc]
+    exact fun _ _ => ⟨fun ⟨a, b, c⟩ => ⟨b, c, a⟩, fun ⟨b, c, a⟩ => ⟨a, b, c⟩⟩
   | cons e es => simp
 
 /-- Following parts gives no error exactly when it reaches some type. -/

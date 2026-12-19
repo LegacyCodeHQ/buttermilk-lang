@@ -538,9 +538,9 @@ theorem evalSourceValue_sound (file : File) (withMatch : Bool) : ∀ (fuel : Nat
     have hea := evalSourceValue_sound file withMatch fuel env left type a ha
     have heb := evalSourceValue_sound file withMatch fuel env right type b hb
     split at h
-    · rename_i t rep x y ht
+    · rename_i t rep lim x y ht
       simp only [Option.some.injEq] at h; subst h
-      exact .primitive (t := { name := t, body := .stored rep }) ht rfl hea heb
+      exact .primitive (t := { name := t, body := .stored rep, limits := lim }) ht rfl hea heb
     · cases h
     · split at h
       · rename_i p q body hdef
@@ -1168,7 +1168,7 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
     ∀ {v : Value} {type : String}, Fits file test env v type →
       (∀ d ∈ v.deps file (env.map (·.1)) type, NodeOK file d) →
       ∃ r, Evaluates file envR v type r ∧ HasShape file r type
-  | _, _, .number hn hb _ _ _ _ _, _ => ⟨_, .number, .number hn hb⟩
+  | _, _, .number hn hb _ _ _ _ _ _, _ => ⟨_, .number, .number hn hb⟩
   | _, _, .text hn hb hs _, _ => ⟨_, .text, .text hn hb hs⟩
   | .parts fields _, type, .parts (t := t) (parts := ps) hn hb _ hfp, hdeps => by
     have htypes : file.partTypes type = ps.map (·.type.text) := by

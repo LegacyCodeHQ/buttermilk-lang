@@ -390,3 +390,35 @@ type B: list | other
         tag: (name))
       (choice
         tag: (name)))))
+
+================================================================================
+A type limits its values to a range
+================================================================================
+
+type Minute: int in 0..<60
+type Offset: long in -10..<10
+
+platform Clock {
+  in type Now: (minute: Minute)
+  in type Shift: int in -5..<5
+  in type Later: (offset: Offset)
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (type_decl
+    name: (name)
+    body: (name)
+    limits: (limits from: (number) until: (number)))
+  (type_decl
+    name: (name)
+    body: (name)
+    limits: (limits from: (negative (number)) until: (number)))
+  (platform_decl
+    name: (name)
+    body: (platform_body
+      (platform_type name: (name) body: (parts (part name: (name) type: (name))))
+      (platform_type name: (name) body: (name)
+        limits: (limits from: (negative (number)) until: (number)))
+      (platform_type name: (name) body: (parts (part name: (name) type: (name)))))))

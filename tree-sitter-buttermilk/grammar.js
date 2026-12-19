@@ -23,6 +23,8 @@ export default grammar({
   // Where a `let` step's value starts, a word may be a call's target, a path's head
   // or a platform's name until `.name` and what follows it tell.
   conflicts: ($) => [
+    // `in` after a platform type's body starts its range, or the next `in type`.
+    [$.platform_type],
     [$._lead_method_call, $._word], [$.ask_step, $._word], [$._arm_call_step, $._word],
     [$._lead_method_call, $._path_prefix], [$.method_call, $._path_prefix],
     // A dot can extend a path or method call, or start a range.
@@ -57,7 +59,12 @@ export default grammar({
       choice($.type_decl, $.platform_decl, $.value_decl, $.op_decl, $.fn_decl, $.test_decl),
 
     // decl = "type" name ":" body
-    type_decl: ($) => seq("type", field("name", $.name), ":", field("body", $._body)),
+    type_decl: ($) => seq("type", field("name", $.name), ":", field("body", $._body),
+      optional(field("limits", $.limits))),
+
+    // limits = "in" number "..<" number   -- after a primitive: the values the type holds
+    limits: ($) => seq("in", field("from", choice($.number, $.negative)), ".", ".", "<",
+      field("until", choice($.number, $.negative))),
 
     // decl = "platform" name "{" { platformItem } "}"
     platform_decl: ($) => seq("platform", field("name", $.name), field("body", $.platform_body)),
@@ -73,6 +80,7 @@ export default grammar({
         field("name", $.name),
         ":",
         field("body", $._body),
+        optional(field("limits", $.limits)),
       ),
 
     // body = name                       -- a primitive

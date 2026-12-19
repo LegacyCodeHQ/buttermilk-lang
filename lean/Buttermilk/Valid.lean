@@ -83,10 +83,6 @@ inductive Writable (file : File) : String → Prop where
 may take (M12). -/
 def builtinNames : List String := []
 
-/-- A type declaration: a valid name (T3) that is not built in (M12), and a valid
-body. -/
-def ValidTypeDecl (file : File) (t : TypeDecl) : Prop :=
-  ValidTypeName t.name.text ∧ t.name.text ∉ builtinNames ∧ ValidBody file t.body
 
 /-- An ASCII digit, `0` to `9`. -/
 def IsDigit (c : Char) : Prop := '0' ≤ c ∧ c ≤ '9'
@@ -112,6 +108,41 @@ def integerMin (representation : String) : Int :=
 
 def integerMax (representation : String) : Int :=
   if representation == "long" then longMax else intMax
+
+/-- Digits, after an optional `-`. -/
+def signedDigits (text : String) : Bool :=
+  match text.toList with
+  | '-' :: digits => !digits.isEmpty && digits.all (fun c => '0' ≤ c && c ≤ '9')
+  | digits => !digits.isEmpty && digits.all (fun c => '0' ≤ c && c ≤ '9')
+
+/-- A declared range (T12): on a type stored as `int` or `long`, with integer
+endpoints, the first below the last, every value in it fitting the representation. -/
+def limitsOK (t : TypeDecl) : Bool :=
+  match t.limits, t.body with
+  | none, _ => true
+  | some (lo, hi), .stored r =>
+    (r.text == "int" || r.text == "long") && signedDigits lo.text && signedDigits hi.text &&
+      decide (integerMin r.text ≤ lo.text.toInt!) && decide (lo.text.toInt! < hi.text.toInt!) &&
+      decide (hi.text.toInt! ≤ integerMax r.text + 1)
+  | some _, _ => false
+
+/-- An operation that can leave a range: `+` or `-`. -/
+def leavesRange (o : OpSym) : Bool := o.op == .plus || o.op == .minus
+
+/-- A type with a range declares no `+` or `-` (O2): every value it holds stays in
+its range. -/
+def rangedOpsOK (file : File) (t : TypeDecl) : Bool :=
+  t.limits.isNone || file.ops.all fun d =>
+    d.type.text != t.name.text ||
+      match d.form with
+      | .short ops => ops.all (!leavesRange ·)
+      | .defined .. => true
+
+/-- A type declaration: a valid name (T3) that is not built in (M12), a valid
+body, a valid range (T12), and no operation that leaves its range (O2). -/
+def ValidTypeDecl (file : File) (t : TypeDecl) : Prop :=
+  ValidTypeName t.name.text ∧ t.name.text ∉ builtinNames ∧ ValidBody file t.body ∧
+    limitsOK t = true ∧ rangedOpsOK file t = true
 
 
 /-- The type of a name in scope: a parameter of the `op` being defined, from `env`,
@@ -234,7 +265,8 @@ inductive Fits (file : File) (test : Bool) (env : List (String × String)) : Val
       {representation : Name} :
       file.typeNamed? name = some t → t.body = .stored representation →
       (representation.text = "int" ∨ representation.text = "long") → IsNumeral text →
-      integerMin representation.text ≤ text.toInt! → text.toInt! ≤ integerMax representation.text → (test = false → file.platformDir? name ≠ some .in) →
+      integerMin representation.text ≤ text.toInt! → text.toInt! ≤ integerMax representation.text →
+      t.admits text.toInt! = true → (test = false → file.platformDir? name ≠ some .in) →
       Fits file test env (.number text position) name
   | text {text : String} {position : Position} {name : String} {t : TypeDecl}
       {representation : Name} :

@@ -45,6 +45,13 @@ def bodyShape : TypeBody → List Shape
   | .list _ nonEmpty =>
     [.node .listType ([.token, .token, .token, .token] ++ if nonEmpty then [.token] else [])]
 
+/-- A type's range, `in 0..<60`: `in`, each endpoint, and `..<` between them. -/
+def limitsShape : Option (Name × Name) → List Shape
+  | none => []
+  | some (lo, hi) =>
+    let endpoint := fun (n : Name) => if n.text.startsWith "-" then Shape.node .negative [.token, .token] else .token
+    [.node .limits [.token, endpoint lo, .token, .token, .token, endpoint hi]]
+
 mutual
 /-- A value's shape. -/
 def valueShape : Value → Shape
@@ -127,7 +134,7 @@ def opSigShape (o : ContractOpDecl) : Shape :=
 def platformItemShape : PlatformItem → Shape
   | .type d t =>
     .node .platformType ((if d == .inOut then [.token, .token] else [.token]) ++
-      [.token, .token, .token] ++ bodyShape t.body)
+      [.token, .token, .token] ++ bodyShape t.body ++ limitsShape t.limits)
   | .op o => opSigShape o
 
 /-- An import's shape: `import`, the file's name and each further part after `.`,
@@ -152,7 +159,7 @@ def clauseShape (kind : NodeKind) : Option Predicate → List Shape
 
 /-- A declaration's shape. -/
 def declShape : Decl → Shape
-  | .type t => .node .typeDecl ([.token, .token, .token] ++ bodyShape t.body)
+  | .type t => .node .typeDecl ([.token, .token, .token] ++ bodyShape t.body ++ limitsShape t.limits)
   | .platform p =>
     .node .platformDecl [.token, .token,
       .node .platformBody ([.token] ++ p.items.map platformItemShape ++ [.token])]

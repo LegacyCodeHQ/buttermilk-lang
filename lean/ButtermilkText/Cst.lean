@@ -89,6 +89,8 @@ inductive NodeKind where
   | runStep
   /-- A list type, `list<Name>` or `list<Name>+`. -/
   | rangeType
+  /-- A type's range, `in 0..<60`. -/
+  | limits
   | rangeValue
   | listType
   /-- A list, `["Ada", "Bo"]`. -/

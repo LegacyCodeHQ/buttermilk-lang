@@ -618,7 +618,30 @@ def typeDeclAt (i : Nat) : Except Error (TypeDecl × Nat) := do
   let i ← expectAt ts .colon .P3 "expected `:` after the type's name"
     s!"type {name.text}: {match ts[i]? with | some (.word, w) => w | _ => "int"}" i
   let (body, i) ← bodyAt ts i
-  .ok ({ name, body }, i)
+  -- `in` and a number start a range; `in type` starts a platform's next type.
+  let numberAt (j : Nat) : Except Error (Name × Nat) := do
+    let neg := isAt ts .minus j
+    let digits := if neg then j + 1 else j
+    match ts[digits]? with
+    | some (.word, n) =>
+      if !n.isEmpty && n.toList.all (fun c => '0' ≤ c && c ≤ '9') then
+        .ok (⟨if neg then "-" ++ n else n, indexPos j⟩, digits + 1)
+      else .error (errorAt ts .P36 "expected an integer endpoint" s!"type {name.text}: int in 0..<60" digits)
+    | _ => .error (errorAt ts .P36 "expected an integer endpoint" s!"type {name.text}: int in 0..<60" digits)
+  let startsNumber := isAt ts .minus (i + 1) ||
+    (match ts[i + 1]? with
+     | some (.word, w) => !w.isEmpty && w.toList.all (fun c => '0' ≤ c && c ≤ '9')
+     | _ => false)
+  match body with
+  | .stored _ =>
+    if ts[i]? == some (.word, "in") && startsNumber then do
+      let (lo, j) ← numberAt (i + 1)
+      if !(isAt ts .dot j && isAt ts .dot (j + 1) && isAt ts .less (j + 2)) then
+        throw (errorAt ts .P36 "expected `..<` between the endpoints" s!"type {name.text}: int in 0..<60" j)
+      let (hi, k) ← numberAt (j + 3)
+      .ok ({ name, body, limits := some (lo, hi) }, k)
+    else .ok ({ name, body }, i)
+  | _ => .ok ({ name, body }, i)
 
 /-- A platform's items, up to `}`: each `in`, `out` or `in out` type, and each
 operation, `fn`. `fuel` bounds them. -/

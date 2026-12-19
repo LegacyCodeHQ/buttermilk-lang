@@ -69,11 +69,20 @@ def Direction.name : Direction → String
   | .out => "out"
   | .inOut => "in out"
 
-/-- A type declaration, `type Name: body`, as written. -/
+/-- A type declaration, `type Name: body`, as written. A type stored as an integer
+may limit its values to a half-open range, `type Minute: int in 0..<60`: the first
+endpoint and the last, as written (notebook: reference/types). -/
 structure TypeDecl where
   name : Name
   body : TypeBody
+  limits : Option (Name × Name) := none
   deriving DecidableEq, Repr
+
+/-- Whether a type's declared range admits a number; a type without one admits any. -/
+def TypeDecl.admits (t : TypeDecl) (n : Int) : Bool :=
+  match t.limits with
+  | none => true
+  | some (lo, hi) => decide (lo.text.toInt! ≤ n) && decide (n < hi.text.toInt!)
 -- #endregion type-decl
 
 end Buttermilk

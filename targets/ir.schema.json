@@ -175,6 +175,16 @@
           ]
         },
         "range": { "$ref": "#/$defs/name" },
+        "limits": {
+          "description": "For a type with a range, its first value and the value just after its last, as decimal text.",
+          "type": "object",
+          "required": ["from", "until"],
+          "additionalProperties": false,
+          "properties": {
+            "from": { "type": "string", "pattern": "^-?[0-9]+$" },
+            "until": { "type": "string", "pattern": "^-?[0-9]+$" }
+          }
+        },
         "stored": {
           "description": "The primitive it is stored as.",
           "enum": [

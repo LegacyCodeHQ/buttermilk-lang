@@ -136,6 +136,37 @@ The one rule, T9, is that every type has at least one value that can be written.
 type theory such a type is _inhabited_. Rust refuses `struct Node { next: Node }`
 for the same reason: it would have infinite size.
 
+## A range of values
+
+A type stored as `int` or `long` can hold only some of its primitive's
+values. `in` and a half-open range follow the primitive: the first endpoint
+is a value of the type, and the last is the first value after them.
+
+```bm
+type Minute: int in 0..<60
+type Offset: long in -10..<10
+```
+
+A minute is 0 to 59 wherever it appears. The range belongs to the type, not
+to one use of it, so a platform type with a `Minute` part holds a minute in
+range too. It is optional: a type without one holds every value of its
+primitive.
+
+- **A literal** of the type is inside the range: `let m: Minute = 60` is V5.
+- **No `+` or `-`**: either could leave the range, so a type with a range
+  declares neither (O2). It may declare the comparisons `<`, `<=`, `>` and
+  `>=`. Arithmetic with a proof that the result stays in range is deferred.
+- **In the IR**, the type carries `"limits": {"from": "0", "until": "60"}`,
+  each endpoint as decimal text, so a generator can check a value that the
+  platform hands in.
+
+A `range<T>` value is a different thing: two endpoints that a program
+stores or walks over. A type's range limits every value of the type.
+
+Not built yet: the generated code does not check the range where the
+platform hands a value in, and the verifier does not use the range as a
+fact about a value. Both follow.
+
 ## Order
 
 Top-level declarations may come in any order: a type may be used above the line
@@ -207,6 +238,7 @@ after it. `int` replaced `u8`: Buttermilk's integers follow Java's.
 | T9  | Every type has at least one value that can be written | A type with no value can never be used; a recursive type needs a choice that ends it | `step(…, rest: Path) \| end`, not `(next: Node)` |
 | T10 | A part's type must be declared in the file | A name that no declaration gives means nothing | Declare it, `type Kelvin: int`, or use a declared type |
 | T11 | A type with choices has at least two | One word after `:` is always a primitive, so a misspelled primitive is never read as a choice | `type Switch: on \| off`, not `type Switch: on` |
+| T12 | A range is on a type stored as `int` or `long`, its endpoints are integers, the first below the last, and every value in it fits the primitive | Every value the range admits must be one the type can store, and an empty range admits none | `type Minute: int in 0..<60`, not `type Minute: string in 0..<60` or `in 60..<0` |
 
 ### Same names
 
@@ -296,4 +328,3 @@ positions and the wording of errors are tested, not proved.
 ## Deferred
 
 - How a type declares its operations and equality.
-- Types over only some of a primitive's values.

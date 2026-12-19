@@ -87,6 +87,8 @@ structure TypeDecl where
   body : TypeBody
   /-- For a platform type, its direction: `in`, `out` or `in out`. -/
   platform : Option String := none
+  /-- For a type with a range, its first value and the value just after its last. -/
+  limits : Option (Int × Int) := none
   deriving Repr
 
 /-- The internal choice that the conditional lowering passes to an IR selection.
@@ -341,7 +343,8 @@ def lowerType (builtin : Bool) (t : Buttermilk.TypeDecl) : TypeDecl :=
       | .parts ps => .parts (parts ps)
       | .choices cs => .choices (cs.map fun c => (c.tag.text, parts c.parts))
       | .range item => .range item.text
-      | .list item nonEmpty => .list item.text nonEmpty }
+      | .list item nonEmpty => .list item.text nonEmpty,
+    limits := t.limits.map fun (lo, hi) => (lo.text.toInt!, hi.text.toInt!) }
 
 /-- An `op` line's operations in the IR. -/
 def lowerOp (file : File) (d : Buttermilk.OpDecl) : List OpDecl :=

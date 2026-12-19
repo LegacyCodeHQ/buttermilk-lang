@@ -52,10 +52,11 @@ def leadsKeyword (t : Tok) : Bool :=
   t.1 == .word && (t.2 == "entry" || t.2 == "platform" || t.2 == "in" || t.2 == "out")
 
 /-- Whether a `-` after `prev` makes a number negative, rather than subtracting:
-it starts a value, after `=`, `(`, `,`, `+`, `-` or `return`. -/
+it starts a value, after `=`, `(`, `,`, `+`, `-`, `return` or `in`. -/
 def signAfter (prev : Tok) : Bool :=
   prev.1 == .equals || prev.1 == .openParen || prev.1 == .comma || prev.1 == .plus ||
-    prev.1 == .minus || prev.1 == .greater || prev.1 == .less || (prev.1 == .word && prev.2 == "return")
+    prev.1 == .minus || prev.1 == .greater || prev.1 == .less ||
+    (prev.1 == .word && (prev.2 == "return" || prev.2 == "in"))
 
 /-- Where the layout is after `next`, apart from a sign. -/
 def FmtCtx.place (c : FmtCtx) (prev next : Tok) : FmtCtx :=
@@ -111,6 +112,8 @@ def ordinaryGap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : Gap :=
     if c.needs then .space else .line (c.depth - 1)
   else if next == (.word, "else") || next == (.word, "with") ||
       (next == (.word, "in") && c.depth > 0 && c.decl != "platform") then .space
+  else if next == (.word, "in") && c.depth == 0 && c.decl == "type" &&
+      (following.any fun f => f.1 == .minus || (f.1 == .word && isNumber f.2)) then .space
   else if prev.1 == .openBrace && c.depth > 0 && !c.needs then .line c.depth
   else if next.1 == .word && isKeyword next.2 && next.2 != "needs" && next.2 != "returns" &&
       next.2 != "if" && next.2 != "for" && !leadsKeyword prev then

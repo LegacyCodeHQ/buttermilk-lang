@@ -133,6 +133,7 @@ inductive ErrorId where
   | T10
   /-- A type with choices has at least two. -/
   | T11
+  | T12
   /-- A value name starts lowercase, then has only ASCII letters and digits. -/
   | V1
   /-- No two values have the same name. -/
@@ -371,6 +372,7 @@ def ErrorId.code : ErrorId → String
   | .T9 => "T9"
   | .T10 => "T10"
   | .T11 => "T11"
+  | .T12 => "T12"
   | .V1 => "V1"
   | .V2 => "V2"
   | .V3 => "V3"

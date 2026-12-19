@@ -36,6 +36,7 @@ import ButtermilkTest.Long
 import ButtermilkTest.Range
 import ButtermilkTest.ForFold
 import ButtermilkTest.Verification
+import ButtermilkTest.RangedTypes
 import ButtermilkTest.Axioms
 
 /-!
