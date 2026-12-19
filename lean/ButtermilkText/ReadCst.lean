@@ -134,7 +134,8 @@ def importShape (i : Import) : Shape :=
 /-- A comparison has one or two punctuation tokens and a signed literal. -/
 def clauseShape (kind : NodeKind) : Option Predicate → List Shape
   | none => []
-  | some c => [.node kind ([.token, .token] ++
+  | some c => if c.fields.isSome then [.node kind (List.replicate 9 .token)]
+    else [.node kind ([.token, .token] ++
       c.offsets.flatMap (fun o => [.token, valueShape (.number o.amount.text o.amount.position)]) ++ [.token] ++
       (if c.comparison == .ge || c.comparison == .le || c.comparison == .eq || c.comparison == .ne then [.token] else []) ++
       [if c.parameter.isSome then .token else valueShape (.number c.literal c.position)])]

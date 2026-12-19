@@ -24,16 +24,19 @@ def Holds (c : Predicate) (x : Int) : Prop :=
   | .ne => x ≠ n
 
 def describe (c : Predicate) : String :=
-  let op := match c.comparison with
-    | .gt => ">"
-    | .ge => ">="
-    | .lt => "<"
-    | .le => "<="
-    | .eq => "=="
-    | .ne => "!="
-  let left := c.offsets.foldl (fun s o =>
-    s ++ (if o.subtract then " - " else " + ") ++ o.amount.text) c.subject.text
-  s!"{left} {op} {(c.parameter.map (·.text)).getD c.literal}"
+  if let some (out, input) := c.fields then
+    s!"{c.subject.text}.{out.text} == {(c.parameter.map (·.text)).getD ""}.{input.text}"
+  else
+    let op := match c.comparison with
+      | .gt => ">"
+      | .ge => ">="
+      | .lt => "<"
+      | .le => "<="
+      | .eq => "=="
+      | .ne => "!="
+    let left := c.offsets.foldl (fun s o =>
+      s ++ (if o.subtract then " - " else " + ") ++ o.amount.text) c.subject.text
+    s!"{left} {op} {(c.parameter.map (·.text)).getD c.literal}"
 
 structure Bounds where
   lo : Int

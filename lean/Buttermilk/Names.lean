@@ -241,7 +241,7 @@ def opDeclNames (file : File) (o : ContractOpDecl) : List Occurrence :=
 
 /-- The subject of requires refers to the parameter. The result of ensures
 has the return type and no renamable declaration, even for a parameter named result. -/
-def clauseNames (f : FnDecl) : List Occurrence :=
+def clauseNames (file : File) (f : FnDecl) : List Occurrence :=
   let pre : List Occurrence := match f.pre, f.params with
     | some c, [p] =>
       if c.subject.text == p.name.text then
@@ -252,10 +252,17 @@ def clauseNames (f : FnDecl) : List Occurrence :=
   let post : List Occurrence := match f.post with
     | some c =>
       [⟨c.subject, none, f.result.text⟩] ++
-      (match c.parameter, f.params with
-       | some name, [p] => if name.text == p.name.text then [⟨name, some p.name, p.type.text⟩] else []
-       | none, _ => [⟨⟨c.literal, c.position⟩, none, f.result.text⟩]
-       | _, _ => []) ++ c.offsets.map (fun o => ⟨o.amount, none, f.result.text⟩)
+      (match c.parameter with
+       | some name =>
+         match f.params.find? (·.name.text == name.text) with
+         | some param =>
+           [⟨name, some param.name, param.type.text⟩] ++
+             (match c.fields with
+              | some (out, input) => partUses file f.result.text [out] ++ partUses file param.type.text [input]
+              | none => [])
+         | none => []
+       | none => [⟨⟨c.literal, c.position⟩, none, f.result.text⟩]) ++
+        c.offsets.map (fun o => ⟨o.amount, none, f.result.text⟩)
     | none => []
   pre ++ post
 
@@ -278,7 +285,7 @@ def declNames (file : File) : Decl → List Occurrence
   | .fn f =>
     ⟨f.written, some f.written, ""⟩ :: typeUse file f.result ++
       f.params.flatMap (fun p => ⟨p.name, some p.name, p.type.text⟩ :: typeUse file p.type) ++
-      f.needs.flatMap (contractUse file) ++ clauseNames f ++
+      f.needs.flatMap (contractUse file) ++ clauseNames file f ++
       stepNames file f.result.text f.returnValue
         (f.params.reverse.map fun p => (p.name.text, p.type.text, p.name)) f.steps
   | .test t => ⟨t.name, some t.name, ""⟩ :: testLineNames file [] t.lines

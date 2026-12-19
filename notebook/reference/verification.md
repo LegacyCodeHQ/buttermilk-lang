@@ -171,6 +171,24 @@ requirements before reusing its guarantee. For example, two calls to
 `sellTwo` can prove `ensures result + 4 == stock` from `stock >= 4`.
 With `stock >= 3`, the second call can receive one item and fails.
 
+### Preserving a record field
+
+A pure function can guarantee that a field on its result equals a field on
+one of its inputs. Both fields must have the same named type. The receiver
+of a method counts as an input. For this slice the body returns a record
+literal directly and copies the promised field from the named input.
+
+```bm
+fn (money: Money) withTip(tip: Cents): Money
+  ensures result.currency == money.currency
+{
+  return (amount = money.amount + tip, currency = money.currency)
+}
+```
+
+The check compares the returned field with the original input. It makes
+no claim about arithmetic in other fields. This form has no precondition.
+
 ### Deferred
 
 Revisit whether the two clauses should stay independently optional.

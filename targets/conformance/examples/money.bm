@@ -13,7 +13,9 @@ fn (money: Money) doubled(): Money {
   return money + money
 }
 
-fn (money: Money) withTip(tip: Cents): Money {
+fn (money: Money) withTip(tip: Cents): Money
+  ensures result.currency == money.currency
+{
   return (amount = money.amount + tip, currency = money.currency)
 }
 

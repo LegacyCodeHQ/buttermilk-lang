@@ -91,7 +91,7 @@ def testCalls (file : File) : Scope → List TestLine → List Obligation
 
 /-- A contracted function starts with all its permitted integer inputs. -/
 def callerScope (file : File) (f : FnDecl) : Scope :=
-  match f.pre.isSome || f.post.isSome, f.params with
+  match f.pre.isSome || f.post.any (·.fields.isNone), f.params with
   | true, [p] => [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))]
   | _, _ => f.params.map fun p => (p.name.text, none)
 

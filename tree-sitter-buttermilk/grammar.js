@@ -129,6 +129,7 @@ export default grammar({
       repeat($._clause_offset), $._comparison, field("bound", $._clause_number)),
     postcondition: ($) => seq("ensures", field("subject", $.name),
       choice(
+        seq(".", field("result_field", $.name), "=", "=", field("bound", $.name), ".", field("input_field", $.name)),
         seq($._comparison, field("bound", $._clause_number)),
         seq(repeat1($._clause_offset), $._comparison,
           field("bound", choice($.number, $.negative, $.name))),

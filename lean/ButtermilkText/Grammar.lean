@@ -635,6 +635,16 @@ def clauseAt (keyword : String) (i : Nat) : Except Error (Option Predicate × Na
   if ts[i]? != some (.word, keyword) then return (none, i)
   let fix := if keyword == "requires" then "requires stock > 0" else "ensures result >= 0"
   let (subject, j) ← nameAt ts .P31 s!"expected a name after `{keyword}`" fix (i + 1)
+  if keyword == "ensures" && isAt ts .dot j then
+    let fieldFix := "ensures result.currency == money.currency"
+    let (out, k) ← nameAt ts .P31 "expected a result field" fieldFix (j + 1)
+    let k ← expectAt ts .equals .P31 "expected equality between fields" fieldFix k
+    let k ← expectAt ts .equals .P31 "expected equality between fields" fieldFix k
+    let (parameter, k) ← nameAt ts .P31 "expected the input parameter" fieldFix k
+    let k ← expectAt ts .dot .P31 "expected an input field" fieldFix k
+    let (input, k) ← nameAt ts .P31 "expected an input field" fieldFix k
+    return (some { subject, comparison := .eq, literal := "", position := input.position,
+                   parameter := some parameter, fields := some (out, input) }, k)
   let (offsets, j) ← offsetsAt ts fix ts.size j
   let inclusive := isAt ts .equals (j + 1)
   let cmp ←

@@ -226,4 +226,15 @@ def fourRemovals (minimum : String) (claimedChange : String := "2") :=
 #guard (ids (fourRemovals "3")).contains "K4"
 #guard (ids (fourRemovals "4" "1")).contains "K5"
 
+def tipContract (currency : String) (clause : String := "ensures result.currency == money.currency") :=
+  "type Cents: int type Currency: string type Money: (amount: Cents, currency: Currency) op Cents: + " ++
+  "fn (money: Money) withTip(tip: Cents): Money " ++ clause ++
+  " { return (amount = money.amount + tip, currency = " ++ currency ++ ") } " ++
+  "entry fn run(): Currency { let price: Money = (amount = 500, currency = \"EUR\") let tipped: Money = price.withTip(50) return tipped.currency }"
+
+#guard ids (tipContract "money.currency") == []
+#guard ids (tipContract "\"USD\"") == ["K5"]
+#guard ids (tipContract "money.currency" "ensures result.currency == money.amount") == ["K2"]
+#guard ids (tipContract "money.currency" "ensures result.missing == money.currency") == ["K2"]
+
 end ButtermilkTest.Verification

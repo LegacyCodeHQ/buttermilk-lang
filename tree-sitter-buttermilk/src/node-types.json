@@ -1910,6 +1910,26 @@
           }
         ]
       },
+      "input_field": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      },
+      "result_field": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      },
       "subject": {
         "multiple": false,
         "required": true,

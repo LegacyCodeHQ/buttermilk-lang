@@ -684,9 +684,25 @@ def ValidClause (representation subject : String) (parameter : Option String) : 
        | none => ValidClauseLiteral representation c.literal
        | some n => parameter = some n.text)
 
-/-- Only pure unary integer functions may carry clauses (K1–K3). -/
+/-- Field equality compares one result field with a field of a named input. -/
+def fieldClauseOK (file : File) (f : FnDecl) : Bool :=
+  match f.post with
+  | some c =>
+    match c.fields, c.parameter with
+    | some (out, input), some name =>
+      let param := f.params.find? (·.name.text == name.text)
+      let outType := followParts file f.result.text [out]
+      let inType := param.bind fun p => followParts file p.type.text [input]
+      !f.entry && f.pre.isNone && c.subject.text == "result" && c.comparison == .eq &&
+        c.offsets.isEmpty && outType.isSome && outType == inType
+    | _, _ => false
+  | none => false
+
+/-- Numeric clauses apply to pure unary integer functions. Field equality has
+its own signature rule (K1–K3). -/
 def ValidClauses (file : File) (f : FnDecl) : Prop :=
-  if f.pre.isSome || f.post.isSome then
+  if f.post.any (·.fields.isSome) then fieldClauseOK file f = true
+  else if f.pre.isSome || f.post.isSome then
     match f.params with
     | [p] => f.entry = false ∧ intBacked file p.type.text ∧ intBacked file f.result.text ∧
         ValidClause (file.integerStorage p.type.text) p.name.text none f.pre ∧
