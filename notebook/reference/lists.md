@@ -505,3 +505,20 @@ node targets/typescript/buttermilk-ts.ts /tmp/worker_dispatch.json /tmp/worker_d
 node targets/conformance/Reporter/compare-reporter-worker-dispatch.mjs \
   ../legacy-code/apps/reporter /tmp/worker_dispatch/generated/worker_dispatch.ts
 ```
+
+## Reporter work eligibility
+
+A hosted import is eligible only when the repository is monitored, its
+installation allows requests, and no live lease already owns the job.
+A pending refresh takes priority. Otherwise a published repository is
+eligible for its daily tip check. D1 evaluates the equivalent predicate
+inside its claim transaction. Discovery disconnects only a repository not
+observed in the completed scan. Hourly dispatch counts each successful send
+and reports failed sends without completing the underlying refresh.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/work_eligibility.bm > /tmp/work_eligibility.json
+node targets/typescript/buttermilk-ts.ts /tmp/work_eligibility.json /tmp/work_eligibility
+node targets/conformance/Reporter/compare-reporter-work-eligibility.mjs \
+  ../legacy-code/apps/reporter /tmp/work_eligibility/generated/work_eligibility.ts
+```

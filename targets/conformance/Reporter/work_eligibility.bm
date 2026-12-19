@@ -1,0 +1,116 @@
+import utc_day { UnixSeconds }
+import refresh_schedule { RepositoryRefresh, LastUtcCheck, DailyCheck, dailyCheck, TrackedBranch, ReporterRefresh }
+import import_lease { Lease }
+import installation_access { ReporterInstallation }
+
+type PublishedStatus: notPublished | hasPublication
+type InstallationPermission: requestsAllowed | requestsBlocked
+type WorkEligibility: noWorkDue | refreshDue | tipCheckDue
+type QueueClaim: noFirstBackfillPending | retainQueueDelivery
+type RefreshCounterValidity: validRefreshCounters | completedExceedsRequested
+
+platform ReporterWorkEligibility {
+  in type DiscoveryMembership: observedInScan | missingFromScan
+  out type ScanAction: keepConnected | disconnectMissing
+  in type QueueSendOutcome: sent | sendFailed
+  out type SendDecision: countedSend(total: DispatchCount) | reportSendFailure(total: DispatchCount)
+}
+
+type DispatchCount: long
+op DispatchCount: +
+
+entry fn validateRefreshCounters(state: RepositoryRefresh): RefreshCounterValidity {
+  return if state.requested < state.completed {
+    completedExceedsRequested
+  } else {
+    validRefreshCounters
+  }
+}
+
+fn withoutOwner(state: RepositoryRefresh, published: PublishedStatus, now: UnixSeconds): WorkEligibility {
+  return if state.completed < state.requested {
+    refreshDue
+  } else {
+    match published {
+      notPublished => noWorkDue
+      hasPublication => {
+        let check: DailyCheck = dailyCheck(state.checked, now)
+        match check {
+          skipCheck => noWorkDue
+          dueToday => tipCheckDue
+        }
+      }
+    }
+  }
+}
+
+fn pendingWork(state: RepositoryRefresh, published: PublishedStatus, lease: Lease, now: UnixSeconds): WorkEligibility {
+  return match lease {
+    noLease => withoutOwner(state, published, now)
+    held => if lease.expiresAt.value <= now.value {
+      withoutOwner(state, published, now)
+    } else {
+      noWorkDue
+    }
+  }
+}
+
+entry fn workEligibility(state: RepositoryRefresh, published: PublishedStatus, monitoring: Monitoring, installation: InstallationPermission, lease: Lease, now: UnixSeconds): WorkEligibility {
+  return match monitoring {
+    unmonitored => noWorkDue
+    monitored => match installation {
+      requestsBlocked => noWorkDue
+      requestsAllowed => pendingWork(state, published, lease, now)
+    }
+  }
+}
+
+entry fn firstBackfillBeforeClaim(state: RepositoryRefresh, published: PublishedStatus, monitoring: Monitoring, lease: Lease, now: UnixSeconds): QueueClaim {
+  return match published {
+    hasPublication => noFirstBackfillPending
+    notPublished => match monitoring {
+      unmonitored => noFirstBackfillPending
+      monitored => {
+        let pending: WorkEligibility = pendingWork(state, published, lease, now)
+        match pending {
+          noWorkDue => noFirstBackfillPending
+          tipCheckDue => noFirstBackfillPending
+          refreshDue => retainQueueDelivery
+        }
+      }
+    }
+  }
+}
+
+entry fn afterDiscoveryMembership(membership: DiscoveryMembership): ScanAction {
+  return match membership {
+    observedInScan => keepConnected
+    missingFromScan => disconnectMissing
+  }
+}
+
+entry fn afterHourlySend(queued: DispatchCount, outcome: QueueSendOutcome): SendDecision {
+  return match outcome {
+    sent => countedSend(total = queued + 1)
+    sendFailed => reportSendFailure(total = queued)
+  }
+}
+
+test prefersPendingRefresh {
+  let refresh: RepositoryRefresh = (repositoryId = "42", branch = noTrackedBranch, requested = 9, completed = 8, checked = noCheck, verification = noVerification)
+  workEligibility(refresh, hasPublication, monitored, requestsAllowed, noLease, (value = 600))
+}
+
+test keepsClaimableWorkPending {
+  let refresh: RepositoryRefresh = (repositoryId = "42", branch = noTrackedBranch, requested = 9, completed = 8, checked = noCheck, verification = noVerification)
+  firstBackfillBeforeClaim(refresh, notPublished, monitored, noLease, (value = 600))
+}
+
+test blockedInstallationStopsWork {
+  let refresh: RepositoryRefresh = (repositoryId = "42", branch = noTrackedBranch, requested = 9, completed = 8, checked = noCheck, verification = noVerification)
+  workEligibility(refresh, hasPublication, monitored, requestsBlocked, noLease, (value = 600))
+}
+
+test failureLeavesSendCount {
+  afterHourlySend(3, sendFailed)
+}
