@@ -4,7 +4,10 @@
 // 1. `tsc --strict` accepts generated/ with tests/, and generated/ with agent/'s
 //    placeholders;
 // 2. tests/run.ts, run with Node, prints exactly what `buttermilk-reference`
-//    records, each test's record, and exits as it does.
+//    records, each test's record, and exits as it does;
+// 3. for an example whose platform promises something, tests/promises.ts passes
+//    with promises/<example>/kept/'s implementation, and reports exactly
+//    promises/<example>/broken.txt with promises/<example>/broken/'s.
 //
 // The Lean evaluator is the language, so a difference is the transpiler's to fix.
 //
@@ -12,7 +15,7 @@
 
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -62,8 +65,11 @@ try {
     await run(process.execPath, [join(here, "buttermilk-ts.ts"), irPath, dir]);
     const files = (folders) => folders.flatMap((folder) =>
       readdirSync(join(dir, folder)).map((f) => join(dir, folder, f)));
-    programs.push({ example, path, program: join(dir, "tests", "run.ts"),
-      builds: [files(["generated", "tests"]), files(["generated", "agent"])] });
+    const promises = join(dir, "tests", "promises.ts");
+    const promised = existsSync(promises);
+    programs.push({ example, path, dir, name, program: join(dir, "tests", "run.ts"), promised,
+      builds: [files(["generated"]).concat(join(dir, "tests", "run.ts")), files(["generated", "agent"]),
+        ...(promised ? [files(["generated", "agent"]).concat(promises)] : [])] });
   }
 
   // Every program, with its implementations, type-checks with the strictest settings,
@@ -92,6 +98,28 @@ try {
       failed++;
     } else {
       console.log(`✓ ${example}`);
+    }
+  }
+
+  // The promises' tests, against an implementation that keeps them and one that does not.
+  for (const { example, dir, name, promised } of programs.filter((p) => p.promised)) {
+    const fixtures = join(here, "promises", name.replace(/^examples\//, ""));
+    const runWith = async (kind) => {
+      for (const file of readdirSync(join(fixtures, kind))) copyFileSync(join(fixtures, kind, file), join(dir, "agent", file));
+      return outcome(process.execPath, [join(dir, "tests", "promises.ts")]);
+    };
+    const kept = await runWith("kept");
+    const broken = await runWith("broken");
+    const expected = readFileSync(join(fixtures, "broken.txt"), "utf8");
+    if (kept.code !== 0) {
+      console.error(`✗ ${example}: the promises' tests fail an implementation that keeps them\n${kept.stdout}`);
+      failed++;
+    } else if (broken.code !== 1 || broken.stdout !== expected) {
+      console.error(`✗ ${example}: the promises' tests do not report the broken implementation as expected\n` +
+        `--- expected\n${expected}--- reported, exit ${broken.code}\n${broken.stdout}`);
+      failed++;
+    } else {
+      console.log(`✓ ${example}: its promises hold for an implementation that keeps them, and one that breaks one is reported`);
     }
   }
 } finally {

@@ -84,7 +84,37 @@ reads those methods, not the whole program.
 | P37 | `promises` come before `assumes`; an assumption is in quotes |
 | P38 | Only a platform's operation promises or assumes |
 
-## Not built yet
+## The promises' tests
 
-Tests generated from each promise, which run sequences of calls against the agent's
-implementation and report a broken promise with the shortest sequence that breaks it.
+Each target generates, on every run, tests that check each promise against the agent's
+implementation: `tests/promises.ts` (`node tests/promises.ts`), `agent/promises_test.go`
+(`go test ./agent`) and `agent/PromiseTests.java` (`java agent.PromiseTests`). They run
+the implementation itself, not a recorder.
+
+For each promise they try every sequence of earlier calls to the platform, shortest
+first, up to two calls, then the operation with each sample of its arguments, and read
+the promise through the queries. Samples are each choice of a type and a few values of
+each other type. Because shorter sequences come first, the first that breaks the promise
+is the shortest, and it is reported, blaming the implementation:
+
+```
+PromiseBroken: Notifications.syncFailed broke its promise
+  promise: once it has run, current(path) == showing(outcome = outcome)
+  blaming: the implementation, agent/notifications-impl.ts (NotificationsImpl.syncFailed)
+  calls:
+    1. syncFailed("a", ok)
+    2. syncFailed("a", failed)
+  then:
+    current("a") -> showing(outcome = ok)
+  so: it does not hold
+  (assuming the promise is right; if it cannot be kept, tell whoever wrote it)
+```
+
+The run exits with 1. An implementation that throws is reported the same way. When
+every promise holds, it prints how many were checked and exits with 0. The last line is
+the third party to blame: a promise that cannot be kept goes back to whoever wrote it,
+not around it.
+
+Each target's check runs these tests against an implementation of
+`targets/conformance/examples/promises.bm` that keeps its promises and one that breaks
+one, and the broken one must be reported exactly as expected.

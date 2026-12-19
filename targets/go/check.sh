@@ -5,7 +5,10 @@
 #
 # 1. `go vet` accepts all three, agent/'s placeholders included;
 # 2. tests/, run, prints exactly what buttermilk-reference records, each test's
-#    record, and exits as it does.
+#    record, and exits as it does;
+# 3. for an example whose platform promises something, agent/promises_test.go
+#    passes with testdata/promises/<example>/kept/'s implementation, and reports
+#    exactly testdata/promises/<example>/broken.txt with broken/'s.
 #
 # Usage: check.sh <path to buttermilk> <path to buttermilk-reference>
 set -euo pipefail
@@ -42,6 +45,28 @@ for path in "$conformance"/{examples,Reporter}/*.bm; do
     echo "✗ $example: Go differs from buttermilk-reference" >&2
     diff "$dir/expected.txt" "$dir/actual.txt" >&2 || true
     failed=1
+  fi
+
+  fixtures="$here/testdata/promises/$(basename "${example%.bm}")"
+  if [ -f "$dir/agent/promises_test.go" ]; then
+    cp "$fixtures"/kept/*.go "$dir/agent/"
+    (cd "$dir" && go test -c -o promises.test ./agent)
+    if ! "$dir/promises.test" > "$dir/kept.txt"; then
+      echo "✗ $example: the promises' tests fail an implementation that keeps them" >&2
+      cat "$dir/kept.txt" >&2
+      failed=1
+    fi
+    cp "$fixtures"/broken/*.go "$dir/agent/"
+    (cd "$dir" && go test -c -o promises.test ./agent)
+    code=0; "$dir/promises.test" > "$dir/broken.raw" || code=$?
+    grep -vE '^(--- FAIL|FAIL$|PASS$)' "$dir/broken.raw" > "$dir/broken.txt" || true
+    if [ "$code" = 1 ] && cmp -s "$fixtures/broken.txt" "$dir/broken.txt"; then
+      echo "✓ $example: its promises hold for an implementation that keeps them, and one that breaks one is reported"
+    else
+      echo "✗ $example: the promises' tests do not report the broken implementation as expected (exit $code)" >&2
+      diff "$fixtures/broken.txt" "$dir/broken.txt" >&2 || true
+      failed=1
+    fi
   fi
 done
 

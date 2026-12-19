@@ -229,12 +229,13 @@ func TestAgentGetsAPlaceholderForEachContractAndEachEntryPoint(t *testing.T) {
 	}
 	contains(t, files[0].Text,
 		"type ConsoleImpl struct{}",
+		"func newConsoleImpl() generated.Console {\n\treturn ConsoleImpl{}\n}",
 		"func (ConsoleImpl) Print(value any) {\n\tpanic(\"Console.print is not written yet\")\n}")
 	contains(t, files[1].Text,
 		"// Written by buttermilk-go from points.bm, once: yours from now on.\n",
 		"\t\"os\"",
 		"func fromExitCode(exitCode generated.ExitCode) int {",
-		"func main() {\n\tos.Exit(fromExitCode(generated.Main(ConsoleImpl{})))\n}")
+		"func main() {\n\tos.Exit(fromExitCode(generated.Main(newConsoleImpl())))\n}")
 	contains(t, files[2].Text,
 		"(points.bm, line 7)",
 		"func toHandle_arg1(incoming any) generated.Request {",

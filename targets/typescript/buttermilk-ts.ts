@@ -325,6 +325,174 @@ function contract(c: Contract): string {
   return `export interface ${ty(c.name)} {\n${ops.join("\n")}\n}`;
 }
 
+/** How long a sequence of earlier calls the promises' tests try, and how many trials each promise gets at most. */
+const PROMISE_DEPTH = 2;
+const PROMISE_TRIALS = 20000;
+
+/**
+ * Sample values of a type, as TypeScript expressions: each choice, a few of each
+ * other type; a promise's tests try every operation with every combination.
+ */
+function samples(p: Program, type: string, depth = 0): string[] {
+  const t = p.types.find((d) => d.name === type);
+  const cast = (e: string) => `(${e} as generated.${ty(type)})`;
+  if (depth > 3) return [];
+  const combos = (parts: PartType[]): string[][] => parts.reduce<string[][]>((acc, part) => {
+    const values = samples(p, part.type, depth + 1).slice(0, 2);
+    return acc.flatMap((a) => values.map((v) => [...a, `${tsName(part.name)}: ${v}`])).slice(0, 4);
+  }, [[]]);
+  if (t === undefined) {
+    if (type === "string") return ['"a"', '"b"'];
+    if (type === "int") return ["0", "1"];
+    if (type === "long") return ["0n", "1n"];
+    return [];
+  }
+  if ("choices" in t) return t.choices.flatMap((c) =>
+    combos(c.parts).map((fields) => cast(`{ $tag: "${c.tag}"${fields.map((f) => `, ${f}`).join("")} }`)));
+  if ("parts" in t) return combos(t.parts).map((fields) => cast(`{ ${fields.join(", ")} }`));
+  if ("list" in t) return [...(t.nonEmpty ? [] : [cast("[]")]), ...samples(p, t.list, depth + 1).slice(0, 1).map((v) => cast(`[${v}]`))];
+  if ("stored" in t) {
+    if (t.limits !== undefined) {
+      const from = BigInt(t.limits.from);
+      const values = [from, ...(BigInt(t.limits.until) > from + 1n ? [from + 1n] : [])];
+      return values.map((v) => cast(t.stored === "long" ? `${v}n` : `${v}`));
+    }
+    return samples(p, t.stored, depth + 1).map(cast);
+  }
+  return [];
+}
+
+/** Every combination of sample arguments for an operation's parameters, at most eight. */
+function argumentSets(p: Program, params: { name: string; type: string }[]): string[][] {
+  return params.reduce<string[][]>((acc, q) => {
+    const values = q.type === "any" ? ["0"] : samples(p, q.type);
+    return acc.flatMap((a) => values.map((v) => [...a, v])).slice(0, 8);
+  }, [[]]);
+}
+
+/** A term of a promise as TypeScript, reading the operation's arguments and asking the implementation's queries. */
+function termCode(t: PromiseTerm): string {
+  if ("param" in t) return [tsName(t.param), ...t.parts.map(tsName)].join(".");
+  if ("query" in t) return `ask(seen, "${t.query}", [${t.arguments.map(termCode).join(", ")}], () => impl.${t.query}(${t.arguments.map(termCode).join(", ")}))`;
+  if ("tag" in t) return `({ $tag: "${t.tag}"${t.parts.map((q) => `, ${tsName(q.name)}: ${termCode(q.value)}`).join("")} } as generated.${ty(t.type)})`;
+  if ("number" in t) return t.number;
+  return JSON.stringify(t.text);
+}
+
+/** A promise as a TypeScript condition. */
+function conditionCode(c: PromiseCondition): string {
+  if ("and" in c) return `(${conditionCode(c.and[0])} && ${conditionCode(c.and[1])})`;
+  if ("or" in c) return `(${conditionCode(c.or[0])} || ${conditionCode(c.or[1])})`;
+  const l = termCode(c.left), r = termCode(c.right);
+  if (c.compare === "==") return `same(${l}, ${r})`;
+  if (c.compare === "!=") return `!same(${l}, ${r})`;
+  return `(Number(${l}) ${c.compare} Number(${r}))`;
+}
+
+/**
+ * tests/promises.ts: each promise of each platform's operation, checked against the
+ * agent's implementation (notebook: reference/promises). For each promise it tries
+ * every sequence of earlier calls to the platform, shortest first, then the operation
+ * with each sample of its arguments, and reads the promise through the queries. The
+ * first sequence that breaks it is the shortest: it is reported, blaming the
+ * implementation, and the run exits with 1. Undefined when nothing promises anything.
+ */
+export function promiseRunner(p: Program): string | undefined {
+  takeNames(p);
+  const contracts = p.contracts.filter((c) => c.operations.some((o) => o.promises.length > 0));
+  if (contracts.length === 0) return undefined;
+  const blocks = contracts.map((c) => {
+    const impl = implName(c.name);
+    const steps = c.operations.flatMap((o) => argumentSets(p, o.params).map((args) =>
+      `  { text: \`${o.name}(${args.map((a) => `\${generated.show(${a})}`).join(", ")})\`, ` +
+      `run: (impl) => { ${args.map((a, i) => `const a${i} = ${a}; `).join("")}impl.${o.name}(${args.map((_, i) => `a${i}`).join(", ")}); } },`));
+    const promises = c.operations.flatMap((o) => o.promises.map((promise) => {
+      const targets = argumentSets(p, o.params).map((args) =>
+        `      { text: \`${o.name}(${args.map((_, i) => `\${generated.show(${args[i]})}`).join(", ")})\`, ` +
+        `run: (impl) => impl.${o.name}(${args.join(", ")}), ` +
+        `holds: (impl, seen) => { ${o.params.map((q, i) => `const ${tsName(q.name)} = ${args[i]}; `).join("")}return ${conditionCode(promise)}; } },`);
+      return `  {\n    operation: "${o.name}",\n    promise: ${JSON.stringify(promiseText(promise))},\n    targets: [\n${targets.join("\n")}\n    ],\n  },`;
+    }));
+    return `check("${c.name}", "agent/${implFile(c.name)}", "${impl}", () => new ${impl}(), [\n${steps.join("\n")}\n], [\n${promises.join("\n")}\n]);`;
+  });
+  return `// Generated by buttermilk-ts from ${p.source}. Rewritten on every run: do not edit.
+// Checks what each platform's operation promises against the agent's implementation
+// (notebook: reference/promises). It runs the implementation itself.
+
+import * as generated from "../generated/index.ts";
+${contracts.map((c) => `import { ${implName(c.name)} } from "../agent/${implFile(c.name)}";`).join("\n")}
+
+declare const process: { exitCode: number };
+
+type Step<I> = { text: string; run: (impl: I) => void };
+type Target<I> = { text: string; run: (impl: I) => void; holds: (impl: I, seen: string[]) => boolean };
+type Promised<I> = { operation: string; promise: string; targets: Target<I>[] };
+
+const same = (a: unknown, b: unknown): boolean => generated.show(a) === generated.show(b);
+
+/** Asks a query, noting what it answered. */
+function ask<T>(seen: string[], query: string, args: unknown[], answer: () => T): T {
+  const value = answer();
+  seen.push(\`\${query}(\${args.map((a) => generated.show(a)).join(", ")}) -> \${generated.show(value)}\`);
+  return value;
+}
+
+/** Every sequence of steps of each length up to \`depth\`, shortest first. */
+function* sequences<T>(steps: T[], depth: number): Generator<T[]> {
+  let level: T[][] = [[]];
+  for (let length = 0; length <= depth; length++) {
+    for (const sequence of level) yield sequence;
+    level = level.flatMap((sequence) => steps.map((step) => [...sequence, step]));
+  }
+}
+
+let broken = 0;
+let checked = 0;
+
+function check<I>(platform: string, file: string, impl: string, make: () => I, steps: Step<I>[], promises: Promised<I>[]): void {
+  for (const promised of promises) {
+    let trials = 0;
+    search: for (const before of sequences(steps, ${PROMISE_DEPTH})) {
+      for (const target of promised.targets) {
+        if (trials++ >= ${PROMISE_TRIALS}) break search;
+        const seen: string[] = [];
+        let failure: string | undefined;
+        try {
+          const instance = make();
+          for (const step of before) step.run(instance);
+          target.run(instance);
+          if (!target.holds(instance, seen)) failure = "it does not hold";
+        } catch (e) {
+          failure = \`the implementation threw: \${e instanceof Error ? e.message : String(e)}\`;
+        }
+        if (failure !== undefined) {
+          broken++;
+          const calls = [...before.map((s) => s.text), target.text];
+          console.log([
+            \`PromiseBroken: \${platform}.\${promised.operation} broke its promise\`,
+            \`  promise: once it has run, \${promised.promise}\`,
+            \`  blaming: the implementation, \${file} (\${impl}.\${promised.operation})\`,
+            "  calls:",
+            ...calls.map((c, i) => \`    \${i + 1}. \${c}\`),
+            ...(seen.length > 0 ? ["  then:", ...seen.map((s) => \`    \${s}\`)] : []),
+            \`  so: \${failure}\`,
+            "  (assuming the promise is right; if it cannot be kept, tell whoever wrote it)",
+          ].join("\\n"));
+          break search;
+        }
+      }
+    }
+    checked++;
+  }
+}
+
+${blocks.join("\n\n")}
+
+if (broken > 0) process.exitCode = 1;
+else console.log(\`every promise holds: \${checked} checked\`);
+`;
+}
+
 /**
  * review.md: each operation's assumptions, which nothing can check, with the file and
  * method of the agent's implementation a reviewer reads for each; nothing when no
@@ -706,6 +874,8 @@ if (import.meta.main) {
     rmSync(join(dir, "tests"), { recursive: true, force: true });
     mkdirSync(join(dir, "tests"), { recursive: true });
     writeFileSync(join(dir, "tests", "run.ts"), testRunner(program));
+    const promises = promiseRunner(program);
+    if (promises !== undefined) writeFileSync(join(dir, "tests", "promises.ts"), promises);
     mkdirSync(join(dir, "agent"), { recursive: true });
     for (const [name, text] of agentFiles(program)) {
       const file = join(dir, "agent", name);

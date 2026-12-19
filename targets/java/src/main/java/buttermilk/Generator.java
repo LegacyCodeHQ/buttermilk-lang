@@ -719,6 +719,284 @@ final class Generator {
     return b.append("   */\n").toString();
   }
 
+  /** How long a sequence of earlier calls the promises' tests try, and how many trials each promise gets at most. */
+  private static final int PROMISE_DEPTH = 2;
+  private static final int PROMISE_TRIALS = 20000;
+
+  /** Sample values of a type, as Java expressions: each choice, a few of each other type. */
+  private List<String> samples(String type, int depth) {
+    List<String> out = new ArrayList<>();
+    if (depth > 3) {
+      return out;
+    }
+    TypeDecl t = types.get(type);
+    if (t == null) {
+      return out;
+    }
+    String cls = "generated." + typeName(type);
+    if (t.choices() != null && !t.choices().isEmpty()) {
+      for (Choice c : t.choices()) {
+        for (List<String> args : combos(c.parts(), depth)) {
+          out.add("new " + cls + "." + choiceRecord(type, c.tag()) + "(" + String.join(", ", args) + ")");
+        }
+      }
+    } else if (t.parts() != null && !t.parts().isEmpty()) {
+      for (List<String> args : combos(t.parts(), depth)) {
+        out.add("new " + cls + "(" + String.join(", ", args) + ")");
+      }
+    } else if (t.list() != null) {
+      if (!Boolean.TRUE.equals(t.nonEmpty())) {
+        out.add("new " + cls + "(java.util.List.of())");
+      }
+      List<String> items = samples(t.list(), depth + 1);
+      if (!items.isEmpty()) {
+        out.add("new " + cls + "(java.util.List.of(" + items.get(0) + "))");
+      }
+    } else if (t.stored() != null) {
+      String suffix = t.stored().equals("long") ? "L" : "";
+      if (t.stored().equals("string")) {
+        out.add("new " + cls + "(\"a\")");
+        out.add("new " + cls + "(\"b\")");
+      } else if (t.limits() != null) {
+        java.math.BigInteger from = new java.math.BigInteger(t.limits().from());
+        out.add("new " + cls + "(" + from + suffix + ")");
+        if (new java.math.BigInteger(t.limits().until()).compareTo(from.add(java.math.BigInteger.ONE)) > 0) {
+          out.add("new " + cls + "(" + from.add(java.math.BigInteger.ONE) + suffix + ")");
+        }
+      } else if (t.stored().equals("int") || t.stored().equals("long")) {
+        out.add("new " + cls + "(0" + suffix + ")");
+        out.add("new " + cls + "(1" + suffix + ")");
+      }
+    }
+    return out;
+  }
+
+  /** Each combination of sample values of parts, in their order, at most four. */
+  private List<List<String>> combos(List<PartType> parts, int depth) {
+    List<List<String>> acc = new ArrayList<>();
+    acc.add(List.of());
+    for (PartType part : parts) {
+      List<String> values = samples(part.type(), depth + 1);
+      List<List<String>> next = new ArrayList<>();
+      for (List<String> a : acc) {
+        for (String v : values.subList(0, Math.min(2, values.size()))) {
+          List<String> b = new ArrayList<>(a);
+          b.add(v);
+          next.add(b);
+        }
+      }
+      acc = next.subList(0, Math.min(4, next.size()));
+    }
+    return acc;
+  }
+
+  /** Every combination of sample arguments for an operation's parameters, at most eight. */
+  private List<List<String>> argumentSets(List<Param> params) {
+    List<List<String>> acc = new ArrayList<>();
+    acc.add(List.of());
+    for (Param q : params) {
+      List<String> values = q.type().equals("any") ? List.of("(java.lang.Object) 0") : samples(q.type(), 0);
+      List<List<String>> next = new ArrayList<>();
+      for (List<String> a : acc) {
+        for (String v : values) {
+          List<String> b = new ArrayList<>(a);
+          b.add(v);
+          next.add(b);
+        }
+      }
+      acc = next.subList(0, Math.min(8, next.size()));
+    }
+    return acc;
+  }
+
+  /** A term of a promise as Java, reading the operation's arguments and asking the implementation's queries. */
+  private String termCode(Ir.PromiseTerm t) {
+    if (t.param() != null) {
+      StringBuilder b = new StringBuilder(name(t.param()));
+      if (t.parts() != null) {
+        t.parts().forEach(part -> b.append(".").append(name(part.asText())).append("()"));
+      }
+      return b.toString();
+    }
+    if (t.query() != null) {
+      List<String> args = new ArrayList<>();
+      for (Ir.PromiseTerm a : t.arguments()) {
+        args.add(termCode(a));
+      }
+      return "ask(seen, \"" + t.query() + "\", java.util.List.<java.lang.Object>of(" + String.join(", ", args) + "), () -> impl."
+          + name(t.query()) + "(" + String.join(", ", args) + "))";
+    }
+    if (t.tag() != null) {
+      Map<String, String> given = new HashMap<>();
+      if (t.parts() != null) {
+        t.parts().forEach(part -> given.put(part.get("name").asText(),
+            termCode(new com.fasterxml.jackson.databind.ObjectMapper().convertValue(part.get("value"), Ir.PromiseTerm.class))));
+      }
+      List<String> args = new ArrayList<>();
+      for (PartType p : choice(t.type(), t.tag()).parts()) {
+        args.add(given.get(p.name()));
+      }
+      return "new generated." + typeName(t.type()) + "." + choiceRecord(t.type(), t.tag()) + "(" + String.join(", ", args) + ")";
+    }
+    if (t.number() != null) {
+      return t.number();
+    }
+    return javaString(t.text());
+  }
+
+  /** A promise as a Java condition. */
+  private String conditionCode(Ir.Promise c) {
+    if (c.and() != null) {
+      return "(" + conditionCode(c.and().get(0)) + " && " + conditionCode(c.and().get(1)) + ")";
+    }
+    if (c.or() != null) {
+      return "(" + conditionCode(c.or().get(0)) + " || " + conditionCode(c.or().get(1)) + ")";
+    }
+    String l = termCode(c.left()), r = termCode(c.right());
+    return switch (c.compare()) {
+      case "==" -> "same(" + l + ", " + r + ")";
+      case "!=" -> "!same(" + l + ", " + r + ")";
+      default -> "(num(" + l + ") " + c.compare() + " num(" + r + "))";
+    };
+  }
+
+  /** A call as the promises' tests write it: Buttermilk's name, then each value shown. */
+  private static String callText(String operation, List<String> args) {
+    List<String> shown = new ArrayList<>();
+    for (String a : args) {
+      shown.add("generated.Show.show(" + a + ")");
+    }
+    return "\"" + operation + "(\" + " + (shown.isEmpty() ? "\"\"" : String.join(" + \", \" + ", shown)) + " + \")\"";
+  }
+
+  /**
+   * agent/PromiseTests.java: each promise of each platform's operation, checked against
+   * the agent's implementation (notebook: reference/promises), rewritten on every run.
+   * For each promise it tries every sequence of earlier calls to the platform, shortest
+   * first, then the operation with each sample of its arguments, and reads the promise
+   * through the queries; the first sequence that breaks it is the shortest, and is
+   * reported, blaming the implementation. Empty when nothing promises anything.
+   */
+  static String promiseTests(Program program) throws Refused {
+    Generator g = new Generator(program);
+    List<String> blocks = new ArrayList<>();
+    for (Contract c : program.contracts()) {
+      String iface = "generated." + g.typeName(c.name());
+      List<String> steps = new ArrayList<>();
+      List<String> promised = new ArrayList<>();
+      for (ContractOp o : c.operations()) {
+        for (List<String> args : g.argumentSets(o.params())) {
+          steps.add("        new Step<" + iface + ">(" + callText(o.name(), args) + ", impl -> impl." + g.name(o.name())
+              + "(" + String.join(", ", args) + "))");
+        }
+        for (Ir.Promise pr : o.promises()) {
+          List<String> targets = new ArrayList<>();
+          for (List<String> args : g.argumentSets(o.params())) {
+            StringBuilder binds = new StringBuilder();
+            for (int i = 0; i < args.size(); i++) {
+              Param q = o.params().get(i);
+              String type = q.type().equals("any") ? "java.lang.Object" : "generated." + g.typeName(q.type());
+              binds.append("final ").append(type).append(" ").append(g.name(q.name())).append(" = ").append(args.get(i)).append("; ");
+            }
+            targets.add("            new Target<" + iface + ">(" + callText(o.name(), args) + ", impl -> impl." + g.name(o.name())
+                + "(" + String.join(", ", args) + "), (impl, seen) -> { " + binds + "return " + g.conditionCode(pr) + "; })");
+          }
+          if (!targets.isEmpty()) {
+            promised.add("        new Promised<" + iface + ">(\"" + o.name() + "\", \"" + g.name(o.name()) + "\", "
+                + javaString(promiseText(pr)) + ", java.util.List.of(\n" + String.join(",\n", targets) + "))");
+          }
+        }
+      }
+      if (promised.isEmpty()) {
+        continue;
+      }
+      blocks.add("    broken += check(\"" + c.name() + "\", \"agent/" + g.implName(c.name()) + ".java\", \"" + g.implName(c.name())
+          + "\", " + g.implName(c.name()) + "::new, java.util.List.of(\n" + String.join(",\n", steps) + "), java.util.List.of(\n"
+          + String.join(",\n", promised) + "));");
+    }
+    if (blocks.isEmpty()) {
+      return "";
+    }
+    return "// Generated by buttermilk-java from " + program.source() + ". Rewritten on every run: do not edit.\n"
+        + "// Checks what each platform's operation promises against the implementation in this\n"
+        + "// package (notebook: reference/promises): run agent.PromiseTests. It runs the\n"
+        + "// implementation itself.\npackage agent;\n\n"
+        + "final class PromiseTests {\n"
+        + "  private PromiseTests() {}\n\n"
+        + "  private record Step<I>(java.lang.String text, java.util.function.Consumer<I> run) {}\n\n"
+        + "  private interface Holds<I> {\n    boolean test(I impl, java.util.List<java.lang.String> seen);\n  }\n\n"
+        + "  private record Target<I>(java.lang.String text, java.util.function.Consumer<I> run, Holds<I> holds) {}\n\n"
+        + "  private record Promised<I>(java.lang.String operation, java.lang.String method, java.lang.String promise,\n"
+        + "      java.util.List<Target<I>> targets) {}\n\n"
+        + "  private static int checked;\n\n"
+        + "  private static boolean same(java.lang.Object a, java.lang.Object b) {\n"
+        + "    return generated.Show.show(a).equals(generated.Show.show(b));\n  }\n\n"
+        + "  private static double num(java.lang.Object v) {\n    return java.lang.Double.parseDouble(generated.Show.show(v));\n  }\n\n"
+        + "  /** Asks a query, noting what it answered. */\n"
+        + "  private static <T> T ask(java.util.List<java.lang.String> seen, java.lang.String query, java.util.List<java.lang.Object> args,\n"
+        + "      java.util.function.Supplier<T> answer) {\n"
+        + "    T value = answer.get();\n"
+        + "    java.util.List<java.lang.String> shown = new java.util.ArrayList<>();\n"
+        + "    for (java.lang.Object a : args) {\n      shown.add(generated.Show.show(a));\n    }\n"
+        + "    seen.add(query + \"(\" + java.lang.String.join(\", \", shown) + \") -> \" + generated.Show.show(value));\n"
+        + "    return value;\n  }\n\n"
+        + "  /** Every sequence of steps of each length up to depth, shortest first. */\n"
+        + "  private static <T> java.util.List<java.util.List<T>> sequences(java.util.List<T> steps, int depth) {\n"
+        + "    java.util.List<java.util.List<T>> all = new java.util.ArrayList<>();\n"
+        + "    java.util.List<java.util.List<T>> level = new java.util.ArrayList<>();\n"
+        + "    level.add(java.util.List.of());\n"
+        + "    for (int length = 0; length <= depth; length++) {\n"
+        + "      all.addAll(level);\n"
+        + "      java.util.List<java.util.List<T>> next = new java.util.ArrayList<>();\n"
+        + "      for (java.util.List<T> s : level) {\n"
+        + "        for (T step : steps) {\n"
+        + "          java.util.List<T> longer = new java.util.ArrayList<>(s);\n          longer.add(step);\n          next.add(longer);\n"
+        + "        }\n      }\n      level = next;\n    }\n    return all;\n  }\n\n"
+        + "  private static <I> int check(java.lang.String platform, java.lang.String file, java.lang.String impl,\n"
+        + "      java.util.function.Supplier<I> make, java.util.List<Step<I>> steps, java.util.List<Promised<I>> promises) {\n"
+        + "    int broken = 0;\n"
+        + "    for (Promised<I> p : promises) {\n"
+        + "      int trials = 0;\n"
+        + "      search:\n"
+        + "      for (java.util.List<Step<I>> before : sequences(steps, " + PROMISE_DEPTH + ")) {\n"
+        + "        for (Target<I> t : p.targets()) {\n"
+        + "          if (trials++ >= " + PROMISE_TRIALS + ") {\n            break search;\n          }\n"
+        + "          java.util.List<java.lang.String> seen = new java.util.ArrayList<>();\n"
+        + "          java.lang.String failure = null;\n"
+        + "          try {\n"
+        + "            I instance = make.get();\n"
+        + "            for (Step<I> s : before) {\n              s.run().accept(instance);\n            }\n"
+        + "            t.run().accept(instance);\n"
+        + "            if (!t.holds().test(instance, seen)) {\n              failure = \"it does not hold\";\n            }\n"
+        + "          } catch (java.lang.RuntimeException e) {\n"
+        + "            failure = \"the implementation threw: \" + e.getMessage();\n          }\n"
+        + "          if (failure != null) {\n"
+        + "            broken++;\n"
+        + "            java.lang.StringBuilder b = new java.lang.StringBuilder();\n"
+        + "            b.append(\"PromiseBroken: \").append(platform).append(\".\").append(p.operation()).append(\" broke its promise\\n\");\n"
+        + "            b.append(\"  promise: once it has run, \").append(p.promise()).append(\"\\n\");\n"
+        + "            b.append(\"  blaming: the implementation, \").append(file).append(\" (\").append(impl).append(\".\")"
+        + ".append(p.method()).append(\")\\n\");\n"
+        + "            b.append(\"  calls:\\n\");\n"
+        + "            for (int i = 0; i < before.size(); i++) {\n"
+        + "              b.append(\"    \").append(i + 1).append(\". \").append(before.get(i).text()).append(\"\\n\");\n            }\n"
+        + "            b.append(\"    \").append(before.size() + 1).append(\". \").append(t.text()).append(\"\\n\");\n"
+        + "            if (!seen.isEmpty()) {\n"
+        + "              b.append(\"  then:\\n\");\n"
+        + "              for (java.lang.String s : seen) {\n                b.append(\"    \").append(s).append(\"\\n\");\n              }\n            }\n"
+        + "            b.append(\"  so: \").append(failure).append(\"\\n\");\n"
+        + "            b.append(\"  (assuming the promise is right; if it cannot be kept, tell whoever wrote it)\");\n"
+        + "            java.lang.System.out.println(b);\n"
+        + "            break search;\n"
+        + "          }\n        }\n      }\n      checked++;\n    }\n    return broken;\n  }\n\n"
+        + "  public static void main(java.lang.String[] args) {\n"
+        + "    int broken = 0;\n"
+        + String.join("\n", blocks) + "\n"
+        + "    if (broken > 0) {\n      java.lang.System.exit(1);\n    }\n"
+        + "    java.lang.System.out.println(\"every promise holds: \" + checked + \" checked\");\n"
+        + "  }\n}\n";
+  }
+
   /**
    * review.md: each operation's assumptions, which nothing can check, with the file and
    * method of the agent's implementation a reviewer reads; empty when no operation assumes

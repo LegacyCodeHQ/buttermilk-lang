@@ -6,7 +6,10 @@
 # 1. `javac -Xlint:all -Werror` compiles generated/ with tests/, and generated/ with
 #    agent/'s placeholders;
 # 2. tests.TestRunner, run, prints exactly what buttermilk-reference records,
-#    each test's record, and exits as it does.
+#    each test's record, and exits as it does;
+# 3. for an example whose platform promises something, agent.PromiseTests passes
+#    with promises/<example>/kept/'s implementation, and reports exactly
+#    promises/<example>/broken.txt with broken/'s.
 #
 # Needs Java 21 or later: JAVA_HOME's, or else the one macOS or Homebrew has.
 #
@@ -63,6 +66,28 @@ for path in "$conformance"/{examples,Reporter}/*.bm; do
     echo "✗ $example: Java differs from buttermilk-reference" >&2
     diff "$dir/expected.txt" "$dir/actual.txt" >&2 || true
     failed=1
+  fi
+
+  fixtures="$here/promises/$(basename "${example%.bm}")"
+  if [ -f "$dir/agent/PromiseTests.java" ]; then
+    for kind in kept broken; do
+      cp "$fixtures/$kind"/*.java "$dir/agent/"
+      rm -rf "$dir/promise-classes" && mkdir -p "$dir/promise-classes"
+      "$javac" -Xlint:all -Werror -d "$dir/promise-classes" "$dir/generated"/*.java "$dir/agent"/*.java
+      code=0; "$java" -cp "$dir/promise-classes" agent.PromiseTests > "$dir/$kind.txt" || code=$?
+      echo "exit $code" >> "$dir/$kind.txt"
+    done
+    if ! grep -qx "exit 0" "$dir/kept.txt"; then
+      echo "✗ $example: the promises' tests fail an implementation that keeps them" >&2
+      cat "$dir/kept.txt" >&2
+      failed=1
+    elif { cat "$fixtures/broken.txt"; echo "exit 1"; } | cmp -s - "$dir/broken.txt"; then
+      echo "✓ $example: its promises hold for an implementation that keeps them, and one that breaks one is reported"
+    else
+      echo "✗ $example: the promises' tests do not report the broken implementation as expected" >&2
+      { cat "$fixtures/broken.txt"; echo "exit 1"; } | diff - "$dir/broken.txt" >&2 || true
+      failed=1
+    fi
   fi
 done
 

@@ -233,6 +233,356 @@ func promisesComment(o contractOp, indent string) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
+// promiseDepth is how long a sequence of earlier calls the promises' tests try, and
+// promiseTrials how many trials each promise gets at most.
+const (
+	promiseDepth  = 2
+	promiseTrials = 20000
+)
+
+// samples is sample values of a type, as Go expressions: each choice, a few of each
+// other type.
+func (w writer) samples(p Program, typ string, depth int) []string {
+	if depth > 3 {
+		return nil
+	}
+	var t *typeDecl
+	for i := range p.Types {
+		if p.Types[i].Name == typ {
+			t = &p.Types[i]
+		}
+	}
+	combos := func(parts []partType) [][]string {
+		acc := [][]string{{}}
+		for _, part := range parts {
+			values := w.samples(p, part.Type, depth+1)
+			if len(values) > 2 {
+				values = values[:2]
+			}
+			var next [][]string
+			for _, a := range acc {
+				for _, v := range values {
+					next = append(next, append(append([]string{}, a...), fieldName(part.Name)+": "+v))
+				}
+			}
+			if len(next) > 4 {
+				next = next[:4]
+			}
+			acc = next
+		}
+		return acc
+	}
+	if t == nil {
+		switch typ {
+		case "string":
+			return []string{`"a"`, `"b"`}
+		case "int", "long":
+			return []string{"0", "1"}
+		}
+		return nil
+	}
+	name := w.pkg + w.typ(typ)
+	var out []string
+	switch {
+	case len(t.Choices) > 0:
+		for _, c := range t.Choices {
+			for _, fs := range combos(c.Parts) {
+				out = append(out, w.choiceStruct(typ, c.Tag)+"{"+strings.Join(fs, ", ")+"}")
+			}
+		}
+	case t.Parts != nil:
+		for _, fs := range combos(t.Parts) {
+			out = append(out, name+"{"+strings.Join(fs, ", ")+"}")
+		}
+	case t.List != nil:
+		out = append(out, name+"{}")
+		if items := w.samples(p, *t.List, depth+1); len(items) > 0 {
+			out = append(out, name+"{"+items[0]+"}")
+		}
+	case t.Stored != nil:
+		if t.Limits != nil {
+			from, _ := new(big.Int).SetString(t.Limits.From, 10)
+			until, _ := new(big.Int).SetString(t.Limits.Until, 10)
+			out = append(out, name+"("+from.String()+")")
+			if next := new(big.Int).Add(from, big.NewInt(1)); next.Cmp(until) < 0 {
+				out = append(out, name+"("+next.String()+")")
+			}
+		} else {
+			for _, v := range w.samples(p, *t.Stored, depth+1) {
+				out = append(out, name+"("+v+")")
+			}
+		}
+	}
+	return out
+}
+
+// argumentSets is every combination of sample arguments for an operation's
+// parameters, at most eight.
+func (w writer) argumentSets(p Program, params []param) [][]string {
+	acc := [][]string{{}}
+	for _, q := range params {
+		values := []string{"0"}
+		if q.Type != "any" {
+			values = w.samples(p, q.Type, 0)
+		}
+		var next [][]string
+		for _, a := range acc {
+			for _, v := range values {
+				next = append(next, append(append([]string{}, a...), v))
+			}
+		}
+		if len(next) > 8 {
+			next = next[:8]
+		}
+		acc = next
+	}
+	return acc
+}
+
+// termCode is a term of a promise as Go, reading the operation's arguments and
+// asking the implementation's queries.
+func (w writer) termCode(t promiseTerm) string {
+	switch {
+	case t.Param != nil:
+		var parts []string
+		_ = json.Unmarshal(t.Parts, &parts)
+		code := w.goName(*t.Param)
+		for _, part := range parts {
+			code += "." + fieldName(part)
+		}
+		return code
+	case t.Query != nil:
+		args := make([]string, len(t.Arguments))
+		for i, a := range t.Arguments {
+			args[i] = w.termCode(a)
+		}
+		return "ask(&seen, \"" + *t.Query + "\", []any{" + strings.Join(args, ", ") + "}, func() any { return impl." +
+			exported(*t.Query) + "(" + strings.Join(args, ", ") + ") })"
+	case t.Tag != nil:
+		var parts []struct {
+			Name  string      `json:"name"`
+			Value promiseTerm `json:"value"`
+		}
+		_ = json.Unmarshal(t.Parts, &parts)
+		fs := make([]string, len(parts))
+		for i, part := range parts {
+			fs[i] = fieldName(part.Name) + ": " + w.termCode(part.Value)
+		}
+		return w.choiceStruct(t.Type, *t.Tag) + "{" + strings.Join(fs, ", ") + "}"
+	case t.Number != nil:
+		return *t.Number
+	case t.Text != nil:
+		return strconv.Quote(*t.Text)
+	}
+	return "nil"
+}
+
+// conditionCode is a promise as a Go condition.
+func (w writer) conditionCode(c promise) string {
+	switch {
+	case len(c.And) == 2:
+		return "(" + w.conditionCode(c.And[0]) + " && " + w.conditionCode(c.And[1]) + ")"
+	case len(c.Or) == 2:
+		return "(" + w.conditionCode(c.Or[0]) + " || " + w.conditionCode(c.Or[1]) + ")"
+	}
+	l, r := w.termCode(*c.Left), w.termCode(*c.Right)
+	switch c.Compare {
+	case "==":
+		return "same(" + l + ", " + r + ")"
+	case "!=":
+		return "!same(" + l + ", " + r + ")"
+	}
+	return "(num(" + l + ") " + c.Compare + " num(" + r + "))"
+}
+
+// PromiseTests is agent/promises_test.go: each promise of each platform's
+// operation, checked against the agent's implementation (notebook:
+// reference/promises), rewritten on every run. For each promise it tries every
+// sequence of earlier calls to the platform, shortest first, then the operation with
+// each sample of its arguments, and reads the promise through the queries; the first
+// sequence that breaks it is the shortest, and is reported, blaming the
+// implementation. "" when nothing promises anything.
+func PromiseTests(p Program, module string) string {
+	w := writer{types: map[string]typeDecl{}, needNames: map[string]bool{}, impls: map[string]bool{},
+		pkg: "generated.", contracts: map[string]bool{}}
+	for _, t := range p.Types {
+		w.types[t.Name] = t
+	}
+	for _, c := range p.Contracts {
+		w.impls[c.Name+"Impl"] = true
+		w.contracts[c.Name] = true
+	}
+	w.impls["Show"] = true
+	var blocks []string
+	for _, c := range p.Contracts {
+		var promised []string
+		var steps []string
+		iface := "generated." + w.typ(c.Name)
+		for _, o := range c.Operations {
+			for _, args := range w.argumentSets(p, o.Params) {
+				shown := make([]string, len(args))
+				for i, a := range args {
+					shown[i] = "generated.Show(" + a + ")"
+				}
+				steps = append(steps, "\t\t{text: \""+o.Name+"(\" + strings.Join([]string{"+strings.Join(shown, ", ")+"}, \", \") + \")\", "+
+					"run: func(impl "+iface+") { impl."+exported(o.Name)+"("+strings.Join(args, ", ")+") }},")
+			}
+			for _, pr := range o.Promises {
+				var targets []string
+				for _, args := range w.argumentSets(p, o.Params) {
+					shown := make([]string, len(args))
+					binds := ""
+					for i, a := range args {
+						shown[i] = "generated.Show(" + a + ")"
+						binds += w.goName(o.Params[i].Name) + " := " + a + "; _ = " + w.goName(o.Params[i].Name) + "; "
+					}
+					targets = append(targets, "\t\t\t\t{text: \""+o.Name+"(\" + strings.Join([]string{"+strings.Join(shown, ", ")+"}, \", \") + \")\", "+
+						"run: func(impl "+iface+") { impl."+exported(o.Name)+"("+strings.Join(args, ", ")+") }, "+
+						"holds: func(impl "+iface+", seen *[]string) bool { "+binds+"return "+strings.ReplaceAll(w.conditionCode(pr), "&seen", "seen")+" }},")
+				}
+				if len(targets) == 0 {
+					continue
+				}
+				promised = append(promised, "\t\t{operation: \""+o.Name+"\", method: \""+exported(o.Name)+"\", promise: "+strconv.Quote(promiseText(pr))+", targets: []target["+iface+"]{\n"+
+					strings.Join(targets, "\n")+"\n\t\t\t}},")
+			}
+		}
+		if len(promised) == 0 {
+			continue
+		}
+		blocks = append(blocks, "\tbroken += check(\""+c.Name+"\", \"agent/"+implFile(c.Name)+"\", \""+w.typ(c.Name)+"Impl\", "+
+			"func() "+iface+" { return new"+w.typ(c.Name)+"Impl() }, []step["+iface+"]{\n"+strings.Join(steps, "\n")+"\n\t}, []promised["+iface+"]{\n"+
+			strings.Join(promised, "\n")+"\n\t}, &checked)")
+	}
+	if len(blocks) == 0 {
+		return ""
+	}
+	return "// Generated by buttermilk-go from " + p.Source + ". Rewritten on every run: do not edit.\n" +
+		"// Checks what each platform's operation promises against the implementation in\n" +
+		"// this folder (notebook: reference/promises): go test ./agent. It runs the\n" +
+		"// implementation itself.\n\npackage main\n\nimport (\n\t\"fmt\"\n\t\"strconv\"\n\t\"strings\"\n\t\"testing\"\n\n\t\"" + module + "/generated\"\n)\n\n" +
+		`type step[I any] struct {
+	text string
+	run  func(impl I)
+}
+
+type target[I any] struct {
+	text  string
+	run   func(impl I)
+	holds func(impl I, seen *[]string) bool
+}
+
+type promised[I any] struct {
+	operation, method, promise string
+	targets                    []target[I]
+}
+
+func same(a, b any) bool { return generated.Show(a) == generated.Show(b) }
+
+func num(v any) float64 {
+	f, _ := strconv.ParseFloat(generated.Show(v), 64)
+	return f
+}
+
+// ask asks a query, noting what it answered.
+func ask(seen *[]string, query string, args []any, answer func() any) any {
+	value := answer()
+	shown := make([]string, len(args))
+	for i, a := range args {
+		shown[i] = generated.Show(a)
+	}
+	*seen = append(*seen, query+"("+strings.Join(shown, ", ")+") -> "+generated.Show(value))
+	return value
+}
+
+// sequences is every sequence of steps of each length up to depth, shortest first.
+func sequences[T any](steps []T, depth int) [][]T {
+	all := [][]T{}
+	level := [][]T{{}}
+	for length := 0; length <= depth; length++ {
+		all = append(all, level...)
+		var next [][]T
+		for _, s := range level {
+			for _, st := range steps {
+				next = append(next, append(append([]T{}, s...), st))
+			}
+		}
+		level = next
+	}
+	return all
+}
+
+// attempt runs one sequence and the operation, then reads the promise: "" when it
+// holds, else what went wrong.
+func attempt[I any](make func() I, before []step[I], t target[I], seen *[]string) (failure string) {
+	defer func() {
+		if r := recover(); r != nil {
+			failure = fmt.Sprint("the implementation panicked: ", r)
+		}
+	}()
+	impl := make()
+	for _, s := range before {
+		s.run(impl)
+	}
+	t.run(impl)
+	if !t.holds(impl, seen) {
+		return "it does not hold"
+	}
+	return ""
+}
+
+func check[I any](platform, file, impl string, make func() I, steps []step[I], promises []promised[I], checked *int) int {
+	broken := 0
+	for _, p := range promises {
+		trials := 0
+	search:
+		for _, before := range sequences(steps, ` + strconv.Itoa(promiseDepth) + `) {
+			for _, t := range p.targets {
+				if trials >= ` + strconv.Itoa(promiseTrials) + ` {
+					break search
+				}
+				trials++
+				seen := []string{}
+				if failure := attempt(make, before, t, &seen); failure != "" {
+					broken++
+					lines := []string{
+						"PromiseBroken: " + platform + "." + p.operation + " broke its promise",
+						"  promise: once it has run, " + p.promise,
+						"  blaming: the implementation, " + file + " (" + impl + "." + p.method + ")",
+						"  calls:",
+					}
+					for i, s := range before {
+						lines = append(lines, fmt.Sprintf("    %d. %s", i+1, s.text))
+					}
+					lines = append(lines, fmt.Sprintf("    %d. %s", len(before)+1, t.text))
+					if len(seen) > 0 {
+						lines = append(lines, "  then:")
+						for _, s := range seen {
+							lines = append(lines, "    "+s)
+						}
+					}
+					lines = append(lines, "  so: "+failure, "  (assuming the promise is right; if it cannot be kept, tell whoever wrote it)")
+					fmt.Println(strings.Join(lines, "\n"))
+					break search
+				}
+			}
+		}
+		*checked++
+	}
+	return broken
+}
+
+func TestPromises(t *testing.T) {
+	broken, checked := 0, 0
+` + strings.Join(blocks, "\n") + `
+	if broken > 0 {
+		t.FailNow()
+	}
+	fmt.Printf("every promise holds: %d checked\n", checked)
+}
+`
+}
+
 // ReviewFile is review.md: each operation's assumptions, which nothing can check,
 // with the file and method of the agent's implementation a reviewer reads; "" when
 // no operation assumes anything.
@@ -1199,7 +1549,7 @@ func mainFile(p Program, f function, w writer, module string) string {
 	gen := func(name string) string { return "generated." + w.typ(name) }
 	var conversions, given []string
 	for _, n := range f.Needs {
-		given = append(given, w.typ(n)+"Impl{}")
+		given = append(given, "new"+w.typ(n)+"Impl()")
 	}
 	if len(f.Params) > 0 {
 		t := f.Params[0].Type
@@ -1251,6 +1601,8 @@ func AgentFiles(p Program, module string) []File {
 			ops = append(ops, "func ("+w.typ(c.Name)+"Impl) "+exported(o.Name)+"("+strings.Join(params, ", ")+")"+result+" {\n"+
 				"\tpanic(\""+c.Name+"."+o.Name+" is not written yet\")\n}")
 		}
+		// The constructor names the contract's interface.
+		usesGenerated = true
 		bound := ""
 		for _, o := range c.Operations {
 			if len(o.Promises) > 0 || len(o.Assumes) > 0 {
@@ -1262,7 +1614,10 @@ func AgentFiles(p Program, module string) []File {
 		if usesGenerated {
 			text += imports + "\n"
 		}
-		text += "type " + w.typ(c.Name) + "Impl struct{}\n\n" + strings.Join(ops, "\n\n") + "\n"
+		text += "type " + w.typ(c.Name) + "Impl struct{}\n\n" +
+			"// new" + w.typ(c.Name) + "Impl is the implementation main and the promises' tests use.\n" +
+			"func new" + w.typ(c.Name) + "Impl() " + gen(c.Name) + " {\n\treturn " + w.typ(c.Name) + "Impl{}\n}\n\n" +
+			strings.Join(ops, "\n\n") + "\n"
 		files = append(files, File{implFile(c.Name), text})
 	}
 	platform := func(name string) string {
@@ -1373,6 +1728,20 @@ func run(args []string) error {
 			if err := os.WriteFile(path, []byte(f.Text), 0o644); err != nil {
 				return err
 			}
+		}
+	}
+	promises := filepath.Join(dir, "agent", "promises_test.go")
+	if text := PromiseTests(p, string(m[1])); text == "" {
+		if err := os.Remove(promises); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	} else {
+		formatted, err := format.Source([]byte(text))
+		if err != nil {
+			return fmt.Errorf("the promises' tests are not Go: %v", err)
+		}
+		if err := os.WriteFile(promises, formatted, 0o644); err != nil {
+			return err
 		}
 	}
 	review := filepath.Join(dir, "review.md")

@@ -62,6 +62,12 @@ public final class ButtermilkJava {
         Files.writeString(path, file.getValue());
       }
     }
+    String promises = Generator.promiseTests(program);
+    if (promises.isEmpty()) {
+      Files.deleteIfExists(dir.resolve("agent").resolve("PromiseTests.java"));
+    } else {
+      Files.writeString(dir.resolve("agent").resolve("PromiseTests.java"), promises);
+    }
     String review = Generator.reviewFile(program);
     if (review.isEmpty()) {
       Files.deleteIfExists(dir.resolve("review.md"));
