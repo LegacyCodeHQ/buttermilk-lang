@@ -210,6 +210,45 @@ def fieldAdditionCheck (file : File) (f : FnDecl) (c : Predicate) (out input : N
           fix := "the addition must fit for every admitted input" }
   ⟨.ensures, f.name.text, c, c.subject.position, outcome⟩
 
+/-- When the operands fit, the checked field expression returns their mathematical sum. -/
+theorem fieldAddition_exact {file : File} {f : FnDecl} {c : Predicate}
+    {out input root : Name} {a : FieldAddend} {withMatch : Bool}
+    {env : Env} {original returned : Result} {x y : Int} {ty : String} {op : OpSym}
+    (selected : fieldAddition file f c out input a = some (ty, op))
+    (param : c.parameter = some root)
+    (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text returned)
+    (source : env.lookup root.text = some original)
+    (left : original.project [input] = some (.number x))
+    (right : addendValue env a = some (.number y))
+    (lo : (if file.isLong ty then longMin else intMin) ≤ x + y)
+    (hi : x + y ≤ (if file.isLong ty then longMax else intMax)) :
+    returned.project [out] = some (.number (x + y)) := by
+  unfold fieldAddition at selected
+  simp only [param, Bind.bind, Option.bind] at selected
+  split at selected <;> try contradiction
+  rename_i originalBody fields pos shape
+  have steps := congrArg Prod.fst shape
+  have ret := congrArg Prod.snd shape
+  dsimp at steps ret
+  cases chosen : fieldInitializer out.text fields (file.partTypes f.result.text) with
+  | none => simp [chosen] at selected
+  | some pair =>
+    obtain ⟨kind, value⟩ := pair
+    simp only [chosen, Bind.bind, Option.bind] at selected
+    cases hm : matchingSum file kind root.text input.text a value with
+    | none => simp [hm] at selected
+    | some sym =>
+      simp [hm] at selected
+      obtain ⟨rfl, rfl⟩ := selected
+      rw [steps, ret] at ev
+      cases ev with
+      | ret eval =>
+        cases eval with
+        | parts eval =>
+          obtain ⟨r, output, evaluated⟩ := fieldInitializer_sound chosen eval
+          have sum := matchingSum_sound hm evaluated source left right lo hi
+          simp [Result.project, output, sum]
+
 /-- For an admitted input, a proved field sum equals mathematical addition. -/
 theorem fieldAdditionCheck_sound {file : File} {f : FnDecl} {c : Predicate}
     {out input root : Name} {a : FieldAddend} {withMatch : Bool}
@@ -243,30 +282,6 @@ theorem fieldAdditionCheck_sound {file : File} {f : FnDecl} {c : Predicate}
   change _ ≤ (sumBounds file ty a _).lo ∧ (sumBounds file ty a _).hi ≤ _ at safe
   have lo := Int.le_trans safe.1 within.1
   have hi := Int.le_trans within.2 safe.2
-  unfold fieldAddition at selected
-  simp only [param, Bind.bind, Option.bind] at selected
-  split at selected <;> try contradiction
-  rename_i originalBody fields pos shape
-  have steps := congrArg Prod.fst shape
-  have ret := congrArg Prod.snd shape
-  dsimp at steps ret
-  cases chosen : fieldInitializer out.text fields (file.partTypes f.result.text) with
-  | none => simp [chosen] at selected
-  | some pair =>
-    obtain ⟨kind, value⟩ := pair
-    simp only [chosen, Bind.bind, Option.bind] at selected
-    cases hm : matchingSum file kind root.text input.text a value with
-    | none => simp [hm] at selected
-    | some sym =>
-      simp [hm] at selected
-      obtain ⟨rfl, rfl⟩ := selected
-      rw [steps, ret] at ev
-      cases ev with
-      | ret eval =>
-        cases eval with
-        | parts eval =>
-          obtain ⟨r, output, evaluated⟩ := fieldInitializer_sound chosen eval
-          have sum := matchingSum_sound hm evaluated source left right lo hi
-          simp [Result.project, output, sum]
+  exact fieldAddition_exact selected param ev source left right lo hi
 
 end Buttermilk.Verification

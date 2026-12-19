@@ -360,6 +360,16 @@ field keeps the bounds established at its initializer, using the names visible
 at that binding. If it cannot
 establish the receiver field's range, it rejects the call.
 
+### Using a field sum at the next call
+
+A local initialized by a method call can carry the range promised by its field
+sum guarantee. The verifier checks that method's requirements before using the
+guarantee. If `price.amount` is 500, then `let tipped: Money = price.withTip(50)`
+makes `tipped.amount` 550. A second call, `tipped.withTip(10)`, checks both
+requirements against 560. If the second sum is out of range, the error points
+to the second call. This rule uses the proved guarantee for the requested field
+and one explicit integer argument.
+
 ### Deferred
 
 Revisit whether the two clauses should stay independently optional.

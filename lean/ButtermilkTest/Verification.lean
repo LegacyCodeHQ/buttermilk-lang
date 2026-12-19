@@ -371,4 +371,14 @@ def localTip (amount tip : String) (before : String := "") :=
   "let price: Money = (amount = 2147483647) return price.withTip") ++
   "entry fn useGlobal(): Money { return price.withTip(0) }") == ["K4"]
 
+def twoTips (amount first second : String) :=
+  (localTip amount first).replace ("return price.withTip(" ++ first ++ ")")
+    ("let tipped: Money = price.withTip(" ++ first ++ ") return tipped.withTip(" ++ second ++ ")")
+
+#guard ids (twoTips "500" "50" "10") == []
+#guard ids (twoTips "2147483646" "1" "1") == ["K4"]
+#guard ids (twoTips "-2147483647" "-1" "-1") == ["K4"]
+#guard (errors (twoTips "2147483646" "1" "1")).map (·.message) ==
+  ["cannot establish `money.amount + tip <= 2147483647` for `Money.withTip`: the known range is 2147483648 to 2147483648"]
+
 end ButtermilkTest.Verification

@@ -62,10 +62,184 @@ private theorem literalFieldEstimate_sound {file : File} {s : Scope} {env : Env}
       obtain ⟨x, rfl, lo, hi⟩ := estimateCall_sound hs _ known computed
       exact ⟨x, by simp [Result.project, lookup], lo, hi⟩
 
+private def receiverFieldEstimate (file : File) (s : Scope) (records : RecordScope) (ty : String) (field : Name) :
+    Value → Estimate
+  | .path name parts =>
+    if parts.isEmpty && (choiceOf? file ty name.text).isNone then
+      if (s.lookup name.text).isSome then records name.text field else
+      match file.values.find? (·.name.text == name.text) with
+      | some v => literalFieldEstimate file [] v.type.text field v.value
+      | none => .unknown
+    else .unknown
+  | .parts fields pos => literalFieldEstimate file s ty field (.parts fields pos)
+  | _ => .unknown
+
+private theorem receiverFieldEstimate_sound {file : File} {s : Scope} {env : Env} {ty : String}
+    {records : RecordScope} {field : Name} {v : Value} {b : Bounds} {r : Result} {withMatch : Bool}
+    (known : receiverFieldEstimate file s records ty field v = .known b) (hs : Models s env)
+    (hr : RecordModels records env)
+    (ev : SourceEvaluates file withMatch env v ty r) :
+    ∃ x, r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
+  cases v <;> try simp only [receiverFieldEstimate, reduceCtorEq] at known
+  case parts => exact literalFieldEstimate_sound (by simpa only [receiverFieldEstimate] using known) hs ev
+  case path head parts =>
+    cases parts with
+    | cons p ps => simp [receiverFieldEstimate, literalFieldEstimate] at known
+    | nil =>
+      simp only [List.isEmpty_nil, Bool.true_and] at known
+      split at known <;> try contradiction
+      rename_i clear
+      have noTag : choiceOf? file ty head.text = none := by simpa using clear
+      split at known
+      · obtain ⟨record, x, bound, projected, lo, hi⟩ := hr head.text field b known
+        cases ev with
+        | tagAlone tag => rw [noTag] at tag; contradiction
+        | value _ absent _ _ _ => rw [bound] at absent; contradiction
+        | param _ found path =>
+          rw [bound] at found
+          cases found
+          simp only [Result.project, Option.some.injEq] at path
+          cases path
+          exact ⟨x, projected, lo, hi⟩
+      rename_i notLocal
+      have noLocal : s.lookup head.text = none := by
+        cases h : s.lookup head.text with
+        | none => rfl
+        | some _ => simp only [h, Option.isSome_some, not_true_eq_false] at notLocal
+      have noBinding : env.lookup head.text = none := by simpa [noLocal] using hs head.text
+      split at known <;> try contradiction
+      rename_i global selected
+      cases ev with
+      | tagAlone tag => rw [noTag] at tag; contradiction
+      | param _ found _ => rw [noBinding] at found; contradiction
+      | value _ _ found evaluated projected =>
+        rw [selected] at found
+        cases found
+        simp only [Result.project, Option.some.injEq] at projected
+        cases projected
+        exact literalFieldEstimate_sound known empty_models evaluated
+
+private def methodFieldBounds (file : File) (s : Scope) (records : RecordScope)
+    (receiver : String) (target arg : Value) (f : FnDecl) (p q : ParamDecl)
+    (field : Name) (c : Predicate) : Option Bounds := do
+  let some (out, input) := c.fields | none
+  let some root := c.parameter | none
+  let some (.parameter addend) := c.addend | none
+  if out.text != field.text || root.text != p.name.text || addend.text != q.name.text ||
+      p.name.text == q.name.text then none else do
+    let a := FieldAddend.parameter q.name
+    let (ty, _) ← fieldAddition file f c out input a
+    let .known left := receiverFieldEstimate file s records receiver input target | none
+    let .known right := estimateCall file s q.type.text arg | none
+    let sum : Bounds := ⟨left.lo + right.lo, left.hi + right.hi⟩
+    if sumFits file ty sum && (fieldAdditionCheck file f c out input a).error?.isNone &&
+        f.pre.all (fun pre => matchesSumRequirement p.name input a pre && sum.evidence.proves pre)
+      then some sum else none
+
+private def initializerFieldEstimate (file : File) (s : Scope) (records : RecordScope) (ty : String)
+    (field : Name) : Value → Estimate
+  | .method target fn [arg] receiver =>
+    match file.fnNamed? (methodKey receiver fn.text) with
+    | some f =>
+      match f.params with
+      | [p, q] => ((f.post.findSome? (methodFieldBounds file s records receiver target arg f p q field)).map
+          Estimate.known).getD .unknown
+      | _ => .unknown
+    | none => .unknown
+  | v => literalFieldEstimate file s ty field v
+
+private theorem methodFieldBounds_sound {file : File} {s : Scope} {records : RecordScope} {env : Env}
+    {receiver : String} {target arg : Value} {f : FnDecl} {p q : ParamDecl} {field : Name} {c : Predicate}
+    {bounds : Bounds} {record argument returned : Result} {withMatch : Bool}
+    (known : methodFieldBounds file s records receiver target arg f p q field c = some bounds)
+    (hs : Models s env) (hr : RecordModels records env)
+    (left : SourceEvaluates file withMatch env target receiver record)
+    (right : SourceEvaluates file withMatch env arg q.type.text argument)
+    (body : SourceEvaluatesBody file withMatch [(p.name.text, record), (q.name.text, argument)]
+      f.steps f.returnValue f.result.text returned) :
+    ∃ x, returned.project [field] = some (.number x) ∧ bounds.lo ≤ x ∧ x ≤ bounds.hi := by
+  cases fields : c.fields with
+  | none => simp [methodFieldBounds, fields] at known
+  | some pair =>
+    obtain ⟨out, input⟩ := pair
+    cases param : c.parameter with
+    | none => simp [methodFieldBounds, fields, param] at known
+    | some root =>
+      cases addend : c.addend with
+      | none => simp [methodFieldBounds, fields, param, addend] at known
+      | some value =>
+        cases value with
+        | literal => simp [methodFieldBounds, fields, param, addend] at known
+        | parameter name =>
+          simp only [methodFieldBounds, fields, param, addend] at known
+          split at known <;> try contradiction
+          rename_i invalid
+          have ⟨⟨⟨outMatches, rootMatches⟩, _⟩, distinct⟩ :
+              ((out.text = field.text ∧ root.text = p.name.text) ∧ name.text = q.name.text) ∧
+                p.name.text ≠ q.name.text := by
+            simpa only [Bool.or_eq_true, bne_iff_ne, beq_iff_eq, not_or, Decidable.not_not] using invalid
+          cases selected : fieldAddition file f c out input (.parameter q.name) with
+          | none => simp [selected, Bind.bind, Option.bind] at known
+          | some pair =>
+            obtain ⟨ty, op⟩ := pair
+            simp only [selected, Bind.bind, Option.bind] at known
+            split at known <;> try contradiction
+            rename_i lb hl
+            split at known <;> try contradiction
+            rename_i rb hh
+            split at known <;> try contradiction
+            rename_i allowed
+            cases known
+            obtain ⟨x, hx, lx, ux⟩ := receiverFieldEstimate_sound hl hs hr left
+            obtain ⟨y, rfl, ly, uy⟩ := estimateCall_sound hs _ hh right
+            have lower := Int.add_le_add lx ly
+            have upper := Int.add_le_add ux uy
+            simp only [Bool.and_eq_true, sumFits, decide_eq_true_eq] at allowed
+            have different : (q.name.text == p.name.text) = false := by simpa using Ne.symm distinct
+            have output := fieldAddition_exact selected param body
+              (by simp [rootMatches]) hx (by simp [addendValue, List.lookup_cons, different])
+              (Int.le_trans allowed.1.1.1 lower) (Int.le_trans upper allowed.1.1.2)
+            refine ⟨x + y, ?_, lower, upper⟩
+            cases returned <;> simpa [Result.project, outMatches] using output
+
+private theorem initializerFieldEstimate_sound {file : File} {s : Scope} {records : RecordScope}
+    {env : Env} {ty : String} {field : Name} {v : Value} {b : Bounds} {r : Result} {withMatch : Bool}
+    (known : initializerFieldEstimate file s records ty field v = .known b)
+    (hs : Models s env) (hr : RecordModels records env)
+    (ev : SourceEvaluates file withMatch env v ty r) :
+    ∃ x, r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
+  cases v <;> try exact literalFieldEstimate_sound (by simpa only [initializerFieldEstimate] using known) hs ev
+  case method target fn args receiver =>
+    cases args with
+    | nil => simp [initializerFieldEstimate, literalFieldEstimate] at known
+    | cons arg tail =>
+      cases tail with
+      | cons arg2 rest => simp [initializerFieldEstimate, literalFieldEstimate] at known
+      | nil =>
+        cases ev with
+        | method found nonempty targetEv argsEv body =>
+          simp only [initializerFieldEstimate, found] at known
+          split at known <;> try contradiction
+          rename_i p q params
+          generalize result : List.findSome? (methodFieldBounds file s records receiver target arg _ p q field) _ = value at known
+          cases value with
+          | none => simp at known
+          | some bounds =>
+            simp at known
+            subst bounds
+            obtain ⟨clause, _, selected⟩ := List.exists_of_findSome?_eq_some result
+            rw [params] at argsEv body
+            cases argsEv with
+            | cons argEv restEv =>
+              cases restEv with
+              | nil =>
+                exact methodFieldBounds_sound selected hs hr targetEv argEv
+                  (by simpa [bindParams] using body)
+
 def bindRecord (file : File) (scope : Scope) (records : RecordScope) (n t : Name) (v : Value) :
     RecordScope :=
   updateRecord records n.text fun field =>
-    match literalFieldEstimate file scope t.text field v with
+    match initializerFieldEstimate file scope records t.text field v with
     | .known b => .known b
     | _ => .unknown
 
@@ -79,7 +253,7 @@ theorem bindRecord_sound {withMatch : Bool} {file : File} {scope : Scope} {recor
   split at known <;> try contradiction
   rename_i bounds estimated
   cases known
-  exact literalFieldEstimate_sound estimated hs he
+  exact initializerFieldEstimate_sound estimated hs hr he
 
 structure Obligation where
   fn : String
@@ -293,63 +467,6 @@ def firstToken : Value → String
   | .matchValue .. => "match"
   | .ifValue .. => "if"
   | .forValue .. => "for"
-
-private def receiverFieldEstimate (file : File) (s : Scope) (records : RecordScope) (ty : String) (field : Name) :
-    Value → Estimate
-  | .path name parts =>
-    if parts.isEmpty && (choiceOf? file ty name.text).isNone then
-      if (s.lookup name.text).isSome then records name.text field else
-      match file.values.find? (·.name.text == name.text) with
-      | some v => literalFieldEstimate file [] v.type.text field v.value
-      | none => .unknown
-    else .unknown
-  | .parts fields pos => literalFieldEstimate file s ty field (.parts fields pos)
-  | _ => .unknown
-
-private theorem receiverFieldEstimate_sound {file : File} {s : Scope} {env : Env} {ty : String}
-    {records : RecordScope} {field : Name} {v : Value} {b : Bounds} {r : Result} {withMatch : Bool}
-    (known : receiverFieldEstimate file s records ty field v = .known b) (hs : Models s env)
-    (hr : RecordModels records env)
-    (ev : SourceEvaluates file withMatch env v ty r) :
-    ∃ x, r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
-  cases v <;> try simp only [receiverFieldEstimate, reduceCtorEq] at known
-  case parts => exact literalFieldEstimate_sound (by simpa only [receiverFieldEstimate] using known) hs ev
-  case path head parts =>
-    cases parts with
-    | cons p ps => simp [receiverFieldEstimate, literalFieldEstimate] at known
-    | nil =>
-      simp only [List.isEmpty_nil, Bool.true_and] at known
-      split at known <;> try contradiction
-      rename_i clear
-      have noTag : choiceOf? file ty head.text = none := by simpa using clear
-      split at known
-      · obtain ⟨record, x, bound, projected, lo, hi⟩ := hr head.text field b known
-        cases ev with
-        | tagAlone tag => rw [noTag] at tag; contradiction
-        | value _ absent _ _ _ => rw [bound] at absent; contradiction
-        | param _ found path =>
-          rw [bound] at found
-          cases found
-          simp only [Result.project, Option.some.injEq] at path
-          cases path
-          exact ⟨x, projected, lo, hi⟩
-      rename_i notLocal
-      have noLocal : s.lookup head.text = none := by
-        cases h : s.lookup head.text with
-        | none => rfl
-        | some _ => simp only [h, Option.isSome_some, not_true_eq_false] at notLocal
-      have noBinding : env.lookup head.text = none := by simpa [noLocal] using hs head.text
-      split at known <;> try contradiction
-      rename_i global selected
-      cases ev with
-      | tagAlone tag => rw [noTag] at tag; contradiction
-      | param _ found _ => rw [noBinding] at found; contradiction
-      | value _ _ found evaluated projected =>
-        rw [selected] at found
-        cases found
-        simp only [Result.project, Option.some.injEq] at projected
-        cases projected
-        exact literalFieldEstimate_sound known empty_models evaluated
 
 private def obligationEstimate (file : File) (o : Obligation) : Estimate :=
   let argument := estimateCall file o.scope o.type o.arg

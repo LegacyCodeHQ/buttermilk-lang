@@ -28,7 +28,8 @@ fn (money: Money) withTip(tip: Cents): Money
 
 entry fn tip(): Money {
   let price: Money = (amount = 500)
-  return price.withTip(50)
+  let tipped: Money = price.withTip(50)
+  return tipped.withTip(10)
 }
 
 test ordinaryTip {
