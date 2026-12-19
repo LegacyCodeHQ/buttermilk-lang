@@ -325,4 +325,19 @@ def twoInts (clauses : String) (args : String := "3, 9") :=
 #guard ids (twoInts "requires first >= 0 requires second >= 1 ensures result + 1 == first") == ["K5"]
 #guard ids "type N: int op N: - entry fn f(a: N, b: N): N requires a > 1 { return a - b }" == ["K1"]
 
+-- A relational guarantee covers every arm of a returned match.
+def perHour (clauses : String) (fourTop : String := "45") :=
+  "type Minute: int op Minute: <= type PushesPerHour: one | two | four " ++
+  "fn slotStart(pushesPerHour: PushesPerHour, minute: Minute): Minute " ++ clauses ++
+  " { return match pushesPerHour { one => 0 two => if 30 <= minute { 30 } else { 0 } " ++
+  "four => if 45 <= minute { " ++ fourTop ++ " } else if 30 <= minute { 30 } else if 15 <= minute { 15 } else { 0 } } } " ++
+  "entry fn run(pushesPerHour: PushesPerHour): Minute { return slotStart(pushesPerHour, 37) }"
+
+def perHourClauses := "requires minute >= 0 requires minute <= 59 ensures result <= minute ensures result + 60 > minute"
+#guard ids (perHour perHourClauses) == []
+#guard ids (perHour perHourClauses "46") == ["K5"]
+#guard ids (perHour (perHourClauses ++ " ensures result + 30 > minute")) == ["K5"]
+#guard (errors (perHour perHourClauses "46")).map (·.message) ==
+  ["cannot prove `result <= minute` for `slotStart`: `result - minute` ranges from -59 to 1"]
+
 end ButtermilkTest.Verification

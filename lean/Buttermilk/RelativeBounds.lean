@@ -12,6 +12,30 @@ private def cover : Estimate → Estimate → Estimate
   | .overflow op rep, _ | _, .overflow op rep => .overflow op rep
   | _, _ => .unknown
 
+/-- The difference covering every estimate in a list, such as one per match arm. -/
+private def coverAll : List Estimate → Estimate
+  | [] => .unknown
+  | [e] => e
+  | e :: rest => cover e (coverAll rest)
+
+private theorem coverAll_mem : ∀ {es : List Estimate} {d : Bounds} {e : Estimate},
+    coverAll es = .known d → e ∈ es → ∃ b, e = .known b ∧ d.lo ≤ b.lo ∧ b.hi ≤ d.hi
+  | [], _, _, _, mem => by cases mem
+  | [x], d, e, h, mem => by
+    simp only [coverAll] at h
+    rw [List.mem_singleton.mp mem]
+    exact ⟨d, h, Int.le_refl _, Int.le_refl _⟩
+  | x :: y :: rest, d, e, h, mem => by
+    simp only [coverAll] at h
+    cases hx : x <;> cases hr : coverAll (y :: rest) <;> rw [hx, hr] at h <;> simp [cover] at h
+    rename_i a c
+    subst h
+    rcases List.mem_cons.mp mem with same | later
+    · subst same
+      exact ⟨a, hx, by dsimp; omega, by dsimp; omega⟩
+    · obtain ⟨b, hb, lo, hi⟩ := coverAll_mem hr later
+      exact ⟨b, hb, by dsimp; omega, by dsimp; omega⟩
+
 /-- The difference at one returned value. An exact shift of the input gives one
 difference. Otherwise the result's interval and the input's interval in this
 branch bound it from both sides. -/
@@ -42,8 +66,23 @@ def relate (file : File) (wide : Bool) (ty name : String) (s : Scope) : Value �
       (match noSteps.getD [] with
        | [] => relate file wide ty name noScope no
        | steps => leafDifference file wide ty name noScope steps no)
+  | .matchValue _ arms _ =>
+    coverAll (arms.attach.map fun ⟨arm, _⟩ =>
+      match arm.steps.getD [] with
+      | [] => relate file wide ty name s arm.result
+      | steps => leafDifference file wide ty name s steps arm.result)
   | v => leafDifference file wide ty name s [] v
 termination_by v => sizeOf v
+decreasing_by
+  all_goals
+    simp_wf
+    first
+    | omega
+    | have smaller := List.sizeOf_lt_of_mem ‹_ ∈ _›
+      rename_i arm _ _
+      cases arm
+      simp_all
+      omega
 
 /-- A body with local steps is one leaf; a bare return value may branch. -/
 def relateBody (file : File) (wide : Bool) (ty name : String) (s : Scope)
@@ -170,6 +209,36 @@ theorem relate_sound {withMatch wide : Bool} {file : File} {ty name : String} (v
         obtain ⟨y, hy, lo, hi⟩ := branch noSteps noValue noScope _ (by rw [shape]; simp; omega) model noBound nb rfl body
         subst hd
         exact ⟨y, hy, by dsimp; omega, by dsimp; omega⟩
+  case matchValue subject arms position =>
+    rw [shape] at hd he
+    rw [relate] at hd
+    have arm_sound : ∀ arm, arm ∈ arms →
+        SourceEvaluatesBody file withMatch env (arm.steps.getD []) arm.result ty r →
+        ∃ y, r = .number y ∧ d.lo ≤ y - x ∧ y - x ≤ d.hi := by
+      intro arm mem body
+      have smaller : sizeOf arm.result < sizeOf v := by
+        rw [shape]
+        have := List.sizeOf_lt_of_mem mem
+        cases arm
+        simp_all
+        omega
+      obtain ⟨b, hb, dlo, dhi⟩ := coverAll_mem hd
+        (List.mem_map.mpr ⟨⟨arm, mem⟩, List.mem_attach _ _, rfl⟩)
+      dsimp only at hb
+      cases hst : arm.steps.getD [] with
+      | nil =>
+        rw [hst] at hb body
+        cases body with
+        | ret evaluated =>
+          obtain ⟨y, hy, lo, hi⟩ := relate_sound arm.result hs hx exact hb evaluated
+          exact ⟨y, hy, by omega, by omega⟩
+      | cons step rest =>
+        rw [hst] at hb body
+        obtain ⟨y, hy, lo, hi⟩ := leafDifference_sound hs hx exact hb body
+        exact ⟨y, hy, by omega, by omega⟩
+    cases he with
+    | matchLocal _ _ selected body => exact arm_sound _ (List.mem_of_find?_eq_some selected) body
+    | matchGlobal _ _ _ _ selected body => exact arm_sound _ (List.mem_of_find?_eq_some selected) body
   all_goals
     subst shape
     rw [relate.eq_def] at hd

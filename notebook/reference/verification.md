@@ -160,7 +160,9 @@ describes. A branch that returns the input shifted by a literal has an exact
 difference. Any other branch value uses its own interval and the input's
 interval in that branch: a result from `lo` to `hi`, with the input from
 `a` to `b`, differs from it by `lo - b` to `hi - a`. The difference across
-the whole body covers every branch.
+the whole body covers every branch. A returned `match` is treated the same
+way: the difference covers every arm, each with the input's interval
+unchanged, since a match on a choice narrows no integer.
 
 Rounding a minute down to its quarter hour is a claim of this kind.
 
