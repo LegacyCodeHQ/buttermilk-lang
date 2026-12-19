@@ -12,7 +12,7 @@ const root = pathToFileURL(resolve(reporterRoot) + sep);
 const { readPublishedActivity } = await import(new URL("src/adapters/d1/activity.ts", root));
 const { parseActivityMonth } = await import(new URL("src/domain/calendar-activity.ts", root));
 const { parseUtcDate, unixSeconds } = await import(new URL("src/domain/time.ts", root));
-const { repositoryActivityDays } = await import(pathToFileURL(resolve(generated)));
+const { repositoryActivityDays, repositoryActivityWithCounts } = await import(pathToFileURL(resolve(generated)));
 
 const seconds = iso => unixSeconds(Date.parse(iso) / 1000);
 const projectTime = value => ({ value: BigInt(value) });
@@ -22,6 +22,10 @@ const projectPeriod = period => period.kind === "rolling"
 const projectHistory = historyStartsOn => historyStartsOn === null
   ? { $tag: "fullHistory" }
   : { $tag: "startsOn", day: BigInt(parseUtcDate(historyStartsOn)) };
+
+const projectDayCount = ({ day, count }) => day === null
+  ? { $tag: "noDay" }
+  : { $tag: "countedDay", day: BigInt(day), count: BigInt(count) };
 
 function projectActivity(activity) {
   if (activity.status === "unavailable") return { $tag: "unavailable", dailyCounts: [] };
@@ -68,3 +72,28 @@ for (const period of periods) {
   }
 }
 console.log(`Reporter and Buttermilk agree on ${checked} repository coverage cases.`);
+
+const sparseDays = [
+  { day: null, count: 0 },
+  { day: parseUtcDate("2028-01-30"), count: 9 },
+  { day: parseUtcDate("2028-02-11"), count: 3 },
+  { day: parseUtcDate("2028-02-13"), count: 4 },
+];
+let filled = 0;
+for (const period of periods) {
+  for (const now of times) {
+    for (const verifiedThrough of verifications) {
+      for (const historyStartsOn of histories) {
+        const rows = sparseDays.map(day => ({ ...repository, verifiedThrough, historyStartsOn, ...day }));
+        const [expected] = await readPublishedActivity(fixtureBinding(rows), now, period);
+        const actual = repositoryActivityWithCounts(
+          projectTime(now), projectPeriod(period), projectHistory(historyStartsOn),
+          BigInt(verifiedThrough), sparseDays.map(projectDayCount),
+        );
+        assert.deepEqual(actual, projectActivity(expected.activity), `daily counts case ${filled + 1}`);
+        filled++;
+      }
+    }
+  }
+}
+console.log(`Reporter and Buttermilk agree on ${filled} daily counts cases.`);

@@ -1,12 +1,14 @@
 import utc_day { TimeCount, UnixSeconds }
 import calendar_activity { ReporterCalendar, selectActivityDateWindow, clipActivityDateWindow }
-import activity_days { ActivityDateWindow, ActivityDays, zeroActivityDays }
+import activity_days { ActivityDateWindow, ActivityDays, DailyCommitCount, zeroActivityDays }
 import read_activity { ReporterActivityBoundary }
 
 platform ReporterCoverageInput {
   in type HistoryStart: fullHistory | startsOn(day: TimeCount)
+  in type DatabaseDayCount: noDay | countedDay(day: TimeCount, count: DailyCommitCount)
 }
 
+type DatabaseDayCounts: list<DatabaseDayCount>
 type RepositoryCoverage: (verifiedThrough: TimeCount, dates: ActivityDateWindow)
 
 fn restrictHistoryStart(dates: ActivityDateWindow, history: HistoryStart): ActivityDateWindow {
@@ -43,10 +45,42 @@ fn repositoryDays(dates: ActivityDateWindow): ActivityDays {
   }
 }
 
-entry fn repositoryActivityDays(now: UnixSeconds, period: ActivityPeriod, history: HistoryStart, verifiedThrough: TimeCount): Activity {
-  let display: ActivityDateWindow = selectActivityDateWindow(now, period)
+fn countForDay(day: TimeCount, counts: DatabaseDayCounts): DailyCommitCount {
+  return for observation in counts with count = 0 {
+    match observation {
+      noDay => count
+      countedDay => if observation.day <= day {
+        if day <= observation.day {
+          observation.count
+        } else {
+          count
+        }
+      } else {
+        count
+      }
+    }
+  }
+}
+
+fn fillDailyCounts(dates: ActivityDateWindow, counts: DatabaseDayCounts): ActivityDays {
+  let days: ActivityDays = repositoryDays(dates)
+  let empty: ActivityDays = []
+  return for row in days with filled = empty {
+    filled.append((day = row.day, count = countForDay(row.day.value, counts)))
+  }
+}
+
+fn publishedActivity(now: UnixSeconds, period: ActivityPeriod, display: ActivityDateWindow, history: HistoryStart, verifiedThrough: TimeCount, counts: DatabaseDayCounts): Activity {
   let coverage: RepositoryCoverage = repositoryCoverage(now, period, display, history, verifiedThrough)
-  return available(verifiedThrough = coverage.verifiedThrough, dailyCounts = repositoryDays(coverage.dates))
+  return available(verifiedThrough = coverage.verifiedThrough, dailyCounts = fillDailyCounts(coverage.dates, counts))
+}
+
+entry fn repositoryActivityDays(now: UnixSeconds, period: ActivityPeriod, history: HistoryStart, verifiedThrough: TimeCount): Activity {
+  return publishedActivity(now, period, selectActivityDateWindow(now, period), history, verifiedThrough, [])
+}
+
+entry fn repositoryActivityWithCounts(now: UnixSeconds, period: ActivityPeriod, history: HistoryStart, verifiedThrough: TimeCount, counts: DatabaseDayCounts): Activity {
+  return publishedActivity(now, period, selectActivityDateWindow(now, period), history, verifiedThrough, counts)
 }
 
 test monthlyHistoryStartsAfterFirstDay {
@@ -63,4 +97,8 @@ test monthlyCutoffCannotExceedNow {
 
 test rollingKeepsEveryDay {
   repositoryActivityDays((value = 1036800), rolling, startsOn(day = 12), 950400)
+}
+
+test fillsOnlyCoveredDays {
+  repositoryActivityWithCounts((value = 1036800), month(window = (startDay = 0, endDay = 30)), startsOn(day = 10), 1036800, [noDay, countedDay(day = 9, count = 8), countedDay(day = 11, count = 3), countedDay(day = 13, count = 1)])
 }

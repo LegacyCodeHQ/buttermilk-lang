@@ -304,3 +304,8 @@ rolling window. A monthly response starts at the later of the first requested
 day and the repository's configured history start. Its verification time is
 the earlier of the current time and the publication's verification time.
 When the resulting last day is before the first day, it returns no rows.
+
+The database provides the aggregated day and count for each result row.
+`repositoryActivityWithCounts` fills matching days, leaves missing days at zero,
+and ignores rows outside the repository's coverage. A row with no day, as
+produced by a left join with no commits, leaves the daily rows unchanged.
