@@ -1163,13 +1163,17 @@ func AgentFiles(p Program, module string) []File {
 			continue
 		}
 		var conversions []string
-		for _, q := range f.Params {
+		// Each entry has its own file, but all conversion helpers share package main.
+		entry := exported(f.Name)
+		for i, q := range f.Params {
 			if d := platform(q.Type); d == "in" || d == "in out" {
-				conversions = append(conversions, "func to"+q.Type+"(incoming any) "+gen(q.Type)+" {\n\tpanic(\"to"+q.Type+" is not written yet\")\n}")
+				name := fmt.Sprintf("to%s_arg%d", entry, i+1)
+				conversions = append(conversions, fmt.Sprintf("func %s(incoming any) %s {\n\tpanic(\"%s is not written yet\")\n}", name, gen(q.Type), name))
 			}
 		}
 		if d := platform(f.Result); d == "out" || d == "in out" {
-			conversions = append(conversions, "func from"+f.Result+"("+needName(f.Result)+" "+gen(f.Result)+") any {\n\tpanic(\"from"+f.Result+" is not written yet\")\n}")
+			name := "from" + entry + "_result"
+			conversions = append(conversions, fmt.Sprintf("func %s(%s %s) any {\n\tpanic(\"%s is not written yet\")\n}", name, needName(f.Result), gen(f.Result), name))
 		}
 		text := owned(p, fmt.Sprintf("Call generated.%s (%s, line %d) from your platform: turn what comes in into its parameters, "+
 			"and what it returns into what goes out.", exported(f.Name), p.Source, f.At.Line)) + "package main\n"

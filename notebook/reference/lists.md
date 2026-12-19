@@ -295,3 +295,12 @@ node targets/typescript/buttermilk-ts.ts /tmp/calendar_activity.json /tmp/calend
 node targets/conformance/compare-reporter-calendar-windows.mjs \
   ../legacy-code/apps/reporter /tmp/calendar_activity/generated/calendar_activity.ts
 ```
+
+## Reporter repository coverage
+
+`targets/conformance/examples/repository_activity.bm` keeps the display window
+separate from a repository's available days. A rolling response uses the full
+rolling window. A monthly response starts at the later of the first requested
+day and the repository's configured history start. Its verification time is
+the earlier of the current time and the publication's verification time.
+When the resulting last day is before the first day, it returns no rows.

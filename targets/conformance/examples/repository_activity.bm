@@ -1,0 +1,66 @@
+import utc_day { TimeCount, UnixSeconds }
+import calendar_activity { ReporterCalendar, selectActivityDateWindow, clipActivityDateWindow }
+import activity_days { ActivityDateWindow, ActivityDays, zeroActivityDays }
+import read_activity { ReporterActivityBoundary }
+
+platform ReporterCoverageInput {
+  in type HistoryStart: fullHistory | startsOn(day: TimeCount)
+}
+
+type RepositoryCoverage: (verifiedThrough: TimeCount, dates: ActivityDateWindow)
+
+fn restrictHistoryStart(dates: ActivityDateWindow, history: HistoryStart): ActivityDateWindow {
+  return match history {
+    fullHistory => dates
+    startsOn => if dates.startDay <= history.day {
+      (startDay = history.day, endDay = dates.endDay)
+    } else {
+      dates
+    }
+  }
+}
+
+fn repositoryCoverage(now: UnixSeconds, period: ActivityPeriod, display: ActivityDateWindow, history: HistoryStart, verifiedThrough: TimeCount): RepositoryCoverage {
+  return match period {
+    rolling => (verifiedThrough = verifiedThrough, dates = display)
+    month => {
+      let cutoff: TimeCount = if now.value <= verifiedThrough {
+        now.value
+      } else {
+        verifiedThrough
+      }
+      let counted: ActivityDateWindow = clipActivityDateWindow(display, (value = cutoff))
+      (verifiedThrough = cutoff, dates = restrictHistoryStart(counted, history))
+    }
+  }
+}
+
+fn repositoryDays(dates: ActivityDateWindow): ActivityDays {
+  return if dates.startDay <= dates.endDay {
+    zeroActivityDays(dates)
+  } else {
+    []
+  }
+}
+
+entry fn repositoryActivityDays(now: UnixSeconds, period: ActivityPeriod, history: HistoryStart, verifiedThrough: TimeCount): Activity {
+  let display: ActivityDateWindow = selectActivityDateWindow(now, period)
+  let coverage: RepositoryCoverage = repositoryCoverage(now, period, display, history, verifiedThrough)
+  return available(verifiedThrough = coverage.verifiedThrough, dailyCounts = repositoryDays(coverage.dates))
+}
+
+test monthlyHistoryStartsAfterFirstDay {
+  repositoryActivityDays((value = 1036800), month(window = (startDay = 0, endDay = 30)), startsOn(day = 10), 950400)
+}
+
+test monthlyCutoffPrecedesHistory {
+  repositoryActivityDays((value = 1036800), month(window = (startDay = 0, endDay = 30)), startsOn(day = 12), 950400)
+}
+
+test monthlyCutoffCannotExceedNow {
+  repositoryActivityDays((value = 1036800), month(window = (startDay = 0, endDay = 30)), startsOn(day = 11), 1123200)
+}
+
+test rollingKeepsEveryDay {
+  repositoryActivityDays((value = 1036800), rolling, startsOn(day = 12), 950400)
+}

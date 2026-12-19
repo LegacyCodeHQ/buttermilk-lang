@@ -237,8 +237,21 @@ func TestAgentGetsAPlaceholderForEachContractAndEachEntryPoint(t *testing.T) {
 		"func main() {\n\tos.Exit(fromExitCode(generated.Main(ConsoleImpl{})))\n}")
 	contains(t, files[2].Text,
 		"(points.bm, line 7)",
-		"func toRequest(incoming any) generated.Request {",
-		"func fromReply(reply generated.Reply) any {")
+		"func toHandle_arg1(incoming any) generated.Request {",
+		"func fromHandle_result(reply generated.Reply) any {")
+}
+
+func TestAgentConversionsHaveAnEntryAndArgumentSlot(t *testing.T) {
+	p := program(func(p *Program) {
+		p.Types = append(p.Types, typeDecl{Name: "Request", Platform: ptr("in out")})
+		p.Functions = []function{
+			{Name: "first", Entry: true, Params: []partType{{"left", "Request"}, {"right", "Request"}}, Result: "Request"},
+			{Name: "second", Entry: true, Params: []partType{{"request", "Request"}}, Result: "Request"},
+		}
+	})
+	files := AgentFiles(p, "points")
+	contains(t, files[0].Text, "func toFirst_arg1(", "func toFirst_arg2(", "func fromFirst_result(")
+	contains(t, files[1].Text, "func toSecond_arg1(", "func fromSecond_result(")
 }
 
 func TestAnIRVersionItDoesNotKnowIsRefused(t *testing.T) {

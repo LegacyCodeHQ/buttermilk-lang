@@ -7,20 +7,28 @@ platform ReporterCalendar {
   in type ActivityPeriod: rolling | month(window: ActivityDateWindow)
 }
 
-entry fn activityDateWindow(now: UnixSeconds, period: ActivityPeriod): ActivityDateWindow {
+fn selectActivityDateWindow(now: UnixSeconds, period: ActivityPeriod): ActivityDateWindow {
   return match period {
     rolling => activityWindow(now)
     month => period.window
   }
 }
 
-entry fn countedActivityWindow(window: ActivityDateWindow, cutoff: UnixSeconds): ActivityDateWindow {
+fn clipActivityDateWindow(window: ActivityDateWindow, cutoff: UnixSeconds): ActivityDateWindow {
   let lastCounted: UtcDay = cutoff.utcDay()
   return if lastCounted.value <= window.endDay {
     (startDay = window.startDay, endDay = lastCounted.value)
   } else {
     window
   }
+}
+
+entry fn activityDateWindow(now: UnixSeconds, period: ActivityPeriod): ActivityDateWindow {
+  return selectActivityDateWindow(now, period)
+}
+
+entry fn countedActivityWindow(window: ActivityDateWindow, cutoff: UnixSeconds): ActivityDateWindow {
+  return clipActivityDateWindow(window, cutoff)
 }
 
 test rollsAtEpoch {
