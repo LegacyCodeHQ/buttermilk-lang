@@ -34,7 +34,8 @@ type Expr =
   | { compare: "==" | "!=" | "<" | "<=" | ">" | ">="; type: string; left: Expr; right: Expr }
   | { apply: string; arguments: Expr[]; type: string }
   | { list: Expr[]; type: string };
-type TypeDecl = { platform?: string } & InFile & (
+type Limits = { from: string; until: string };
+type TypeDecl = { platform?: string; limits?: Limits } & InFile & (
   | { name: string; builtin: boolean; at: At | null; stored: string }
   | { name: string; builtin: boolean; at: At | null; range: string }
   | { name: string; builtin: boolean; at: At | null; parts: PartType[] }
@@ -113,7 +114,7 @@ const tsName = (name: string): string =>
 let impls = new Set<string>();
 
 /** A type's or contract's name: `_` after one named like an implementation. */
-const ty = (name: string): string => (impls.has(name) ? `${name}_` : name);
+const ty = (name: string): string => (impls.has(name) || name === "BoundaryError" ? `${name}_` : name);
 
 /** A contract's implementation, which an agent writes: `ConsoleImpl`. */
 const implName = (contract: string): string => `${ty(contract)}Impl`;
@@ -128,6 +129,72 @@ let qual = "";
 /** The function for a type's operation: `plusMeters`. */
 const opName = (type: string, op: Op): string => `${op === "+" ? "plus" : "minus"}${ty(type)}`;
 
+/** The program's types, by name, and those whose values hold a value of a type with a range. */
+let typesByName = new Map<string, TypeDecl>();
+let guardedTypes = new Set<string>();
+
+/** Find the types whose values hold, at any depth, a value of a type with a range. */
+function findGuarded(p: Program): Set<string> {
+  const byName = new Map(p.types.map((t) => [t.name, t] as const));
+  const inside = (t: TypeDecl): string[] =>
+    "parts" in t ? t.parts.map((q) => q.type)
+    : "choices" in t ? t.choices.flatMap((c) => c.parts.map((q) => q.type))
+    : "list" in t ? [t.list]
+    : "range" in t ? [t.range]
+    : [];
+  const guarded = new Set(p.types.filter((t) => t.limits !== undefined).map((t) => t.name));
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const t of p.types) {
+      if (!guarded.has(t.name) && inside(t).some((n) => guarded.has(n) && byName.has(n))) {
+        guarded.add(t.name);
+        changed = true;
+      }
+    }
+  }
+  return guarded;
+}
+
+/** The function that checks a value of a type at the boundary: `$checkMinute`. Buttermilk names have no `$`. */
+const checkName = (type: string): string => `$check${type}`;
+
+/** Thrown where a value the platform hands in breaks its type's range. */
+const BOUNDARY = [
+  "/** A value the platform handed in is outside its type's range: `where` says where it came in. */",
+  "export class BoundaryError extends Error {",
+  "  constructor(message: string) {",
+  "    super(message);",
+  '    this.name = "BoundaryError";',
+  "  }",
+  "}",
+].join("\n");
+
+/** A guarded type's check: each value with a range inside it, by the path it is at. */
+function checkDecl(t: TypeDecl): string {
+  const name = ty(t.name);
+  const sub = (type: string, value: string, where: string): string[] =>
+    guardedTypes.has(type) ? [`${checkName(type)}(${value}, ${where});`] : [];
+  let body: string[];
+  if ("stored" in t && t.limits !== undefined) {
+    const lit = (n: string) => (t.stored === "long" ? `${n}n` : n);
+    body = [`if (v < ${lit(t.limits.from)} || v >= ${lit(t.limits.until)}) ` +
+      `throw new BoundaryError(\`\${where}: \${v} is outside ${t.name}'s range ${t.limits.from}..<${t.limits.until}\`);`];
+  } else if ("parts" in t) {
+    body = t.parts.flatMap((q) => sub(q.type, `v.${tsName(q.name)}`, `\`\${where}.${q.name}\``));
+  } else if ("choices" in t) {
+    const arms = t.choices.flatMap((c) => {
+      const checks = c.parts.flatMap((q) => sub(q.type, `v.${tsName(q.name)}`, `\`\${where}.${q.name}\``));
+      return checks.length === 0 ? [] : [`  case ${JSON.stringify(c.tag)}: {`, ...checks.map((l) => `    ${l}`), "    break;", "  }"];
+    });
+    body = arms.length === 0 ? [] : ["switch (v.$tag) {", ...arms, "}"];
+  } else if ("list" in t) {
+    body = [`v.forEach((item, i) => ${checkName(t.list)}(item, \`\${where}[\${i}]\`));`];
+  } else if ("range" in t) {
+    body = [...sub(t.range, "v.start", `\`\${where}.start\``), ...sub(t.range, "v.end", `\`\${where}.end\``)];
+  } else body = [];
+  return `export function ${checkName(t.name)}(v: ${name}, where: string): void {\n${body.map((l) => `  ${l}`).join("\n")}\n}`;
+}
+
 /** The program's list types, by name, each with its item type. */
 let lists = new Map<string, string>();
 let longTypes = new Set<string>();
@@ -137,6 +204,8 @@ function takeNames(p: Program): void {
   longTypes = new Set(p.types.filter((t) => "stored" in t && t.stored === "long").map((t) => t.name));
   lists = new Map(p.types.flatMap((t) => ("list" in t ? [[t.name, t.list] as [string, string]] : [])));
   impls = new Set(p.contracts.map((c) => `${c.name}Impl`));
+  typesByName = new Map(p.types.map((t) => [t.name, t] as const));
+  guardedTypes = findGuarded(p);
   taken = new Set(["show", ...p.operations.map((o) => opName(o.type, o.op))]);
 }
 
@@ -269,9 +338,12 @@ function stepLines(step: Step, indent: string, matched: ReadonlyMap<string, stri
     ];
   }
   const call = `${ty(step.contract)}.${step.operation}(${step.arguments.map(render).join(", ")})`;
-  return ["let" in step && step.let !== "_"
-    ? `${indent}const ${tsName(step.let)}: ${ty(step.type)} = ${call};`
-    : `${indent}${call};`];
+  if (!("let" in step) || step.let === "_") return [`${indent}${call};`];
+  // An answer the platform hands back is checked where it comes in.
+  const answer = guardedTypes.has(step.type)
+    ? [`${indent}${checkName(step.type)}(${tsName(step.let)}, ${JSON.stringify(`${step.contract}.${step.operation}`)});`]
+    : [];
+  return [`${indent}const ${tsName(step.let)}: ${ty(step.type)} = ${call};`, ...answer];
 }
 
 /** A function that is no entry point: its values, then what it returns. */
@@ -312,7 +384,10 @@ const SHOW = [
 /** An entry point: its contracts, then its parameters; its steps, then what it returns. */
 function entry(f: Fn): string {
   const params = [...f.needs.map((n) => `${ty(n)}: ${ty(n)}`), ...f.params.map((p) => `${tsName(p.name)}: ${ty(p.type)}`)];
-  const steps = f.steps.flatMap((s) => stepLines(s, "  "));
+  // What the platform hands in is checked before anything else runs.
+  const checks = f.params.filter((p) => guardedTypes.has(p.type))
+    .map((p) => `  ${checkName(p.type)}(${tsName(p.name)}, ${JSON.stringify(`${f.name}: ${p.name}`)});`);
+  const steps = [...checks, ...f.steps.flatMap((s) => stepLines(s, "  "))];
   return `export function ${tsName(f.name)}(${params.join(", ")}): ${ty(f.result)} {\n${[...steps, `  return ${expr(f.returnValue)};`].join("\n")}\n}`;
 }
 
@@ -324,6 +399,7 @@ export function typescript(p: Program): string {
   takeNames(p);
   const sections = [
     p.types.map(typeDecl),
+    ...(guardedTypes.size > 0 ? [[BOUNDARY], p.types.filter((t) => guardedTypes.has(t.name)).map(checkDecl)] : []),
     p.contracts.map(contract),
     p.operations.filter((o) => o.op === "+" || o.op === "-").map(operation),
     p.functions.filter((f) => !f.entry && !f.method).map(fn),
@@ -343,6 +419,7 @@ function sections(p: Program, inFile: (file: string) => boolean): string[][] {
   const methodsOf = (t: string): Fn[] => p.functions.filter((f) => f.method && f.name.startsWith(`${t}.`));
   return [
     p.types.filter(at).map(typeDecl),
+    p.types.filter((t) => at(t) && guardedTypes.has(t.name)).map(checkDecl),
     p.contracts.filter(at).map(contract),
     p.operations.filter((o) => at(o) && (o.op === "+" || o.op === "-")).map(operation),
     p.functions.filter((f) => at(f) && !f.entry && !f.method).map(fn),
@@ -359,6 +436,8 @@ function exportsOf(p: Program, file: string): string[] {
   const hasCompanion = (t: string): boolean => p.functions.some((f) => f.method && f.name.startsWith(`${t}.`));
   return [
     ...p.types.filter(at).map((t) => (hasCompanion(t.name) ? ty(t.name) : `type ${ty(t.name)}`)),
+    ...p.types.filter((t) => at(t) && guardedTypes.has(t.name)).map((t) => checkName(t.name)),
+    ...(file === "" && guardedTypes.size > 0 ? ["BoundaryError"] : []),
     ...p.contracts.filter(at).map((c) => `type ${ty(c.name)}`),
     ...p.operations.filter((o) => at(o) && (o.op === "+" || o.op === "-")).map((o) => opName(o.type, o.op)),
     ...p.functions.filter((f) => at(f) && !f.method).map((f) => tsName(f.name)),
@@ -387,7 +466,8 @@ export function typescriptFiles(p: Program): Map<string, string> {
       const exported = exportsOf(p, before);
       return exported.length === 0 ? [] : [`import { ${exported.join(", ")} } from "./${moduleName(before)}";`];
     });
-    const body = [...sections(p, (file) => file === name), ...(name === "" ? [[SHOW]] : [])];
+    const body = [...(name === "" && guardedTypes.size > 0 ? [[BOUNDARY]] : []),
+      ...sections(p, (file) => file === name), ...(name === "" ? [[SHOW]] : [])];
     const from = name === "" ? p.source : `${name.replaceAll(".", "/")}.bm`;
     files.set(moduleName(name), `// Generated by buttermilk-ts from ${from}. Rewritten on every run: do not edit.\n\n` +
       (imports.length > 0 ? `${imports.join("\n")}\n\n` : "") + `${body.map((s) => s.join("\n")).join("\n\n")}\n`);

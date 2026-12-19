@@ -91,3 +91,23 @@ runs the runner and compares its output with the reference's; it compiles
 
 The architecture, current and desired, is drawn in Strata (project Buttermilk,
 group Transpiler toolchain).
+
+## Checking a range at the boundary
+
+A type with a range ([Types](../reference/types#a-range-of-values)) holds only
+values in it. Buttermilk keeps that true for every value it makes. A value the
+platform hands in is the agent's, so the generated code checks it where it
+comes in, before anything relies on it:
+
+- **An entry point's parameters**, first thing in the entry point.
+- **An operation's answer**, right after the call returns it.
+
+The check follows parts, choices and list items down to each value with a
+range. A value outside its range stops the call with an error that says where it
+came in, the path to it, the value and the range:
+`half: now.minute: 60 is outside Minute's range 0..<60`. The agent's code is what
+broke the contract, at that boundary.
+
+| | TypeScript | Go | Java |
+| --- | --- | --- | --- |
+| Error | `BoundaryError`, thrown | Not yet | Not yet |

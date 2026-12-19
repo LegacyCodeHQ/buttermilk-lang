@@ -254,3 +254,41 @@ test("an IR version it does not know is refused", () => {
   assert.throws(() => typescript(program({ version: "1" })), /IR version "1" is not one buttermilk-ts reads/);
 });
 
+
+test("a value the platform hands in is checked against its type's range where it comes in", async () => {
+  const out = typescript(program({
+    types: [
+      { name: "Minute", builtin: false, at, stored: "int", limits: { from: "0", until: "60" } },
+      { name: "Offset", builtin: false, at, stored: "long", limits: { from: "-10", until: "10" } },
+      { name: "Now", builtin: false, at, platform: "in", parts: [
+        { name: "minute", type: "Minute" }, { name: "offset", type: "Offset" },
+      ] },
+    ],
+    operations: [],
+    contracts: [{ name: "Store", operations: [{ name: "previous", params: [], returns: "Minute" }] }],
+    functions: [{
+      name: "half", entry: true, at, params: [{ name: "now", type: "Now" }], result: "Minute", needs: ["Store"],
+      steps: [{ let: "before", type: "Minute", at, contract: "Store", operation: "previous", arguments: [] }],
+      returnValue: ref("before", "local", "Minute"),
+    }],
+  }));
+  assert.ok(out.includes('$checkNow(now, "half: now");'));
+  assert.ok(out.includes('$checkMinute(before, "Store.previous");'));
+  const generated = await import(`data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(out))}`);
+  const store = (answer: number) => ({ previous: () => answer });
+  assert.equal(generated.half(store(45), { minute: 0, offset: -10n }), 45);
+  assert.equal(generated.half(store(59), { minute: 59, offset: 9n }), 59);
+  const rejects = (run: () => unknown, message: string) =>
+    assert.throws(run, (e: Error) => e.name === "BoundaryError" && e.message === message);
+  rejects(() => generated.half(store(45), { minute: 60, offset: 0n }), "half: now.minute: 60 is outside Minute's range 0..<60");
+  rejects(() => generated.half(store(45), { minute: -1, offset: 0n }), "half: now.minute: -1 is outside Minute's range 0..<60");
+  rejects(() => generated.half(store(45), { minute: 5, offset: 10n }), "half: now.offset: 10 is outside Offset's range -10..<10");
+  rejects(() => generated.half(store(75), { minute: 5, offset: 0n }), "Store.previous: 75 is outside Minute's range 0..<60");
+});
+
+test("a program without a range writes no checks", () => {
+  const out = typescript(program({ main: { at, needs: [], steps: [], exitCode: exitCode(0) },
+    types: [meters, { name: "ExitCode", builtin: false, at, platform: "out", stored: "int" }] }));
+  assert.ok(!out.includes("BoundaryError"));
+  assert.ok(!out.includes("$check"));
+});

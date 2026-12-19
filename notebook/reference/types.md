@@ -163,9 +163,10 @@ primitive.
 A `range<T>` value is a different thing: two endpoints that a program
 stores or walks over. A type's range limits every value of the type.
 
-Not built yet: the generated code does not check the range where the
-platform hands a value in, and the verifier does not use the range as a
-fact about a value. Both follow.
+The generated TypeScript checks the range where the platform hands a value
+in ([Checking a range at the boundary](../targets/#checking-a-range-at-the-boundary)).
+Not built yet: the same check in Go and Java, and the verifier using the
+range as a fact about a value.
 
 ## Order
 

@@ -1,0 +1,46 @@
+type Minute: int in 0..<60
+op Minute: <
+type Minutes: list<Minute>+
+op Minutes: first
+type Offset: long in -10..<10
+op Offset: <
+type Half: first | second
+
+platform Clock {
+  in type Now: (minute: Minute, earlier: Minutes, offset: Offset)
+}
+
+platform Store {
+  fn previous(): Minute
+}
+
+entry fn half(now: Now): Half needs { Store } {
+  let before: Minute = Store.previous()
+  let oldest: Minute = now.earlier.first
+  return if now.minute < 30 {
+    first
+  } else if before < 30 {
+    first
+  } else if oldest < 30 {
+    first
+  } else if now.offset < 0 {
+    first
+  } else {
+    second
+  }
+}
+
+test firstHalf {
+  Store.previous() returns 45
+  half((minute = 10, earlier = [0, 59], offset = -10))
+}
+
+test secondHalf {
+  Store.previous() returns 45
+  half((minute = 59, earlier = [45], offset = 9))
+}
+
+test earlierInFirstHalf {
+  Store.previous() returns 0
+  half((minute = 45, earlier = [30], offset = 0))
+}
