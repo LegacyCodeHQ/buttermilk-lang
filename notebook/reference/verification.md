@@ -771,6 +771,9 @@ entry fn run(pushesPerHour: PushesPerHour, minute: Minute): Minute {
   ```bm
   fn notificationStep(shown: Shown, outcome: SyncOutcome, attempt: Attempt): NotificationStep
     ensures result == showNew or result == updateShown when attempt == retry and resultOf(outcome) == failed
+  {
+    return failureStep(shown, outcome)
+  }
   ```
 
   On an input where the condition does not hold, nothing is owed. A comparison
