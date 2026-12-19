@@ -3,51 +3,23 @@ import Buttermilk.Shift
 /-! Use a checked exact-change contract at an ordinary unary call. -/
 namespace Buttermilk.Verification
 
-/-- A reusable equality must match the exact change established by the body,
-and the body must have safe bounds over its declared input domain. -/
-def exactChange (file : File) (f : FnDecl) : Option Int := do
-  let [p] := f.params | none
-  let c ← f.post
-  if f.entry || c.comparison != .eq || c.parameter.map (·.text) != some p.name.text ||
-      c.subject.text != "result" then none else
-    let k ← bodyShift file f.result.text f.returnValue [(p.name.text, some 0)] f.steps
-    match estimateBody file f.result.text f.returnValue [(p.name.text, some (input f.pre))] f.steps with
-    | .known _ => if k = threshold (relativeTarget c) then some k else none
-    | _ => none
-
-theorem exactChange_sound {file : File} {f : FnDecl} {p : ParamDecl} {k x : Int}
-    {withMatch : Bool} {r : Result}
-    (hp : f.params = [p]) (h : exactChange file f = some k)
-    (eval : SourceEvaluatesBody file withMatch (bindParams f.params [.number x])
-      f.steps f.returnValue f.result.text r) : r = .number (x + k) := by
-  unfold exactChange at h
-  simp only [hp] at h
-  cases hc : f.post with
-  | none => simp [hc] at h
-  | some c =>
-    simp only [hc, Bind.bind, Option.bind] at h
-    split at h <;> try contradiction
-    cases hs : bodyShift file f.result.text f.returnValue [(p.name.text, some 0)] f.steps with
-    | none => simp [hs] at h
-    | some d =>
-      simp only [hs] at h
-      split at h <;> try contradiction
-      split at h <;> try contradiction
-      cases h
-      rw [hp] at eval
-      have empty : ShiftModels [] [] x := by simp [ShiftModels]
-      exact bodyShift_sound (empty.bind _ (by intro k hk; cases hk; simp)) hs eval
+/-- A summary table only reports offsets established by execution. -/
+def ChangeSound (file : File) (changes : FnDecl → Option Int) : Prop :=
+  ∀ {f : FnDecl} {k x : Int} {withMatch : Bool} {r : Result},
+    changes f = some k →
+    SourceEvaluatesBody file withMatch (bindParams f.params [.number x])
+      f.steps f.returnValue f.result.text r → r = .number (x + k)
 
 /-- Return the unary parameter and the exact change of the called function. -/
-def callSummary (file : File) (name : Name) : Option (FnDecl × ParamDecl × Int) := do
+private def callSummary (changes : FnDecl → Option Int) (file : File) (name : Name) : Option (FnDecl × ParamDecl × Int) := do
   let f ← file.fnNamed? name.text
   let [p] := f.params | none
-  let k ← exactChange file f
+  let k ← changes f
   return (f, p, k)
 
-theorem callSummary_spec {file : File} {name : Name} {f : FnDecl} {p : ParamDecl} {k : Int}
-    (h : callSummary file name = some (f, p, k)) :
-    file.fnNamed? name.text = some f ∧ f.params = [p] ∧ exactChange file f = some k := by
+private theorem callSummary_spec {changes : FnDecl → Option Int} {file : File} {name : Name} {f : FnDecl} {p : ParamDecl} {k : Int}
+    (h : callSummary changes file name = some (f, p, k)) :
+    file.fnNamed? name.text = some f ∧ f.params = [p] ∧ changes f = some k := by
   unfold callSummary at h
   cases hf : file.fnNamed? name.text with
   | none => simp [hf] at h
@@ -55,7 +27,7 @@ theorem callSummary_spec {file : File} {name : Name} {f : FnDecl} {p : ParamDecl
     simp only [hf, Bind.bind, Option.bind] at h
     split at h <;> try contradiction
     rename_i q hq
-    cases hk : exactChange file g with
+    cases hk : changes g with
     | none => simp [hk] at h
     | some n =>
       simp [hk] at h
@@ -63,9 +35,9 @@ theorem callSummary_spec {file : File} {name : Name} {f : FnDecl} {p : ParamDecl
       exact ⟨rfl, hq, hk⟩
 
 /-- Apply a checked change to the bounds of an argument that meets the requirement. -/
-def estimateCall (file : File) (scope : Scope) (ty : String) : Value → Estimate
+private def estimateCallWith (changes : FnDecl → Option Int) (file : File) (scope : Scope) (ty : String) : Value → Estimate
   | .call name [arg] =>
-    match callSummary file name with
+    match callSummary changes file name with
     | some (f, p, k) =>
       match estimate file scope p.type.text arg with
       | .known b =>
@@ -78,11 +50,11 @@ def estimateCall (file : File) (scope : Scope) (ty : String) : Value → Estimat
     | none => .unknown
   | v => estimate file scope ty v
 
-theorem estimateCall_sound {file : File} {scope : Scope} {env : Env} {ty : String}
-    {withMatch : Bool} (model : Models scope env) (v : Value) {b : Bounds} {r : Result}
-    (h : estimateCall file scope ty v = .known b) (e : SourceEvaluates file withMatch env v ty r) :
+private theorem estimateCallWith_sound {changes : FnDecl → Option Int} {file : File} {scope : Scope} {env : Env} {ty : String}
+    {withMatch : Bool} (valid : ChangeSound file changes) (model : Models scope env) (v : Value) {b : Bounds} {r : Result}
+    (h : estimateCallWith changes file scope ty v = .known b) (e : SourceEvaluates file withMatch env v ty r) :
     b.contains r := by
-  unfold estimateCall at h
+  unfold estimateCallWith at h
   split at h
   · rename_i original name arg
     split at h <;> try contradiction
@@ -102,50 +74,50 @@ theorem estimateCall_sound {file : File} {scope : Scope} {env : Env} {ty : Strin
           cases rest
           obtain ⟨x, hx, hlo, hhi⟩ := estimate_sound model arg estimateArg argEval
           subst_vars
-          have result := exactChange_sound params change body
+          have result := valid change body
           exact ⟨x + k, result, by dsimp; omega, by dsimp; omega⟩
   · exact estimate_sound model _ h e
 
 /-- Retain call bounds through an ordinary function's local bindings. -/
-def estimateCallBody (file : File) (ty : String) (ret : Value) : Scope → List Step → Estimate
-  | scope, [] => estimateCall file scope ty ret
+private def estimateCallBodyWith (changes : FnDecl → Option Int) (file : File) (ty : String) (ret : Value) : Scope → List Step → Estimate
+  | scope, [] => estimateCallWith changes file scope ty ret
   | scope, .bind n t v :: rest =>
-    match estimateCall file scope t.text v with
-    | .known b => estimateCallBody file ty ret ((n.text, some b) :: scope) rest
+    match estimateCallWith changes file scope t.text v with
+    | .known b => estimateCallBodyWith changes file ty ret ((n.text, some b) :: scope) rest
     | .overflow p => .overflow p
     | .unknown => .unknown
   | _, _ => .unknown
 
-theorem estimateCallBody_sound {file : File} {scope : Scope} {env : Env} {ty : String} {ret : Value}
+private theorem estimateCallBodyWith_sound {changes : FnDecl → Option Int} {file : File} {scope : Scope} {env : Env} {ty : String} {ret : Value}
     {steps : List Step} {withMatch : Bool} {b : Bounds} {r : Result}
-    (model : Models scope env) (h : estimateCallBody file ty ret scope steps = .known b)
+    (valid : ChangeSound file changes) (model : Models scope env) (h : estimateCallBodyWith changes file ty ret scope steps = .known b)
     (e : SourceEvaluatesBody file withMatch env steps ret ty r) : b.contains r := by
   induction steps generalizing scope env with
   | nil =>
     cases e with
-    | ret ev => exact estimateCall_sound model ret h ev
+    | ret ev => exact estimateCallWith_sound valid model ret h ev
   | cons step rest ih =>
     cases e with
     | bind value body =>
-      simp only [estimateCallBody] at h
+      simp only [estimateCallBodyWith] at h
       split at h <;> try contradiction
-      exact ih (model.bind _ (by intro k hk; cases hk; exact estimateCall_sound model _ (by assumption) value)) h body
+      exact ih (model.bind _ (by intro k hk; cases hk; exact estimateCallWith_sound valid model _ (by assumption) value)) h body
 
-def composedShift (file : File) (ty : String) (scope : ShiftScope) : Value → Option Int
+private def composedShiftWith (changes : FnDecl → Option Int) (file : File) (ty : String) (scope : ShiftScope) : Value → Option Int
   | .call name [arg] =>
-    match callSummary file name with
+    match callSummary changes file name with
     | some (_, p, k) => (shift file p.type.text scope arg).map (· + k)
     | none => none
   | v => shift file ty scope v
 
-theorem composedShift_sound {file : File} {scope : ShiftScope} {env : Env}
+private theorem composedShiftWith_sound {changes : FnDecl → Option Int} {file : File} {scope : ShiftScope} {env : Env}
     {ty : String} {withMatch : Bool} (v : Value) {x k : Int} {r : Result}
-    (model : ShiftModels scope env x) (h : composedShift file ty scope v = some k)
+    (valid : ChangeSound file changes) (model : ShiftModels scope env x) (h : composedShiftWith changes file ty scope v = some k)
     (e : SourceEvaluates file withMatch env v ty r) : r = .number (x + k) := by
-  unfold composedShift at h
+  unfold composedShiftWith at h
   split at h
   · rename_i original name arg
-    cases hs : callSummary file name with
+    cases hs : callSummary changes file name with
     | none => simp [hs] at h
     | some summary =>
       obtain ⟨f, p, d⟩ := summary
@@ -166,28 +138,109 @@ theorem composedShift_sound {file : File} {scope : ShiftScope} {env : Env}
             cases rest
             have argResult := shift_sound arg model ha argEval
             subst_vars
-            rw [exactChange_sound params change body]
+            rw [valid change body]
             congr 1
             omega
   · exact shift_sound _ model h e
 
-def composedBodyShift (file : File) (ty : String) (ret : Value) : ShiftScope → List Step → Option Int
-  | scope, [] => composedShift file ty scope ret
+private def composedBodyShiftWith (changes : FnDecl → Option Int) (file : File) (ty : String) (ret : Value) : ShiftScope → List Step → Option Int
+  | scope, [] => composedShiftWith changes file ty scope ret
   | scope, .bind name t v :: rest =>
-    composedBodyShift file ty ret ((name.text, composedShift file t.text scope v) :: scope) rest
+    composedBodyShiftWith changes file ty ret ((name.text, composedShiftWith changes file t.text scope v) :: scope) rest
   | _, _ => none
 
-theorem composedBodyShift_sound {file : File} {ty : String} {ret : Value}
+private theorem composedBodyShiftWith_sound {changes : FnDecl → Option Int} {file : File} {ty : String} {ret : Value}
     {scope : ShiftScope} {env : Env} {steps : List Step} {x k : Int} {r : Result} {withMatch : Bool}
-    (model : ShiftModels scope env x) (checked : composedBodyShift file ty ret scope steps = some k)
+    (valid : ChangeSound file changes) (model : ShiftModels scope env x) (checked : composedBodyShiftWith changes file ty ret scope steps = some k)
     (eval : SourceEvaluatesBody file withMatch env steps ret ty r) : r = .number (x + k) := by
   induction steps generalizing scope env with
   | nil =>
     cases eval with
-    | ret e => exact composedShift_sound ret model checked e
+    | ret e => exact composedShiftWith_sound ret valid model checked e
   | cons step rest ih =>
     cases eval with
     | bind value body =>
-      exact ih (model.bind _ (fun _ hv => composedShift_sound _ model hv value)) checked body
+      exact ih (model.bind _ (fun _ hv => composedShiftWith_sound _ valid model hv value)) checked body
+
+/-- A reusable equality must match the exact change established by the body,
+and the body must have safe bounds over its declared input domain. -/
+private def exactChangeWith (changes : FnDecl → Option Int) (file : File) (f : FnDecl) : Option Int := do
+  let [p] := f.params | none
+  let c ← f.post
+  if f.entry || c.comparison != .eq || c.parameter.map (·.text) != some p.name.text ||
+      c.subject.text != "result" then none else
+    let k ← composedBodyShiftWith changes file f.result.text f.returnValue [(p.name.text, some 0)] f.steps
+    match estimateCallBodyWith changes file f.result.text f.returnValue [(p.name.text, some (input f.pre))] f.steps with
+    | .known _ => if k = threshold (relativeTarget c) then some k else none
+    | _ => none
+
+private theorem exactChangeWith_sound {changes : FnDecl → Option Int} {file : File} {f : FnDecl} {p : ParamDecl} {k x : Int}
+    {withMatch : Bool} {r : Result}
+    (valid : ChangeSound file changes) (hp : f.params = [p]) (h : exactChangeWith changes file f = some k)
+    (eval : SourceEvaluatesBody file withMatch (bindParams f.params [.number x])
+      f.steps f.returnValue f.result.text r) : r = .number (x + k) := by
+  unfold exactChangeWith at h
+  simp only [hp] at h
+  cases hc : f.post with
+  | none => simp [hc] at h
+  | some c =>
+    simp only [hc, Bind.bind, Option.bind] at h
+    split at h <;> try contradiction
+    cases hs : composedBodyShiftWith changes file f.result.text f.returnValue [(p.name.text, some 0)] f.steps with
+    | none => simp [hs] at h
+    | some d =>
+      simp only [hs] at h
+      split at h <;> try contradiction
+      split at h <;> try contradiction
+      cases h
+      rw [hp] at eval
+      have empty : ShiftModels [] [] x := by simp [ShiftModels]
+      exact composedBodyShiftWith_sound valid (empty.bind _ (by intro k hk; cases hk; simp)) hs eval
+
+
+/-- Each layer checks bodies using summaries from a smaller layer.
+The language excludes cycles, so the number of functions bounds call depth. -/
+private def changesAt (file : File) : Nat → FnDecl → Option Int
+  | 0 => fun _ => none
+  | depth + 1 => exactChangeWith (changesAt file depth) file
+
+private theorem changesAt_sound (file : File) (depth : Nat) :
+    ChangeSound file (changesAt file depth) := by
+  induction depth with
+  | zero => intro f k x withMatch r h; contradiction
+  | succ depth ih =>
+    intro f k x withMatch r h evaluated
+    change exactChangeWith (changesAt file depth) file f = some k at h
+    cases hp : f.params with
+    | nil => simp [exactChangeWith, hp] at h
+    | cons p rest =>
+      cases rest with
+      | nil => exact exactChangeWith_sound ih hp h evaluated
+      | cons q rest => simp [exactChangeWith, hp] at h
+
+/-- Estimate a value using the checked summaries of its callees. -/
+def estimateCall (file : File) := estimateCallWith (changesAt file file.fns.length) file
+
+theorem estimateCall_sound {file : File} {scope : Scope} {env : Env} {ty : String}
+    {withMatch : Bool} (model : Models scope env) (v : Value) {b : Bounds} {r : Result}
+    (h : estimateCall file scope ty v = .known b) (e : SourceEvaluates file withMatch env v ty r) :
+    b.contains r :=
+  estimateCallWith_sound (changesAt_sound file _) model v h e
+
+def estimateCallBody (file : File) := estimateCallBodyWith (changesAt file file.fns.length) file
+
+theorem estimateCallBody_sound {file : File} {scope : Scope} {env : Env} {ty : String} {ret : Value}
+    {steps : List Step} {withMatch : Bool} {b : Bounds} {r : Result}
+    (model : Models scope env) (h : estimateCallBody file ty ret scope steps = .known b)
+    (e : SourceEvaluatesBody file withMatch env steps ret ty r) : b.contains r :=
+  estimateCallBodyWith_sound (changesAt_sound file _) model h e
+
+def composedBodyShift (file : File) := composedBodyShiftWith (changesAt file file.fns.length) file
+
+theorem composedBodyShift_sound {file : File} {ty : String} {ret : Value}
+    {scope : ShiftScope} {env : Env} {steps : List Step} {x k : Int} {r : Result} {withMatch : Bool}
+    (model : ShiftModels scope env x) (checked : composedBodyShift file ty ret scope steps = some k)
+    (eval : SourceEvaluatesBody file withMatch env steps ret ty r) : r = .number (x + k) :=
+  composedBodyShiftWith_sound (changesAt_sound file _) model checked eval
 
 end Buttermilk.Verification

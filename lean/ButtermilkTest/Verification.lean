@@ -214,4 +214,16 @@ def twoRemovals (minimum : String) (decrement : String := "1") :=
 #guard (ids (twoRemovals "1")).contains "K4"
 #guard (ids (twoRemovals "2" "2")).contains "K5"
 
+def fourRemovals (minimum : String) (claimedChange : String := "2") :=
+  removal "requires stock > 0 ensures result + 1 == stock" ++
+  "fn sellTwo(stock: Stock): Stock requires stock >= 2 ensures result + " ++ claimedChange ++
+  " == stock { let remaining: Stock = removeOne(stock) return removeOne(remaining) } " ++
+  "fn sellFour(stock: Stock): Stock requires stock >= " ++ minimum ++
+  " ensures result + 4 == stock { let remaining: Stock = sellTwo(stock) return sellTwo(remaining) } " ++
+  "entry fn run(): Stock { return sellFour(5) }"
+
+#guard ids (fourRemovals "4") == []
+#guard (ids (fourRemovals "3")).contains "K4"
+#guard (ids (fourRemovals "4" "1")).contains "K5"
+
 end ButtermilkTest.Verification

@@ -165,8 +165,11 @@ fn sellTwo(stock: Stock): Stock
 ```
 
 The verifier checks each call's requirement with the bounds known at that
-call. It uses exact changes only from callees whose own contract and body
-can be checked without composing another exact change.
+call. A caller can reuse a callee's exact change even when the callee established
+it through other calls. The verifier checks each callee's body and argument
+requirements before reusing its guarantee. For example, two calls to
+`sellTwo` can prove `ensures result + 4 == stock` from `stock >= 4`.
+With `stock >= 3`, the second call can receive one item and fails.
 
 ### Deferred
 
