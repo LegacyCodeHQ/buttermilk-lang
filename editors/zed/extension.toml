@@ -11,7 +11,7 @@ repository = "https://github.com/LegacyCodeHQ/buttermilk-lang"
 # over HTTPS.
 [grammars.buttermilk]
 repository = "https://github.com/LegacyCodeHQ/buttermilk-lang.git"
-commit = "efd6ce2b7430d81f0f96f22deff898d2a7763a05"
+commit = "2efc7c824c76af7558a6beb21791f1f853d0f64f"
 path = "tree-sitter-buttermilk"
 
 # `buttermilk lsp`: errors, formatting, highlight, definition, references, rename
