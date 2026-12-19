@@ -77,10 +77,10 @@ private def calleeCopies (callee : FnDecl) (receiver : ParamDecl) (out input : N
     (post.parameter.map (·.text)) == some receiver.name.text && post.addend.isNone &&
     fieldCopies callee out.text receiver.name.text input.text
 
-/-- A direct return can preserve the receiver field through a checked callee guarantee. -/
+/-- A returned call can preserve the receiver field through a checked callee guarantee. -/
 def forwardedFieldCopies (file : File) (f : FnDecl) (out root input : Name) : Bool :=
-  match f.steps, f.returnValue with
-  | [], .method (.path receiver []) method _ ty =>
+  match returnedInitializer file f.result.text f.steps f.returnValue with
+  | some (.method (.path receiver []) method _ ty) =>
     receiver.text == root.text && (choiceOf? file ty receiver.text).isNone &&
       match file.fnNamed? (methodKey ty method.text) with
       | some callee =>
@@ -88,7 +88,7 @@ def forwardedFieldCopies (file : File) (f : FnDecl) (out root input : Name) : Bo
         | p :: _ => callee.post.any (calleeCopies callee p out input)
         | [] => false
       | none => false
-  | _, _ => false
+  | _ => false
 
 theorem forwardedFieldCopies_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : Env}
     {out input root : Name} {original r : Result}
@@ -98,24 +98,22 @@ theorem forwardedFieldCopies_sound {file : File} {f : FnDecl} {withMatch : Bool}
     ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
   unfold forwardedFieldCopies at passed
   split at passed <;> try contradiction
-  rename_i receiver fn args ty steps ret
+  rename_i receiver fn args ty origin
   simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at passed
   obtain ⟨⟨receiverName, noTag⟩, validCallee⟩ := passed
-  rw [steps, ret] at ev
-  cases ev with
-  | ret called =>
-    cases called with
-    | method lookup nonempty receiverEv argsEv calleeEv =>
-      simp only [lookup] at validCallee
-      split at validCallee <;> try contradiction
-      rename_i p rest params
-      obtain ⟨post, _, checked⟩ := List.any_eq_true.mp validCallee
-      simp only [calleeCopies, Bool.and_eq_true] at checked
-      have copy := checked.2
-      have actual := evaluatedBoundName noTag (by simpa [receiverName] using bound) receiverEv
-      cases actual
-      rw [params] at calleeEv
-      exact fieldCopies_sound copy calleeEv (by simp [bindParams])
+  have called := returnedInitializer_sound origin ev
+  cases called with
+  | method lookup nonempty receiverEv argsEv calleeEv =>
+    simp only [lookup] at validCallee
+    split at validCallee <;> try contradiction
+    rename_i p rest params
+    obtain ⟨post, _, checked⟩ := List.any_eq_true.mp validCallee
+    simp only [calleeCopies, Bool.and_eq_true] at checked
+    have copy := checked.2
+    have actual := evaluatedBoundName noTag (by simpa [receiverName] using bound) receiverEv
+    cases actual
+    rw [params] at calleeEv
+    exact fieldCopies_sound copy calleeEv (by simp [bindParams])
 
 def fieldPostCheck (file : File) (f : FnDecl) (c : Predicate) (out input : Name) : Check :=
   let outcome :=

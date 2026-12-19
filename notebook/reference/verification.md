@@ -466,6 +466,26 @@ checked guarantee on the result and receiver fields. The callee must declare
 that guarantee. A wrapper claiming a different field will fail at its
 `ensures`. Field preservation and field sums can be checked on the same call.
 
+### Returning a local with a forwarded guarantee
+
+A wrapper can bind the call result and immediately return that binding:
+
+```bm
+fn (invoice: Money) addServiceTip(service: Cents): Money
+  requires service >= 0
+  requires invoice.amount + service <= 2147483647
+  ensures result.amount == invoice.amount + service
+  ensures result.currency == invoice.currency
+{
+  let tipped: Money = invoice.withTip(service)
+  return tipped
+}
+```
+
+The call runs at the binding. Returning that same value preserves both
+guarantees. This rule covers one binding whose initializer is the call and
+whose name is returned directly.
+
 ### Deferred
 
 Revisit whether the two clauses should stay independently optional.

@@ -40,4 +40,40 @@ theorem evaluatedBoundName {file : File} {withMatch : Bool} {env : Env}
     cases found
     simpa [Result.project] using projected.symm
 
+/-- Find the expression returned directly or through a single local binding. -/
+def returnedInitializer (file : File) (ty : String) : List Step → Value → Option Value
+  | [], v => some v
+  | [.bind name t initializer], .path returned [] =>
+    if returned.text == name.text && t.text == ty &&
+        (choiceOf? file ty returned.text).isNone then some initializer else none
+  | _, _ => none
+
+/-- Returning the bound name returns its initializer evaluated in the original scope. -/
+theorem returnedInitializer_sound {file : File} {ty : String} {steps : List Step} {ret v : Value}
+    {withMatch : Bool} {env : Env} {r : Result}
+    (found : returnedInitializer file ty steps ret = some v)
+    (ev : SourceEvaluatesBody file withMatch env steps ret ty r) :
+    SourceEvaluates file withMatch env v ty r := by
+  cases ev with
+  | ret evaluated =>
+    simp [returnedInitializer] at found
+    cases found
+    exact evaluated
+  | @bind _ name t initializer rest returned _ value _ init tail =>
+    cases tail with
+    | bind => simp [returnedInitializer] at found
+    | ret evaluated =>
+      cases ret <;> try simp [returnedInitializer] at found
+      case path head parts =>
+        cases parts with
+        | cons first rest => simp [returnedInitializer] at found
+        | nil =>
+          simp [returnedInitializer] at found
+          obtain ⟨⟨⟨alias, sameType⟩, noTag⟩, equal⟩ := found
+          cases equal
+          have same := evaluatedBoundName (expected := value) noTag (by simp [alias]) evaluated
+          cases same
+          simpa [sameType] using init
+
+
 end Buttermilk.Verification

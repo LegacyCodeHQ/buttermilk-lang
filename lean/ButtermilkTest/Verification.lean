@@ -456,4 +456,16 @@ def forwardingCurrency (calleeClause wrapperClause : String) :=
   "currency = money.currency, alternate = money.alternate"
   "currency = money.alternate, alternate = money.currency") == ["K5", "K5"]
 
+def returnBoundTip (program : String) :=
+  program.replace "return invoice.withTip(service)"
+    "let tipped: Money = invoice.withTip(service) return tipped"
+
+#guard ids (returnBoundTip (forwardingGuarantee "service")) == []
+#guard ids (returnBoundTip (forwardingGuarantee "0")) == ["K5"]
+#guard ids (returnBoundTip (forwardingCurrency "ensures result.currency == money.currency"
+  "ensures result.currency == invoice.currency")) == []
+#guard ids (returnBoundTip (forwardingCurrency "" "ensures result.currency == invoice.currency")) == ["K5"]
+#guard ids (returnBoundTip ((forwardingGuarantee "service").replace "return price.addServiceTip(50)"
+  "let tipped: Money = price.addServiceTip(50) return tipped.withTip(10)")) == []
+
 end ButtermilkTest.Verification

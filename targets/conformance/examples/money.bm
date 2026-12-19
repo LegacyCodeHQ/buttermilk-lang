@@ -22,7 +22,8 @@ fn (money: Money) withTip(tip: Cents): Money
 fn (invoice: Money) addServiceTip(service: Cents): Money
   ensures result.currency == invoice.currency
 {
-  return invoice.withTip(service)
+  let tipped: Money = invoice.withTip(service)
+  return tipped
 }
 
 let price: Money = (amount = 500, currency = "EUR")

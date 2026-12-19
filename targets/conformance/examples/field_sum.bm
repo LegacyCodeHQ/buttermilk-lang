@@ -31,7 +31,8 @@ fn (invoice: Money) addServiceTip(service: Cents): Money
   requires invoice.amount + service <= 2147483647
   ensures result.amount == invoice.amount + service
 {
-  return invoice.withTip(service)
+  let tipped: Money = invoice.withTip(service)
+  return tipped
 }
 
 entry fn tip(): Money {

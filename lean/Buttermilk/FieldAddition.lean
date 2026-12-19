@@ -233,11 +233,12 @@ private def forwardedCalleeAddition (file : File) (callee : FnDecl) (p q : Param
     let (ty, op) ← fieldAddition file callee post out input a
     if sumFits file ty (guaranteedSumBounds file callee post input a ty) then some (ty, op) else none
 
-/-- A directly returned method call may carry the same field sum through its own guarantee. -/
+/-- A returned method call may carry the same field sum through its own guarantee. -/
 def forwardedFieldAddition (file : File) (f : FnDecl) (c : Predicate) (out input : Name)
     (a : FieldAddend) : Option (String × OpSym) := do
   let some root := c.parameter | none
-  let ([], .method (.path receiver []) method [arg] receiverType) := (f.steps, f.returnValue) | none
+  let some (.method (.path receiver []) method [arg] receiverType) :=
+    returnedInitializer file f.result.text f.steps f.returnValue | none
   if receiver.text != root.text || (choiceOf? file receiverType receiver.text).isSome then none else do
     let callee ← file.fnNamed? (methodKey receiverType method.text)
     let [p, q] := callee.params | none
@@ -358,41 +359,36 @@ private theorem forwardedFieldAddition_exact {file : File} {f : FnDecl} {c : Pre
     returned.project [out] = some (.number (x + y)) := by
   simp only [forwardedFieldAddition, param] at selected
   split at selected <;> try contradiction
-  rename_i body receiver fn arg receiverType shape
-  have steps := congrArg Prod.fst shape
-  have ret := congrArg Prod.snd shape
-  dsimp at steps ret
+  rename_i receiver fn arg receiverType origin
+  have eval := returnedInitializer_sound origin ev
   split at selected <;> try contradiction
   rename_i mismatch
   have ⟨receiverName, noTag⟩ :
       receiver.text = root.text ∧ choiceOf? file receiverType receiver.text = none := by
     simpa [Bool.or_eq_true] using mismatch
-  rw [steps, ret] at ev
-  cases ev with
-  | ret eval =>
-    cases eval with
-    | method lookup nonempty receiverEv argsEv calleeEv =>
-      simp only [lookup, Bind.bind, Option.bind] at selected
-      split at selected <;> try contradiction
-      rename_i p q params
-      split at selected <;> try contradiction
-      rename_i mismatchArg
-      have ⟨distinct, argMatches⟩ :
-          p.name.text ≠ q.name.text ∧ matchesAddend file q.type.text a arg = true := by
-        simpa using mismatchArg
-      have different : (q.name.text == p.name.text) = false := by simpa using Ne.symm distinct
-      obtain ⟨post, _, guarantee⟩ := List.exists_of_findSome?_eq_some selected
-      have actual := evaluatedBoundName noTag (by simpa [receiverName] using source) receiverEv
-      cases actual
-      rw [params] at argsEv calleeEv
-      cases argsEv with
-      | cons argEv restEv =>
-        cases restEv with
-        | nil =>
-          have same := matchesAddend_sound argMatches argEv right
-          cases same
-          exact forwardedCalleeAddition_exact guarantee different
-            (by simpa [bindParams] using calleeEv) left lo hi
+  cases eval with
+  | method lookup nonempty receiverEv argsEv calleeEv =>
+    simp only [lookup, Bind.bind, Option.bind] at selected
+    split at selected <;> try contradiction
+    rename_i p q params
+    split at selected <;> try contradiction
+    rename_i mismatchArg
+    have ⟨distinct, argMatches⟩ :
+        p.name.text ≠ q.name.text ∧ matchesAddend file q.type.text a arg = true := by
+      simpa using mismatchArg
+    have different : (q.name.text == p.name.text) = false := by simpa using Ne.symm distinct
+    obtain ⟨post, _, guarantee⟩ := List.exists_of_findSome?_eq_some selected
+    have actual := evaluatedBoundName noTag (by simpa [receiverName] using source) receiverEv
+    cases actual
+    rw [params] at argsEv calleeEv
+    cases argsEv with
+    | cons argEv restEv =>
+      cases restEv with
+      | nil =>
+        have same := matchesAddend_sound argMatches argEv right
+        cases same
+        exact forwardedCalleeAddition_exact guarantee different
+          (by simpa [bindParams] using calleeEv) left lo hi
 
 theorem checkedFieldAddition_exact {file : File} {f : FnDecl} {c : Predicate}
     {out input root : Name} {a : FieldAddend} {withMatch : Bool}
