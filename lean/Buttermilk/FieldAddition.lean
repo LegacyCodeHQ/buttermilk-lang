@@ -111,22 +111,64 @@ def addendBounds (representation : String) : FieldAddend → Bounds
   | .literal n => ⟨n.text.toInt!, n.text.toInt!⟩
   | .parameter _ => integerBounds representation
 
-def additionEstimate (file : File) (ty : String) (op : OpSym) (a : FieldAddend) : Estimate :=
-  let representation := file.integerStorage ty
-  arithmeticBounds op (file.isLong ty) (.known (integerBounds representation))
-    (.known (addendBounds representation a))
+/-- Match only a requirement on the same two operands as this guarantee. -/
+def matchesSumRequirement (root field : Name) (a : FieldAddend) (c : Predicate) : Bool :=
+  c.subject.text == root.text &&
+    (c.sumField.map (·.text)) == some field.text &&
+    (match a, c.addend with
+     | .parameter p, some (.parameter q) => p.text == q.text
+     | _, _ => false)
+
+/-- Check that the sum, without wrapping, fits the integer representation. -/
+def sumFits (file : File) (ty : String) (b : Bounds) : Bool :=
+  decide ((if file.isLong ty then longMin else intMin) ≤ b.lo ∧
+    b.hi ≤ (if file.isLong ty then longMax else intMax))
+
+/-- Intersect bounds on the sum itself, initially allowing all sums of the operands. -/
+def sumBounds (file : File) (ty : String) (a : FieldAddend) (requirements : List Predicate) : Bounds :=
+  let left := integerBounds (file.integerStorage ty)
+  let right := addendBounds (file.integerStorage ty) a
+  requirements.foldl (fun b c =>
+    let e := clauseEvidence c
+    ⟨max b.lo (e.lo.getD b.lo), min b.hi (e.hi.getD b.hi)⟩)
+    ⟨left.lo + right.lo, left.hi + right.hi⟩
+
+theorem sumBounds_contain (initial : Bounds) (requirements : List Predicate) (x : Int)
+    (lo : initial.lo ≤ x) (hi : x ≤ initial.hi)
+    (admitted : ∀ c ∈ requirements, Holds c x) :
+    let b := requirements.foldl (fun b c =>
+      let e := clauseEvidence c
+      ⟨max b.lo (e.lo.getD b.lo), min b.hi (e.hi.getD b.hi)⟩) initial
+    b.lo ≤ x ∧ x ≤ b.hi := by
+  induction requirements generalizing initial with
+  | nil => exact ⟨lo, hi⟩
+  | cons c rest ih =>
+    have hc := (clauseEvidence_iff c x).mpr (admitted c (by simp))
+    apply ih
+    · cases h : (clauseEvidence c).lo with
+      | none => simpa [h] using lo
+      | some n =>
+        have := hc.1 n h
+        simp [h]
+        omega
+    · cases h : (clauseEvidence c).hi with
+      | none => simpa [h] using hi
+      | some n =>
+        have := hc.2.1 n h
+        simp [h]
+        omega
+    · exact fun d hd => admitted d (List.mem_cons_of_mem _ hd)
 
 /-- This proof checks the actual primitive operation and its representable range. -/
 theorem matchingSum_sound {file : File} {ty root : String} {field : Name}
     {a : FieldAddend} {v : Value} {op : OpSym} {env : Env} {withMatch : Bool} {r original : Result}
-    {x y : Int} {b : Bounds}
+    {x y : Int}
     (matched : matchingSum file ty root field.text a v = some op)
-    (safe : additionEstimate file ty op a = .known b)
     (ev : SourceEvaluates file withMatch env v ty r)
     (source : env.lookup root = some original) (left : original.project [field] = some (.number x))
     (right : addendValue env a = some (.number y))
-    (lx : (integerBounds (file.integerStorage ty)).contains (.number x))
-    (ry : (addendBounds (file.integerStorage ty) a).contains (.number y)) :
+    (lo : (if file.isLong ty then longMin else intMin) ≤ x + y)
+    (hi : x + y ≤ (if file.isLong ty then longMax else intMax)) :
     r = .number (x + y) := by
   cases ev <;> try simp [matchingSum] at matched
   case primitive =>
@@ -135,14 +177,8 @@ theorem matchingSum_sound {file : File} {ty root : String} {field : Name}
     have hr := matchesAddend_sound rp (by assumption) right
     cases hl
     cases hr
-    by_cases fit : (if file.isLong ty then longMin else intMin) ≤
-        (integerBounds (file.integerStorage ty)).lo + (addendBounds (file.integerStorage ty) a).lo ∧
-        (integerBounds (file.integerStorage ty)).hi + (addendBounds (file.integerStorage ty) a).hi ≤
-          (if file.isLong ty then longMax else intMax)
-    · simp [Bounds.contains] at lx ry
-      simp only [Op.arithmetic, plus]
-      rw [wrapInteger_exact _ _ (by omega) (by omega)]
-    · simp [additionEstimate, arithmeticBounds, plus, fit] at safe
+    simp only [Op.arithmetic, plus]
+    rw [wrapInteger_exact _ _ lo hi]
   case defined =>
     obtain ⟨⟨⟨⟨plus, noDefinition⟩, _⟩, _⟩, rfl⟩ := matched
     simp_all
@@ -164,9 +200,11 @@ def fieldAdditionCheck (file : File) (f : FnDecl) (c : Predicate) (out input : N
         message := s!"cannot prove `{describe c}` for `{f.name.text}`"
         fix := "return the field using the addition stated in the guarantee" }
     | some (ty, op) =>
-      match additionEstimate file ty op a with
-      | .known b => .proved b.evidence
-      | _ => .failed {
+      let requirements := f.pre.filter fun pre =>
+        c.parameter.any fun root => matchesSumRequirement root input a pre
+      let b := sumBounds file ty a requirements
+      if sumFits file ty b then .proved b.evidence
+      else .failed {
           id := .K6, position := op.position, found := .text "+"
           message := s!"addition for `{describe c}` may exceed the range of `{file.integerStorage ty}`"
           fix := "the addition must fit for every admitted input" }
@@ -182,6 +220,7 @@ theorem fieldAdditionCheck_sound {file : File} {f : FnDecl} {c : Predicate}
     (source : env.lookup root.text = some original)
     (left : original.project [input] = some (.number x))
     (right : addendValue env a = some (.number y))
+    (admitted : ∀ pre ∈ f.pre, matchesSumRequirement root input a pre = true → Holds pre (x + y))
     (bounds : ∀ ty op, fieldAddition file f c out input a = some (ty, op) →
       (integerBounds (file.integerStorage ty)).contains (.number x) ∧
       (addendBounds (file.integerStorage ty) a).contains (.number y)) :
@@ -191,8 +230,19 @@ theorem fieldAdditionCheck_sound {file : File} {f : FnDecl} {c : Predicate}
   split at passed <;> try contradiction
   rename_i ty op selected
   split at passed <;> try contradiction
-  rename_i b safe
-  obtain ⟨lx, ry⟩ := bounds ty op selected
+  rename_i safe
+  obtain ⟨⟨leftValue, leftEq, lx, hx⟩, ⟨rightValue, rightEq, ly, hy⟩⟩ := bounds ty op selected
+  cases Result.number.inj leftEq
+  cases Result.number.inj rightEq
+  simp only [param, Option.any, sumFits, decide_eq_true_eq] at safe
+  have within := sumBounds_contain
+    ⟨(integerBounds (file.integerStorage ty)).lo + (addendBounds (file.integerStorage ty) a).lo,
+      (integerBounds (file.integerStorage ty)).hi + (addendBounds (file.integerStorage ty) a).hi⟩
+    (f.pre.filter (matchesSumRequirement root input a)) (x + y) (Int.add_le_add lx ly) (Int.add_le_add hx hy)
+    (fun pre h => admitted pre (List.mem_filter.mp h).1 (List.mem_filter.mp h).2)
+  change _ ≤ (sumBounds file ty a _).lo ∧ (sumBounds file ty a _).hi ≤ _ at safe
+  have lo := Int.le_trans safe.1 within.1
+  have hi := Int.le_trans within.2 safe.2
   unfold fieldAddition at selected
   simp only [param, Bind.bind, Option.bind] at selected
   split at selected <;> try contradiction
@@ -216,7 +266,7 @@ theorem fieldAdditionCheck_sound {file : File} {f : FnDecl} {c : Predicate}
         cases eval with
         | parts eval =>
           obtain ⟨r, output, evaluated⟩ := fieldInitializer_sound chosen eval
-          have sum := matchingSum_sound hm safe evaluated source left right lx ry
+          have sum := matchingSum_sound hm evaluated source left right lo hi
           simp [Result.project, output, sum]
 
 end Buttermilk.Verification

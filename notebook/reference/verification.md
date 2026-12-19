@@ -329,6 +329,35 @@ Restrictions on input fields and on the combined sum are outside this slice.
 The proof uses the primitive theorem that an in-range sum agrees with
 mathematical addition.
 
+### Bounds on a field sum
+
+A method can require that the mathematical sum of a receiver's integer field and
+its argument fit within the field's integer representation. Each bound is a
+separate requirement. At a call, the verifier checks the bounds on the sum
+before any machine integer addition takes place.
+
+```bm
+type Cents: int
+op Cents: +
+type Money: (amount: Cents)
+
+fn (money: Money) withTip(tip: Cents): Money
+  requires money.amount + tip >= -2147483648
+  requires money.amount + tip <= 2147483647
+  ensures result.amount == money.amount + tip
+{
+  return (amount = money.amount + tip)
+}
+```
+
+For an amount of 500 and a tip of 50, both requirements hold. For an amount of
+2147483647 and a tip of 1, the upper requirement fails at the call. Inside the
+method, the pair of bounds guarantees that the returned addition agrees with
+the mathematical sum. Each requirement uses only a single receiver field and
+the method's one explicit parameter. At the call, the verifier can use a record
+literal or a top-level name initialized with a record literal. If it cannot
+establish the receiver field's range, it rejects the call.
+
 ### Deferred
 
 Revisit whether the two clauses should stay independently optional.

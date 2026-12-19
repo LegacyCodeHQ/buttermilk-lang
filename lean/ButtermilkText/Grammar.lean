@@ -692,7 +692,14 @@ def clauseAt (keyword : String) (i : Nat) : Except Error (Option Predicate × Na
       else pure (none, k)
     return (some { subject, comparison := .eq, literal := "", position := input.position,
                    parameter := some parameter, fields := some (out, input), addend }, k)
-  let (offsets, j) ← offsetsAt ts fix ts.size j
+  let (sumField, addend, j) ←
+    if keyword == "requires" && isAt ts .dot j then do
+      let (field, k) ← nameAt ts .P31 "expected an input field" fix (j + 1)
+      let k ← expectAt ts .plus .P31 "expected addition of the parameter" fix k
+      let (name, k) ← nameAt ts .P31 "expected the input parameter" fix k
+      pure (some field, some (FieldAddend.parameter name), k)
+    else pure (none, none, j)
+  let (offsets, j) ← if sumField.isSome then pure ([], j) else offsetsAt ts fix ts.size j
   let inclusive := isAt ts .equals (j + 1)
   let cmp ←
     if isAt ts .greater j then pure (if inclusive then Comparison.ge else .gt)
@@ -709,7 +716,7 @@ def clauseAt (keyword : String) (i : Nat) : Except Error (Option Predicate × Na
                        offsets, parameter := some parameter }, k)
   let (n, k) ← clauseNumberAt ts fix j
   return (some { subject, comparison := cmp, literal := n.text, position := n.position,
-                 offsets }, k)
+                 offsets, sumField, addend }, k)
 
 private def clausesAt (keyword : String) : Nat → Nat → Except Error (List Predicate × Nat)
   | 0, i => pure ([], i)

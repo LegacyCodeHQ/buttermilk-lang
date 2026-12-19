@@ -1400,12 +1400,19 @@ def specificationErrors (file : File) (f : FnDecl) : List Error :=
     id := .K1, position := f.name.position, found := .text f.name.text,
     message := "function clauses need a pure function with one integer parameter and an integer result",
     fix := "use a non-entry function with one parameter and both types stored as `int`" }]
-  if f.post.any (·.fields.isSome) then
+  let sum := f.pre.any (·.sumField.isSome)
+  if sum || f.post.any (·.fields.isSome) then
+    (if sum then f.pre.flatMap fun c =>
+      if sumClauseOK file f c then [] else
+        [{ id := .K2, position := c.subject.position, found := .text c.subject.text,
+           message := "expected a bound on the receiver field plus the integer parameter",
+           fix := "compare the sum of same-typed integers to an integer literal using >= or <=" }]
+    else if f.pre.isEmpty then [] else bad) ++
     f.post.flatMap fun c =>
       if fieldClauseOK file f c then [] else
         [{ id := .K2, position := c.subject.position, found := .text c.subject.text,
            message := "field equality requires matching result and input field types",
-           fix := "compare fields of the same named type in a pure function without requires" }]
+           fix := "compare fields of the same named type in a pure function" }]
   else if !f.pre.isEmpty || !f.post.isEmpty then
     match f.params with
     | [p] =>
@@ -3185,15 +3192,22 @@ theorem namedRequirementErrors_iff (file : File) (f : FnDecl) (ps : List ParamDe
 /-- Signatures and clause operands meet K1–K3 exactly when the checker accepts. -/
 theorem specificationErrors_iff (file : File) (f : FnDecl) :
     specificationErrors file f = [] ↔ ValidClauses file f := by
-  unfold specificationErrors ValidClauses
-  dsimp only
-  split
-  · simp [List.flatMap_eq_nil_iff]
-  · split
-    · split
-      · split <;> simp_all [List.flatMap_eq_nil_iff, clauseErrors_iff, and_assoc]
-      · split <;> simp_all [List.flatMap_eq_nil_iff, namedRequirementErrors_iff, clauseErrors_iff, and_assoc]
-    · simp
+  cases hs : f.pre.any (·.sumField.isSome) with
+  | true => simp [specificationErrors, ValidClauses, hs, List.flatMap_eq_nil_iff]
+  | false =>
+    cases hf : f.post.any (·.fields.isSome) with
+    | true =>
+      cases hp : f.pre.isEmpty <;>
+        simp [specificationErrors, ValidClauses, hs, hf, hp, List.flatMap_eq_nil_iff]
+    | false =>
+      simp only [specificationErrors, ValidClauses, hs, hf, Bool.false_or,
+        Bool.false_eq_true, ↓reduceIte]
+      split
+      · split
+        · split <;> simp_all [List.flatMap_eq_nil_iff, clauseErrors_iff, and_assoc]
+        · split <;> simp_all [List.flatMap_eq_nil_iff, namedRequirementErrors_iff, clauseErrors_iff, and_assoc]
+      · simp
+
 
 /-- The checker finds no error in a function exactly when it is valid. -/
 theorem fnNameErrors_eq_nil_iff (file : File) (f : FnDecl) :

@@ -2274,6 +2274,16 @@
     "type": "precondition",
     "named": true,
     "fields": {
+      "addend": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      },
       "bound": {
         "multiple": true,
         "required": true,
@@ -2292,6 +2302,16 @@
           },
           {
             "type": "number",
+            "named": true
+          }
+        ]
+      },
+      "input_field": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "name",
             "named": true
           }
         ]

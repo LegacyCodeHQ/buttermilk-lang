@@ -136,7 +136,10 @@ export default grammar({
 
     // The checker validates the subjects. Only the postcondition makes result special.
     precondition: ($) => seq("requires", field("subject", $.name),
-      repeat($._clause_offset), $._comparison, field("bound", $._clause_number)),
+      choice(
+        seq(".", field("input_field", $.name), "+", field("addend", $.name)),
+        repeat($._clause_offset),
+      ), $._comparison, field("bound", $._clause_number)),
     postcondition: ($) => seq("ensures", field("subject", $.name),
       choice(
         seq(".", field("result_field", $.name), "=", "=", field("bound", $.name), ".", field("input_field", $.name),

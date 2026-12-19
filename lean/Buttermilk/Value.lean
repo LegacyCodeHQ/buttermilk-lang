@@ -265,6 +265,7 @@ structure Predicate where
   parameter : Option Name := none
   fields : Option (Name × Name) := none
   addend : Option FieldAddend := none
+  sumField : Option Name := none
   deriving Repr
 
 /-- A function, `fn echo(body: Body): Response { steps; return value }`, or an entry

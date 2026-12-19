@@ -145,6 +145,7 @@ def clauseShape (kind : NodeKind) : Option Predicate → List Shape
       | some (.parameter _) => [.token, .token]
       | none => [])]
     else [.node kind ([.token, .token] ++
+      (if c.sumField.isSome then List.replicate 4 .token else []) ++
       c.offsets.flatMap (fun o => [.token, valueShape (.number o.amount.text o.amount.position)]) ++ [.token] ++
       (if c.comparison == .ge || c.comparison == .le || c.comparison == .eq || c.comparison == .ne then [.token] else []) ++
       [if c.parameter.isSome then .token else valueShape (.number c.literal c.position)])]

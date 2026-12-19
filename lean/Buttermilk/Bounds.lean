@@ -35,8 +35,11 @@ def describe (c : Predicate) : String :=
       | .le => "<="
       | .eq => "=="
       | .ne => "!="
+    let subject := match c.sumField, c.addend with
+      | some field, some (.parameter n) => s!"{c.subject.text}.{field.text} + {n.text}"
+      | _, _ => c.subject.text
     let left := c.offsets.foldl (fun s o =>
-      s ++ (if o.subtract then " - " else " + ") ++ o.amount.text) c.subject.text
+      s ++ (if o.subtract then " - " else " + ") ++ o.amount.text) subject
     s!"{left} {op} {(c.parameter.map (·.text)).getD c.literal}"
 
 structure Bounds where

@@ -1,6 +1,6 @@
 import Buttermilk.CallEstimate
 import Buttermilk.ParameterContracts
-import Buttermilk.VerificationCheck
+import Buttermilk.FieldAddition
 
 /-! Check each call in its own lexical scope. A function's own requirement bounds its parameter. Other parameters and platform
 answers still hide globals of the same name. -/
@@ -13,6 +13,7 @@ structure Obligation where
   scope : Scope
   arg : Value
   type : String
+  receiver : Option (Value × String × Name) := none
 
 /-- Keep the bounds of a binding when its value can be estimated safely. -/
 def bindLocal (file : File) (s : Scope) (n t : Name) (v : Value) : Scope :=
@@ -33,10 +34,13 @@ theorem bindLocal_sound {withMatch : Bool} {file : File} {s : Scope} {env : Env}
 /-- The type checker has already checked the arity and the clause subject. -/
 def obligation (file : File) (s : Scope) (key : String) (args : List Value) : List Obligation :=
   match file.fnNamed? key, args with
-  | some { pre := clauses, params := [p], .. }, [v] => clauses.map (fun c => ⟨key, c, s, v, p.type.text⟩)
   | some { pre := clauses, params := ps, .. }, vs =>
     clauses.filterMap fun c =>
-      ((ps.zip vs).find? (·.1.name.text == c.subject.text)).map fun (p, v) => ⟨key, c, s, v, p.type.text⟩
+      match c.sumField, ps.zip vs with
+      | some field, [(receiver, record), (p, v)] =>
+        some ⟨key, c, s, v, p.type.text, some (record, receiver.type.text, field)⟩
+      | _, pairs =>
+        (pairs.find? (·.1.name.text == c.subject.text)).map fun (p, v) => ⟨key, c, s, v, p.type.text, none⟩
   | _, _ => []
 
 mutual
@@ -214,14 +218,89 @@ def firstToken : Value → String
   | .ifValue .. => "if"
   | .forValue .. => "for"
 
+private def literalFieldEstimate (file : File) (s : Scope) (ty : String) (field : Name) :
+    Value → Estimate
+  | .parts fields _ =>
+    match fieldInitializer field.text fields (file.partTypes ty) with
+    | some (fieldType, value) => estimateCall file s fieldType value
+    | none => .unknown
+  | _ => .unknown
+
+private def receiverFieldEstimate (file : File) (s : Scope) (ty : String) (field : Name) :
+    Value → Estimate
+  | .path name parts =>
+    if parts.isEmpty && (s.lookup name.text).isNone && (choiceOf? file ty name.text).isNone then
+      match file.values.find? (·.name.text == name.text) with
+      | some v => literalFieldEstimate file [] v.type.text field v.value
+      | none => .unknown
+    else .unknown
+  | .parts fields pos => literalFieldEstimate file s ty field (.parts fields pos)
+  | _ => .unknown
+
+private theorem literalFieldEstimate_sound {file : File} {s : Scope} {env : Env} {ty : String}
+    {field : Name} {v : Value} {b : Bounds} {r : Result} {withMatch : Bool}
+    (known : literalFieldEstimate file s ty field v = .known b) (hs : Models s env)
+    (ev : SourceEvaluates file withMatch env v ty r) :
+    ∃ x, r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
+  cases v <;> try simp [literalFieldEstimate] at known
+  case parts fields pos =>
+    split at known <;> try contradiction
+    rename_i fty fv selected
+    cases ev with
+    | parts eval =>
+      obtain ⟨value, lookup, computed⟩ := fieldInitializer_sound selected eval
+      obtain ⟨x, rfl, lo, hi⟩ := estimateCall_sound hs _ known computed
+      exact ⟨x, by simp [Result.project, lookup], lo, hi⟩
+
+private theorem receiverFieldEstimate_sound {file : File} {s : Scope} {env : Env} {ty : String}
+    {field : Name} {v : Value} {b : Bounds} {r : Result} {withMatch : Bool}
+    (known : receiverFieldEstimate file s ty field v = .known b) (hs : Models s env)
+    (ev : SourceEvaluates file withMatch env v ty r) :
+    ∃ x, r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
+  cases v <;> try simp only [receiverFieldEstimate, reduceCtorEq] at known
+  case parts => exact literalFieldEstimate_sound (by simpa only [receiverFieldEstimate] using known) hs ev
+  case path head parts =>
+    cases parts with
+    | cons p ps => simp [receiverFieldEstimate, literalFieldEstimate] at known
+    | nil =>
+      simp only [List.isEmpty_nil, Bool.true_and] at known
+      split at known <;> try contradiction
+      rename_i clear
+      obtain ⟨hsNone, hcNone⟩ := (by simpa only [Bool.and_eq_true] using clear :
+        (s.lookup head.text).isNone = true ∧ (choiceOf? file ty head.text).isNone = true)
+      have noLocal := (by simpa using hsNone : s.lookup head.text = none)
+      have noTag := (by simpa using hcNone : choiceOf? file ty head.text = none)
+      have noBinding : env.lookup head.text = none := by simpa [noLocal] using hs head.text
+      split at known <;> try contradiction
+      rename_i global selected
+      cases ev with
+      | tagAlone tag => rw [noTag] at tag; contradiction
+      | param _ found _ => rw [noBinding] at found; contradiction
+      | value _ _ found evaluated projected =>
+        rw [selected] at found
+        cases found
+        simp only [Result.project, Option.some.injEq] at projected
+        cases projected
+        exact literalFieldEstimate_sound known empty_models evaluated
+
+private def obligationEstimate (file : File) (o : Obligation) : Estimate :=
+  let argument := estimateCall file o.scope o.type o.arg
+  match o.receiver with
+  | none => argument
+  | some (receiver, ty, field) =>
+    match receiverFieldEstimate file o.scope ty field receiver, argument with
+    | .known left, .known right => .known ⟨left.lo + right.lo, left.hi + right.hi⟩
+    | .overflow op rep, _ | _, .overflow op rep => .overflow op rep
+    | _, _ => .unknown
+
 /-- No proof is a compile-time failure, distinct from a known false comparison. -/
 def argumentOutcome (file : File) (o : Obligation) : Outcome :=
   let bad := fun (why : String) => Outcome.failed {
     id := ErrorId.K4, position := o.arg.position, found := Found.text (firstToken o.arg)
     message := s!"cannot establish `{describe o.pre}` for `{o.fn}`: {why}"
     fix := "pass a value known to meet the requirement or strengthen the caller’s requirement" }
-  match estimateCall file o.scope o.type o.arg with
-  | .unknown => bad "the argument has no known lower bound"
+  match obligationEstimate file o with
+  | .unknown => bad "there is no known range that establishes the requirement"
   | .overflow op rep => .failed {
       id := .K6, position := op.position, found := .text op.op.symbol
       message := s!"`{op.op.symbol}` in the argument to `{o.fn}` may exceed the range of `{rep}`"
@@ -242,7 +321,7 @@ def preErrors (file : File) : List Error :=
 /-- A successful call proves its requirement for every argument evaluation
 represented by its scope. -/
 theorem argumentCheck_sound {withMatch : Bool} (file : File) (o : Obligation)
-    (h : (argumentCheck file o).error? = none) {env : Env} {r : Result}
+    (h : (argumentCheck file o).error? = none) (ordinary : o.receiver = none) {env : Env} {r : Result}
     (hs : Models o.scope env) (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r = .number x ∧ Holds o.pre x := by
   change (argumentOutcome file o).error? = none at h
@@ -254,25 +333,56 @@ theorem argumentCheck_sound {withMatch : Bool} (file : File) (o : Obligation)
   · rename_i b ha
     split at h
     · rename_i hlo
-      obtain ⟨x, hr, hloX, hhiX⟩ := estimateCall_sound hs _ ha he
+      obtain ⟨x, hr, hloX, hhiX⟩ := estimateCall_sound hs _ (by simpa [obligationEstimate, ordinary] using ha) he
       exact ⟨x, hr, Evidence.proves_sound hlo (Bounds.evidence_contains hloX hhiX)⟩
     · contradiction
+
+/-- Every proved sum obligation holds for the mathematical sum of the two evaluated operands. -/
+theorem sumArgumentCheck_sound {withMatch : Bool} (file : File) (o : Obligation)
+    (passed : (argumentCheck file o).error? = none)
+    {receiver : Value} {ty : String} {field : Name}
+    (sum : o.receiver = some (receiver, ty, field))
+    {env : Env} {record argument : Result} (hs : Models o.scope env)
+    (left : SourceEvaluates file withMatch env receiver ty record)
+    (right : SourceEvaluates file withMatch env o.arg o.type argument) :
+    ∃ x y, record.project [field] = some (.number x) ∧ argument = .number y ∧ Holds o.pre (x + y) := by
+  change (argumentOutcome file o).error? = none at passed
+  unfold argumentOutcome at passed
+  dsimp only at passed
+  split at passed <;> try contradiction
+  rename_i b known
+  split at passed <;> try contradiction
+  rename_i proves
+  unfold obligationEstimate at known
+  simp only [sum] at known
+  generalize hl : receiverFieldEstimate file o.scope ty field receiver = l at known
+  generalize hr : estimateCall file o.scope o.type o.arg = r at known
+  cases l <;> cases r <;> simp at known
+  rename_i lb rb
+  cases known
+  obtain ⟨x, hx, loX, hiX⟩ := receiverFieldEstimate_sound hl hs left
+  obtain ⟨y, hy, loY, hiY⟩ := estimateCall_sound hs _ hr right
+  exact ⟨x, y, hx, hy, Evidence.proves_sound proves
+    (Bounds.evidence_contains (by dsimp; omega) (by dsimp; omega))⟩
+
+/-- A successful file check contains no rejected obligation. -/
+theorem obligation_passed (file : File) (ok : preErrors file = [])
+    (o : Obligation) (mem : o ∈ obligations file) : (argumentCheck file o).error? = none := by
+  have hm : argumentCheck file o ∈ preChecks file := List.mem_map.mpr ⟨o, mem, rfl⟩
+  cases e : (argumentCheck file o).error? with
+  | none => rfl
+  | some err =>
+    have := List.mem_filterMap.mpr ⟨_, hm, e⟩
+    change err ∈ preErrors file at this
+    rw [ok] at this
+    contradiction
 
 /-- Every collected call that passes meets its requirement for every evaluation
 of its argument in an environment represented by its lexical scope. -/
 theorem preconditions_sound {withMatch : Bool} (file : File) (ok : preErrors file = [])
-    (o : Obligation) (mem : o ∈ obligations file) {env : Env} {r : Result}
+    (o : Obligation) (mem : o ∈ obligations file) (ordinary : o.receiver = none) {env : Env} {r : Result}
     (hs : Models o.scope env) (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r = .number x ∧ Holds o.pre x := by
-  have h : (argumentOutcome file o).error? = none := by
-    have hm : argumentCheck file o ∈ preChecks file := List.mem_map.mpr ⟨o, mem, rfl⟩
-    cases e : (argumentCheck file o).error? with
-    | none => exact e
-    | some err =>
-      have := List.mem_filterMap.mpr ⟨_, hm, e⟩
-      change err ∈ preErrors file at this
-      rw [ok] at this
-      contradiction
-  exact argumentCheck_sound file o h hs he
+  exact argumentCheck_sound file o (obligation_passed file ok o mem) ordinary hs he
 
 end Buttermilk.Verification

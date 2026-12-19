@@ -17,3 +17,21 @@ entry fn run(): Money {
 test unchanged {
   run()
 }
+
+let quotedPrice: Money = (amount = 500)
+
+fn (money: Money) withTip(tip: Cents): Money
+  requires money.amount + tip >= -2147483648
+  requires money.amount + tip <= 2147483647
+  ensures result.amount == money.amount + tip
+{
+  return (amount = money.amount + tip)
+}
+
+entry fn tip(): Money {
+  return quotedPrice.withTip(50)
+}
+
+test ordinaryTip {
+  tip()
+}

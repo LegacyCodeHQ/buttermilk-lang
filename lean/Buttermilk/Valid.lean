@@ -714,7 +714,7 @@ def fieldClauseOK (file : File) (f : FnDecl) (c : Predicate) : Bool :=
       let param := f.params.find? (·.name.text == name.text)
       let outType := followParts file f.result.text [out]
       let inType := param.bind fun p => followParts file p.type.text [input]
-      !f.entry && f.pre.isEmpty && c.subject.text == "result" && c.comparison == .eq &&
+      !f.entry && c.subject.text == "result" && c.comparison == .eq &&
         c.offsets.isEmpty && outType.isSome && outType == inType &&
         (match c.addend, outType with
          | none, _ => true
@@ -726,6 +726,16 @@ def fieldClauseOK (file : File) (f : FnDecl) (c : Predicate) : Bool :=
          | _, _ => false)
     | _, _ => false
 
+/-- Only a pure method can require bounds on a receiver field plus its integer argument. -/
+def sumClauseOK (file : File) (f : FnDecl) (c : Predicate) : Bool :=
+  match f.params, c.sumField, c.addend with
+  | [receiver, argument], some field, some (.parameter name) =>
+    f.method && !f.entry && c.subject.text == receiver.name.text &&
+      name.text == argument.name.text && followParts file receiver.type.text [field] == some argument.type.text &&
+      intBacked file argument.type.text && c.literal.toInt?.isSome &&
+      (c.comparison == .ge || c.comparison == .le)
+  | _, _, _ => false
+
 /-- The parameter a guarantee may compare the result with: the one it names, when
 that parameter has the result's type. -/
 def relationalParameter (f : FnDecl) (c : Predicate) : Option String :=
@@ -736,7 +746,10 @@ def relationalParameter (f : FnDecl) (c : Predicate) : Option String :=
 names an integer parameter; a guarantee compares the result with a literal or a
 parameter of its type. Field equality has its own signature rule (K1–K3). -/
 def ValidClauses (file : File) (f : FnDecl) : Prop :=
-  if f.post.any (·.fields.isSome) then ∀ c ∈ f.post, fieldClauseOK file f c = true
+  if f.pre.any (·.sumField.isSome) then
+    (∀ c ∈ f.pre, sumClauseOK file f c = true) ∧ (∀ c ∈ f.post, fieldClauseOK file f c = true)
+  else if f.post.any (·.fields.isSome) then
+    f.pre.isEmpty = true ∧ ∀ c ∈ f.post, fieldClauseOK file f c = true
   else if !f.pre.isEmpty || !f.post.isEmpty then
     match f.params with
     | [p] => f.entry = false ∧ intBacked file p.type.text ∧ intBacked file f.result.text ∧

@@ -340,4 +340,25 @@ def perHourClauses := "requires minute >= 0 requires minute <= 59 ensures result
 #guard (errors (perHour perHourClauses "46")).map (·.message) ==
   ["cannot prove `result <= minute` for `slotStart`: `result - minute` ranges from -59 to 1"]
 
+def boundedTip (amount tip : String)
+    (upper : String := " requires money.amount + tip <= 2147483647") :=
+  "type Cents: int type Money: (amount: Cents) op Cents: + " ++
+  "let price: Money = (amount = " ++ amount ++ ") " ++
+  "fn (money: Money) withTip(tip: Cents): Money " ++
+  "requires money.amount + tip >= -2147483648" ++ upper ++
+  " ensures result.amount == money.amount + tip " ++
+  "{ return (amount = money.amount + tip) } " ++
+  "entry fn run(): Money { return price.withTip(" ++ tip ++ ") }"
+
+#guard ids (boundedTip "500" "50") == []
+#guard ids (boundedTip "2147483647" "1") == ["K4"]
+#guard ids (boundedTip "-2147483648" "-1") == ["K4"]
+#guard ids (boundedTip "500" "50" "") == ["K6"]
+#guard ids (boundedTip "500" "50" " requires money.amount + tip <= 2147483648") == ["K6"]
+#guard (errors (boundedTip "2147483647" "1")).any
+  (fun e => e.id.code == "K4" && (e.message.splitOn "money.amount + tip <= 2147483647").length == 2)
+#guard ids (((boundedTip "500" "50").replace "return price.withTip"
+  "let price: Money = (amount = 2147483647) return price.withTip") ++
+  "entry fn useGlobal(): Money { return price.withTip(0) }") == ["K4", "K4"]
+
 end ButtermilkTest.Verification
