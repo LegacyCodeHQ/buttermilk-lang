@@ -309,3 +309,10 @@ The database provides the aggregated day and count for each result row.
 `repositoryActivityWithCounts` fills matching days, leaves missing days at zero,
 and ignores rows outside the repository's coverage. A row with no day, as
 produced by a left join with no commits, leaves the daily rows unchanged.
+
+`repositoryActivities` assembles one result per repository. Its input follows
+the database query's ordering: rows for each repository are adjacent, and
+their publication metadata comes from the same snapshot. The fold buffers
+those rows and flushes one result when the repository changes or the input
+ends. Without a published history it returns the unavailable choice. The
+repository ID and name are separate named text types.

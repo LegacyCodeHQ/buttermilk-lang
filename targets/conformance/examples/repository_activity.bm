@@ -9,6 +9,27 @@ platform ReporterCoverageInput {
 }
 
 type DatabaseDayCounts: list<DatabaseDayCount>
+op DatabaseDayCounts: append
+
+type RepositoryId: string
+op RepositoryId: ==
+
+type RepositoryName: string
+
+platform ReporterRepositories {
+  in type Monitoring: monitored | unmonitored
+  in type PublicationCoverage: noPublishedHistory | publishedThrough(verifiedThrough: TimeCount, history: HistoryStart)
+  in type DatabaseActivityRow: (repositoryId: RepositoryId, repository: RepositoryName, monitoring: Monitoring, publication: PublicationCoverage, dailyCount: DatabaseDayCount)
+  out type RepositoryActivity: (repositoryId: RepositoryId, repository: RepositoryName, monitoring: Monitoring, activity: Activity)
+}
+
+type DatabaseActivityRows: list<DatabaseActivityRow>
+type RepositoryActivities: list<RepositoryActivity>
+op RepositoryActivities: append
+
+type ActivitySelection: (now: UnixSeconds, period: ActivityPeriod, display: ActivityDateWindow)
+type PendingRepository: noRepository | collecting(first: DatabaseActivityRow, counts: DatabaseDayCounts)
+type RepositoryAssembly: (pending: PendingRepository, repositories: RepositoryActivities)
 type RepositoryCoverage: (verifiedThrough: TimeCount, dates: ActivityDateWindow)
 
 fn restrictHistoryStart(dates: ActivityDateWindow, history: HistoryStart): ActivityDateWindow {
@@ -83,6 +104,52 @@ entry fn repositoryActivityWithCounts(now: UnixSeconds, period: ActivityPeriod, 
   return publishedActivity(now, period, selectActivityDateWindow(now, period), history, verifiedThrough, counts)
 }
 
+fn activitySelection(now: UnixSeconds, period: ActivityPeriod): ActivitySelection {
+  return (now = now, period = period, display = selectActivityDateWindow(now, period))
+}
+
+fn activityForRepository(selection: ActivitySelection, publication: PublicationCoverage, counts: DatabaseDayCounts): Activity {
+  return match publication {
+    noPublishedHistory => unavailable(dailyCounts = [])
+    publishedThrough => publishedActivity(selection.now, selection.period, selection.display, publication.history, publication.verifiedThrough, counts)
+  }
+}
+
+fn appendRepository(repositories: RepositoryActivities, selection: ActivitySelection, pending: PendingRepository): RepositoryActivities {
+  return match pending {
+    noRepository => repositories
+    collecting => {
+      let activity: Activity = activityForRepository(selection, pending.first.publication, pending.counts)
+      repositories.append((repositoryId = pending.first.repositoryId, repository = pending.first.repository, monitoring = pending.first.monitoring, activity = activity))
+    }
+  }
+}
+
+fn collectRepositoryRow(selection: ActivitySelection, assembly: RepositoryAssembly, row: DatabaseActivityRow): RepositoryAssembly {
+  let pending: PendingRepository = assembly.pending
+  let next: PendingRepository = collecting(first = row, counts = [row.dailyCount])
+  return match pending {
+    noRepository => (pending = next, repositories = assembly.repositories)
+    collecting => if pending.first.repositoryId == row.repositoryId {
+      (pending = collecting(first = pending.first, counts = pending.counts.append(row.dailyCount)), repositories = assembly.repositories)
+    } else {
+      (pending = next, repositories = appendRepository(assembly.repositories, selection, pending))
+    }
+  }
+}
+
+fn assembleRepositories(selection: ActivitySelection, rows: DatabaseActivityRows): RepositoryActivities {
+  let initial: RepositoryAssembly = (pending = noRepository, repositories = [])
+  let assembly: RepositoryAssembly = for row in rows with assembled = initial {
+    collectRepositoryRow(selection, assembled, row)
+  }
+  return appendRepository(assembly.repositories, selection, assembly.pending)
+}
+
+entry fn repositoryActivities(now: UnixSeconds, period: ActivityPeriod, rows: DatabaseActivityRows): RepositoryActivities {
+  return assembleRepositories(activitySelection(now, period), rows)
+}
+
 test monthlyHistoryStartsAfterFirstDay {
   repositoryActivityDays((value = 1036800), month(window = (startDay = 0, endDay = 30)), startsOn(day = 10), 950400)
 }
@@ -101,4 +168,15 @@ test rollingKeepsEveryDay {
 
 test fillsOnlyCoveredDays {
   repositoryActivityWithCounts((value = 1036800), month(window = (startDay = 0, endDay = 30)), startsOn(day = 10), 1036800, [noDay, countedDay(day = 9, count = 8), countedDay(day = 11, count = 3), countedDay(day = 13, count = 1)])
+}
+
+test groupsDatabaseRows {
+  let first: DatabaseActivityRow = (repositoryId = "42", repository = "example/first", monitoring = monitored, publication = publishedThrough(verifiedThrough = 1036800, history = startsOn(day = 10)), dailyCount = countedDay(day = 10, count = 2))
+  let second: DatabaseActivityRow = (repositoryId = "42", repository = "example/first", monitoring = monitored, publication = publishedThrough(verifiedThrough = 1036800, history = startsOn(day = 10)), dailyCount = countedDay(day = 12, count = 1))
+  let third: DatabaseActivityRow = (repositoryId = "9007199254740993", repository = "example/second", monitoring = unmonitored, publication = noPublishedHistory, dailyCount = noDay)
+  repositoryActivities((value = 1036800), month(window = (startDay = 0, endDay = 30)), [first, second, third])
+}
+
+test noRepositories {
+  repositoryActivities((value = 1036800), rolling, [])
 }

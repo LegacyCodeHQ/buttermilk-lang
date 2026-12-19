@@ -12,7 +12,7 @@ const root = pathToFileURL(resolve(reporterRoot) + sep);
 const { readPublishedActivity } = await import(new URL("src/adapters/d1/activity.ts", root));
 const { parseActivityMonth } = await import(new URL("src/domain/calendar-activity.ts", root));
 const { parseUtcDate, unixSeconds } = await import(new URL("src/domain/time.ts", root));
-const { repositoryActivityDays, repositoryActivityWithCounts } = await import(pathToFileURL(resolve(generated)));
+const { repositoryActivityDays, repositoryActivityWithCounts, repositoryActivities } = await import(pathToFileURL(resolve(generated)));
 
 const seconds = iso => unixSeconds(Date.parse(iso) / 1000);
 const projectTime = value => ({ value: BigInt(value) });
@@ -97,3 +97,41 @@ for (const period of periods) {
   }
 }
 console.log(`Reporter and Buttermilk agree on ${filled} daily counts cases.`);
+
+function projectRow(row) {
+  return {
+    repositoryId: row.repositoryId,
+    repository: row.repository,
+    monitoring: { $tag: row.monitoring },
+    publication: row.verifiedThrough === null
+      ? { $tag: "noPublishedHistory" }
+      : { $tag: "publishedThrough", verifiedThrough: BigInt(row.verifiedThrough), history: projectHistory(row.historyStartsOn) },
+    dailyCount: projectDayCount(row),
+  };
+}
+
+function projectRepository({ repositoryId, repository, monitoring, activity }) {
+  return { repositoryId, repository, monitoring: { $tag: monitoring }, activity: projectActivity(activity) };
+}
+
+const grouped = [
+  { ...repository, verifiedThrough: times[1], historyStartsOn: "2028-02-10", day: parseUtcDate("2028-02-11"), count: 3 },
+  { ...repository, verifiedThrough: times[1], historyStartsOn: "2028-02-10", day: parseUtcDate("2028-02-13"), count: 9 },
+  { repositoryId: "91", repository: "example/unavailable", monitoring: "unmonitored",
+    verifiedThrough: null, historyStartsOn: null, day: null, count: 0 },
+  { repositoryId: "9007199254740993", repository: "example/large-id", monitoring: "monitored",
+    verifiedThrough: times[2], historyStartsOn: null, day: null, count: 0 },
+];
+const groupedExamples = [[], grouped.slice(0, 2), grouped.slice(2, 3), grouped, grouped.slice(2)];
+let assembled = 0;
+for (const period of periods) {
+  for (const now of times) {
+    for (const rows of groupedExamples) {
+      const expected = (await readPublishedActivity(fixtureBinding(rows), now, period)).map(projectRepository);
+      const actual = repositoryActivities(projectTime(now), projectPeriod(period), rows.map(projectRow));
+      assert.deepEqual(actual, expected, `repository assembly case ${assembled + 1}`);
+      assembled++;
+    }
+  }
+}
+console.log(`Reporter and Buttermilk agree on ${assembled} repository assembly cases.`);
