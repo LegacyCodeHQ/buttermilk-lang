@@ -39,7 +39,7 @@ clashes ([The IR](../targets/ir), decision 5).
 | -- | ---- | --- | ------------- |
 | N1 | A file name is snake_case: it starts with a–z, then has only a–z, 0–9 and `_` | Every target can use it as a name, as it is | `my_points.bm`, not `my-points.bm` or `myPoints.bm` |
 
-`buttermilk check`, `ir` and `fmt` check the name first, and a name that breaks N1
+`buttermilk check`, `ir`, `test` and `fmt` check the name first, and a name that breaks N1
 stops them before the file is read:
 
 ```

@@ -73,4 +73,131 @@ def irCommand (name text : String) (sources : List (String × String) := []) : O
     | errors => { stdout := "", stderr := renderAll errors, exit := 1 }
 -- #endregion commands
 
+-- #region snapshots
+/-- A test's recording: its name and the lines the reference records for it. -/
+abbrev Recording := String × List String
+
+/-- The snapshot file of a program: its name with `.snapshot` for `.bm`,
+`autopush.bm` gives `autopush.snapshot` (notebook: reference/tests#snapshots). -/
+def snapshotName (name : String) : String := s!"{stemOf name}.snapshot"
+
+/-- Each test's recording, as the reference runner makes it; or what
+`buttermilk check` prints, when the file is not valid. -/
+def recordings (name text : String) (sources : List (String × String)) : Except Outcome (List Recording) :=
+  if let some outcome := fileNameOutcome? name then .error outcome else
+  match readProgram text sources with
+  | .error errors => .error { stdout := "", stderr := renderAll errors, exit := 1 }
+  | .ok program =>
+    match program.errors with
+    | [] =>
+      let runs := IR.runTestsIR (IR.lowerSource name program.forIR)
+      match runs.find? (·.2.isNone) with
+      | some (test, _) => .error { stdout := "", stderr := s!"error: the test `{test}` does not run", exit := 1 }
+      | none => .ok (runs.filterMap fun (test, lines) => lines.map (test, ·))
+    | errors => .error { stdout := "", stderr := renderAll errors, exit := 1 }
+
+/-- A snapshot file's text: each recording, one after another. -/
+def snapshotText (recorded : List Recording) : String :=
+  String.join (recorded.map fun (_, lines) => String.join (lines.map (· ++ "\n")))
+
+/-- The recordings a snapshot file holds: each starts at a line `test name`. -/
+def readSnapshot (text : String) : List Recording :=
+  let start := fun (line : String) => line.startsWith "test "
+  ((text.splitOn "\n").filter (· ≠ "")).foldl (fun (acc : List Recording) line =>
+    if start line then acc ++ [((line.drop 5).toString, [line])]
+    else match acc.reverse with
+      | (test, lines) :: earlier => (earlier.reverse) ++ [(test, lines ++ [line])]
+      | [] => acc) []
+
+/-- How much of a changed line is kept on each side of what changed. -/
+def spanContext : Nat := 40
+
+/-- The part of two versions of a line that differs, with a little of what they
+share around it; `…` stands for the rest. -/
+def changedSpan (a b : String) : String × String :=
+  let a := (a.dropWhile Char.isWhitespace).toString.toList
+  let b := (b.dropWhile Char.isWhitespace).toString.toList
+  let rec common : List Char → List Char → Nat
+    | x :: xs, y :: ys => if x == y then common xs ys + 1 else 0
+    | _, _ => 0
+  let front := common a b
+  let back := min (common a.reverse b.reverse) (min a.length b.length - front)
+  let start := front - min front spanContext
+  let cut := fun (l : List Char) =>
+    let stop := min l.length (l.length - back + spanContext)
+    (if start > 0 then "…" else "") ++ String.ofList ((l.take stop).drop start) ++
+      (if stop < l.length then "…" else "")
+  (cut a, cut b)
+
+/-- The lines that differ between two recordings of one test: the lines the
+snapshot has, `-`, and those the test now records, `+`, between what they share at
+their start and at their end. -/
+def lineDiff (expected actual : List String) : List String :=
+  let rec common : List String → List String → Nat
+    | a :: as, b :: bs => if a == b then common as bs + 1 else 0
+    | _, _ => 0
+  let front := common expected actual
+  let back := common (expected.drop front).reverse (actual.drop front).reverse
+  let middle := fun (l : List String) => (l.drop front).take (l.length - front - back)
+  let was := middle expected
+  let now := middle actual
+  if was.length == now.length then
+    (was.zip now).flatMap fun (a, b) =>
+      let (a', b') := changedSpan a b
+      ["  - " ++ a', "  + " ++ b']
+  else
+    let shown := fun (mark : String) (l : String) => mark ++ (l.dropWhile Char.isWhitespace).toString
+    was.map (shown "  - ") ++ now.map (shown "  + ")
+
+/-- How the recordings differ from a snapshot: a test that records something else,
+a test the snapshot does not have, and one the file no longer has. -/
+def snapshotDifferences (recorded kept : List Recording) : List String :=
+  (recorded.filterMap fun (test, lines) =>
+    match kept.lookup test with
+    | none => some s!"test `{test}` has no snapshot"
+    | some was => if was == lines then none
+      else some (s!"test `{test}` differs from its snapshot:\n" ++ "\n".intercalate (lineDiff was lines))) ++
+  (kept.filterMap fun (test, _) =>
+    if (recorded.lookup test).isSome then none else some s!"the snapshot has test `{test}`, which the file no longer has")
+
+/-- `buttermilk test`: each test's recording, compared with the one kept in the
+program's snapshot file, `snapshot` when there is one. It prints nothing when every
+test records what its snapshot has; otherwise each difference. -/
+def testCommand (name text : String) (sources : List (String × String)) (snapshot : Option String) : Outcome :=
+  match recordings name text sources with
+  | .error outcome => outcome
+  | .ok recorded =>
+    let file := snapshotName name
+    let review := s!"review the recordings, then run `buttermilk test --update {name}` to keep them in `{file}`"
+    match snapshot with
+    | none => { stdout := "", stderr := s!"error: `{file}` does not exist: {review}", exit := 1 }
+    | some kept =>
+      match snapshotDifferences recorded (readSnapshot kept) with
+      | [] => { stdout := "", stderr := "", exit := 0 }
+      | differences =>
+        { stdout := "", stderr := "\n\n".intercalate differences ++ s!"\n\nif the change is meant: {review}", exit := 1 }
+
+/-- What `buttermilk test --update` says it changed: the tests it recorded for the
+first time, those whose recordings changed, and those it dropped, by name. -/
+def updateSummary (file : String) (recorded kept : List Recording) : String :=
+  let names := fun (tests : List String) => ", ".intercalate (tests.map (s!"`{·}`"))
+  let added := recorded.filter (fun (t, _) => (kept.lookup t).isNone) |>.map (·.1)
+  let changed := recorded.filter (fun (t, lines) => match kept.lookup t with
+    | some was => was != lines | none => false) |>.map (·.1)
+  let dropped := kept.filter (fun (t, _) => (recorded.lookup t).isNone) |>.map (·.1)
+  let parts :=
+    (if added.isEmpty then [] else [s!"recorded {names added}"]) ++
+    (if changed.isEmpty then [] else [s!"changed {names changed}"]) ++
+    (if dropped.isEmpty then [] else [s!"dropped {names dropped}"])
+  if parts.isEmpty then "" else s!"{file}: " ++ "; ".intercalate parts
+
+/-- `buttermilk test --update`: the snapshot file's new text, and what changed in
+it; or what `buttermilk check` prints. -/
+def updateCommand (name text : String) (sources : List (String × String)) (snapshot : Option String) :
+    Except Outcome (String × Outcome) := do
+  let recorded ← recordings name text sources
+  let said := updateSummary (snapshotName name) recorded (readSnapshot (snapshot.getD ""))
+  return (snapshotText recorded, { stdout := said, stderr := "", exit := 0 })
+-- #endregion snapshots
+
 end ButtermilkText

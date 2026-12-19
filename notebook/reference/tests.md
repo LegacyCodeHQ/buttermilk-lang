@@ -67,6 +67,31 @@ and both edges are replaced, the platform by the test's values and each contract
 by a recorder. The agent's conversions, its framework and real services are not
 in it: a test against a real server is the agent's own.
 
+## Snapshots
+
+The reference's recording says what a test does, but not whether that is what was
+meant: a test names no expected result. A snapshot keeps the recording a person
+reviewed, so that any later difference fails.
+
+```
+buttermilk test greet.bm            # compares each test's recording with greet.snapshot
+buttermilk test --update greet.bm   # writes greet.snapshot from the recordings
+```
+
+- **The snapshot file** is the program's name with `.snapshot` for `.bm`, next to
+  it, and holds the reference's recordings: for each test its call, each platform
+  call in order, those that return nothing included, and what the entry point
+  returns. It belongs in version control beside the program.
+- **`buttermilk test`** prints nothing when every test records what its snapshot
+  has. Otherwise it prints each test whose recording differs, with the lines that
+  changed: `-` as kept, `+` as recorded now, and in a long line only the part that
+  changed and some of what surrounds it. A test the snapshot lacks, a test the
+  program no longer has, and a missing snapshot file fail too.
+- **`buttermilk test --update`** writes the snapshot file and names the tests it
+  recorded for the first time, changed or dropped. Run it after reviewing what
+  changed: a snapshot says a test does what it did when it was kept, so the review
+  is what makes it the behavior meant.
+
 ## Errors
 
 | ID | When | Message | Fix |

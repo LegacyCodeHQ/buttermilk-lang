@@ -9,12 +9,17 @@ import ButtermilkLsp.Server
   reading error that stops it, or every rule error.
 - `buttermilk ir <file>` prints the file's IR as JSON, when it is valid: what each
   target reads.
+- `buttermilk test <file>` runs the file's tests and compares each test's recording
+  with the one kept in its snapshot file, `<name>.snapshot` next to it; it prints
+  nothing when they match, and each difference when they do not.
+  `buttermilk test --update <file>` writes the snapshot file from the recordings,
+  printing the tests whose recordings changed (notebook: reference/tests#snapshots).
 - `buttermilk lsp` is a language server for editors, on standard input and output
   (notebook: reference/editors).
 - `buttermilk fmt <file>` rewrites the file in the canonical layout, printing
   nothing; a file that cannot be read is left as it is, and its error printed.
 
-`check`, `ir` and `fmt` first check the file's name (N1): a name that is not
+`check`, `ir`, `test` and `fmt` first check the file's name (N1): a name that is not
 snake_case stops them before the file is read.
 
 Each exits with 0 on success and with 1 on any failure: an error in the file, a
@@ -33,7 +38,7 @@ def cannotRead : IO.Error → String
 
 def usage : String :=
   "usage: buttermilk ast <file>\n       buttermilk check <file>\n       buttermilk ir <file>\n" ++
-    "       buttermilk fmt <file>\n       buttermilk lsp"
+    "       buttermilk test [--update] <file>\n       buttermilk fmt <file>\n       buttermilk lsp"
 
 /-- The file name in a path: `examples/points.bm` gives `points.bm`. -/
 def fileNameOf (path : String) : String := (System.FilePath.mk path).fileName.getD path
@@ -89,12 +94,47 @@ def fmt (path : String) : IO UInt32 := do
           IO.eprintln s!"error: cannot write `{path}`: {cannotRead e}"
           pure 1
 
+/-- The snapshot file next to a program. -/
+def snapshotPath (path : String) : System.FilePath :=
+  ((System.FilePath.mk path).parent.getD ".") / snapshotName (fileNameOf path)
+
+/-- The snapshot file's text, when there is one. -/
+def readSnapshotFile (path : System.FilePath) : IO (Option String) := do
+  match ← (IO.FS.readFile path).toBaseIO with
+  | .ok text => pure (some text)
+  | .error _ => pure none
+
+/-- `buttermilk test`: compare the tests' recordings with the snapshot file; with
+`update`, write the snapshot file from them. -/
+def test (update : Bool) (path : String) : IO UInt32 := do
+  match ← (IO.FS.readFile path).toBaseIO with
+  | .error e =>
+    IO.eprintln s!"error: cannot read `{path}`: {cannotRead e}"
+    pure 1
+  | .ok text =>
+    let sources ← loadSources ((System.FilePath.mk path).parent.getD ".") text
+    let file := snapshotPath path
+    let snapshot ← readSnapshotFile file
+    let outcome ← if update then
+        match updateCommand (fileNameOf path) text sources snapshot with
+        | .error outcome => pure outcome
+        | .ok (written, outcome) =>
+          match ← (IO.FS.writeFile file written).toBaseIO with
+          | .ok () => pure outcome
+          | .error e => pure { stdout := "", stderr := s!"error: cannot write `{file}`: {cannotRead e}", exit := 1 }
+      else pure (testCommand (fileNameOf path) text sources snapshot)
+    unless outcome.stdout.isEmpty do IO.println outcome.stdout
+    unless outcome.stderr.isEmpty do IO.eprintln outcome.stderr
+    pure outcome.exit
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["ast", path] => run astCommand path
   | ["check", path] => runProgram (fun n t s => checkCommand n t s) path
   | ["ir", path] => runProgram (fun n t s => irCommand n t s) path
   | ["fmt", path] => fmt path
+  | ["test", path] => test false path
+  | ["test", "--update", path] => test true path
   | ["lsp"] => ButtermilkLsp.serve
   | _ =>
     IO.eprintln usage
