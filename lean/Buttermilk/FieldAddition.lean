@@ -1,5 +1,5 @@
 import Buttermilk.Estimate
-import Buttermilk.VerificationCheck
+import Buttermilk.FieldPostcondition
 
 namespace Buttermilk.Verification
 
@@ -257,9 +257,26 @@ def checkedFieldAddition (file : File) (f : FnDecl) (c : Predicate) (out input :
     (a : FieldAddend) : Option (String × OpSym) :=
   checkedFieldAdditionAt file file.fns.length f c out input a
 
+/-- A nonnegative addend is exactly zero on the returning-input path of this conditional. -/
+private def conditionalFieldAddition (file : File) (f : FnDecl) (c : Predicate) (out input : Name)
+    (a : FieldAddend) : Option (String × OpSym) := do
+  let some root := c.parameter | none
+  let some (.ifValue cmp lhs (.number zero _) operandType yes no _) :=
+    returnedInitializer file f.result.text f.steps f.returnValue | none
+  if cmp.op == .lessEqual && zero.toInt! == 0 && matchesAddend file operandType a lhs &&
+      returnsInput file { f with steps := yes.steps.getD [], returnValue := yes.result } out root input then do
+    let (ty, op) ← checkedFieldAddition file
+      { f with steps := no.steps.getD [], returnValue := no.result } c out input a
+    if 0 ≤ (requiredAddendBounds (file.integerStorage ty) a f.pre).lo then some (ty, op) else none
+  else none
+
+def postFieldAddition (file : File) (f : FnDecl) (c : Predicate) (out input : Name)
+    (a : FieldAddend) : Option (String × OpSym) :=
+  (checkedFieldAddition file f c out input a).orElse fun _ => conditionalFieldAddition file f c out input a
+
 def fieldAdditionCheck (file : File) (f : FnDecl) (c : Predicate) (out input : Name)
     (a : FieldAddend) : Check :=
-  let outcome := match checkedFieldAddition file f c out input a with
+  let outcome := match postFieldAddition file f c out input a with
     | none => Outcome.failed {
         id := .K5, position := c.subject.position, found := .text c.subject.text
         message := s!"cannot prove `{describe c}` for `{f.name.text}`"
@@ -440,6 +457,52 @@ theorem checkedFieldAddition_exact {file : File} {f : FnDecl} {c : Predicate}
     returned.project [out] = some (.number (x + y)) :=
   checkedFieldAdditionAt_exact file file.fns.length selected param ev source left right lo hi
 
+private theorem conditionalFieldAddition_exact {file : File} {f : FnDecl} {c : Predicate}
+    {out input root : Name} {a : FieldAddend} {withMatch : Bool}
+    {env : Env} {original returned : Result} {x y : Int} {ty : String} {op : OpSym}
+    (selected : conditionalFieldAddition file f c out input a = some (ty, op))
+    (param : c.parameter = some root)
+    (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text returned)
+    (source : env.lookup root.text = some original)
+    (left : original.project [input] = some (.number x))
+    (right : addendValue env a = some (.number y))
+    (addendLo : (requiredAddendBounds (file.integerStorage ty) a f.pre).lo ≤ y)
+    (lo : (if file.isLong ty then longMin else intMin) ≤ x + y)
+    (hi : x + y ≤ (if file.isLong ty then longMax else intMax)) :
+    returned.project [out] = some (.number (x + y)) := by
+  simp only [conditionalFieldAddition, param] at selected
+  split at selected <;> try contradiction
+  rename_i cmp lhs zero pos operandType yes no conditionalPos origin
+  have evaluated := returnedInitializer_sound origin ev
+  split at selected <;> try contradiction
+  rename_i follows
+  simp only [Bool.and_eq_true, beq_iff_eq] at follows
+  obtain ⟨⟨⟨comparison, zeroText⟩, operand⟩, identity⟩ := follows
+  cases alternative : checkedFieldAddition file
+      { f with steps := no.steps.getD [], returnValue := no.result } c out input a with
+  | none => simp [alternative, Bind.bind, Option.bind] at selected
+  | some pair =>
+    obtain ⟨kind, sym⟩ := pair
+    simp only [alternative, Bind.bind, Option.bind] at selected
+    split at selected <;> try contradiction
+    rename_i nonnegative
+    cases selected
+    cases evaluated with
+    | ifValue mode leftEval rightEval branch =>
+      dsimp only at branch
+      split at branch
+      · rename_i test
+        have leftEq := matchesAddend_sound operand leftEval right
+        cases leftEq
+        cases rightEval
+        have nonpositive : y ≤ 0 := by simpa [comparison, zeroText, Op.test] using test
+        have yZero : y = 0 := Int.le_antisymm nonpositive (Int.le_trans nonnegative addendLo)
+        obtain ⟨v, output, inputValue⟩ := returnsInput_sound identity branch source ⟨_, left⟩
+        rw [left] at inputValue
+        cases inputValue
+        simpa [yZero] using output
+      · exact checkedFieldAddition_exact alternative param branch source left right lo hi
+
 /-- For an admitted input, a proved field sum equals mathematical addition. -/
 theorem fieldAdditionCheck_sound {file : File} {f : FnDecl} {c : Predicate}
     {out input root : Name} {a : FieldAddend} {withMatch : Bool}
@@ -452,7 +515,7 @@ theorem fieldAdditionCheck_sound {file : File} {f : FnDecl} {c : Predicate}
     (right : addendValue env a = some (.number y))
     (admitted : ∀ pre ∈ f.pre, matchesSumRequirement root input a pre = true → Holds pre (x + y))
     (addendAdmitted : ∀ pre ∈ f.pre, matchesAddendRequirement a pre = true → Holds pre y)
-    (bounds : ∀ ty op, checkedFieldAddition file f c out input a = some (ty, op) →
+    (bounds : ∀ ty op, postFieldAddition file f c out input a = some (ty, op) →
       (integerBounds (file.integerStorage ty)).contains (.number x) ∧
       (addendBounds (file.integerStorage ty) a).contains (.number y)) :
     returned.project [out] = some (.number (x + y)) := by
@@ -475,6 +538,12 @@ theorem fieldAdditionCheck_sound {file : File} {f : FnDecl} {c : Predicate}
   change _ ≤ (sumBounds file ty (requiredAddendBounds (file.integerStorage ty) a f.pre) _).lo ∧ (sumBounds file ty (requiredAddendBounds (file.integerStorage ty) a f.pre) _).hi ≤ _ at safe
   have lo := Int.le_trans safe.1 within.1
   have hi := Int.le_trans within.2 safe.2
-  exact checkedFieldAddition_exact selected param ev source left right lo hi
+  cases direct : checkedFieldAddition file f c out input a with
+  | none =>
+    exact conditionalFieldAddition_exact (by simpa [postFieldAddition, direct] using selected)
+      param ev source left right ly lo hi
+  | some _ =>
+    exact checkedFieldAddition_exact (by simpa [postFieldAddition, direct] using selected)
+      param ev source left right lo hi
 
 end Buttermilk.Verification

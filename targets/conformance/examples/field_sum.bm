@@ -1,5 +1,5 @@
 type Cents: int
-op Cents: +
+op Cents: +, <=
 
 type Money: (amount: Cents)
 
@@ -40,7 +40,11 @@ fn (invoice: Money) checkout(tip: Cents): Money
   requires invoice.amount + tip <= 2147483647
   ensures result.amount == invoice.amount + tip
 {
-  return invoice.addServiceTip(tip)
+  return if tip <= 0 {
+    invoice
+  } else {
+    invoice.addServiceTip(tip)
+  }
 }
 
 entry fn tip(): Money {
@@ -51,4 +55,13 @@ entry fn tip(): Money {
 
 test ordinaryTip {
   tip()
+}
+
+entry fn noTip(): Money {
+  let price: Money = (amount = 500)
+  return price.checkout(0)
+}
+
+test zeroTip {
+  noTip()
 }

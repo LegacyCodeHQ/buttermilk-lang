@@ -505,4 +505,15 @@ def changedCurrency := "(amount = invoice.amount, currency = invoice.alternate, 
 #guard (errors (conditionalCheckout "invoice" changedCurrency)).map (·.message) ==
   ["cannot prove `result.currency == invoice.currency` for `Money.checkout`"]
 
+def conditionalAmountCheckout (program : String) :=
+  program.replace "requires invoice.amount + tip <= 2147483647 ensures result.currency"
+    "requires invoice.amount + tip <= 2147483647 ensures result.amount == invoice.amount + tip ensures result.currency"
+
+#guard ids (conditionalAmountCheckout
+  (conditionalCheckout "invoice" "invoice.addServiceTip(tip)")) == []
+#guard (errors ((conditionalAmountCheckout
+  (conditionalCheckout "invoice" "invoice.addServiceTip(tip)")).replace "if tip <= 0" "if tip <= 1")).map (·.message) ==
+  ["cannot prove `result.amount == invoice.amount + tip` for `Money.checkout`"]
+#guard ids (conditionalAmountCheckout (conditionalCheckout "invoice" "invoice")) == ["K5"]
+
 end ButtermilkTest.Verification

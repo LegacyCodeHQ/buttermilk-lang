@@ -93,7 +93,7 @@ private def forwardedFieldCopies (file : File) (check : CopySearch) (f : FnDecl)
   | _ => false
 
 /-- Returning the original record preserves any field of that record. -/
-private def returnsInput (file : File) (f : FnDecl) (out root input : Name) : Bool :=
+def returnsInput (file : File) (f : FnDecl) (out root input : Name) : Bool :=
   match returnedInitializer file f.result.text f.steps f.returnValue with
   | some (.path name []) =>
     out.text == input.text && name.text == root.text &&
@@ -123,7 +123,7 @@ private def CopySearchSound (file : File) (check : CopySearch) : Prop :=
     (∃ v, original.project [input] = some v) →
     ∃ v, r.project [out] = some v ∧ original.project [input] = some v
 
-private theorem returnsInput_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : Env}
+theorem returnsInput_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : Env}
     {out input root : Name} {original r : Result}
     (passed : returnsInput file f out root input = true)
     (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r)

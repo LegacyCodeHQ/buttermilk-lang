@@ -525,6 +525,16 @@ fn (invoice: Money) checkout(tip: Cents): Money
 }
 ```
 
+### Proving the amount on the zero-tip path
+
+The same conditional can guarantee `result.amount == invoice.amount + tip`.
+When the contract requires a nonnegative tip and the branch tests
+`tip <= 0`, the verifier knows the tip is zero in that branch. Returning the
+original invoice satisfies the amount guarantee there. On the other path,
+the verifier uses the matching field sum guarantee of the returned call.
+Changing the condition to `tip <= 1` leaves a positive tip on the path
+that returns the invoice and fails the guarantee.
+
 ### A field's range
 
 **Status:** Decided; not built yet
