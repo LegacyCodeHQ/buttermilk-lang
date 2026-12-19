@@ -2199,7 +2199,7 @@
         ]
       },
       "bound": {
-        "multiple": true,
+        "multiple": false,
         "required": true,
         "types": [
           {
@@ -2208,10 +2208,6 @@
           },
           {
             "type": "negative",
-            "named": true
-          },
-          {
-            "type": "never",
             "named": true
           },
           {

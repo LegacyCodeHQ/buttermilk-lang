@@ -264,4 +264,32 @@ def amountContract (amount addend : String) :=
   "{ return (amount = money.amount + 0) } " ++
   "entry fn run(): Money { let price: Money = (amount = 500) return price.unchanged() }") == []
 
+-- A guarantee can compare the result with the input without an offset, and through
+-- branches that narrow the input.
+def quarter (clauses : String) (top : String := "45") (minutes : String := "int") :=
+  "type Minute: " ++ minutes ++ " op Minute: " ++ (if top == "minute - 1" then "-, <= " else "<= ") ++
+  "fn quarterStart(minute: Minute): Minute requires minute >= 0 requires minute <= 59 " ++ clauses ++
+  " { return if 45 <= minute { " ++ top ++ " } else if 30 <= minute { 30 } else if 15 <= minute { 15 } else { 0 } } " ++
+  "entry fn run(): Minute { return quarterStart(37) }"
+
+#guard ids (quarter "ensures result <= minute ensures result + 15 > minute" "45") == []
+#guard ids (quarter "ensures result <= minute ensures result + 15 > minute" "45" "long") == []
+#guard ids (quarter "ensures result <= minute" "46") == ["K5"]
+#guard ids (quarter "ensures result + 14 > minute" "45") == ["K5"]
+#guard ids (quarter "ensures result <= minute ensures result + 15 > minute" "minute - 1") == []
+#guard ids (quarter "ensures result >= minute" "minute") == ["K5"]
+#guard (errors (quarter "ensures result + 14 > minute")).map (·.message) ==
+  ["cannot prove `result + 14 > minute` for `quarterStart`: `result - minute` ranges from -14 to 0"]
+#guard ids (program "requires stock > 0 ensures result < stock") == []
+#guard ids (program "requires stock > 0 ensures result < stock" "5" "stock - 0") == ["K5"]
+#guard ids (program "requires stock > 0 ensures result <= stock" "5" "stock - 0") == []
+#guard ids (program "requires stock > 0 ensures result < other") == ["K2"]
+#guard (format "fn f(x:N):N ensures result<=x{return x}").toOption ==
+  some "fn f(x: N): N
+  ensures result <= x
+{
+  return x
+}
+"
+
 end ButtermilkTest.Verification

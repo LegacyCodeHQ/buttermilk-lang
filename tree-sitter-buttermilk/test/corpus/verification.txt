@@ -52,3 +52,25 @@ Clause keywords cannot be names
 let ensures: N = 2
 
 --------------------------------------------------------------------------------
+
+================================================================================
+A guarantee compares the result with the input
+================================================================================
+
+fn quarterStart(minute: Minute): Minute
+  ensures result <= minute
+{
+  return minute
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (fn_decl
+    name: (name)
+    params: (params
+      (param name: (name) type: (name)))
+    result: (name)
+    (postcondition subject: (name) bound: (name))
+    body: (body
+      (return_step value: (name)))))

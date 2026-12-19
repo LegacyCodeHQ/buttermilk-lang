@@ -701,7 +701,7 @@ def clauseAt (keyword : String) (i : Nat) : Except Error (Option Predicate × Na
     else if inclusive && isAt ts .bang j then pure Comparison.ne
     else throw (errorAt ts .P31 "expected an integer comparison in a predicate" fix j)
   let j := j + if inclusive then 2 else 1
-  if keyword == "ensures" && !offsets.isEmpty then
+  if keyword == "ensures" then
     if let some (.word, n) := ts[j]? then
       if !isNumber n then
         let (parameter, k) ← nameAt ts .P31 "expected the input parameter" fix j

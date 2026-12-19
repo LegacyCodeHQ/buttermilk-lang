@@ -20,6 +20,7 @@ import Buttermilk.VerificationCheck
 import Buttermilk.Precondition
 import Buttermilk.FieldPostcondition
 import Buttermilk.FieldAddition
+import Buttermilk.RelativeBounds
 import Buttermilk.Postcondition
 import Buttermilk.Verification
 import Buttermilk.IR

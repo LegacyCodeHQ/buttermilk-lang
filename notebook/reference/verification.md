@@ -31,9 +31,9 @@ guarantee at one, even if every call in the file passes five.
 
 | ID | Rule |
 | --- | --- |
-| P31 | After the result type, write the `requires` clauses before the `ensures` clauses. Either can be omitted. Compare with a signed integer literal of the subject’s representation using `>`, `>=`, `<`, `<=`, `==` or `!=`. |
+| P31 | After the result type, write the `requires` clauses before the `ensures` clauses. Either can be omitted. Compare with a signed integer literal of the subject’s representation using `>`, `>=`, `<`, `<=`, `==` or `!=`. An `ensures` clause can compare with the input parameter instead. |
 | K1 | Only a pure function with one parameter can carry clauses. Its parameter and result must both be backed by `int`. A receiver counts as a parameter. |
-| K2 | The left side of `requires` names that parameter. The left side of `ensures` starts with `result`. See [Arithmetic in a clause](#arithmetic-in-a-clause) for comparing with the input. |
+| K2 | The left side of `requires` names that parameter. The left side of `ensures` starts with `result`. See [Comparing the result with the input](#comparing-the-result-with-the-input) for a guarantee whose right side is the input. |
 | K3 | The literal takes the left side's type and must fit its signed integer range. |
 | K4 | Every call must establish the callee's precondition. An unknown argument cannot establish it. |
 | K5 | For every permitted input, the function must establish its postcondition. A result the verifier cannot bound fails this check. |
@@ -147,6 +147,58 @@ returns its parameter with zero or more literal subtractions. A local
 binding preserves that relationship, so `let remaining: Stock = stock - 1`
 followed by `return remaining` proves the same claim.
 
+### Comparing the result with the input
+
+A guarantee can compare the result with the input using any comparison,
+with or without literal arithmetic on the left: `ensures result <= minute`
+or `ensures result + 15 > minute`. Each one is a claim about the difference
+`result - minute`, so the verifier bounds that difference.
+
+It follows the branches of a returned conditional, narrowing the input in
+each one as [Bounds inside a conditional](#bounds-inside-a-conditional)
+describes. A branch that returns the input shifted by a literal has an exact
+difference. Any other branch value uses its own interval and the input's
+interval in that branch: a result from `lo` to `hi`, with the input from
+`a` to `b`, differs from it by `lo - b` to `hi - a`. The difference across
+the whole body covers every branch.
+
+Rounding a minute down to its quarter hour is a claim of this kind.
+
+```bm
+type Minute: int
+op Minute: <=
+
+fn quarterStart(minute: Minute): Minute
+  requires minute >= 0
+  requires minute <= 59
+  ensures result <= minute
+  ensures result + 15 > minute
+{
+  return if 45 <= minute {
+    45
+  } else if 30 <= minute {
+    30
+  } else if 15 <= minute {
+    15
+  } else {
+    0
+  }
+}
+```
+
+In the first branch the input is from 45 to 59, so `result - minute` is
+from -14 to 0. Across the four branches it is also from -14 to 0, which
+proves both guarantees. Returning 46 in the first branch would allow a
+difference of 1 at minute 45, and the check fails K5. The diagnostic gives
+the difference's range: `` `result - minute` ranges from -14 to 1 ``.
+Claiming `result + 14 > minute` fails at minute 59, where the difference is
+-14.
+
+A branch with local steps is bounded as a whole: the steps' bindings give
+its interval, and the verifier does not look for further branches in it.
+A caller does not yet use a relational guarantee: it gains no bound on the
+result from `ensures result <= minute`.
+
 ### Composing exact changes
 
 An ordinary unary call can carry an exact change from its input to its
@@ -232,7 +284,7 @@ mathematical addition.
 
 Revisit whether the two clauses should stay independently optional.
 Using a callee’s postcondition in larger expressions, multiple parameters in numeric contracts,
-logical operators, other comparisons and platform contracts are outside V1.
+logical operators, using a relational guarantee at a call and platform contracts are outside V1.
 
 ## Long deadlines
 

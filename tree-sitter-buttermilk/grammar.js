@@ -141,8 +141,7 @@ export default grammar({
       choice(
         seq(".", field("result_field", $.name), "=", "=", field("bound", $.name), ".", field("input_field", $.name),
           optional(seq("+", field("addend", choice($.number, $.negative, $.name))))),
-        seq($._comparison, field("bound", $._clause_number)),
-        seq(repeat1($._clause_offset), $._comparison,
+        seq(repeat($._clause_offset), $._comparison,
           field("bound", choice($.number, $.negative, $.name))),
       )),
     _comparison: () => choice(seq(choice(">", "<"), optional("=")), seq(choice("=", "!"), "=")),

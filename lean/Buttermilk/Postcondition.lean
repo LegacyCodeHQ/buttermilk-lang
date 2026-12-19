@@ -1,6 +1,7 @@
 import Buttermilk.CallEstimate
 import Buttermilk.FieldPostcondition
 import Buttermilk.FieldAddition
+import Buttermilk.RelativeBounds
 
 /-! Prove a postcondition over the full permitted input interval, independently
 of the arguments supplied by a program or its tests. -/
@@ -25,9 +26,12 @@ def provesReturn (file : File) (f : FnDecl) (p : ParamDecl) (c : Predicate) (b :
     let wide := file.isLong f.result.text
     let inputs := input (file.integerStorage p.type.text) f.pre
     (file.isLong p.type.text == wide) &&
-      (returnShift file wide f.result.text f.returnValue [(p.name.text, some 0)] f.steps).any (fun k =>
+      ((returnShift file wide f.result.text f.returnValue [(p.name.text, some 0)] f.steps).any (fun k =>
         (!wide || decide (longMin ≤ inputs.lo + k ∧ inputs.hi + k ≤ longMax)) &&
-          (Bounds.mk k k).evidence.proves (relativeTarget c))
+          (Bounds.mk k k).evidence.proves (relativeTarget c)) ||
+       match relateBody file wide f.result.text p.name.text [(p.name.text, some inputs)] f.steps f.returnValue with
+       | .known d => d.evidence.proves (relativeTarget c)
+       | _ => false)
   else b.evidence.proves c
 
 theorem provesReturn_sound {withMatch : Bool} {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}
@@ -43,16 +47,31 @@ theorem provesReturn_sound {withMatch : Bool} {file : File} {f : FnDecl} {p : Pa
     simp only [hc, ↓reduceIte, Bool.and_eq_true, beq_iff_eq] at ok ⊢
     obtain ⟨same, accepted⟩ := ok
     generalize hw : file.isLong f.result.text = wide at same accepted
+    rw [hp] at he
+    have inputExact : wrapInteger wide x = x := by
+      apply wrapInteger_exact
+      · simpa [File.integerStorage, integerMin, same] using hx.1
+      · simpa [File.integerStorage, integerMax, same] using hx.2.1
+    simp only [Bool.or_eq_true] at accepted
+    rcases accepted with accepted | related
+    case inr =>
+      cases hr : relateBody file wide f.result.text p.name.text
+          [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))] f.steps f.returnValue with
+      | known d =>
+        rw [hr] at related
+        have model : Models [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))]
+            (bindParams [p] [.number x]) :=
+          empty_models.bind _ (by intro i hi; cases hi; exact input_contains hx)
+        obtain ⟨z, hz, lo, hi⟩ := relateBody_sound model (by simp [bindParams]) inputExact hr he
+        cases hz
+        exact Evidence.proves_sound related (Bounds.evidence_contains lo hi)
+      | unknown => rw [hr] at related; contradiction
+      | overflow => rw [hr] at related; contradiction
     cases h : returnShift file wide f.result.text f.returnValue [(p.name.text, some 0)] f.steps with
     | none => simp [h] at accepted
     | some k =>
       simp only [h, Option.any_some, Bool.and_eq_true] at accepted
       obtain ⟨fits, proven⟩ := accepted
-      rw [hp] at he
-      have inputExact : wrapInteger wide x = x := by
-        apply wrapInteger_exact
-        · simpa [File.integerStorage, integerMin, same] using hx.1
-        · simpa [File.integerStorage, integerMax, same] using hx.2.1
       have model : ShiftModels wide [(p.name.text, some 0)] (bindParams [p] [.number x]) x := by
         have empty : ShiftModels wide [] [] x := by simp [ShiftModels]
         exact empty.bind _ (by intro k hk; cases hk; simp [inputExact])
@@ -88,7 +107,10 @@ def postOutcome (file : File) (f : FnDecl) (p : ParamDecl) (c : Predicate) : Out
       fix := "restrict the inputs or change the arithmetic" }
   | .known b =>
     if provesReturn file f p c b then .proved b.evidence
-    else bad s!"the known range is {b.lo} to {b.hi}"
+    else bad (match c.parameter, relateBody file (file.isLong f.result.text) f.result.text p.name.text
+        [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))] f.steps f.returnValue with
+      | some n, .known d => s!"`result - {n.text}` ranges from {d.lo} to {d.hi}"
+      | _, _ => s!"the known range is {b.lo} to {b.hi}")
 
 /-- Every body result for every admitted integer satisfies its declared guarantee.
 The checker has already established the unary signature. -/
