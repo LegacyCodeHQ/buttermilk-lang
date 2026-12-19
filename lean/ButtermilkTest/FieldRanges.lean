@@ -43,4 +43,64 @@ def clauses (src : String) : List (String × Option String × String × Nat) :=
   "{ return (side = square.side + 1) }")
   ("type Meters: int\nop Meters: +\n\ntype Square: (side: Meters)\n\nfn grown(square: Square): Square\n  requires square.side >= 0\n  ensures result.side >= 1\n{\n  return (side = square.side + 1)\n}\n")
 
+-- Checking and proving (K1–K5).
+open ButtermilkTest.Verification (ids errors)
+
+def grown (guarantee : String := "ensures result.side >= 1 ") :=
+  square ++ "fn grown(square: Square): Square requires square.side >= 0 requires square.side <= 100 " ++
+  guarantee ++ "{ return (side = square.side + 1) } "
+
+def perimeter (pre : String := "requires square.side >= 0 requires square.side <= 100 ") :=
+  "fn (square: Square) perimeter(): Meters " ++ pre ++ "ensures result >= 0 " ++
+  "{ return square.side + square.side + square.side + square.side } "
+
+-- A record literal, a name bound to one, and a parameter passed on prove the requirement.
+#guard ids (grown ++ "let small: Square = (side = 5) " ++
+  "entry fn build(): Square { let a: Square = grown((side = 5)) return grown(small) }") == ["U6"]
+#guard ids (grown ++ "let small: Square = (side = 5) " ++
+  "entry fn build(): Square { return grown(small) }") == []
+#guard ids (grown ++ "fn regrown(square: Square): Square requires square.side >= 5 requires square.side <= 50 " ++
+  "{ return grown(square) } entry fn build(): Square { return regrown((side = 7)) }") == []
+
+-- An argument outside the requirement, or unknown, fails at the call.
+#guard ids (grown ++ "entry fn build(): Square { return grown((side = 101)) }") == ["K4"]
+#guard (errors (grown ++ "entry fn build(): Square { return grown((side = 101)) }")).map (·.message) ==
+  ["cannot establish `square.side <= 100` for `grown`: the known range is 101 to 101"]
+#guard ids (grown ++ "entry fn build(outside: Square): Square { return grown(outside) }") == ["K4", "K4"]
+
+-- The body must establish a field of the result.
+#guard ids (grown "ensures result.side >= 2 " ++ "entry fn build(): Square { return grown((side = 5)) }") == ["K5"]
+#guard (errors (grown "ensures result.side >= 2 " ++ "entry fn build(): Square { return grown((side = 5)) }")).map
+  (·.message) == ["cannot prove `result.side >= 2` for `grown`: the known range is 1 to 101"]
+
+-- A record in and a number out: the field's requirements bound the body.
+#guard ids (square ++ perimeter ++ "let unit: Square = (side = 1) " ++
+  "entry fn build(): Meters { return unit.perimeter() }") == []
+#guard ids (square ++ perimeter "" ++ "let unit: Square = (side = 1) " ++
+  "entry fn build(): Meters { return unit.perimeter() }") == ["K5"]
+
+-- A local made by a call knows the field ranges the callee's body gives every
+-- input it accepts, when the call's arguments meet its requirements.
+#guard ids (grown ++ "entry fn build(): Square { let a: Square = grown((side = 5)) return grown(a) }") == ["K4"]
+#guard (errors (grown ++ "entry fn build(): Square { let a: Square = grown((side = 5)) return grown(a) }")).map
+  (·.message) == ["cannot establish `square.side <= 100` for `grown`: the known range is 1 to 101"]
+#guard ids (square ++ "fn grown(square: Square): Square requires square.side >= 0 requires square.side <= 99 " ++
+  "ensures result.side >= 1 { return (side = square.side + 1) } " ++ perimeter ++
+  "entry fn build(): Meters { let a: Square = grown((side = 5)) return a.perimeter() }") == []
+#guard ids (square ++ "fn grown(square: Square): Square requires square.side >= 0 requires square.side <= 99 " ++
+  "ensures result.side >= 1 { return (side = square.side + 1) } " ++ perimeter ++
+  "entry fn build(): Meters { let a: Square = grown((side = 100)) return a.perimeter() }") == ["K4", "K4", "K4"]
+
+-- Only an integer field of a parameter, or of the result, can be named; never in an entry point.
+#guard (ids ("type Name: string\ntype User: (name: Name)\n" ++
+  "fn named(user: User): User requires user.name >= 0 { return user } " ++
+  "entry fn build(): User { return named((name = \"Ada\")) }")).head? == some "K2"
+#guard (ids (square ++ "fn grown(square: Square): Square requires square.depth >= 0 { return square } " ++
+  "entry fn build(): Square { return grown((side = 1)) }")).head? == some "K2"
+#guard (ids (square ++ "fn grown(square: Square): Square requires square.side >= 0 ensures result >= 0 { return square } " ++
+  "entry fn build(): Square { return grown((side = 1)) }")).head? == some "K1"
+#guard (ids (square ++ "entry fn build(square: Square): Square requires square.side >= 0 { return square }")).head? == some "K1"
+#guard (ids (square ++ "fn grown(square: Square): Square requires square.side >= 3000000000 { return square } " ++
+  "entry fn build(): Square { return grown((side = 1)) }")).head? == some "K3"
+
 end ButtermilkTest.FieldRanges

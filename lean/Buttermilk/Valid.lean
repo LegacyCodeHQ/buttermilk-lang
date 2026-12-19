@@ -802,11 +802,57 @@ def usesMixedRequirements (file : File) (f : FnDecl) : Bool :=
     (f.method && !f.entry && f.params.length == 2 && !f.pre.isEmpty &&
       !(file.partTypes f.result.text).isEmpty)
 
+/-- Whether a function's clauses follow the field-range rules: it bounds a record field
+with a literal, `requires square.side >= 0` or `ensures result.side >= 1`, or it takes a
+record and has only plain clauses (notebook: reference/verification, "A field's range"). -/
+def usesFieldRanges (file : File) (f : FnDecl) : Bool :=
+  f.pre.any (·.field.isSome) || f.post.any (·.field.isSome) ||
+    -- A record parameter with plain clauses, `perimeter` promising `result >= 0`,
+    -- unless a field sum or field equality gives the function its own rule.
+    ((!f.pre.isEmpty || !f.post.isEmpty) && !f.pre.any (·.sumField.isSome) &&
+      !f.post.any (·.fields.isSome) && f.params.any (fun p => !(file.partTypes p.type.text).isEmpty))
+
+/-- The integer type of the parameter field a requirement bounds. -/
+def requirementFieldType (file : File) (ps : List ParamDecl) (c : Predicate) : Option String :=
+  c.field.bind fun field => (ps.find? (·.name.text == c.subject.text)).bind fun p =>
+    (followParts file p.type.text [field]).filter (intBacked file)
+
+/-- The integer type of the result field a guarantee bounds. -/
+def guaranteeFieldType (file : File) (f : FnDecl) (c : Predicate) : Option String :=
+  c.field.bind fun field => (followParts file f.result.text [field]).filter (intBacked file)
+
+/-- In a function with field ranges, a requirement bounds an integer field of a
+parameter, or an integer parameter itself. -/
+def ValidRangeRequirement (file : File) (ps : List ParamDecl) (c : Predicate) : Prop :=
+  c.sumField = none ∧
+    match c.field with
+    | some _ =>
+      match requirementFieldType file ps c with
+      | some ty => ValidClause (file.integerStorage ty) c.subject.text none (some c)
+      | none => False
+    | none => ValidNamedRequirement file ps c
+
+/-- In a function with field ranges, a guarantee bounds an integer field of the
+result, or an integer result itself, with a literal. -/
+def ValidRangeGuarantee (file : File) (f : FnDecl) (c : Predicate) : Prop :=
+  c.fields = none ∧
+    match c.field with
+    | some _ =>
+      match guaranteeFieldType file f c with
+      | some ty => ValidClause (file.integerStorage ty) "result" none (some c)
+      | none => False
+    | none => intBacked file f.result.text ∧
+        ValidClause (file.integerStorage f.result.text) "result" none (some c)
+
 /-- Numeric clauses apply to pure functions with an integer result. A requirement
 names an integer parameter; a guarantee compares the result with a literal or a
-parameter of its type. Field equality has its own signature rule (K1–K3). -/
+parameter of its type. Field equality and field ranges have their own signature
+rules (K1–K3). -/
 def ValidClauses (file : File) (f : FnDecl) : Prop :=
-  if usesMixedRequirements file f then
+  if usesFieldRanges file f then
+    f.entry = false ∧ (∀ c ∈ f.pre, ValidRangeRequirement file f.params c) ∧
+      (∀ c ∈ f.post, ValidRangeGuarantee file f c)
+  else if usesMixedRequirements file f then
     (∀ c ∈ f.pre, ValidMixedRequirement file f c) ∧ (∀ c ∈ f.post, fieldClauseOK file f c = true)
   else if f.post.any (·.fields.isSome) then
     f.pre.isEmpty = true ∧ ∀ c ∈ f.post, fieldClauseOK file f c = true

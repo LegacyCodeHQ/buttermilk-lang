@@ -55,10 +55,55 @@ theorem verified_claim {file : File} (hv : Valid file) (ok : verify file = []) {
 
 /-- Every accepted obligation holds in all environments its bindings describe. -/
 theorem verified_calls {withMatch : Bool} {file : File} (ok : verify file = [])
-    (o : Obligation) (mem : o ∈ obligations file) (ordinary : o.receiver = none) {env : Env} {r : Result}
-    (hs : Models o.scope env) (he : SourceEvaluates file withMatch env o.arg o.type r) :
+    (o : Obligation) (mem : o ∈ obligations file) (ordinary : o.receiver = none) (plain : o.field = none)
+    {env : Env} {r : Result}
+    (hs : Models o.scope env) (records : RecordModels o.records env)
+    (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r = .number x ∧ Holds o.pre x :=
-  preconditions_sound file (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).1 o mem ordinary hs he
+  preconditions_sound file (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).1 o mem ordinary plain hs
+    records he
+
+/-- Every accepted call with a requirement on a field of its argument meets it
+(notebook: reference/verification, "A field's range"). -/
+theorem verified_field_calls {withMatch : Bool} {file : File} (ok : verify file = [])
+    (o : Obligation) (mem : o ∈ obligations file) (ordinary : o.receiver = none) {field : Name}
+    (onField : o.field = some field) {env : Env} {r : Result}
+    (hs : Models o.scope env) (records : RecordModels o.records env)
+    (he : SourceEvaluates file withMatch env o.arg o.type r) :
+    ∃ x, r.project [field] = some (.number x) ∧ Holds o.pre x :=
+  fieldArgumentCheck_sound file o
+    (obligation_passed file (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).1 o mem)
+    ordinary onField hs records he
+
+private theorem rangeCheckPassed {file : File} (ok : verify file = []) {f : FnDecl} (mem : f ∈ file.fns)
+    (ranges : usesFieldRanges file f = true) {c : Predicate} (hc : c ∈ f.post) :
+    (rangeCheck file f c).error? = none := by
+  have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
+  simp only [postErrors, postChecks, ranges, ↓reduceIte, List.filterMap_map, List.filterMap_eq_nil_iff,
+    Function.comp_apply] at checked
+  exact checked c hc
+
+/-- A verified guarantee on a field of the result holds for every result, given
+arguments that meet the function's requirements, on its parameters and their fields. -/
+theorem verified_range_field_return {withMatch : Bool} {file : File} (ok : verify file = [])
+    {f : FnDecl} (mem : f ∈ file.fns) (ranges : usesFieldRanges file f = true)
+    {c : Predicate} (hc : c ∈ f.post) {field : Name} (onField : c.field = some field)
+    {args : List Result} (hargs : ArgsAdmitted file f f.params args)
+    (hfields : FieldArgsAdmitted file f (bindParams f.params args)) {r : Result}
+    (he : SourceEvaluatesBody file withMatch (bindParams f.params args) f.steps f.returnValue f.result.text r) :
+    ∃ x, r.project [field] = some (.number x) ∧ Holds c x :=
+  rangeCheck_field_sound (rangeCheckPassed ok mem ranges hc) onField hargs hfields he
+
+/-- A verified guarantee on the integer result of a function with field ranges holds
+for every result, given arguments that meet its requirements. -/
+theorem verified_range_return {withMatch : Bool} {file : File} (ok : verify file = [])
+    {f : FnDecl} (mem : f ∈ file.fns) (ranges : usesFieldRanges file f = true)
+    {c : Predicate} (hc : c ∈ f.post) (onResult : c.field = none)
+    {args : List Result} (hargs : ArgsAdmitted file f f.params args)
+    (hfields : FieldArgsAdmitted file f (bindParams f.params args)) {r : Result}
+    (he : SourceEvaluatesBody file withMatch (bindParams f.params args) f.steps f.returnValue f.result.text r) :
+    ∃ x, r = .number x ∧ Holds c x :=
+  rangeCheck_result_sound (rangeCheckPassed ok mem ranges hc) onResult hargs hfields he
 
 /-- Every accepted call with a field-sum requirement meets it before machine arithmetic. -/
 theorem verified_sum_calls {withMatch : Bool} {file : File} (ok : verify file = [])
@@ -76,21 +121,21 @@ theorem verified_sum_calls {withMatch : Bool} {file : File} (ok : verify file = 
 /-- A checked guarantee holds for every source result, including one computed
 by a pure match. -/
 theorem verified_return_result {withMatch : Bool} {file : File} (ok : verify file = [])
-    {f : FnDecl} (mem : f ∈ file.fns) {p : ParamDecl} (params : f.params = [p])
+    {f : FnDecl} (mem : f ∈ file.fns) (noRanges : usesFieldRanges file f = false) {p : ParamDecl} (params : f.params = [p])
     {post : Predicate} (hc : post ∈ f.post) (numeric : post.fields = none) {x : Int} (hx : Admitted (file.integerStorage p.type.text) f.pre x)
     (inRange : InTypeRange file p.type.text x) {r : Result}
     (he : SourceEvaluatesBody file withMatch (bindParams f.params [.number x])
       f.steps f.returnValue f.result.text r) : ∃ y, r = .number y ∧ HoldsFor post x y := by
   have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
   have perClause := List.flatMap_eq_nil_iff.mp
-    (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) post hc
+    (by simpa only [postErrors, postChecks, noRanges, Bool.false_eq_true, ↓reduceIte, List.filterMap_flatMap] using checked) post hc
   simp [params, numeric] at perClause
   exact postCheck_sound perClause params hx inRange he
 
 /-- A checked guarantee of a function whose parameters are not one holds for
 every result, given arguments that meet each parameter's requirements. -/
 theorem verified_return_many {withMatch : Bool} {file : File} (ok : verify file = [])
-    {f : FnDecl} (mem : f ∈ file.fns) (notOne : ∀ p, f.params ≠ [p])
+    {f : FnDecl} (mem : f ∈ file.fns) (noRanges : usesFieldRanges file f = false) (notOne : ∀ p, f.params ≠ [p])
     {post : Predicate} (hc : post ∈ f.post) (numeric : post.fields = none)
     {args : List Result} (hargs : ArgsAdmitted file f f.params args) {r : Result}
     (he : SourceEvaluatesBody file withMatch (bindParams f.params args)
@@ -98,7 +143,7 @@ theorem verified_return_many {withMatch : Bool} {file : File} (ok : verify file 
     ∃ y, r = .number y ∧ HoldsWith post (bindParams f.params args) y := by
   have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
   have perClause := List.flatMap_eq_nil_iff.mp
-    (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) post hc
+    (by simpa only [postErrors, postChecks, noRanges, Bool.false_eq_true, ↓reduceIte, List.filterMap_flatMap] using checked) post hc
   have many : (manyCheck file f post).error? = none := by
     revert perClause
     cases hp : f.params with
@@ -115,13 +160,15 @@ theorem verified_return_many {withMatch : Bool} {file : File} (ok : verify file 
         cases e : (manyCheck file f post).error? <;> simp_all
   exact manyCheck_sound many hargs he
 
-/-- For each admitted input a verified function with a postcondition has a
-result in the reference semantics, and every such result satisfies the clause. -/
+/-- For each admitted input a verified function with a postcondition, and no field
+ranges, has a result in the reference semantics, and every such result satisfies
+the clause. -/
 theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = [])
     {name : String} {f : FnDecl} (found : file.fnNamed? name = some f) {p : ParamDecl} (hp : f.params = [p])
     {post : Predicate} (hc : post ∈ f.post) (numeric : post.fields = none) {x : Int}
     (hx : Admitted (file.integerStorage ((f.params.head?.map (·.type.text)).getD "")) f.pre x)
-    (inRange : ∀ t, file.typeNamed? p.type.text = some t → t.admits x = true) :
+    (inRange : ∀ t, file.typeNamed? p.type.text = some t → t.admits x = true)
+    (noRanges : usesFieldRanges file f = false) :
     let returns := EvaluatesBody file (bindParams f.params [.number x])
       f.steps f.returnValue f.result.text
     (∃ r, returns r) ∧ (∀ r, returns r → ∃ y, r = .number y ∧ HoldsFor post x y) := by
@@ -133,16 +180,16 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
   have noMixed : usesMixedRequirements file f = false := by
     cases h : usesMixedRequirements file f
     · rfl
-    · simp [ValidClauses, h] at clauses
+    · simp [ValidClauses, noRanges, h] at clauses
       have bad := clauses.2 post hc
       simp [fieldClauseOK, numeric] at bad
   have noFields : f.post.any (·.fields.isSome) = false := by
     cases h : f.post.any (·.fields.isSome)
     · rfl
-    · simp [ValidClauses, noMixed, h] at clauses
+    · simp [ValidClauses, noRanges, noMixed, h] at clauses
       have bad := clauses.2 post hc
       simp [fieldClauseOK, numeric] at bad
-  simp only [ValidClauses, noMixed, noFields, Bool.false_eq_true, ↓reduceIte, hpresent, Bool.not_false,
+  simp only [ValidClauses, noRanges, noMixed, noFields, Bool.false_eq_true, ↓reduceIte, hpresent, Bool.not_false,
     Bool.or_true] at clauses
   rw [hp] at clauses
   have hshape : ShapeArgs file [.number x] f.params := by
@@ -153,12 +200,12 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
     split at ht <;> try contradiction
     exact .number (by assumption) rfl (inRange _ (by assumption))
   obtain ⟨r, hr, _⟩ := valid_nodeOK file valid (.fn name) f found clauses.1 _ hshape
-  exact ⟨⟨r, hr⟩, fun _ he => verified_return_result ok mem hp hc numeric (by simpa [hp] using hx) (inTypeRange_of_admits inRange) he⟩
+  exact ⟨⟨r, hr⟩, fun _ he => verified_return_result ok mem noRanges hp hc numeric (by simpa [hp] using hx) (inTypeRange_of_admits inRange) he⟩
 
 /-- A verified field equality preserves the named input field on every evaluated return. -/
 theorem verified_field_return {file : File} {f : FnDecl} {c : Predicate} {out input root : Name}
     {withMatch : Bool} {env : Env} {original r : Result}
-    (ok : verify file = []) (mem : f ∈ file.fns) (hc : c ∈ f.post)
+    (ok : verify file = []) (mem : f ∈ file.fns) (noRanges : usesFieldRanges file f = false) (hc : c ∈ f.post)
     (fields : c.fields = some (out, input)) (copy : c.addend = none) (param : c.parameter = some root)
     (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r)
     (bound : env.lookup root.text = some original)
@@ -166,7 +213,7 @@ theorem verified_field_return {file : File} {f : FnDecl} {c : Predicate} {out in
     ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
   have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
   have perClause := List.flatMap_eq_nil_iff.mp
-    (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) c hc
+    (by simpa only [postErrors, postChecks, noRanges, Bool.false_eq_true, ↓reduceIte, List.filterMap_flatMap] using checked) c hc
   simp only [fields, copy, List.filterMap_cons, List.filterMap_nil] at perClause
   have hcheck : (fieldPostCheck file f c out input).error? = none := by
     cases h : (fieldPostCheck file f c out input).error? <;> simp_all
@@ -175,7 +222,7 @@ theorem verified_field_return {file : File} {f : FnDecl} {c : Predicate} {out in
 /-- Recover the field-sum guarantee from a successful file verification. -/
 theorem verified_field_addition {file : File} {f : FnDecl} {c : Predicate} {out input root : Name}
     {a : FieldAddend} {withMatch : Bool} {env : Env} {original r : Result} {x y : Int}
-    (ok : verify file = []) (mem : f ∈ file.fns) (hc : c ∈ f.post)
+    (ok : verify file = []) (mem : f ∈ file.fns) (noRanges : usesFieldRanges file f = false) (hc : c ∈ f.post)
     (fields : c.fields = some (out, input)) (addition : c.addend = some a)
     (param : c.parameter = some root)
     (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r)
@@ -190,7 +237,7 @@ theorem verified_field_addition {file : File} {f : FnDecl} {c : Predicate} {out 
     r.project [out] = some (.number (x + y)) := by
   have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
   have perClause := List.flatMap_eq_nil_iff.mp
-    (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) c hc
+    (by simpa only [postErrors, postChecks, noRanges, Bool.false_eq_true, ↓reduceIte, List.filterMap_flatMap] using checked) c hc
   simp [fields, addition] at perClause
   exact fieldAdditionCheck_sound perClause param ev source left right admitted addendAdmitted bounds
 

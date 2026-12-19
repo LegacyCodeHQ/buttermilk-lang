@@ -35,11 +35,11 @@ private theorem callSummary_spec {changes : FnDecl → Option Int} {file : File}
       exact ⟨rfl, hq, hk⟩
 
 /-- Apply a checked change to the bounds of an argument that meets the requirement. -/
-private def estimateCallWith (changes : FnDecl → Option Int) (file : File) (scope : Scope) (ty : String) : Value → Estimate
+private def estimateCallWith (changes : FnDecl → Option Int) (file : File) (scope : Scope) (fields : FieldScope) (ty : String) : Value → Estimate
   | .call name [arg] =>
     match callSummary changes file name with
     | some (f, p, k) =>
-      match estimate file scope p.type.text arg with
+      match estimateIn file scope fields p.type.text arg with
       | .known b =>
         if (f.pre.all b.evidence.proves) &&
             decide (integerMin (file.integerStorage f.result.text) ≤ b.lo + k ∧ b.hi + k ≤ integerMax (file.integerStorage f.result.text)) then
@@ -48,11 +48,13 @@ private def estimateCallWith (changes : FnDecl → Option Int) (file : File) (sc
       | .unknown => .unknown
       | .overflow op rep => .overflow op rep
     | none => .unknown
-  | v => estimate file scope ty v
+  | v => estimateIn file scope fields ty v
 
-private theorem estimateCallWith_sound {changes : FnDecl → Option Int} {file : File} {scope : Scope} {env : Env} {ty : String}
-    {withMatch : Bool} (valid : ChangeSound file changes) (model : Models scope env) (v : Value) {b : Bounds} {r : Result}
-    (h : estimateCallWith changes file scope ty v = .known b) (e : SourceEvaluates file withMatch env v ty r) :
+private theorem estimateCallWith_sound {changes : FnDecl → Option Int} {file : File} {scope : Scope}
+    {fields : FieldScope} {env : Env} {ty : String}
+    {withMatch : Bool} (valid : ChangeSound file changes) (model : Models scope env) (hf : FieldModels fields env)
+    (v : Value) {b : Bounds} {r : Result}
+    (h : estimateCallWith changes file scope fields ty v = .known b) (e : SourceEvaluates file withMatch env v ty r) :
     b.contains r := by
   unfold estimateCallWith at h
   split at h
@@ -72,36 +74,40 @@ private theorem estimateCallWith_sound {changes : FnDecl → Option Int} {file :
         cases args with
         | cons argEval rest =>
           cases rest
-          obtain ⟨x, hx, hlo, hhi⟩ := estimate_sound model arg estimateArg argEval
+          obtain ⟨x, hx, hlo, hhi⟩ := estimateIn_sound model hf arg estimateArg argEval
           subst_vars
           have result := valid change body
           exact ⟨x + k, result, by dsimp; omega, by dsimp; omega⟩
-  · exact estimate_sound model _ h e
+  · exact estimateIn_sound model hf _ h e
 
 /-- Retain call bounds through an ordinary function's local bindings. -/
-private def estimateCallBodyWith (changes : FnDecl → Option Int) (file : File) (ty : String) (ret : Value) : Scope → List Step → Estimate
-  | scope, [] => estimateCallWith changes file scope ty ret
+private def estimateCallBodyWith (changes : FnDecl → Option Int) (file : File) (ty : String) (ret : Value)
+    (fields : FieldScope) : Scope → List Step → Estimate
+  | scope, [] => estimateCallWith changes file scope fields ty ret
   | scope, .bind n t v :: rest =>
-    match estimateCallWith changes file scope t.text v with
-    | .known b => estimateCallBodyWith changes file ty ret ((n.text, some b) :: scope) rest
+    match estimateCallWith changes file scope fields t.text v with
+    | .known b => estimateCallBodyWith changes file ty ret (fields.forget n.text) ((n.text, some b) :: scope) rest
     | .overflow op rep => .overflow op rep
     | .unknown => .unknown
   | _, _ => .unknown
 
-private theorem estimateCallBodyWith_sound {changes : FnDecl → Option Int} {file : File} {scope : Scope} {env : Env} {ty : String} {ret : Value}
+private theorem estimateCallBodyWith_sound {changes : FnDecl → Option Int} {file : File} {scope : Scope}
+    {fields : FieldScope} {env : Env} {ty : String} {ret : Value}
     {steps : List Step} {withMatch : Bool} {b : Bounds} {r : Result}
-    (valid : ChangeSound file changes) (model : Models scope env) (h : estimateCallBodyWith changes file ty ret scope steps = .known b)
+    (valid : ChangeSound file changes) (model : Models scope env) (hf : FieldModels fields env)
+    (h : estimateCallBodyWith changes file ty ret fields scope steps = .known b)
     (e : SourceEvaluatesBody file withMatch env steps ret ty r) : b.contains r := by
-  induction steps generalizing scope env with
+  induction steps generalizing scope fields env with
   | nil =>
     cases e with
-    | ret ev => exact estimateCallWith_sound valid model ret h ev
+    | ret ev => exact estimateCallWith_sound valid model hf ret h ev
   | cons step rest ih =>
     cases e with
     | bind value body =>
       simp only [estimateCallBodyWith] at h
       split at h <;> try contradiction
-      exact ih (model.bind _ (by intro k hk; cases hk; exact estimateCallWith_sound valid model _ (by assumption) value)) h body
+      exact ih (model.bind _ (by intro k hk; cases hk; exact estimateCallWith_sound valid model hf _ (by assumption) value))
+        (hf.bind _ _) h body
 
 private def composedShiftWith (changes : FnDecl → Option Int) (file : File) (ty : String) (scope : ShiftScope) : Value → Option Int
   | .call name [arg] =>
@@ -171,7 +177,7 @@ private def exactChangeWith (changes : FnDecl → Option Int) (file : File) (f :
     c.parameter.map (·.text) == some p.name.text && c.subject.text == "result")
   if f.entry then none else
     let k ← composedBodyShiftWith changes file f.result.text f.returnValue [(p.name.text, some 0)] f.steps
-    match estimateCallBodyWith changes file f.result.text f.returnValue [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))] f.steps with
+    match estimateCallBodyWith changes file f.result.text f.returnValue noFields [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))] f.steps with
     | .known _ => if k = threshold (relativeTarget c) then some k else none
     | _ => none
 
@@ -220,22 +226,44 @@ private theorem changesAt_sound (file : File) (depth : Nat) :
       | nil => exact exactChangeWith_sound ih hp h evaluated
       | cons q rest => simp [exactChangeWith, hp] at h
 
+/-- Estimate a value using the checked summaries of its callees and known field ranges. -/
+def estimateCallIn (file : File) (scope : Scope) (fields : FieldScope) (ty : String) (v : Value) : Estimate :=
+  estimateCallWith (changesAt file file.fns.length) file scope fields ty v
+
+theorem estimateCallIn_sound {file : File} {scope : Scope} {fields : FieldScope} {env : Env} {ty : String}
+    {withMatch : Bool} (model : Models scope env) (hf : FieldModels fields env) (v : Value) {b : Bounds} {r : Result}
+    (h : estimateCallIn file scope fields ty v = .known b) (e : SourceEvaluates file withMatch env v ty r) :
+    b.contains r :=
+  estimateCallWith_sound (changesAt_sound file _) model hf v h e
+
 /-- Estimate a value using the checked summaries of its callees. -/
-def estimateCall (file : File) := estimateCallWith (changesAt file file.fns.length) file
+def estimateCall (file : File) (scope : Scope) (ty : String) (v : Value) : Estimate :=
+  estimateCallIn file scope noFields ty v
 
 theorem estimateCall_sound {file : File} {scope : Scope} {env : Env} {ty : String}
     {withMatch : Bool} (model : Models scope env) (v : Value) {b : Bounds} {r : Result}
     (h : estimateCall file scope ty v = .known b) (e : SourceEvaluates file withMatch env v ty r) :
     b.contains r :=
-  estimateCallWith_sound (changesAt_sound file _) model v h e
+  estimateCallIn_sound model (FieldModels.nil env) v h e
 
-def estimateCallBody (file : File) := estimateCallBodyWith (changesAt file file.fns.length) file
+def estimateCallBodyIn (file : File) (ty : String) (ret : Value) (fields : FieldScope) (scope : Scope)
+    (steps : List Step) : Estimate :=
+  estimateCallBodyWith (changesAt file file.fns.length) file ty ret fields scope steps
+
+theorem estimateCallBodyIn_sound {file : File} {scope : Scope} {fields : FieldScope} {env : Env} {ty : String}
+    {ret : Value} {steps : List Step} {withMatch : Bool} {b : Bounds} {r : Result}
+    (model : Models scope env) (hf : FieldModels fields env) (h : estimateCallBodyIn file ty ret fields scope steps = .known b)
+    (e : SourceEvaluatesBody file withMatch env steps ret ty r) : b.contains r :=
+  estimateCallBodyWith_sound (changesAt_sound file _) model hf h e
+
+def estimateCallBody (file : File) (ty : String) (ret : Value) (scope : Scope) (steps : List Step) : Estimate :=
+  estimateCallBodyIn file ty ret noFields scope steps
 
 theorem estimateCallBody_sound {file : File} {scope : Scope} {env : Env} {ty : String} {ret : Value}
     {steps : List Step} {withMatch : Bool} {b : Bounds} {r : Result}
     (model : Models scope env) (h : estimateCallBody file ty ret scope steps = .known b)
     (e : SourceEvaluatesBody file withMatch env steps ret ty r) : b.contains r :=
-  estimateCallBodyWith_sound (changesAt_sound file _) model h e
+  estimateCallBodyIn_sound model (FieldModels.nil env) h e
 
 def composedBodyShift (file : File) := composedBodyShiftWith (changesAt file file.fns.length) file
 

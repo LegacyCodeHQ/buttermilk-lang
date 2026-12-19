@@ -37,7 +37,9 @@ def describe (c : Predicate) : String :=
       | .ne => "!="
     let subject := match c.sumField, c.addend with
       | some field, some (.parameter n) => s!"{c.subject.text}.{field.text} + {n.text}"
-      | _, _ => c.subject.text
+      | _, _ => match c.field with
+        | some field => c.subject.text ++ "." ++ field.text
+        | none => c.subject.text
     let left := c.offsets.foldl (fun s o =>
       s ++ (if o.subtract then " - " else " + ") ++ o.amount.text) subject
     s!"{left} {op} {(c.parameter.map (·.text)).getD c.literal}"
@@ -153,27 +155,60 @@ theorem Models.bind {s : Scope} {env : Env} (h : Models s env) (n : String)
   · have hne : (k == n) = false := by simpa using hk
     simpa only [List.lookup_cons, hne] using h k
 
+/-- Known ranges of record fields: `square.side` from 0 to 100 (notebook:
+reference/verification, "A field's range"). -/
+abbrev FieldScope := String → String → Option Bounds
+
+/-- No field range is known. -/
+def noFields : FieldScope := fun _ _ => none
+
+/-- Each known field range holds for the visible binding of its record. -/
+def FieldModels (fields : FieldScope) (env : Env) : Prop :=
+  ∀ root field b, fields root field = some b →
+    ∃ record x, env.lookup root = some record ∧
+      (∀ part : Name, part.text = field → record.project [part] = some (.number x)) ∧
+      b.lo ≤ x ∧ x ≤ b.hi
+
+theorem FieldModels.nil (env : Env) : FieldModels noFields env := by
+  intro _ _ _ h
+  simp [noFields] at h
+
+/-- Rebinding a name forgets what was known of its fields. -/
+def FieldScope.forget (fields : FieldScope) (name : String) : FieldScope :=
+  fun root field => if root = name then none else fields root field
+
+theorem FieldModels.bind {fields : FieldScope} {env : Env} (h : FieldModels fields env)
+    (name : String) (r : Result) : FieldModels (fields.forget name) ((name, r) :: env) := by
+  intro root field b known
+  by_cases same : root = name
+  · simp [FieldScope.forget, same] at known
+  · have kept : fields root field = some b := by simpa [FieldScope.forget, same] using known
+    have different : (root == name) = false := by simpa using same
+    obtain ⟨record, x, found, projected, lo, hi⟩ := h root field b kept
+    exact ⟨record, x, by simpa only [List.lookup_cons, different] using found, projected, lo, hi⟩
+
 /-- Resolve only literals and aliases. Each jump to a global consumes one
 declaration of fuel and drops local bindings. Acyclic aliases need no more. -/
-def atom (file : File) (s : Scope) : Nat → Value → String → Option Bounds
+def atom (file : File) (s : Scope) (fields : FieldScope) : Nat → Value → String → Option Bounds
   | _, .number text _, _ => some ⟨text.toInt!, text.toInt!⟩
+  | _, .path n [field], _ => fields n.text field.text
   | fuel, .path n [], ty =>
     if (choiceOf? file ty n.text).isSome then none else
     match s.lookup n.text with
     | some b => b
     | none =>
       match fuel, file.values.find? (·.name.text == n.text) with
-      | k + 1, some v => atom file [] k v.value v.type.text
+      | k + 1, some v => atom file [] noFields k v.value v.type.text
       | _, _ => none
   | _, _, _ => none
 termination_by fuel _ _ => fuel
 
 /-- Every evaluation of an accepted literal or alias is in the inferred bounds. -/
-theorem atom_sound {file : File} {s : Scope} {env : Env} {v : Value} {ty : String}
-    {r : Result} {b : Bounds} {withMatch : Bool} (hs : Models s env) (fuel : Nat)
-    (ha : atom file s fuel v ty = some b) (he : SourceEvaluates file withMatch env v ty r) :
+theorem atom_sound {file : File} {s : Scope} {fields : FieldScope} {env : Env} {v : Value} {ty : String}
+    {r : Result} {b : Bounds} {withMatch : Bool} (hs : Models s env) (hf : FieldModels fields env) (fuel : Nat)
+    (ha : atom file s fields fuel v ty = some b) (he : SourceEvaluates file withMatch env v ty r) :
     b.contains r := by
-  induction fuel using Nat.strongRecOn generalizing s env v ty r with
+  induction fuel using Nat.strongRecOn generalizing s fields env v ty r with
   | ind fuel ih =>
     cases he <;> try (simp only [atom] at ha; contradiction)
     case number =>
@@ -183,7 +218,17 @@ theorem atom_sound {file : File} {s : Scope} {env : Env} {v : Value} {ty : Strin
     case tagAlone h => rw [atom.eq_def] at ha; simp [h] at ha
     case param head parts a hl hn hp _ =>
       cases parts with
-      | cons => simp [atom] at ha
+      | cons field rest =>
+        cases rest with
+        | cons => simp [atom] at ha
+        | nil =>
+          simp only [atom] at ha
+          obtain ⟨record, x, found, projected, lo, hi⟩ := hf _ _ _ ha
+          rw [found] at hl
+          cases hl
+          rw [projected field rfl] at hp
+          cases hp
+          exact ⟨x, rfl, lo, hi⟩
       | nil =>
         rw [atom.eq_def] at ha
         simp only [hn rfl, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at ha
@@ -198,7 +243,14 @@ theorem atom_sound {file : File} {s : Scope} {env : Env} {v : Value} {ty : Strin
           exact hp ▸ hm
     case value head parts d a hd hv hl hn hp _ =>
       cases parts with
-      | cons => simp [atom] at ha
+      | cons field rest =>
+        cases rest with
+        | cons => simp [atom] at ha
+        | nil =>
+          simp only [atom] at ha
+          obtain ⟨record, x, found, _⟩ := hf _ _ _ ha
+          rw [found] at hl
+          contradiction
       | nil =>
         simp [Result.project] at hp
         subst r
@@ -212,6 +264,6 @@ theorem atom_sound {file : File} {s : Scope} {env : Env} {v : Value} {ty : Strin
           | zero => simp [atom, h] at ha
           | succ k =>
             simp [atom, h, hd, hn rfl] at ha
-            exact ih k (by omega) empty_models ha hv
+            exact ih k (by omega) empty_models (FieldModels.nil _) ha hv
 
 end Buttermilk.Verification

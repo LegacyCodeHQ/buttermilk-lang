@@ -32,7 +32,7 @@ guarantee at one, even if every call in the file passes five.
 | ID | Rule |
 | --- | --- |
 | P31 | After the result type, write the `requires` clauses before the `ensures` clauses. Either can be omitted. Compare with a signed integer literal of the subject’s representation using `>`, `>=`, `<`, `<=`, `==` or `!=`. An `ensures` clause can compare with the input parameter instead. |
-| K1 | Only a pure function can carry clauses, and its result must be backed by `int` or `long`. A function with one parameter needs it backed the same way. With any other number of parameters, each requirement names a parameter backed by `int` or `long`; other parameters are allowed and no clause names them. A receiver counts as a parameter. |
+| K1 | Only a pure function can carry clauses, and its result must be backed by `int` or `long`, unless it follows [a field's range](#a-field-s-range). A function with one parameter needs it backed the same way. With any other number of parameters, each requirement names a parameter backed by `int` or `long`; other parameters are allowed and no clause names them. A receiver counts as a parameter. |
 | K2 | The left side of `requires` names that parameter, or with several parameters one of them. The left side of `ensures` starts with `result`. See [Comparing the result with the input](#comparing-the-result-with-the-input) for a guarantee whose right side is the input. |
 | K3 | The literal takes the left side's type and must fit its signed integer range. |
 | K4 | Every call must establish the callee's precondition. An unknown argument cannot establish it. |
@@ -545,7 +545,7 @@ the amount overflow, that call fails at its upper sum requirement.
 
 ### A field's range
 
-**Status:** Decided; not built yet
+**Status:** Decided; built, apart from the gaps listed under "What is built"
 
 A clause can bound a parameter's number, but not a number inside a record.
 Both of these fail today, though they say the simplest thing about a record:
@@ -620,6 +620,71 @@ comparisons, a literal on the right, literal arithmetic on the left.
 Today's field forms stay as they are. Folding them into this rule, so that
 copying a field and bounding a sum are just more clauses about fields, is left
 for later.
+
+#### What is built
+
+```bm
+type Meters: int
+op Meters: +
+
+type Square: (side: Meters)
+
+fn grown(square: Square): Square
+  requires square.side >= 0
+  requires square.side <= 99
+  ensures result.side >= 1
+{
+  return (side = square.side + 1)
+}
+
+fn (square: Square) perimeter(): Meters
+  requires square.side >= 0
+  requires square.side <= 100
+  ensures result >= 0
+{
+  return square.side + square.side + square.side + square.side
+}
+
+let small: Square = (side = 5)
+
+entry fn measure(): Meters {
+  let bigger: Square = grown(small)
+  return bigger.perimeter()
+}
+```
+
+- **The rules apply** to a function whose clause names a field, or that takes a
+  record and has plain clauses, unless a field sum or a field equality gives it
+  its own rule. A requirement names an integer field of a parameter, or an
+  integer parameter; a guarantee names an integer field of the result, or an
+  integer result (K1, K2). Mixing a field range with a field sum or a field
+  equality in one function is K2.
+- **Inside the body**, `square.side` starts with what its requirements admit, in
+  its type's range; rebinding `square` forgets it.
+- **At a call**, a record literal, a name bound to one, a parameter whose own
+  requirement bounds the field, or a local bound to a call proves a field
+  requirement. A local bound to a call knows the ranges the callee's body gives
+  every input it accepts, when the call meets the callee's requirements: above,
+  `bigger.side` is 1 to 100, so `bigger.perimeter()` passes.
+- **A field of the result** is proven when the body, through its integer `let`s,
+  returns a record literal or a parameter with known field ranges.
+
+In Lean, a scope can carry field ranges beside its names (`FieldScope`, with
+`FieldModels` saying each range holds for the record bound to its root).
+`verified_field_calls`, `verified_range_field_return` and
+`verified_range_return` state the guarantees.
+
+Not built yet:
+
+- **A field of a record from a platform, known by its field's ranged type.**
+  The generated code checks nested values at the boundary, but the Lean
+  semantics checks only a value read directly at a ranged type, not the numbers
+  inside a record. So `grown(outside)` fails K4 even when `Meters` has a range;
+  reading `outside.side` itself is in range.
+- **A field of the result through `if` or `match`**, or through a `let` bound to
+  a record.
+- **A local bound to a method call** knows only the field-sum guarantees, not a
+  field's range.
 
 ### Contracts as expressions
 

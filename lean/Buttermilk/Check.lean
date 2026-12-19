@@ -1452,6 +1452,47 @@ private def mixedRequirementErrors (file : File) (f : FnDecl) (c : Predicate) : 
          fix := "compare the sum of same-typed integers to an integer literal using >= or <=" }]
   else namedRequirementErrors file f f.params c
 
+/-- A requirement in a function with field ranges: a field of a parameter stored as
+an integer, or an integer parameter, compared with a literal. -/
+def rangeRequirementErrors (file : File) (f : FnDecl) (c : Predicate) : List Error :=
+  if c.sumField.isSome then
+    [{ id := .K2, position := c.subject.position, found := .text c.subject.text,
+       message := "a field sum cannot be combined with a field's range in one function",
+       fix := "bound each field with a literal: requires money.amount >= 0" }]
+  else match c.field with
+  | some field =>
+    match requirementFieldType file f.params c with
+    | some ty => clauseErrors (file.integerStorage ty) c.subject.text none (some c)
+    | none =>
+      let written := c.subject.text ++ "." ++ field.text
+      [{ id := .K2, position := field.position, found := .text written,
+         message := s!"`{written}` is not a field stored as an integer of a parameter of `{f.name.text}`",
+         fix := "name a parameter's field stored as `int` or `long`" }]
+  | none => namedRequirementErrors file f f.params c
+
+/-- A guarantee in a function with field ranges: a field of the result stored as an
+integer, or an integer result, compared with a literal. -/
+def rangeGuaranteeErrors (file : File) (f : FnDecl) (c : Predicate) : List Error :=
+  if c.fields.isSome then
+    [{ id := .K2, position := c.subject.position, found := .text c.subject.text,
+       message := "a field equality cannot be combined with a field's range in one function",
+       fix := "bound each field with a literal: ensures result.amount >= 0" }]
+  else match c.field with
+  | some field =>
+    match guaranteeFieldType file f c with
+    | some ty => clauseErrors (file.integerStorage ty) "result" none (some c)
+    | none =>
+      [{ id := .K2, position := field.position, found := .text ("result." ++ field.text),
+         message := s!"`{f.result.text}` has no field `{field.text}` stored as an integer",
+         fix := "name a field of the result stored as `int` or `long`" }]
+  | none =>
+    if intBacked file f.result.text then
+      clauseErrors (file.integerStorage f.result.text) "result" none (some c)
+    else
+      [{ id := .K1, position := c.subject.position, found := .text c.subject.text,
+         message := s!"`{f.result.text}` is not stored as an integer, so a guarantee cannot compare it",
+         fix := "name one of its fields: ensures result.side >= 0" }]
+
 /-- Reject unsupported signatures before checking the subjects. -/
 def specificationErrors (file : File) (f : FnDecl) : List Error :=
   let bad : List Error := [{
@@ -1459,7 +1500,14 @@ def specificationErrors (file : File) (f : FnDecl) : List Error :=
     message := "function clauses need a pure function with one integer parameter and an integer result",
     fix := "use a non-entry function with one parameter and both types stored as `int`" }]
   let mixed := usesMixedRequirements file f
-  if mixed || f.post.any (·.fields.isSome) then
+  if usesFieldRanges file f then
+    (if f.entry then
+      [{ id := .K1, position := f.name.position, found := .text f.name.text,
+         message := "an entry point cannot carry clauses",
+         fix := "move the clauses to a function the entry point calls" }]
+     else []) ++
+      f.pre.flatMap (rangeRequirementErrors file f) ++ f.post.flatMap (rangeGuaranteeErrors file f)
+  else if mixed || f.post.any (·.fields.isSome) then
     (if mixed then f.pre.flatMap (mixedRequirementErrors file f)
      else if f.pre.isEmpty then [] else bad) ++
     f.post.flatMap fun c =>
@@ -3322,18 +3370,45 @@ private theorem mixedRequirementErrors_iff (file : File) (f : FnDecl) (c : Predi
   cases h : c.sumField.isSome <;>
     simp [mixedRequirementErrors, ValidMixedRequirement, h, namedRequirementErrors_iff]
 
+private theorem rangeRequirementErrors_iff (file : File) (f : FnDecl) (c : Predicate) :
+    rangeRequirementErrors file f c = [] ↔ ValidRangeRequirement file f.params c := by
+  unfold rangeRequirementErrors ValidRangeRequirement
+  cases hs : c.sumField with
+  | some _ => simp
+  | none =>
+    cases hf : c.field with
+    | none => simp [namedRequirementErrors_iff]
+    | some field =>
+      cases ht : requirementFieldType file f.params c <;> simp [clauseErrors_iff]
+
+private theorem rangeGuaranteeErrors_iff (file : File) (f : FnDecl) (c : Predicate) :
+    rangeGuaranteeErrors file f c = [] ↔ ValidRangeGuarantee file f c := by
+  unfold rangeGuaranteeErrors ValidRangeGuarantee
+  cases hs : c.fields with
+  | some _ => simp
+  | none =>
+    cases hf : c.field with
+    | none => by_cases hi : intBacked file f.result.text = true <;> simp [hi, clauseErrors_iff]
+    | some field =>
+      cases ht : guaranteeFieldType file f c <;> simp [clauseErrors_iff]
+
 /-- Signatures and clause operands meet K1–K3 exactly when the checker accepts. -/
 theorem specificationErrors_iff (file : File) (f : FnDecl) :
     specificationErrors file f = [] ↔ ValidClauses file f := by
+  by_cases hr : usesFieldRanges file f = true
+  · cases he : f.entry <;>
+      simp [specificationErrors, ValidClauses, hr, he, List.flatMap_eq_nil_iff,
+        rangeRequirementErrors_iff, rangeGuaranteeErrors_iff]
+  have hr' : usesFieldRanges file f = false := by simpa using hr
   cases hs : usesMixedRequirements file f with
-  | true => simp [specificationErrors, ValidClauses, hs, List.flatMap_eq_nil_iff, mixedRequirementErrors_iff]
+  | true => simp [specificationErrors, ValidClauses, hr', hs, List.flatMap_eq_nil_iff, mixedRequirementErrors_iff]
   | false =>
     cases hf : f.post.any (·.fields.isSome) with
     | true =>
       cases hp : f.pre.isEmpty <;>
-        simp [specificationErrors, ValidClauses, hs, hf, hp, List.flatMap_eq_nil_iff]
+        simp [specificationErrors, ValidClauses, hr', hs, hf, hp, List.flatMap_eq_nil_iff]
     | false =>
-      simp only [specificationErrors, ValidClauses, hs, hf, Bool.false_or,
+      simp only [specificationErrors, ValidClauses, hr', hs, hf, Bool.false_or,
         Bool.false_eq_true, ↓reduceIte]
       split
       · split

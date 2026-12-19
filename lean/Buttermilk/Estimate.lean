@@ -232,18 +232,18 @@ private theorem defaultStepsSize (steps : Option (List Step)) :
 mutual
 /-- The fragment tracks literal and alias bounds, subtraction, and match results.
 A match's interval covers every arm, including arms that might be unreachable. -/
-def estimate (file : File) (s : Scope) (ty : String) : Value → Estimate
+def estimateIn (file : File) (s : Scope) (fields : FieldScope) (ty : String) : Value → Estimate
   | .binary op a b =>
     if (op.op == .plus || op.op == .minus) && (file.definedOp? ty op.op).isNone then
-      arithmeticBounds op (file.isLong ty) (estimate file s ty a) (estimate file s ty b)
+      arithmeticBounds op (file.isLong ty) (estimateIn file s fields ty a) (estimateIn file s fields ty b)
     else .unknown
   | .forValue .. => .unknown
-  | .matchValue _ arms _ => estimateArms file s ty arms
+  | .matchValue _ arms _ => estimateArmsIn file s fields ty arms
   | .ifValue op left right operandType ⟨yesSteps, yes⟩ ⟨noSteps, no⟩ _ =>
     hull
-      (estimateBody file ty yes (refineBranch file s operandType op.op true left right) (yesSteps.getD []))
-      (estimateBody file ty no (refineBranch file s operandType op.op false left right) (noSteps.getD []))
-  | v => narrowToType file ty v (match atom file s file.values.length v ty with
+      (estimateBodyIn file ty yes fields (refineBranch file s operandType op.op true left right) (yesSteps.getD []))
+      (estimateBodyIn file ty no fields (refineBranch file s operandType op.op false left right) (noSteps.getD []))
+  | v => narrowToType file ty v (match atom file s fields file.values.length v ty with
     | some b => .known b
     | none => .unknown)
 termination_by value => sizeOf value
@@ -253,11 +253,11 @@ decreasing_by
     first | omega | have smaller := defaultStepsSize yesSteps; omega
                 | have smaller := defaultStepsSize noSteps; omega
 
-private def estimateArms (file : File) (s : Scope) (ty : String) : List (MatchArm Value) → Estimate
+private def estimateArmsIn (file : File) (s : Scope) (fields : FieldScope) (ty : String) : List (MatchArm Value) → Estimate
   | [] => .unknown
-  | [⟨_, steps, ret⟩] => estimateBody file ty ret s (steps.getD [])
+  | [⟨_, steps, ret⟩] => estimateBodyIn file ty ret fields s (steps.getD [])
   | ⟨_, steps, ret⟩ :: arm :: rest =>
-    hull (estimateBody file ty ret s (steps.getD [])) (estimateArms file s ty (arm :: rest))
+    hull (estimateBodyIn file ty ret fields s (steps.getD [])) (estimateArmsIn file s fields ty (arm :: rest))
 termination_by arms => sizeOf arms
 decreasing_by
   all_goals
@@ -268,11 +268,11 @@ decreasing_by
       omega
 
 /-- Each local of a pure body has the bounds of its initializer. -/
-def estimateBody (file : File) (ty : String) (ret : Value) : Scope → List Step → Estimate
-  | s, [] => estimate file s ty ret
+def estimateBodyIn (file : File) (ty : String) (ret : Value) (fields : FieldScope) : Scope → List Step → Estimate
+  | s, [] => estimateIn file s fields ty ret
   | s, .bind n t v :: rest =>
-    match estimate file s t.text v with
-    | .known b => estimateBody file ty ret ((n.text, some b) :: s) rest
+    match estimateIn file s fields t.text v with
+    | .known b => estimateBodyIn file ty ret (fields.forget n.text) ((n.text, some b) :: s) rest
     | .overflow op rep => .overflow op rep
     | .unknown => .unknown
   | _, _ => .unknown
@@ -281,18 +281,18 @@ end
 
 mutual
 /-- An expression evaluated in a represented environment stays in its bounds. -/
-theorem estimate_sound {file : File} {s : Scope} {env : Env} (hs : Models s env)
-    {withMatch : Bool} {ty : String} (v : Value) {b : Bounds} {r : Result}
-    (hb : estimate file s ty v = .known b) (he : SourceEvaluates file withMatch env v ty r) :
+theorem estimateIn_sound {file : File} {s : Scope} {fields : FieldScope} {env : Env} (hs : Models s env)
+    (hf : FieldModels fields env) {withMatch : Bool} {ty : String} (v : Value) {b : Bounds} {r : Result}
+    (hb : estimateIn file s fields ty v = .known b) (he : SourceEvaluates file withMatch env v ty r) :
     b.contains r := by
-  cases shape : v <;> rw [shape] at hb he <;> try simp only [estimate] at hb
+  cases shape : v <;> rw [shape] at hb he <;> try simp only [estimateIn] at hb
   all_goals try
     refine narrowToType_sound (fun b' hb' => ?_) (fun head parts rb hv hr => ?_) hb
     · revert hb'
       split
       · intro hb'
         cases hb'
-        exact atom_sound hs file.values.length (by assumption) he
+        exact atom_sound hs hf file.values.length (by assumption) he
       · intro hb'
         cases hb'
     · cases hv <;> exact typeRange_sound hr he
@@ -302,36 +302,36 @@ theorem estimate_sound {file : File} {s : Scope} {env : Env} (hs : Models s env)
     obtain ⟨noSteps, noValue⟩ := no
     cases he with
     | ifValue _ first second body =>
-      simp only [estimate] at hb
+      simp only [estimateIn] at hb
       dsimp only at body
       let yesScope := refineBranch file s operandType op.op true left right
       let noScope := refineBranch file s operandType op.op false left right
-      change hull (estimateBody file ty yesValue yesScope (yesSteps.getD []))
-        (estimateBody file ty noValue noScope (noSteps.getD [])) = .known b at hb
-      cases yesBound : estimateBody file ty yesValue yesScope (yesSteps.getD []) <;>
-        cases noBound : estimateBody file ty noValue noScope (noSteps.getD []) <;>
+      change hull (estimateBodyIn file ty yesValue fields yesScope (yesSteps.getD []))
+        (estimateBodyIn file ty noValue fields noScope (noSteps.getD [])) = .known b at hb
+      cases yesBound : estimateBodyIn file ty yesValue fields yesScope (yesSteps.getD []) <;>
+        cases noBound : estimateBodyIn file ty noValue fields noScope (noSteps.getD []) <;>
         rw [yesBound, noBound] at hb <;> try contradiction
       split at body
       · rename_i taken
         have model := refineBranch_sound hs first second taken
-        exact hull_contains hb (.inl ⟨_, rfl, estimateBody_sound model yesBound body⟩)
+        exact hull_contains hb (.inl ⟨_, rfl, estimateBodyIn_sound model hf yesBound body⟩)
       · rename_i skipped
         have model := refineBranch_sound hs first second (by simpa using skipped)
-        exact hull_contains hb (.inr ⟨_, rfl, estimateBody_sound model noBound body⟩)
+        exact hull_contains hb (.inr ⟨_, rfl, estimateBodyIn_sound model hf noBound body⟩)
   case matchValue subject arms position =>
     cases he with
     | matchLocal _ _ selected body | matchGlobal _ _ _ _ selected body =>
-      exact estimateArms_sound hs (List.mem_of_find?_eq_some selected) hb body
+      exact estimateArmsIn_sound hs hf (List.mem_of_find?_eq_some selected) hb body
   case binary op left right =>
     split at hb <;> try contradiction
     rename_i hop
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at hop
-    cases hl : estimate file s ty left <;> cases hr : estimate file s ty right <;>
+    cases hl : estimateIn file s fields ty left <;> cases hr : estimateIn file s fields ty right <;>
       rw [hl, hr] at hb <;> try contradiction
     cases he with
     | defined hd _ _ _ => rw [hop.2] at hd; contradiction
     | primitive _ _ ha hc =>
-      exact arithmeticBounds_sound hop.1 hb (estimate_sound hs left hl ha) (estimate_sound hs right hr hc)
+      exact arithmeticBounds_sound hop.1 hb (estimateIn_sound hs hf left hl ha) (estimateIn_sound hs hf right hr hc)
 termination_by sizeOf v
 decreasing_by
   all_goals
@@ -346,34 +346,34 @@ decreasing_by
       simp_wf
       omega
 
-private theorem estimateArms_sound {file : File} {s : Scope} {env : Env} {withMatch : Bool}
-    {ty : String} {b : Bounds} {r : Result} (hs : Models s env) :
+private theorem estimateArmsIn_sound {file : File} {s : Scope} {fields : FieldScope} {env : Env} {withMatch : Bool}
+    {ty : String} {b : Bounds} {r : Result} (hs : Models s env) (hf : FieldModels fields env) :
     ∀ {arms : List (MatchArm Value)} {arm : MatchArm Value}, arm ∈ arms →
-      estimateArms file s ty arms = .known b →
+      estimateArmsIn file s fields ty arms = .known b →
       SourceEvaluatesBody file withMatch env (arm.steps.getD []) arm.result ty r → b.contains r
   | [], _, mem, _, _ => by contradiction
   | [⟨_, steps, ret⟩], _, mem, hb, he => by
     have same := List.mem_singleton.mp mem
     subst same
-    exact estimateBody_sound hs (by simpa only [estimateArms] using hb) he
+    exact estimateBodyIn_sound hs hf (by simpa only [estimateArmsIn] using hb) he
   | ⟨_, steps, ret⟩ :: head :: rest, _, mem, hb, he => by
-    simp only [estimateArms] at hb
+    simp only [estimateArmsIn] at hb
     rcases List.mem_cons.mp mem with same | later
     · subst same
-      cases left : estimateBody file ty ret s (steps.getD []) with
+      cases left : estimateBodyIn file ty ret fields s (steps.getD []) with
       | known bound =>
         rw [left] at hb
-        exact hull_contains hb (.inl ⟨bound, rfl, estimateBody_sound hs left he⟩)
+        exact hull_contains hb (.inl ⟨bound, rfl, estimateBodyIn_sound hs hf left he⟩)
       | unknown | overflow =>
         rw [left] at hb
-        cases other : estimateArms file s ty (head :: rest) <;> simp [hull, other] at hb
-    · cases right : estimateArms file s ty (head :: rest) with
+        cases other : estimateArmsIn file s fields ty (head :: rest) <;> simp [hull, other] at hb
+    · cases right : estimateArmsIn file s fields ty (head :: rest) with
       | known bound =>
         rw [right] at hb
-        exact hull_contains hb (.inr ⟨bound, rfl, estimateArms_sound hs later right he⟩)
+        exact hull_contains hb (.inr ⟨bound, rfl, estimateArmsIn_sound hs hf later right he⟩)
       | unknown | overflow =>
         rw [right] at hb
-        cases other : estimateBody file ty ret s (steps.getD []) <;> simp [hull, other] at hb
+        cases other : estimateBodyIn file ty ret fields s (steps.getD []) <;> simp [hull, other] at hb
 termination_by arms _ _ _ _ => sizeOf arms
 decreasing_by
   all_goals
@@ -384,20 +384,41 @@ decreasing_by
       omega
 
 /-- A successful estimate covers each pure result of the body. -/
-theorem estimateBody_sound {file : File} {withMatch : Bool} {ty : String} :
-    ∀ {s : Scope} {env : Env} {ret : Value} {steps : List Step} {b : Bounds} {r : Result},
-      Models s env → estimateBody file ty ret s steps = .known b →
+theorem estimateBodyIn_sound {file : File} {withMatch : Bool} {ty : String} :
+    ∀ {s : Scope} {fields : FieldScope} {env : Env} {ret : Value} {steps : List Step} {b : Bounds} {r : Result},
+      Models s env → FieldModels fields env → estimateBodyIn file ty ret fields s steps = .known b →
       SourceEvaluatesBody file withMatch env steps ret ty r → b.contains r
-  | _, _, ret, [], _, _, hs, hb, .ret he => estimate_sound hs ret (by simpa only [estimateBody] using hb) he
-  | _, _, _, .bind _ _ value :: _, _, _, hs, hb, .bind hv hbody => by
-    simp only [estimateBody] at hb
+  | _, _, _, ret, [], _, _, hs, hf, hb, .ret he => estimateIn_sound hs hf ret (by simpa only [estimateBodyIn] using hb) he
+  | _, _, _, _, .bind _ _ value :: _, _, _, hs, hf, hb, .bind hv hbody => by
+    simp only [estimateBodyIn] at hb
     split at hb <;> try contradiction
     rename_i i hi
-    exact estimateBody_sound (hs.bind _ (by
+    exact estimateBodyIn_sound (hs.bind _ (by
       intro j hj
       cases hj
-      exact estimate_sound hs value hi hv)) hb hbody
-termination_by _ _ ret steps _ _ _ _ _ => sizeOf ret + sizeOf steps
+      exact estimateIn_sound hs hf value hi hv)) (hf.bind _ _) hb hbody
+termination_by _ _ _ ret steps _ _ _ _ _ _ => sizeOf ret + sizeOf steps
 end
+
+
+/-- An estimate with no known field ranges. -/
+def estimate (file : File) (s : Scope) (ty : String) (v : Value) : Estimate :=
+  estimateIn file s noFields ty v
+
+theorem estimate_sound {file : File} {s : Scope} {env : Env} (hs : Models s env)
+    {withMatch : Bool} {ty : String} (v : Value) {b : Bounds} {r : Result}
+    (hb : estimate file s ty v = .known b) (he : SourceEvaluates file withMatch env v ty r) :
+    b.contains r :=
+  estimateIn_sound hs (FieldModels.nil env) v hb he
+
+/-- A body's estimate with no known field ranges. -/
+def estimateBody (file : File) (ty : String) (ret : Value) (s : Scope) (steps : List Step) : Estimate :=
+  estimateBodyIn file ty ret noFields s steps
+
+theorem estimateBody_sound {file : File} {withMatch : Bool} {ty : String} {s : Scope} {env : Env}
+    {ret : Value} {steps : List Step} {b : Bounds} {r : Result}
+    (hs : Models s env) (hb : estimateBody file ty ret s steps = .known b)
+    (he : SourceEvaluatesBody file withMatch env steps ret ty r) : b.contains r :=
+  estimateBodyIn_sound hs (FieldModels.nil env) hb he
 
 end Buttermilk.Verification

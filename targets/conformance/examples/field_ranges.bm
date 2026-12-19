@@ -1,0 +1,37 @@
+platform Console {
+  fn print(value: any): unit
+}
+
+type Meters: int
+op Meters: +
+
+type Square: (side: Meters)
+
+fn grown(square: Square): Square
+  requires square.side >= 0
+  requires square.side <= 99
+  ensures result.side >= 1
+{
+  return (side = square.side + 1)
+}
+
+fn (square: Square) perimeter(): Meters
+  requires square.side >= 0
+  requires square.side <= 100
+  ensures result >= 0
+{
+  return square.side + square.side + square.side + square.side
+}
+
+let small: Square = (side = 5)
+
+entry fn measure(): Meters needs { Console } {
+  let bigger: Square = grown(small)
+  let around: Meters = bigger.perimeter()
+  Console.print(around)
+  return around
+}
+
+test measures {
+  measure()
+}

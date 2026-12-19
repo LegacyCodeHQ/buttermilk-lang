@@ -1,6 +1,7 @@
 import Buttermilk.CallEstimate
 import Buttermilk.ParameterContracts
 import Buttermilk.FieldAddition
+import Buttermilk.FieldRanges
 
 /-! Check each call in its own lexical scope. A function's own requirement bounds its parameter. Other parameters and platform
 answers still hide globals of the same name. -/
@@ -23,6 +24,44 @@ def RecordModels (records : RecordScope) (env : Env) : Prop :=
 theorem emptyRecords_sound (env : Env) : RecordModels emptyRecords env := by
   intro root field b h
   contradiction
+
+/-- A projection reads a field by its text. -/
+theorem Result.project_text {r : Result} {a b : Name} (same : a.text = b.text) :
+    r.project [a] = r.project [b] := by
+  cases r <;> simp [Result.project, same]
+
+/-- The known fields of records, as field ranges for estimates. -/
+def recordFields (records : RecordScope) : FieldScope := fun root field =>
+  match records root ⟨field, ⟨0, 0⟩⟩ with
+  | .known b => some b
+  | _ => none
+
+theorem recordFields_sound {records : RecordScope} {env : Env} (h : RecordModels records env) :
+    FieldModels (recordFields records) env := by
+  intro root field b known
+  unfold recordFields at known
+  split at known <;> try contradiction
+  rename_i bound found
+  cases known
+  obtain ⟨r, x, lookup, projected, lo, hi⟩ := h root _ _ found
+  exact ⟨r, x, lookup, fun part same => by rw [Result.project_text (b := ⟨field, ⟨0, 0⟩⟩) same]; exact projected,
+    lo, hi⟩
+
+/-- What a function knows of its parameters' fields, as known record fields. -/
+def paramRecords (file : File) (f : FnDecl) : RecordScope := fun root field =>
+  match paramFields file f root field.text with
+  | some b => .known b
+  | none => .unknown
+
+theorem paramRecords_sound {file : File} {f : FnDecl} {env : Env} (h : FieldArgsAdmitted file f env) :
+    RecordModels (paramRecords file f) env := by
+  intro root field b known
+  unfold paramRecords at known
+  split at known <;> try contradiction
+  rename_i bound found
+  cases known
+  obtain ⟨record, x, lookup, projected, lo, hi⟩ := paramFields_sound h root _ _ found
+  exact ⟨record, x, lookup, projected field rfl, lo, hi⟩
 
 theorem RecordModels.bind {records : RecordScope} {env : Env} {name : String}
     {fields : Name → Estimate} {r : Result} (hs : RecordModels records env)
@@ -139,6 +178,155 @@ private def methodFieldBounds (file : File) (s : Scope) (records : RecordScope)
           else pre.subject.text == q.name.text && right.evidence.proves pre)
       then some sum else none
 
+/-- Whether an argument meets what the callee requires of its parameter: an integer
+argument's known range meets each requirement on it, and a record argument's known
+field ranges meet each requirement on its fields. -/
+private def paramArgMeets (file : File) (s : Scope) (records : RecordScope) (g : FnDecl)
+    (p : ParamDecl) (v : Value) : Bool :=
+  (!intBacked file p.type.text ||
+    match estimateCallIn file s (recordFields records) p.type.text v with
+    | .known b =>
+      decide (integerMin (file.integerStorage p.type.text) ≤ b.lo ∧ b.hi ≤ integerMax (file.integerStorage p.type.text)) &&
+        withinType file p.type.text b && (paramPre g p).all b.evidence.proves
+    | _ => false) &&
+  g.pre.all fun c =>
+    if c.subject.text == p.name.text then
+      match c.field with
+      | none => true
+      | some field =>
+        match requirementFieldType file g.params c with
+        | none => false
+        | some ty =>
+          match receiverFieldEstimate file s records p.type.text field v with
+          | .known b =>
+            decide (integerMin (file.integerStorage ty) ≤ b.lo ∧ b.hi ≤ integerMax (file.integerStorage ty)) &&
+              withinType file ty b && (fieldPre g p.name.text field.text).all b.evidence.proves
+          | _ => false
+    else true
+
+private def argsMeet (file : File) (s : Scope) (records : RecordScope) (g : FnDecl) :
+    List ParamDecl → List Value → Bool
+  | [], [] => true
+  | p :: ps, v :: vs => paramArgMeets file s records g p v && argsMeet file s records g ps vs
+  | _, _ => false
+
+/-- What admitted arguments give the callee's field requirements, for the parameters `ps`. -/
+private def FieldsMet (file : File) (g : FnDecl) (ps : List ParamDecl) (rs : List Result) : Prop :=
+  ∀ root field c rest ty, fieldPre g root field = c :: rest → requirementFieldType file g.params c = some ty →
+    ps.any (·.name.text == root) = true →
+    ∃ record x, (bindParams ps rs).lookup root = some record ∧
+      (∀ part : Name, part.text = field → record.project [part] = some (.number x)) ∧
+      Admitted (file.integerStorage ty) (fieldPre g root field) x ∧ InTypeRange file ty x
+
+private theorem argsMeet_sound {file : File} {s : Scope} {records : RecordScope} {g : FnDecl}
+    {env : Env} {withMatch : Bool} (hs : Models s env) (hr : RecordModels records env) :
+    ∀ {ps : List ParamDecl} {vs : List Value} {rs : List Result},
+      argsMeet file s records g ps vs = true →
+      SourceEvaluatesArgs file withMatch env vs (ps.map (·.type.text)) rs →
+      ArgsAdmitted file g ps rs ∧ FieldsMet file g ps rs
+  | [], [], [], _, _ => ⟨trivial, fun _ _ _ _ _ _ _ none => by simp at none⟩
+  | p :: ps, v :: vs, r :: rs, ok, .cons ev rest => by
+    simp only [argsMeet, Bool.and_eq_true] at ok
+    obtain ⟨meets, restOk⟩ := ok
+    unfold paramArgMeets at meets
+    simp only [Bool.and_eq_true] at meets
+    obtain ⟨intOk, fieldsOk⟩ := meets
+    obtain ⟨admitted, met⟩ := argsMeet_sound hs hr restOk rest
+    refine ⟨⟨?_, admitted⟩, ?_⟩
+    · intro numeric
+      simp only [numeric, Bool.not_true, Bool.false_or] at intOk
+      split at intOk <;> try contradiction
+      rename_i b known
+      simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at intOk
+      obtain ⟨⟨⟨lo, hi⟩, inType⟩, proves⟩ := intOk
+      obtain ⟨x, rfl, loX, hiX⟩ := estimateCallIn_sound hs (recordFields_sound hr) v known ev
+      exact ⟨x, rfl, ⟨by omega, by omega, fun c hc => Evidence.proves_sound (proves c hc)
+        (Bounds.evidence_contains loX hiX)⟩, withinType_sound inType loX hiX⟩
+    · intro root field c tail ty selected typed named
+      by_cases here : p.name.text = root
+      · subst here
+        have member : c ∈ fieldPre g p.name.text field := by rw [selected]; simp
+        obtain ⟨inPre, picked⟩ := List.mem_filter.mp member
+        simp only [Bool.and_eq_true, beq_iff_eq] at picked
+        obtain ⟨subject, onField⟩ := picked
+        cases hf : c.field with
+        | none => simp [hf] at onField
+        | some written =>
+          simp only [hf, Option.map_some, Option.some.injEq] at onField
+          have check := List.all_eq_true.mp fieldsOk c inPre
+          simp only [subject, beq_self_eq_true, ↓reduceIte, hf, typed] at check
+          split at check <;> try contradiction
+          rename_i b known
+          simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at check
+          obtain ⟨⟨⟨lo, hi⟩, inType⟩, proves⟩ := check
+          obtain ⟨x, projected, loX, hiX⟩ := receiverFieldEstimate_sound known hs hr ev
+          refine ⟨r, x, by simp [bindParams], fun part same => ?_, ⟨by omega, by omega, ?_⟩,
+            withinType_sound inType loX hiX⟩
+          · rw [Result.project_text (b := written) (by rw [same, onField])]
+            exact projected
+          · intro d hd
+            rw [← onField] at hd
+            exact Evidence.proves_sound (proves d hd) (Bounds.evidence_contains loX hiX)
+      · have later : ps.any (·.name.text == root) = true := by
+          simp only [List.any_cons, Bool.or_eq_true, beq_iff_eq] at named
+          rcases named with same | rest
+          · exact absurd same here
+          · exact rest
+        obtain ⟨record, x, found, projected, admits, inRange⟩ := met root field c tail ty selected typed later
+        have different : (root == p.name.text) = false :=
+          beq_eq_false_iff_ne.mpr fun same => here same.symm
+        exact ⟨record, x, by simpa only [bindParams, List.lookup_cons, different] using found,
+          projected, admits, inRange⟩
+  | [], _ :: _, _, ok, _ => by simp [argsMeet] at ok
+  | _ :: _, [], _, ok, _ => by simp [argsMeet] at ok
+  | [], [], _ :: _, _, ev => by cases ev
+  | _ :: _, _ :: _, [], _, ev => by cases ev
+
+/-- A requirement's field belongs to one of the function's parameters. -/
+private theorem fieldArgs_of_met {file : File} {g : FnDecl} {rs : List Result}
+    (met : FieldsMet file g g.params rs) : FieldArgsAdmitted file g (bindParams g.params rs) := by
+  intro root field c tail ty selected typed
+  apply met root field c tail ty selected typed
+  have member : c ∈ fieldPre g root field := by rw [selected]; simp
+  obtain ⟨_, picked⟩ := List.mem_filter.mp member
+  simp only [Bool.and_eq_true, beq_iff_eq] at picked
+  unfold requirementFieldType at typed
+  cases hp : g.params.find? (·.name.text == c.subject.text) with
+  | none => simp [hp] at typed
+  | some q =>
+    have named := List.find?_some hp
+    simp only [beq_iff_eq] at named
+    exact List.any_eq_true.mpr ⟨q, List.mem_of_find?_eq_some hp, by simp [named, picked.1]⟩
+
+/-- A field of a function's result, when every argument meets its requirements. -/
+private def callFieldEstimate (file : File) (s : Scope) (records : RecordScope) (field : Name)
+    (name : Name) (args : List Value) : Estimate :=
+  match file.fnNamed? name.text with
+  | some g =>
+    if usesFieldRanges file g && argsMeet file s records g g.params args then
+      resultFieldBody file g.result.text field g.returnValue (paramFields file g) (contractScope file g) g.steps
+    else .unknown
+  | none => .unknown
+
+private theorem callFieldEstimate_sound {file : File} {s : Scope} {records : RecordScope} {env : Env}
+    {field name : Name} {args : List Value} {ty : String} {b : Bounds} {r : Result} {withMatch : Bool}
+    (known : callFieldEstimate file s records field name args = .known b)
+    (hs : Models s env) (hr : RecordModels records env)
+    (ev : SourceEvaluates file withMatch env (.call name args) ty r) :
+    ∃ x, r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
+  unfold callFieldEstimate at known
+  split at known <;> try contradiction
+  rename_i g found
+  split at known <;> try contradiction
+  rename_i accepted
+  simp only [Bool.and_eq_true] at accepted
+  cases ev with
+  | call found' argsEv body =>
+    rw [found] at found'
+    cases found'
+    obtain ⟨admitted, met⟩ := argsMeet_sound hs hr accepted.2 argsEv
+    exact resultFieldBody_sound (contractScope_sound admitted) (paramFields_sound (fieldArgs_of_met met)) known body
+
 private def initializerFieldEstimate (file : File) (s : Scope) (records : RecordScope) (ty : String)
     (field : Name) : Value → Estimate
   | .method target fn [arg] receiver =>
@@ -149,6 +337,7 @@ private def initializerFieldEstimate (file : File) (s : Scope) (records : Record
           Estimate.known).getD .unknown
       | _ => .unknown
     | none => .unknown
+  | .call name args => callFieldEstimate file s records field name args
   | v => literalFieldEstimate file s ty field v
 
 private theorem methodFieldBounds_sound {file : File} {s : Scope} {records : RecordScope} {env : Env}
@@ -217,6 +406,8 @@ private theorem initializerFieldEstimate_sound {file : File} {s : Scope} {record
     (ev : SourceEvaluates file withMatch env v ty r) :
     ∃ x, r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
   cases v <;> try exact literalFieldEstimate_sound (by simpa only [initializerFieldEstimate] using known) hs ev
+  case call name args =>
+    exact callFieldEstimate_sound (by simpa only [initializerFieldEstimate] using known) hs hr ev
   case method target fn args receiver =>
     cases args with
     | nil => simp [initializerFieldEstimate, literalFieldEstimate] at known
@@ -297,6 +488,8 @@ structure Obligation where
   receiver : Option (Value × String × Name) := none
   records : RecordScope := emptyRecords
   assumptions : List Predicate := []
+  /-- A requirement on this field of the argument, `requires square.side >= 0`. -/
+  field : Option Name := none
 
 /-- Keep the bounds of a binding when its value can be estimated safely. -/
 def bindLocal (file : File) (s : Scope) (n t : Name) (v : Value) : Scope :=
@@ -321,9 +514,10 @@ def obligation (file : File) (s : Scope) (records : RecordScope) (assumptions : 
     clauses.filterMap fun c =>
       match c.sumField, ps.zip vs with
       | some field, [(receiver, record), (p, v)] =>
-        some ⟨key, c, s, v, p.type.text, some (record, receiver.type.text, field), records, assumptions⟩
+        some ⟨key, c, s, v, p.type.text, some (record, receiver.type.text, field), records, assumptions, none⟩
       | _, pairs =>
-        (pairs.find? (·.1.name.text == c.subject.text)).map fun (p, v) => ⟨key, c, s, v, p.type.text, none, records, assumptions⟩
+        (pairs.find? (·.1.name.text == c.subject.text)).map fun (p, v) =>
+          ⟨key, c, s, v, p.type.text, none, records, assumptions, c.field⟩
   | _, _ => []
 
 abbrev VisitValue (α : Type) := Scope → RecordScope → List Predicate → Value → List α
@@ -427,6 +621,7 @@ theorem entryScope_sound (file : File) (params : List ParamDecl) (args : List Re
 /-- A contracted function starts with all its permitted integer inputs, within
 their types' ranges. Other functions start from their parameter types. -/
 def callerScope (file : File) (f : FnDecl) : Scope :=
+  if usesFieldRanges file f then contractScope file f else
   match !f.pre.isEmpty || f.post.any (·.fields.isNone), f.params with
   | true, [p] => [(p.name.text, some (paramInput file p.type.text f.pre))]
   | true, _ => contractScope file f
@@ -435,25 +630,27 @@ def callerScope (file : File) (f : FnDecl) : Scope :=
 /-- Without a numeric contract, well-represented inputs model the caller's starting scope. -/
 theorem callerScope_typed_sound {file : File} {f : FnDecl} {args : List Result}
     (noPre : f.pre = []) (noNumericPost : f.post.any (·.fields.isNone) = false)
+    (noRanges : usesFieldRanges file f = false)
     (inputs : EntryInputs file f.params args) :
     Models (callerScope file f) (bindParams f.params args) := by
-  simpa [callerScope, noPre, noNumericPost] using entryScope_sound file f.params args inputs
+  simpa [callerScope, noPre, noNumericPost, noRanges] using entryScope_sound file f.params args inputs
 
 /-- Every admitted argument represents the bounds assumed inside its caller. -/
 theorem callerScope_sound {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}
     (hp : f.params = [p]) (hc : c ∈ f.pre) {x : Int} (hx : Admitted (file.integerStorage p.type.text) f.pre x)
-    (inRange : InTypeRange file p.type.text x) :
+    (inRange : InTypeRange file p.type.text x) (noRanges : usesFieldRanges file f = false) :
     Models (callerScope file f) (bindParams f.params [.number x]) := by
   have nonempty : f.pre.isEmpty = false := by
     cases he : f.pre <;> simp_all
-  simp only [callerScope, hp, nonempty, bindParams, Bool.not_false, Bool.true_or]
+  simp only [callerScope, noRanges, Bool.false_eq_true, ↓reduceIte, hp, nonempty, bindParams, Bool.not_false,
+    Bool.true_or]
   exact empty_models.bind _ (by intro i hi; cases hi; exact paramInput_contains hx inRange)
 
 /-- Visit every syntactic context in which a value occurs. -/
 def walkFileValues (file : File) (visit : VisitValue α) : List α :=
   file.decls.flatMap fun
     | .value v => walkValue visit file [] emptyRecords [] v.value
-    | .fn f => walkBody visit file f.returnValue (callerScope file f) emptyRecords f.pre f.steps
+    | .fn f => walkBody visit file f.returnValue (callerScope file f) (paramRecords file f) f.pre f.steps
     | .op { form := .defined _ a b body, .. } => walkValue visit file [(a.text, none), (b.text, none)] emptyRecords [] body
     | .test t => walkTest visit file [] emptyRecords t.lines
     | _ => []
@@ -525,7 +722,10 @@ def firstToken : Value → String
 private def obligationEstimate (file : File) (o : Obligation) : Estimate :=
   let argument := estimateCall file o.scope o.type o.arg
   match o.receiver with
-  | none => argument
+  | none =>
+    match o.field with
+    | some field => receiverFieldEstimate file o.scope o.records o.type field o.arg
+    | none => estimateCallIn file o.scope (recordFields o.records) o.type o.arg
   | some (receiver, ty, field) =>
     match receiverFieldEstimate file o.scope o.records ty field receiver, argument with
     | .known left, .known right => .known ⟨left.lo + right.lo, left.hi + right.hi⟩
@@ -587,7 +787,9 @@ def argumentOutcome (file : File) (o : Obligation) : Outcome :=
       message := s!"cannot establish `{describe o.pre}` for `{o.fn}`: {why}"
       fix := "pass a value known to meet the requirement or strengthen the caller’s requirement" }
     match obligationEstimate file o with
-    | .unknown => bad "there is no known range that establishes the requirement"
+    | .unknown => bad (match o.field with
+      | some field => s!"nothing is known of this argument's `{field.text}`; pass a record written here, a name bound to one or to a call that meets its requirements, or a parameter whose own requirement bounds `{field.text}`"
+      | none => "there is no known range that establishes the requirement")
     | .overflow op rep => .failed {
         id := .K6, position := op.position, found := .text op.op.symbol
         message := s!"`{op.op.symbol}` in the argument to `{o.fn}` may exceed the range of `{rep}`"
@@ -608,8 +810,10 @@ def preErrors (file : File) : List Error :=
 /-- A successful call proves its requirement for every argument evaluation
 represented by its scope. -/
 theorem argumentCheck_sound {withMatch : Bool} (file : File) (o : Obligation)
-    (h : (argumentCheck file o).error? = none) (ordinary : o.receiver = none) {env : Env} {r : Result}
-    (hs : Models o.scope env) (he : SourceEvaluates file withMatch env o.arg o.type r) :
+    (h : (argumentCheck file o).error? = none) (ordinary : o.receiver = none) (plain : o.field = none)
+    {env : Env} {r : Result}
+    (hs : Models o.scope env) (records : RecordModels o.records env)
+    (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r = .number x ∧ Holds o.pre x := by
   change (argumentOutcome file o).error? = none at h
   simp only [argumentOutcome, forwardedEvidence, ordinary] at h
@@ -619,8 +823,29 @@ theorem argumentCheck_sound {withMatch : Bool} (file : File) (o : Obligation)
   · rename_i b ha
     split at h
     · rename_i hlo
-      obtain ⟨x, hr, hloX, hhiX⟩ := estimateCall_sound hs _ (by simpa [obligationEstimate, ordinary] using ha) he
+      obtain ⟨x, hr, hloX, hhiX⟩ := estimateCallIn_sound hs (recordFields_sound records) _
+        (by simpa [obligationEstimate, ordinary, plain] using ha) he
       exact ⟨x, hr, Evidence.proves_sound hlo (Bounds.evidence_contains hloX hhiX)⟩
+    · contradiction
+
+/-- A proved field requirement holds for the field of the evaluated argument. -/
+theorem fieldArgumentCheck_sound {withMatch : Bool} (file : File) (o : Obligation)
+    (h : (argumentCheck file o).error? = none) (ordinary : o.receiver = none) {field : Name}
+    (onField : o.field = some field) {env : Env} {r : Result}
+    (hs : Models o.scope env) (records : RecordModels o.records env)
+    (he : SourceEvaluates file withMatch env o.arg o.type r) :
+    ∃ x, r.project [field] = some (.number x) ∧ Holds o.pre x := by
+  change (argumentOutcome file o).error? = none at h
+  simp only [argumentOutcome, forwardedEvidence, ordinary] at h
+  split at h
+  · contradiction
+  · contradiction
+  · rename_i b ha
+    split at h
+    · rename_i hlo
+      obtain ⟨x, projected, hloX, hhiX⟩ := receiverFieldEstimate_sound
+        (by simpa [obligationEstimate, ordinary, onField] using ha) hs records he
+      exact ⟨x, projected, Evidence.proves_sound hlo (Bounds.evidence_contains hloX hhiX)⟩
     · contradiction
 
 /-- Every proved sum obligation holds for the mathematical sum of the two evaluated operands. -/
@@ -669,9 +894,11 @@ theorem obligation_passed (file : File) (ok : preErrors file = [])
 /-- Every collected call that passes meets its requirement for every evaluation
 of its argument in an environment represented by its lexical scope. -/
 theorem preconditions_sound {withMatch : Bool} (file : File) (ok : preErrors file = [])
-    (o : Obligation) (mem : o ∈ obligations file) (ordinary : o.receiver = none) {env : Env} {r : Result}
-    (hs : Models o.scope env) (he : SourceEvaluates file withMatch env o.arg o.type r) :
+    (o : Obligation) (mem : o ∈ obligations file) (ordinary : o.receiver = none) (plain : o.field = none)
+    {env : Env} {r : Result}
+    (hs : Models o.scope env) (records : RecordModels o.records env)
+    (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r = .number x ∧ Holds o.pre x := by
-  exact argumentCheck_sound file o (obligation_passed file ok o mem) ordinary hs he
+  exact argumentCheck_sound file o (obligation_passed file ok o mem) ordinary plain hs records he
 
 end Buttermilk.Verification

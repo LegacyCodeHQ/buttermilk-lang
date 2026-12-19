@@ -3,6 +3,7 @@ import Buttermilk.FieldPostcondition
 import Buttermilk.FieldAddition
 import Buttermilk.RelativeBounds
 import Buttermilk.ParameterContracts
+import Buttermilk.FieldRanges
 
 /-! Prove a postcondition over the full permitted input interval, independently
 of the arguments supplied by a program or its tests. -/
@@ -238,7 +239,10 @@ theorem postCheck_sound {withMatch : Bool} {file : File} {f : FnDecl} {p : Param
     exact ⟨y, hy, holds⟩
   · exact postcondition_sound ok hp hx inRange he
 
+/-- A function with field ranges has its own guarantee check (notebook:
+reference/verification, "A field's range"). -/
 def postChecks (file : File) (f : FnDecl) : List Check :=
+  if usesFieldRanges file f then f.post.map (rangeCheck file f) else
   f.post.flatMap fun c =>
     match c.fields, f.params with
     | some (out, input), _ =>

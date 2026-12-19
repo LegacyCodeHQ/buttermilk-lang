@@ -139,7 +139,9 @@ def clauseFormsApply (file : File) (f : FnDecl) : Bool :=
 signature they do not take, is a claim. -/
 def promoteGuarantees (file : File) (f : FnDecl) : List Predicate × List Claim :=
   let plain := fun (c : Predicate) => c.fields.isNone && c.sumField.isNone && c.addend.isNone && c.field.isNone
-  if f.entry || clauseFormsApply file f || !f.post.all plain then (f.post, f.claims)
+  -- A requirement on a field keeps the guarantees for the field-range check
+  -- (notebook: reference/verification, "A field's range").
+  if f.entry || clauseFormsApply file f || f.pre.any (·.field.isSome) || !f.post.all plain then (f.post, f.claims)
   else ([], f.post.map Predicate.asClaim ++ f.claims)
 
 /-- A declaration resolved. -/
