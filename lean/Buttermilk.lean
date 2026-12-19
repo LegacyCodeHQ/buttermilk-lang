@@ -11,6 +11,8 @@ import Buttermilk.Eval
 import Buttermilk.MatchRun
 import Buttermilk.Bounds
 import Buttermilk.Estimate
+import Buttermilk.Shift
+import Buttermilk.CallEstimate
 import Buttermilk.VerificationCheck
 import Buttermilk.Precondition
 import Buttermilk.Postcondition

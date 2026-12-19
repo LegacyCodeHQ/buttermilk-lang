@@ -204,4 +204,14 @@ def localReturn (body : String) :=
 #guard ids (localReturn "let remaining: Stock = stock - 1 let final: Stock = remaining return final") == []
 #guard ids (localReturn "let more: Stock = stock - -1 let remaining: Stock = more - 2 return remaining") == ["K6"]
 
+def twoRemovals (minimum : String) (decrement : String := "1") :=
+  removal "requires stock > 0 ensures result + 1 == stock" ("stock - " ++ decrement) ++
+  "fn sellTwo(stock: Stock): Stock requires stock >= " ++ minimum ++
+  " ensures result + 2 == stock { let remaining: Stock = removeOne(stock) return removeOne(remaining) } " ++
+  "entry fn run(): Stock { return sellTwo(5) }"
+
+#guard ids (twoRemovals "2") == []
+#guard (ids (twoRemovals "1")).contains "K4"
+#guard (ids (twoRemovals "2" "2")).contains "K5"
+
 end ButtermilkTest.Verification

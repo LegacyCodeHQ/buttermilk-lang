@@ -145,8 +145,28 @@ as in `ensures result + 1 == stock`. The input and result must have the same
 named type. For this relational form the verifier can recognize a body that
 returns its parameter with zero or more literal subtractions. A local
 binding preserves that relationship, so `let remaining: Stock = stock - 1`
-followed by `return remaining` proves the same claim. Using an
-input-dependent guarantee at another call is outside this slice.
+followed by `return remaining` proves the same claim.
+
+### Composing exact changes
+
+An ordinary unary call can carry an exact change from its input to its
+result. For example, if `removeOne` proves `ensures result + 1 == stock`,
+a caller with `stock >= 2` can bind `removeOne(stock)` to `remaining`,
+call `removeOne(remaining)`, and prove `ensures result + 2 == stock`.
+
+```bm
+fn sellTwo(stock: Stock): Stock
+  requires stock >= 2
+  ensures result + 2 == stock
+{
+  let remaining: Stock = removeOne(stock)
+  return removeOne(remaining)
+}
+```
+
+The verifier checks each call's requirement with the bounds known at that
+call. It uses exact changes only from callees whose own contract and body
+can be checked without composing another exact change.
 
 ### Deferred
 

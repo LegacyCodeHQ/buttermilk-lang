@@ -1,4 +1,4 @@
-import Buttermilk.Estimate
+import Buttermilk.CallEstimate
 import Buttermilk.VerificationCheck
 
 /-! Check each call in its own lexical scope. A function's own requirement bounds its parameter. Other parameters and platform
@@ -15,7 +15,7 @@ structure Obligation where
 
 /-- Keep the bounds of a binding when its value can be estimated safely. -/
 def bindLocal (file : File) (s : Scope) (n t : Name) (v : Value) : Scope :=
-  (n.text, match estimate file s t.text v with
+  (n.text, match estimateCall file s t.text v with
     | .known b => some b
     | _ => none) :: s
 
@@ -27,7 +27,7 @@ theorem bindLocal_sound {withMatch : Bool} {file : File} {s : Scope} {env : Env}
     intro b hb
     split at hb <;> try contradiction
     cases hb
-    exact estimate_sound hs v (by assumption) he)
+    exact estimateCall_sound hs v (by assumption) he)
 
 /-- The type checker has already checked the arity and the clause subject. -/
 def obligation (file : File) (s : Scope) (key : String) (args : List Value) : List Obligation :=
@@ -173,7 +173,7 @@ def argumentOutcome (file : File) (o : Obligation) : Outcome :=
     id := ErrorId.K4, position := o.arg.position, found := Found.text (firstToken o.arg)
     message := s!"cannot establish `{describe o.pre}` for `{o.fn}`: {why}"
     fix := "pass a value known to meet the requirement or strengthen the caller’s requirement" }
-  match estimate file o.scope o.type o.arg with
+  match estimateCall file o.scope o.type o.arg with
   | .unknown => bad "the argument has no known lower bound"
   | .overflow pos => .failed {
       id := .K6, position := pos, found := .text "-"
@@ -207,7 +207,7 @@ theorem argumentCheck_sound {withMatch : Bool} (file : File) (o : Obligation)
   · rename_i b ha
     split at h
     · rename_i hlo
-      obtain ⟨x, hr, hloX, hhiX⟩ := estimate_sound hs _ ha he
+      obtain ⟨x, hr, hloX, hhiX⟩ := estimateCall_sound hs _ ha he
       exact ⟨x, hr, Evidence.proves_sound hlo (Bounds.evidence_contains hloX hhiX)⟩
     · contradiction
 
