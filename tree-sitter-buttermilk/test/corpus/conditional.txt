@@ -2,7 +2,7 @@
 An if: a comparison, a block, and else if or else
 ================================================================================
 
-op CommitSha: ==, !=
+op CommitSha: ==, !=, <, <=, >, >=
 
 fn plan(base: CommitSha, tip: CommitSha): RefreshPlan {
   return if base != tip {
@@ -20,6 +20,10 @@ fn plan(base: CommitSha, tip: CommitSha): RefreshPlan {
 (file
   (op_decl
     type: (name)
+    operator: (comparison)
+    operator: (comparison)
+    operator: (comparison)
+    operator: (comparison)
     operator: (comparison)
     operator: (comparison))
   (fn_decl

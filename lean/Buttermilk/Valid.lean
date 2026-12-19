@@ -297,8 +297,8 @@ the defined form on a type with parts, and no form on a type stored as `string` 
 with choices. -/
 def FormFits : TypeBody → OpForm → Prop
   | .stored r, .short ops =>
-    (r.text = "int" ∧ ∀ o ∈ ops, (o.op.onList || o.op.isComparison) = false) ∨
-    (r.text = "string" ∧ ∀ o ∈ ops, o.op.isComparison = true)
+    (r.text = "int" ∧ ∀ o ∈ ops, (o.op.onList || o.op.isEquality) = false) ∨
+    (r.text = "string" ∧ ∀ o ∈ ops, o.op.isEquality = true)
   | .list _ nonEmpty, .short ops => ∀ o ∈ ops, o.op.onList = true ∧ (o.op = .first → nonEmpty = true)
   | .parts _, .defined o .. => o.op.isComparison = false
   | _, _ => False

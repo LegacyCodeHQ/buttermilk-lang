@@ -26,6 +26,10 @@ def opJson : Op → Json
   | .first => "first"
   | .equal => "=="
   | .notEqual => "!="
+  | .less => "<"
+  | .lessEqual => "<="
+  | .greater => ">"
+  | .greaterEqual => ">="
 
 /-- What a name refers to. -/
 def refKindJson : RefKind → String

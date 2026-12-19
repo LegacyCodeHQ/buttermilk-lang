@@ -48,7 +48,7 @@
 (tag_value tag: (name) @constructor)
 (match_arm tag: (name) @constructor)
 (match_arm ["=" ">"] @operator)
-(comparison ["=" "!"] @operator)
+(comparison ["=" "!" "<" ">"] @operator)
 
 ; Parts of types and of values.
 (part name: (name) @property)

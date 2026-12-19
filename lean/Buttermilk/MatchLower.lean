@@ -632,14 +632,14 @@ private theorem compute_if_computes (file : File) (p : Program) (answers : List 
     (kind : String → RefKind) (scope : ValueScope) (left right : Value) (op : OpSym)
     (operandType type : String) (yesSteps noSteps : Option (List Buttermilk.Step)) (yes no : Value)
     (position : Position) (start : Nat) (env : RuntimeEnv) (leftCalls rightCalls branchCalls : List Call)
-    (a b : String) (r : Result)
-    (leftRun : Computes p answers ((compute file kind scope left operandType).run start).1 start env leftCalls (.text a))
+    (a b : Result) (r : Result)
+    (leftRun : Computes p answers ((compute file kind scope left operandType).run start).1 start env leftCalls a)
     (rightRun : ∀ {mid n}, Keeps start env mid →
-      Computes p answers ((compute file kind scope right operandType).run n).1 n mid rightCalls (.text b))
-    (yesRuns : ∀ {mid n}, Keeps start env mid → op.op.compareText a b = true →
+      Computes p answers ((compute file kind scope right operandType).run n).1 n mid rightCalls b)
+    (yesRuns : ∀ {mid n}, Keeps start env mid → op.op.test a b = true →
       let code := ((computeBody file kind scope yes type (yesSteps.getD [])).run n).1
       RunsBodyIR p answers code.value mid code.steps branchCalls r)
-    (noRuns : ∀ {mid n}, Keeps start env mid → op.op.compareText a b = false →
+    (noRuns : ∀ {mid n}, Keeps start env mid → op.op.test a b = false →
       let code := ((computeBody file kind scope no type (noSteps.getD [])).run n).1
       RunsBodyIR p answers code.value mid code.steps branchCalls r) :
     Computes p answers
@@ -648,12 +648,12 @@ private theorem compute_if_computes (file : File) (p : Program) (answers : List 
   let aCode := (compute file kind scope left operandType).run start
   let aSaved := (save left.position operandType aCode.1).run aCode.2
   obtain ⟨mid, leftPrefix, leftKeeps, leftStable⟩ :=
-    compute_save aCode.1 p answers env leftCalls (.text a) left.position operandType
+    compute_save aCode.1 p answers env leftCalls a left.position operandType
       start aCode.2 (Lower.run_le _ _) leftRun
   let bCode := (compute file kind scope right operandType).run aSaved.2
   let bSaved := (save right.position operandType bCode.1).run bCode.2
   obtain ⟨after, rightPrefix, rightKeeps, rightStable⟩ :=
-    compute_save bCode.1 p answers mid rightCalls (.text b) right.position operandType
+    compute_save bCode.1 p answers mid rightCalls b right.position operandType
       aSaved.2 bCode.2 (Lower.run_le _ _) (rightRun leftKeeps)
   have afterLeft : start ≤ aSaved.2 :=
     Nat.le_trans (Lower.run_le _ _) (Lower.run_le (save left.position operandType aCode.1) aCode.2)
@@ -673,7 +673,7 @@ private theorem compute_if_computes (file : File) (p : Program) (answers : List 
       [.select (temporary noCode.2) type (atOf position) (.comparison op.op aSaved.1.value bSaved.1.value)
         [("holds", (yesCode.1.steps, yesCode.1.value)), ("fails", (noCode.1.steps, noCode.1.value))]]
       after ((temporary noCode.2, r) :: after) branchCalls := by
-    cases decision : op.op.compareText a b
+    cases decision : op.op.test a b
     · exact .select (arm := ("fails", noCode.1.steps, noCode.1.value)) subject
         (by simp [conditionTag, decision]) (noRuns retained decision)
     · exact .select (arm := ("holds", yesCode.1.steps, yesCode.1.value)) subject

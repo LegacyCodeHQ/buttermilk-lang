@@ -182,13 +182,15 @@ def unescape : List Char → Option (List Char)
 def textOf? (token : String) : Option String :=
   (unescape ((token.toList.drop 1).dropLast)).map String.ofList
 
-/-- The comparison spelled by two significant tokens. -/
-def equalityAt? (i : Nat) : Option Op :=
-  if isAt ts .equals (i + 1) then
-    if isAt ts .equals i then some .equal
-    else if isAt ts .bang i then some .notEqual
-    else none
-  else none
+/-- A predicate operator and the index after its last token. -/
+def comparisonAt? (i : Nat) : Option (Op × Nat) :=
+  let inclusive := isAt ts .equals (i + 1)
+  match ts[i]? with
+  | some (.less, _) => if inclusive then some (.lessEqual, i + 2) else some (.less, i + 1)
+  | some (.greater, _) => if inclusive then some (.greaterEqual, i + 2) else some (.greater, i + 1)
+  | some (.equals, _) => if inclusive then some (.equal, i + 2) else none
+  | some (.bang, _) => if inclusive then some (.notEqual, i + 2) else none
+  | _ => none
 
 /-- An operation symbol in an `op` declaration. -/
 def opSymAt (i : Nat) : Except Error (OpSym × Nat) :=
@@ -197,8 +199,8 @@ def opSymAt (i : Nat) : Except Error (OpSym × Nat) :=
   | some (.minus, _) => .ok (⟨.minus, indexPos i⟩, i + 1)
   | some (.word, "count") => .ok (⟨.count, indexPos i⟩, i + 1)
   | some (.word, "first") => .ok (⟨.first, indexPos i⟩, i + 1)
-  | _ => match equalityAt? ts i with
-    | some op => .ok (⟨op, indexPos i⟩, i + 2)
+  | _ => match comparisonAt? ts i with
+    | some (op, next) => .ok (⟨op, indexPos i⟩, next)
     | none => .error (errorAt ts .P12 "expected an operation, `+`, `-`, `count` or `first`" "+" i)
 
 /-- More operations, each after `,`. -/
@@ -319,9 +321,9 @@ def conditionalAt : Nat → Nat → Except Error (Value × Nat)
   | 0, i => .error (errorAt ts .P34 "expected a conditional branch" "if left == right { value } else { value }" i)
   | depth + 1, i => do
     let (left, j) ← valueAt depth (i + 1)
-    let some op := equalityAt? ts j
-      | .error (errorAt ts .P34 "expected `==` or `!=` in the condition" "==" j)
-    let (right, j') ← valueAt depth (j + 2)
+    let some (op, afterOp) := comparisonAt? ts j
+      | .error (errorAt ts .P34 "expected a comparison operator in the condition" "==" j)
+    let (right, j') ← valueAt depth afterOp
     let j' ← expectAt ts .openBrace .P34 "expected `{` after the condition" "{" j'
     let (yesSteps, yesValue, k) ← armBlockAt depth ts.size j' []
     if ts[k]? != some (.word, "else") then

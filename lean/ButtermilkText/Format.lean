@@ -101,7 +101,7 @@ def Gap.text : Gap → String
 the token after `next`, if any. -/
 def ordinaryGap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : Gap :=
   if c.sign && prev.1 == .minus && next.1 == .word && isNumber next.2 then .none
-  else if next.1 == .equals && (prev.1 == .equals || prev.1 == .bang) then .none
+  else if next.1 == .equals && (prev.1 == .equals || prev.1 == .bang || prev.1 == .less || prev.1 == .greater) then .none
   else if next.1 == .closeBrace then
     if c.needs then .space else .line (c.depth - 1)
   else if next == (.word, "else") then .space
@@ -113,8 +113,8 @@ def ordinaryGap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : Gap :=
       ((prev.1 == .word && !isKeyword prev.2) || prev.1 == .text || prev.1 == .closeParen ||
         prev.1 == .closeBrace || prev.1 == .closeBracket) then
     .line c.depth
-  else if next.1 == .less || next.1 == .greater || prev.1 == .less then .none
-  else if next.1 == .plus && prev.1 == .greater then .none
+  else if c.depth == 0 && c.decl == "type" &&
+      (next.1 == .less || next.1 == .greater || prev.1 == .less || (next.1 == .plus && prev.1 == .greater)) then .none
   else if prev.1 == .openBracket || next.1 == .closeBracket then .none
   else if next.1 == .colon || next.1 == .comma || next.1 == .closeParen then .none
   else if prev.1 == .openParen || prev.1 == .dot || next.1 == .dot then .none

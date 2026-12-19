@@ -28,6 +28,10 @@ inductive Op where
   | equal
   /-- `!=`, inequality in a predicate. -/
   | notEqual
+  | less
+  | lessEqual
+  | greater
+  | greaterEqual
   /-- `count`: how many items a list holds (notebook: reference/lists). -/
   | count
   /-- `first`: a one-or-more list's first item. -/
@@ -40,6 +44,10 @@ def Op.symbol : Op → String
   | .minus => "-"
   | .equal => "=="
   | .notEqual => "!="
+  | .less => "<"
+  | .lessEqual => "<="
+  | .greater => ">"
+  | .greaterEqual => ">="
   | .count => "count"
   | .first => "first"
 
@@ -48,16 +56,18 @@ def Op.onList : Op → Bool
   | .count | .first => true
   | _ => false
 
-/-- Whether an operation compares two values in a predicate. -/
-def Op.isComparison : Op → Bool
+/-- Text comparisons use exact equality. -/
+def Op.isEquality : Op → Bool
   | .equal | .notEqual => true
   | _ => false
 
-/-- The exact text comparison given by a predicate's operator. -/
-def Op.compareText : Op → String → String → Bool
-  | .equal => (· == ·)
-  | .notEqual => (· != ·)
-  | _ => fun _ _ => false
+/-- Signed integer comparisons use the stored numbers' order. -/
+def Op.isOrdering : Op → Bool
+  | .less | .lessEqual | .greater | .greaterEqual => true
+  | _ => false
+
+/-- Whether an operation compares two values in a predicate. -/
+def Op.isComparison (op : Op) : Bool := op.isEquality || op.isOrdering
 
 /-- An operation as written, and where. -/
 structure OpSym where

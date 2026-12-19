@@ -62,9 +62,9 @@ inductive RunValue (file : File) (answers : List Answer) : Nat → Env → Value
       RunValue file answers depth env (.matchValue subject arms position) type calls result
 
   | ifValue {op : OpSym} {yes no : ConditionalBranch Value} :
-      RunValue file answers depth env left operandType leftCalls (.text a) →
-      RunValue file answers depth env right operandType rightCalls (.text b) →
-      (let branch := if op.op.compareText a b then yes else no
+      RunValue file answers depth env left operandType leftCalls a →
+      RunValue file answers depth env right operandType rightCalls b →
+      (let branch := if op.op.test a b then yes else no
        RunBody file answers depth env (branch.steps.getD []) branch.result type branchCalls result) →
       RunValue file answers depth env (.ifValue op left right operandType yes no position) type
         (leftCalls ++ rightCalls ++ branchCalls) result

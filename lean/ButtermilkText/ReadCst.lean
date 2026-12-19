@@ -58,8 +58,8 @@ def valueShape : Value → Shape
   | .method target _ arguments _ =>
     .node .methodCall ([valueShape target, .token, .token, .token] ++ sepBy (argShapes arguments) ++ [.token])
   | .matchValue _ arms _ => .node .matchValue ([.token, .token, .token] ++ armShapes arms ++ [.token])
-  | .ifValue _ left right _ yes no _ =>
-    .node .ifValue [.token, .node .comparison [valueShape left, .token, .token, valueShape right],
+  | .ifValue op left right _ yes no _ =>
+    .node .ifValue [.token, .node .comparison ([valueShape left] ++ List.replicate op.op.symbol.length .token ++ [valueShape right]),
       branchShape yes, .token, branchShape no]
 
 def branchShape : ConditionalBranch Value → Shape
@@ -149,7 +149,7 @@ def declShape : Decl → Shape
   | .op d =>
     .node .opDecl ([.token, .token, .token] ++
       match d.form with
-      | .short ops => sepBy (ops.map fun s => if s.op.isComparison then .node .comparison [.token, .token] else .token)
+      | .short ops => sepBy (ops.map fun s => if s.op.isComparison then .node .comparison (List.replicate s.op.symbol.length .token) else .token)
       | .defined _ _ _ body =>
         [.token, .node .params [.token, .token, .token, .token, .token], .token, valueShape body])
   | .fn m =>

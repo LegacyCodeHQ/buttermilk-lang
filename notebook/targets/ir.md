@@ -83,8 +83,9 @@ steps, and only the arm's result is visible afterward.
 
 For an `if`, lowering saves the left and right operands in order, then uses a
 `{ "compare", "type", "left", "right" }` expression as the subject of a
-selection. Its tag says whether the text comparison holds, and the selection
-runs the corresponding branch. This choice lives in the IR. Buttermilk source
+selection. Its tag says whether the comparison holds, and the selection
+runs the corresponding branch. The comparison tests exact text equality or
+signed integer order. This choice lives in the IR. Buttermilk source
 uses predicates only in control expressions.
 
 The reference runner, `buttermilk-reference`, lowers a file and runs each of its

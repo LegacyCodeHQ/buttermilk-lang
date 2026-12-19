@@ -573,7 +573,7 @@
           "additionalProperties": false,
           "properties": {
             "compare": {
-              "enum": ["==", "!="]
+              "enum": ["==", "!=", "<", "<=", ">", ">="]
             },
             "type": {
               "$ref": "#/$defs/name"

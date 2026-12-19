@@ -27,6 +27,16 @@ inductive Result where
   | list (items : List Result)
   deriving Repr, Inhabited
 
+/-- Test exact text equality or signed integer ordering on checked operands. -/
+def Op.test : Op → Result → Result → Bool
+  | .equal, .text a, .text b => a == b
+  | .notEqual, .text a, .text b => a != b
+  | .less, .number a, .number b => decide (a < b)
+  | .lessEqual, .number a, .number b => decide (a ≤ b)
+  | .greater, .number a, .number b => decide (a > b)
+  | .greaterEqual, .number a, .number b => decide (a ≥ b)
+  | _, _, _ => false
+
 mutual
 /-- Whether two results are the same. -/
 def Result.decEq : (a b : Result) → Decidable (a = b)
@@ -242,11 +252,11 @@ inductive SourceEvaluates (file : File) (withMatch : Bool) : List (String × Res
       SourceEvaluates file withMatch env (.matchValue subject arms position) type r
 
   | ifValue {env : List (String × Result)} {op : OpSym} {left right : Value}
-      {operandType type a b : String} {yes no : ConditionalBranch Value} {position : Position} {r : Result} :
+      {operandType type : String} {a b : Result} {yes no : ConditionalBranch Value} {position : Position} {r : Result} :
       withMatch = true →
-      SourceEvaluates file withMatch env left operandType (.text a) →
-      SourceEvaluates file withMatch env right operandType (.text b) →
-      (let branch := if op.op.compareText a b then yes else no
+      SourceEvaluates file withMatch env left operandType a →
+      SourceEvaluates file withMatch env right operandType b →
+      (let branch := if op.op.test a b then yes else no
        SourceEvaluatesBody file withMatch env (branch.steps.getD []) branch.result type r) →
       SourceEvaluates file withMatch env (.ifValue op left right operandType yes no position) type r
 
@@ -345,9 +355,9 @@ def evalSourceValue (file : File) (withMatch : Bool) : Nat → List (String × R
     | none => none
   | fuel + 1, env, .ifValue op left right operandType yes no _, type =>
     if withMatch then do
-      let .text a ← evalSourceValue file withMatch fuel env left operandType | none
-      let .text b ← evalSourceValue file withMatch fuel env right operandType | none
-      let branch := if op.op.compareText a b then yes else no
+      let a ← evalSourceValue file withMatch fuel env left operandType
+      let b ← evalSourceValue file withMatch fuel env right operandType
+      let branch := if op.op.test a b then yes else no
       evalSourceBody file withMatch fuel env (branch.steps.getD []) branch.result type
     else none
   | fuel + 1, env, .matchValue subject arms _, type =>
@@ -547,20 +557,11 @@ theorem evalSourceValue_sound (file : File) (withMatch : Bool) : ∀ (fuel : Nat
   | fuel + 1, env, .ifValue op left right operandType yes no _, type, r, h => by
     cases withMatch
     · simp [evalSourceValue] at h
-    · simp only [evalSourceValue, ↓reduceIte] at h
-      cases ha : evalSourceValue file true fuel env left operandType with
-      | none => simp [ha] at h
-      | some a =>
-        cases a <;> simp [ha] at h
-        rename_i first
-        cases hb : evalSourceValue file true fuel env right operandType with
-        | none => simp [hb] at h
-        | some b =>
-          cases b <;> simp [hb] at h
-          rename_i second
-          exact .ifValue rfl (evalSourceValue_sound file true fuel env left operandType _ ha)
-            (evalSourceValue_sound file true fuel env right operandType _ hb)
-            (evalSourceBody_sound file true fuel env _ _ type r h)
+    · simp only [evalSourceValue, ↓reduceIte, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      obtain ⟨a, ha, b, hb, h⟩ := h
+      exact .ifValue rfl (evalSourceValue_sound file true fuel env left operandType a ha)
+        (evalSourceValue_sound file true fuel env right operandType b hb)
+        (evalSourceBody_sound file true fuel env _ _ type r h)
   | fuel + 1, env, .matchValue subject arms _, type, r, h => by
     cases withMatch
     · simp [evalSourceValue] at h
@@ -1049,7 +1050,7 @@ theorem declares_form (file : File) (hv : Valid file) (type : String) (op : Op)
       · have ho : ∃ o ∈ ops, o.op = op := by simpa [OpDecl.symbols, hf] using hop
         obtain ⟨o, member, rfl⟩ := ho
         have := comparisons o member
-        simp_all
+        simp_all [Op.isComparison]
     · exact hform.elim
   · rw [hl] at hform
     cases hf : d.form with

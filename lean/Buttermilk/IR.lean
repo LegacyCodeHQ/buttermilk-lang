@@ -59,7 +59,7 @@ inductive Expr where
   | part (base : Expr) (name : String) (type : String)
   /-- An operation of a type: `left + right`. -/
   | call (type : String) (op : Op) (kind : OpKind) (left right : Expr)
-  /-- A text predicate, used as the subject of a lowered conditional. -/
+  /-- A predicate, used as the subject of a lowered conditional. -/
   | comparison (operator : Op) (left right : Expr)
   /-- A call of a function: one value for each parameter. -/
   | apply (fn : String) (arguments : List Expr) (type : String)
@@ -92,8 +92,8 @@ The underscore reserves its name from source declarations. -/
 def conditionType : TypeDecl :=
   { name := "BmCondition_", builtin := true, at_ := none, body := .choices [("holds", []), ("fails", [])] }
 
-def conditionTag (operator : Op) (left right : String) : String :=
-  if operator.compareText left right then "holds" else "fails"
+def conditionTag (operator : Op) (left right : Result) : String :=
+  if operator.test left right then "holds" else "fails"
 
 /-- What an operation does: the primitive's own, or a result from two parameters. -/
 inductive OpBody where
@@ -500,8 +500,8 @@ inductive EvalIR (p : Program) : List (String × Result) → Expr → Result →
       EvalIR p env left (.number a) → EvalIR p env right (.number b) →
       EvalIR p env (.call type op .primitive left right)
         (.number (match op with | .plus => a + b | .minus => a - b | _ => a))
-  | comparison {env : List (String × Result)} {operator : Op} {left right : Expr} {a b : String} :
-      EvalIR p env left (.text a) → EvalIR p env right (.text b) →
+  | comparison {env : List (String × Result)} {operator : Op} {left right : Expr} {a b : Result} :
+      EvalIR p env left a → EvalIR p env right b →
       EvalIR p env (.comparison operator left right) (.tag (conditionTag operator a b) [])
   | defined {env : List (String × Result)} {type : String} {op : Op} {left right : Expr}
       {l r : String} {body : Expr} {a b result : Result} :
@@ -641,8 +641,8 @@ def evalExpr (p : Program) : Nat → List (String × Result) → Expr → Option
     let (l, r, body) ← p.definedOp? type op
     evalExpr p fuel [(l, a), (r, b)] body
   | fuel + 1, env, .comparison op left right => do
-    let .text a ← evalExpr p fuel env left | none
-    let .text b ← evalExpr p fuel env right | none
+    let a ← evalExpr p fuel env left
+    let b ← evalExpr p fuel env right
     some (.tag (conditionTag op a b) [])
   | fuel + 1, env, .list _ items => (evalArgsIR p fuel env items).map .list
   | fuel + 1, env, .apply fn arguments _ =>
@@ -821,17 +821,9 @@ theorem evalExpr_sound (p : Program) : ∀ (fuel : Nat) (env : List (String × R
     exact .defined hd (evalExpr_sound p fuel env left a ha) (evalExpr_sound p fuel env right b hb)
       (evalExpr_sound p fuel _ body r h)
   | fuel + 1, env, .comparison op left right, r, h => by
-    cases ha : evalExpr p fuel env left with
-    | none => simp [evalExpr, ha] at h
-    | some a =>
-      cases a <;> try (simp [evalExpr, ha] at h; done)
-      cases hb : evalExpr p fuel env right with
-      | none => simp [evalExpr, ha, hb] at h
-      | some b =>
-        cases b <;> try (simp [evalExpr, ha, hb] at h; done)
-        simp [evalExpr, ha, hb] at h
-        subst r
-        exact .comparison (evalExpr_sound p fuel env left _ ha) (evalExpr_sound p fuel env right _ hb)
+    simp only [evalExpr, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨a, ha, b, hb, rfl⟩ := h
+    exact .comparison (evalExpr_sound p fuel env left a ha) (evalExpr_sound p fuel env right b hb)
   | fuel + 1, env, .apply fn arguments _, r, h => by
     simp only [evalExpr] at h
     split at h

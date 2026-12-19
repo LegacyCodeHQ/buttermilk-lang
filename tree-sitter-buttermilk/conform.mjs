@@ -49,7 +49,7 @@ const constructs = [
   // decl = "let" name ":" name "=" value
   (r) => ["let", name(r), ":", name(r), "=", ...value(r, 3)],
   // decl = "op" name ":" granted { "," granted };  granted = opSym | "first" | "count" | "==" | "!="
-  (r) => ["op", name(r), ":", ...sep(r, ",", () => r.pick([["+"], ["-"], ["first"], ["count"], ["=", "="], ["!", "="]]))],
+  (r) => ["op", name(r), ":", ...sep(r, ",", () => r.pick([["+"], ["-"], ["first"], ["count"], ...predicateOperators]))],
   // decl = "op" name ":" opSym "(" name "," name ")" "=" value
   (r) => ["op", name(r), ":", opSym(r), "(", name(r), ",", name(r), ")", "=", ...value(r, 3)],
   // decl = [ "entry" ] "fn" name "(" [ param { "," param } ] ")" ":" name [ needs ]
@@ -90,10 +90,12 @@ const constructs = [
   ],
 ];
 
+const predicateOperators = [[">"], ["<"], [">", "="], ["<", "="], ["=", "="], ["!", "="]];
+
 // A signed bound, with either comparison.
 function comparison(r, allowParameter = false) {
   const offset = r.int(3) ? [] : [r.pick(["+", "-"]), ...(r.int(2) ? ["-"] : []), "1"];
-  const op = r.pick([[">"], ["<"], [">", "="], ["<", "="], ["=", "="], ["!", "="]]);
+  const op = r.pick(predicateOperators);
   const bound = allowParameter && offset.length && r.int(2)
     ? [name(r)]
     : [...(r.int(2) ? ["-"] : []), r.pick(["0", "1", "2147483648"])];
@@ -151,12 +153,12 @@ function term(r, depth) {
   return fields();
 }
 
-// conditional = "if" value ( "==" | "!=" ) value block "else" ( conditional | block )
+// conditional = "if" value predicateOperator value block "else" ( conditional | block )
 // block = "{" { step } value "}"
 function conditional(r, depth) {
   const block = () => ["{", ...Array.from({ length: r.int(3) }, () => step(r, depth)).flat(), ...value(r, depth), "}"];
   const rest = r.int(3) ? block() : conditional(r, depth);
-  return ["if", ...value(r, depth), ...r.pick([["=", "="], ["!", "="]]), ...value(r, depth), ...block(), "else", ...rest];
+  return ["if", ...value(r, depth), ...r.pick(predicateOperators), ...value(r, depth), ...block(), "else", ...rest];
 }
 
 // arm = name "=>" ( value | "{" { step } value "}" )

@@ -1636,32 +1636,67 @@
           "type": "ALIAS",
           "content": {
             "type": "SYMBOL",
-            "name": "_equality"
+            "name": "_predicate_op"
           },
           "named": true,
           "value": "comparison"
         }
       ]
     },
-    "_equality": {
-      "type": "SEQ",
+    "_predicate_op": {
+      "type": "CHOICE",
       "members": [
         {
-          "type": "CHOICE",
+          "type": "SEQ",
           "members": [
             {
-              "type": "STRING",
-              "value": "="
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": "="
+                },
+                {
+                  "type": "STRING",
+                  "value": "!"
+                }
+              ]
             },
             {
               "type": "STRING",
-              "value": "!"
+              "value": "="
             }
           ]
         },
         {
-          "type": "STRING",
-          "value": "="
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": "<"
+                },
+                {
+                  "type": "STRING",
+                  "value": ">"
+                }
+              ]
+            },
+            {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": "="
+                },
+                {
+                  "type": "BLANK"
+                }
+              ]
+            }
+          ]
         }
       ]
     },
@@ -1823,7 +1858,7 @@
         },
         {
           "type": "SYMBOL",
-          "name": "_equality"
+          "name": "_predicate_op"
         },
         {
           "type": "FIELD",

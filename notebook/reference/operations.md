@@ -44,13 +44,17 @@ op Point: - (p, q) = (x = p.x - q.x, y = p.y - q.y)
 A type with choices can't declare operations yet. That waits for pattern
 matching.
 
-## String comparisons and conditionals
-
-**Status:** Decided for the first version. Pending in Lean.
+## Comparisons and conditionals
 
 A string-backed type opts into `==` and `!=` individually. The short form can
 list both with a comma. Each operator compares the exact strings held by two
 expressions of the same declared type. Custom comparison bodies are deferred.
+
+An integer-backed type can opt into each of `<`, `<=`, `>`, and `>=`
+individually, using the same short form. The operands have the same declared
+type and are compared in signed integer order. Strict comparisons exclude
+equality. Inclusive comparisons include it. The result is a predicate used
+by `if` or `else if`.
 
 Either operand can supply the type of the comparison. A declared name, part,
 or function result supplies its type. The comparison checks both operands
@@ -88,6 +92,13 @@ fn plan(publishedTip: CommitSha, base: CommitSha, mergeBase: CommitSha): Refresh
   }
 }
 ```
+
+Reporter’s `completeThrough` advances its completed refresh counter only when
+the finished refresh is newer and was requested. The
+`targets/conformance/examples/complete_refresh.bm` example uses the two bounds
+from that decision and exercises the equivalent reversed predicates. The
+example covers signed 32-bit integers. Reporter's TypeScript permits
+nonnegative safe integers, so parity checks use the range both can represent.
 
 ## Values from other values
 

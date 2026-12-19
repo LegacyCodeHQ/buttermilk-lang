@@ -29,7 +29,7 @@ type Expr =
   | { ref: string; kind: "value" | "local" | "param"; type: string }
   | { part: string; of: Expr; type: string }
   | { call: Op; kind: "primitive" | "defined"; type: string; left: Expr; right: Expr }
-  | { compare: "==" | "!="; type: string; left: Expr; right: Expr }
+  | { compare: "==" | "!=" | "<" | "<=" | ">" | ">="; type: string; left: Expr; right: Expr }
   | { apply: string; arguments: Expr[]; type: string }
   | { list: Expr[]; type: string };
 type TypeDecl = { platform?: string } & InFile & (
@@ -155,7 +155,7 @@ function expr(e: Expr, matched: ReadonlyMap<string, string> = new Map()): string
   }
   if ("apply" in e) return `${qual}${tsName(e.apply)}(${e.arguments.map(render).join(", ")})`;
   if ("compare" in e) {
-    const operator = e.compare === "==" ? "===" : "!==";
+    const operator = e.compare === "==" ? "===" : e.compare === "!=" ? "!==" : e.compare;
     return `((${render(e.left)}) ${operator} (${render(e.right)}) ? { $tag: "holds" } : { $tag: "fails" })`;
   }
   return `${qual}${opName(e.type, e.call)}(${render(e.left)}, ${render(e.right)})`;

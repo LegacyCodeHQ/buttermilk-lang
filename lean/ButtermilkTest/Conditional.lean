@@ -109,4 +109,25 @@ private def effectSource : String := include_str "../../targets/conformance/exam
 
 #guard (diagnostics (effectSource.replace "entry fn order" "fn order" |>.replace " needs { Console }" "")).contains .M6
 
+private def ordering : String := include_str "../../targets/conformance/examples/complete_refresh.bm"
+
+#guard (ButtermilkText.checkCommand "complete_refresh.bm" ordering).exit == 0
+#guard (diagnostics (ordering.replace "<, <=, >, >=" "<=, >, >=")).contains .O4
+#guard (diagnostics (ordering.replace "RefreshRequest: int" "RefreshRequest: string")).contains .IF1
+#guard (diagnostics (ordering.replace "RefreshRequest: int" "RefreshRequest: string")).contains .O2
+
+#guard match ButtermilkText.readCst ordering with
+  | .ok cst => cst.write == ordering
+  | .error _ => false
+
+#guard (ButtermilkText.format (ordering.replace "completed < finished" "completed<finished"
+  |>.replace "finished <= requested" "finished< =requested")).toOption == some ordering
+
+#guard match ButtermilkText.parseProgram ordering with
+  | .ok file =>
+    let results := (IR.runTestsIR (IR.lowerSource "complete_refresh.bm" file)).map fun (_, trace) =>
+      trace.bind List.getLast?
+    results == (["5", "3", "8", "3", "-1", "8", "3", "3"].map fun n => some ("  returns " ++ n))
+  | .error _ => false
+
 end ButtermilkTest.Conditional

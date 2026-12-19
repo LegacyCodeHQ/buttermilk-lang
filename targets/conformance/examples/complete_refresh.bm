@@ -1,0 +1,58 @@
+type RefreshRequest: int
+op RefreshRequest: <, <=, >, >=
+
+entry fn completedThrough(completed: RefreshRequest, requested: RefreshRequest, finished: RefreshRequest): RefreshRequest {
+  return if completed < finished {
+    if finished <= requested {
+      finished
+    } else {
+      completed
+    }
+  } else {
+    completed
+  }
+}
+
+entry fn completedThroughReversed(completed: RefreshRequest, requested: RefreshRequest, finished: RefreshRequest): RefreshRequest {
+  return if finished > completed {
+    if requested >= finished {
+      finished
+    } else {
+      completed
+    }
+  } else {
+    completed
+  }
+}
+
+test advancesWithinRange {
+  completedThrough(3, 8, 5)
+}
+
+test keepsAlreadyCompleted {
+  completedThrough(3, 8, 3)
+}
+
+test acceptsLatestRequest {
+  completedThrough(3, 8, 8)
+}
+
+test keepsWhenBeyondRequested {
+  completedThrough(3, 8, 9)
+}
+
+test comparesSignedValues {
+  completedThroughReversed(-2147483648, 2147483647, -1)
+}
+
+test reversedIncludesUpperEndpoint {
+  completedThroughReversed(3, 8, 8)
+}
+
+test reversedExcludesLowerEndpoint {
+  completedThroughReversed(3, 8, 3)
+}
+
+test reversedRejectsAboveUpperEndpoint {
+  completedThroughReversed(3, 8, 9)
+}

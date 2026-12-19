@@ -257,6 +257,10 @@ final class Generator {
     return String.join(", ", args);
   }
 
+  private String integerOperand(Expr operand, String rendered) {
+    return operand.type().equals("int") ? rendered : rendered + ".value()";
+  }
+
   private String expr(Expr e, Place place) {
     if (e.number() != null) {
       return e.type().equals("int") ? e.number().toString() : "new " + pkg + typeName(e.type()) + "(" + e.number() + ")";
@@ -284,8 +288,13 @@ final class Generator {
       return name(e.ref());
     }
     if (e.compare() != null) {
-      String equality = expr(e.left(), place) + ".equals(" + expr(e.right(), place) + ")";
-      String test = e.compare().equals("==") ? equality : "!" + equality;
+      String left = expr(e.left(), place);
+      String right = expr(e.right(), place);
+      String test = switch (e.compare()) {
+        case "==" -> left + ".equals(" + right + ")";
+        case "!=" -> "!" + left + ".equals(" + right + ")";
+        default -> integerOperand(e.left(), left) + " " + e.compare() + " " + integerOperand(e.right(), right);
+      };
       String type = pkg + typeName(e.type()) + ".";
       return "(" + test + " ? new " + type + choiceRecord(e.type(), "holds") + "()"
           + " : new " + type + choiceRecord(e.type(), "fails") + "())";

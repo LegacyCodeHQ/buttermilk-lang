@@ -586,19 +586,20 @@ private def armLocalErrors (file : File) (scope : ValueScope) (name : Name) (ste
 
 /-- The named type of a comparison, and its opted-in operator. -/
 private def comparisonErrors (file : File) (op : OpSym) (type : String) : List Error :=
+  let representation := if op.op.isOrdering then "int" else "string"
+  let badType : List Error := [{
+    id := .IF1, message := s!"this comparison requires a declared `{representation}`-backed type",
+    position := op.position, found := .text op.op.symbol,
+    fix := s!"compare values of the same declared `{representation}`-backed type" }]
   match file.typeNamed? type with
   | some { body := .stored repr, .. } =>
-    if repr.text == "string" && op.op.isComparison then
-      if file.declaredOps.contains (type, op.op) then []
-      else [{ id := .O4, message := s!"`{type}` does not declare `{op.op.symbol}`",
-              position := op.position, found := .text op.op.symbol,
-              fix := s!"declare it with `op {type}: {op.op.symbol}`" }]
-    else [{ id := .IF1, message := "this comparison requires a string-backed type",
-            position := op.position, found := .text op.op.symbol,
-            fix := "compare two values of a declared string-backed type" }]
-  | _ => [{ id := .IF1, message := "the comparison needs a declared string-backed operand type",
-            position := op.position, found := .text op.op.symbol,
-            fix := "bind one operand to a name with a string-backed type first" }]
+    if repr.text == representation && op.op.isComparison then
+      if file.declaredOps.contains (type, op.op) then [] else [{
+        id := .O4, message := s!"`{type}` does not declare `{op.op.symbol}`",
+        position := op.position, found := .text op.op.symbol,
+        fix := s!"declare it with `op {type}: {op.op.symbol}`" }]
+    else badType
+  | _ => badType
 
 mutual
 /-- The errors in a value given the type of this name and the parameters in scope
@@ -946,15 +947,15 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
     match t.body, d.form with
     | .stored r, .short ops =>
       if r.text == "int" then
-        (ops.filter (fun o => o.op.onList || o.op.isComparison)).map fun o => {
+        (ops.filter (fun o => o.op.onList || o.op.isEquality)).map fun o => {
           id := .O2
           message := if o.op.onList then s!"`{d.type.text}` is no list, so it has no `{o.op.symbol}`"
                      else s!"`{o.op.symbol}` requires a string-backed type"
           position := o.position
           found := .text o.op.symbol
-          fix := "+, or -" }
+          fix := "+, -, <, <=, >, or >=" }
       else if r.text == "string" then
-        (ops.filter (!·.op.isComparison)).map fun o => {
+        (ops.filter (!·.op.isEquality)).map fun o => {
           id := .O2
           message := s!"`{d.type.text}` is stored as `string`, so its operators are `==` and `!=`"
           position := o.position

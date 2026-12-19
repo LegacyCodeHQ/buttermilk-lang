@@ -228,11 +228,11 @@ export default grammar({
     _op_sym: () => choice("+", "-"),
 
     // What a short op line grants: a symbol, or a list's `first` or `count`.
-    // A short op line can also grant a string-backed type `==` and `!=`.
-    _granted: ($) => choice($._op_sym, "first", "count", alias($._equality, $.comparison)),
+    // A short op line can grant predicate operators.
+    _granted: ($) => choice($._op_sym, "first", "count", alias($._predicate_op, $.comparison)),
 
-    // "==" or "!=", two marks as Lean reads them.
-    _equality: () => seq(choice("=", "!"), "="),
+    // A comparison uses one or two punctuation tokens.
+    _predicate_op: () => choice(seq(choice("=", "!"), "="), seq(choice("<", ">"), optional("="))),
 
     // value = term { opSym term }   -- read left to right
     _value: ($) => choice($.binary, $._term),
@@ -266,7 +266,7 @@ export default grammar({
       ),
 
     // comparison = value ( "==" | "!=" ) value
-    comparison: ($) => seq(field("left", $._value), $._equality, field("right", $._value)),
+    comparison: ($) => seq(field("left", $._value), $._predicate_op, field("right", $._value)),
 
     // term = "match" name "{" { arm } "}"   -- a value chosen by a choice's tag
     match_value: ($) => seq("match", field("subject", $._word), "{", repeat($.match_arm), "}"),
