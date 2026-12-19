@@ -422,3 +422,23 @@ node targets/typescript/buttermilk-ts.ts /tmp/import_checkpoint.json /tmp/import
 node targets/conformance/Reporter/compare-reporter-import-checkpoint.mjs \
   ../legacy-code/apps/reporter /tmp/import_checkpoint/generated/import_checkpoint.ts
 ```
+
+## Reporter import lifecycle
+
+Restart replaces an unfinished import only when GitHub confirms that its
+pinned tip disappeared, the new tip differs, the lease still permits the
+write, and the replacement job ID is free. It preserves published history
+and schedules the abandoned job for cleanup.
+
+Publication checks the lease and active job before it prepares the history.
+A successful publication releases the lease, advances the revision, and
+queues the previous publication for cleanup. Cleanup skips active and
+published jobs. Disconnection stops the active import and reports whether
+there is an unpublished import to remove.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/Reporter/import_lifecycle.bm > /tmp/import_lifecycle.json
+node targets/typescript/buttermilk-ts.ts /tmp/import_lifecycle.json /tmp/import_lifecycle
+node targets/conformance/Reporter/compare-reporter-import-lifecycle.mjs \
+  ../legacy-code/apps/reporter /tmp/import_lifecycle/generated/import_lifecycle.ts
+```

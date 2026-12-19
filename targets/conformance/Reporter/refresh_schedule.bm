@@ -1,7 +1,7 @@
 import deduplicate_commits { CommitSha }
 import utc_day { TimeCount, UnixSeconds, UtcDay }
 
-op TimeCount: *, -, >=
+op TimeCount: *, -
 
 type LastUtcCheck: noCheck | checkedOn(day: UtcDay)
 type DailyCheck: skipCheck | dueToday(day: UtcDay)
@@ -24,10 +24,10 @@ fn checkForDay(previous: LastUtcCheck, today: UtcDay): DailyCheck {
 fn dailyCheck(previous: LastUtcCheck, now: UnixSeconds): DailyCheck {
   let today: UtcDay = now.utcDay()
   let elapsed: TimeCount = now.value - today.value * 86400
-  return if elapsed >= 600 {
-    checkForDay(previous, today)
-  } else {
+  return if elapsed < 600 {
     skipCheck
+  } else {
+    checkForDay(previous, today)
   }
 }
 

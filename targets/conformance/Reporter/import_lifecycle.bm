@@ -1,0 +1,310 @@
+import utc_day { UnixSeconds }
+import deduplicate_commits { Commit, CommitSha, Commits }
+import finish_import { ImportCheckpoint, ImportMode, PageProgress, Publication, PublicationCandidate, HistoryOrdering, preparePublication }
+import filter_commit_history { HistoryScope }
+import refresh_schedule { RepositoryId }
+import import_lease { ImportLeaseState, Lease, Revision, WriteGuard, liveLease }
+import import_checkpoint { ActiveImport, BackfillScope, ReporterCheckpoint, ImportHistory, ImportJobId, ImportProgress, PageCursor, PageUrl, initializeProgress }
+import installation_access { InstallationId }
+
+op ImportJobId: ==, !=
+op InstallationId: !=
+
+type CleanupJobs: list<ImportJobId>
+op CleanupJobs: append
+
+type PublishedImport: nothingPublished | publishedJob(jobId: ImportJobId, history: Publication)
+type JobSelection: noJob | selected(jobId: ImportJobId)
+type ImportLifecycle: (ownership: ImportLeaseState, active: ActiveImport, published: PublishedImport, pendingCleanup: CleanupJobs)
+type Disconnection: (repositoryId: RepositoryId, installationId: InstallationId)
+type CleanupEligibility: keepJob | cleanJob
+type CommitCount: long
+op CommitCount: >
+
+platform ReporterImportLifecycle {
+  in type TipRecovery: unconfirmed | confirmedMissing(tip: CommitSha, firstUrl: PageUrl)
+  out type LifecycleWrite: unchanged | updated(state: ImportLifecycle) | revisionExhausted
+  out type DisconnectionDecision: retainRepository | disconnectRepository(state: ImportLifecycle, removedImport: JobSelection)
+}
+
+fn withoutJob(jobs: CleanupJobs, removed: ImportJobId): CleanupJobs {
+  let initial: CleanupJobs = []
+  return for job in jobs with kept = initial {
+    if job == removed {
+      kept
+    } else {
+      kept.append(job)
+    }
+  }
+}
+
+fn prependJob(job: ImportJobId, jobs: CleanupJobs): CleanupJobs {
+  let initial: CleanupJobs = [job]
+  return for pending in jobs with result = initial {
+    result.append(pending)
+  }
+}
+
+fn jobEligibility(jobs: CleanupJobs, job: ImportJobId): CleanupEligibility {
+  return for pending in jobs with result = keepJob {
+    if pending == job {
+      cleanJob
+    } else {
+      result
+    }
+  }
+}
+
+fn publicationJob(publication: PublishedImport): JobSelection {
+  return match publication {
+    nothingPublished => noJob
+    publishedJob => selected(jobId = publication.jobId)
+  }
+}
+
+fn activeJob(active: ActiveImport): JobSelection {
+  return match active {
+    noActiveImport => noJob
+    running => selected(jobId = active.jobId)
+  }
+}
+
+fn matchJob(selection: JobSelection, job: ImportJobId): CleanupEligibility {
+  return match selection {
+    noJob => cleanJob
+    selected => if selection.jobId == job {
+      keepJob
+    } else {
+      cleanJob
+    }
+  }
+}
+
+fn mayClean(state: ImportLifecycle, job: ImportJobId): CleanupEligibility {
+  let active: CleanupEligibility = matchJob(activeJob(state.active), job)
+  return match active {
+    keepJob => keepJob
+    cleanJob => {
+      let published: CleanupEligibility = matchJob(publicationJob(state.published), job)
+      match published {
+        keepJob => keepJob
+        cleanJob => jobEligibility(state.pendingCleanup, job)
+      }
+    }
+  }
+}
+
+entry fn finishCleanup(state: ImportLifecycle, job: ImportJobId, remainingCommits: CommitCount): ImportLifecycle {
+  return if remainingCommits > 0 {
+    state
+  } else {
+    let eligibility: CleanupEligibility = mayClean(state, job)
+    match eligibility {
+      keepJob => state
+      cleanJob => (ownership = state.ownership, active = state.active, published = state.published, pendingCleanup = withoutJob(state.pendingCleanup, job))
+    }
+  }
+}
+
+entry fn eligibleCleanupJobs(state: ImportLifecycle): CleanupJobs {
+  let initial: CleanupJobs = []
+  return for job in state.pendingCleanup with eligible = initial {
+    let decision: CleanupEligibility = mayClean(state, job)
+    match decision {
+      keepJob => eligible
+      cleanJob => eligible.append(job)
+    }
+  }
+}
+
+fn releaseLease(ownership: ImportLeaseState, revision: Revision): ImportLeaseState {
+  return (repositoryId = ownership.repositoryId, lastLeaseId = ownership.lastLeaseId, revision = revision, lease = noLease)
+}
+
+fn discardedJob(state: ImportLifecycle): JobSelection {
+  let active: JobSelection = activeJob(state.active)
+  return match active {
+    noJob => noJob
+    selected => {
+      let published: CleanupEligibility = matchJob(publicationJob(state.published), active.jobId)
+      match published {
+        keepJob => noJob
+        cleanJob => active
+      }
+    }
+  }
+}
+
+entry fn disconnect(state: ImportLifecycle, current: Disconnection, removal: Disconnection): DisconnectionDecision {
+  return if removal.repositoryId != state.ownership.repositoryId {
+    retainRepository
+  } else if removal.repositoryId != current.repositoryId {
+    retainRepository
+  } else if removal.installationId != current.installationId {
+    retainRepository
+  } else {
+    let removed: JobSelection = discardedJob(state)
+    let cleanup: CleanupJobs = match removed {
+      noJob => state.pendingCleanup
+      selected => withoutJob(state.pendingCleanup, removed.jobId)
+    }
+    let ownership: ImportLeaseState = releaseLease(state.ownership, state.ownership.revision)
+    let stopped: ImportLifecycle = (ownership = ownership, active = noActiveImport, published = state.published, pendingCleanup = cleanup)
+    disconnectRepository(state = stopped, removedImport = removed)
+  }
+}
+
+fn startReplacement(state: ImportLifecycle, oldJob: ImportJobId, replacementJob: ImportJobId, progress: ImportProgress): LifecycleWrite {
+  let old: ImportLeaseState = state.ownership
+  return if old.revision >= 9007199254740991 {
+    revisionExhausted
+  } else {
+    let ownership: ImportLeaseState = (repositoryId = old.repositoryId, lastLeaseId = old.lastLeaseId, revision = old.revision + 1, lease = old.lease)
+    let cleanup: CleanupJobs = prependJob(oldJob, state.pendingCleanup)
+    updated(state = (ownership = ownership, active = running(jobId = replacementJob, progress = progress), published = state.published, pendingCleanup = cleanup))
+  }
+}
+
+fn replacePinnedScope(state: ImportLifecycle, now: UnixSeconds, oldJob: ImportJobId, replacementJob: ImportJobId, current: BackfillScope, recovery: TipRecovery): LifecycleWrite {
+  return match recovery {
+    unconfirmed => unchanged
+    confirmedMissing => if current.tip == recovery.tip {
+      unchanged
+    } else {
+      let existing: CleanupEligibility = jobEligibility(state.pendingCleanup, replacementJob)
+      match existing {
+        cleanJob => unchanged
+        keepJob => {
+          let scope: BackfillScope = (repositoryId = current.repositoryId, branch = current.branch, tip = recovery.tip, cutoff = now, history = current.history)
+          let progress: ImportProgress = initializeProgress(scope, recovery.firstUrl, replacement)
+          startReplacement(state, oldJob, replacementJob, progress)
+        }
+      }
+    }
+  }
+}
+
+fn restartActive(state: ImportLifecycle, now: UnixSeconds, oldJob: ImportJobId, replacementJob: ImportJobId, recovery: TipRecovery): LifecycleWrite {
+  let active: ActiveImport = state.active
+  return match active {
+    noActiveImport => unchanged
+    running => if active.jobId != oldJob {
+      unchanged
+    } else {
+      let cursor: PageCursor = active.progress.next
+      match cursor {
+        endOfPages => unchanged
+        nextPage => replacePinnedScope(state, now, oldJob, replacementJob, active.progress.scope, recovery)
+      }
+    }
+  }
+}
+
+entry fn restartMissingTip(state: ImportLifecycle, guard: WriteGuard, now: UnixSeconds, job: ImportJobId, replacementJob: ImportJobId, recovery: TipRecovery): LifecycleWrite {
+  let lease: Lease = liveLease(state.ownership, guard, now)
+  return match lease {
+    noLease => unchanged
+    held => if job == replacementJob {
+      unchanged
+    } else {
+      let publication: JobSelection = publicationJob(state.published)
+      let previous: CleanupEligibility = matchJob(publication, job)
+      let replacement: CleanupEligibility = matchJob(publication, replacementJob)
+      match previous {
+        keepJob => unchanged
+        cleanJob => match replacement {
+          keepJob => unchanged
+          cleanJob => restartActive(state, now, job, replacementJob, recovery)
+        }
+      }
+    }
+  }
+}
+
+fn asPublicationCheckpoint(progress: ImportProgress): ImportCheckpoint {
+  let fetch: FetchMode = progress.mode
+  let mode: ImportMode = match fetch {
+    replacement => replacement
+    incremental => incremental(baseTip = fetch.baseTip, baseCutoff = fetch.baseCutoff.value)
+  }
+  let cursor: PageCursor = progress.next
+  let remaining: PageProgress = match cursor {
+    endOfPages => complete
+    nextPage => pagesRemaining
+  }
+  let requested: ImportHistory = progress.scope.history
+  let scope: HistoryScope = match requested {
+    allHistory => full
+    sinceDay => fromDay(start = requested.day)
+  }
+  return (progress = remaining, mode = mode, tip = progress.scope.tip, cutoff = progress.scope.cutoff.value, scope = scope, staged = progress.staged)
+}
+
+fn publishState(state: ImportLifecycle, job: ImportJobId, publication: Publication): LifecycleWrite {
+  let old: ImportLeaseState = state.ownership
+  let ownership: ImportLeaseState = releaseLease(old, old.revision + 1)
+  let previous: JobSelection = publicationJob(state.published)
+  let cleanup: CleanupJobs = match previous {
+    noJob => state.pendingCleanup
+    selected => prependJob(previous.jobId, state.pendingCleanup)
+  }
+  return updated(state = (ownership = ownership, active = noActiveImport, published = publishedJob(jobId = job, history = publication), pendingCleanup = cleanup))
+}
+
+fn previousHistory(published: PublishedImport): Publication {
+  return match published {
+    nothingPublished => noPublication
+    publishedJob => published.history
+  }
+}
+
+entry fn publish(state: ImportLifecycle, guard: WriteGuard, now: UnixSeconds, job: ImportJobId): LifecycleWrite needs { HistoryOrdering } {
+  let lease: Lease = liveLease(state.ownership, guard, now)
+  let active: ActiveImport = state.active
+  let previous: CleanupEligibility = matchJob(publicationJob(state.published), job)
+  return match lease {
+    noLease => unchanged
+    held => match previous {
+      keepJob => unchanged
+      cleanJob => match active {
+        noActiveImport => unchanged
+        running => if active.jobId != job {
+          unchanged
+        } else {
+          let checkpoint: ImportCheckpoint = asPublicationCheckpoint(active.progress)
+          let candidate: PublicationCandidate = preparePublication(checkpoint, previousHistory(state.published))
+          match candidate {
+            unchangedPublication => unchanged
+            preparedHistory => if state.ownership.revision >= 9007199254740991 {
+              revisionExhausted
+            } else {
+              let sorted: Commits = HistoryOrdering.sort(candidate.commits)
+              publishState(state, job, published(tip = checkpoint.tip, cutoff = checkpoint.cutoff, commits = sorted))
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+test publishesAndReleasesLease {
+  let scope: BackfillScope = (repositoryId = "42", branch = "main", tip = "a", cutoff = (value = 50), history = allHistory)
+  let progress: ImportProgress = (scope = scope, next = endOfPages, savedPages = ["one"], staged = [(sha = "a", committedAt = 32)], mode = replacement)
+  let state: ImportLifecycle = (ownership = (repositoryId = "42", lastLeaseId = 1, revision = 2, lease = held(id = 1, expiresAt = (value = 300))), active = running(jobId = "7", progress = progress), published = nothingPublished, pendingCleanup = [])
+  HistoryOrdering.sort([(sha = "a", committedAt = 32)]) returns [(sha = "a", committedAt = 32)]
+  publish(state, (repositoryId = "42", leaseId = 1, revision = 2), (value = 50), "7")
+}
+
+test restartsAfterConfirmedTipLoss {
+  let scope: BackfillScope = (repositoryId = "42", branch = "main", tip = "a", cutoff = (value = 50), history = allHistory)
+  let progress: ImportProgress = (scope = scope, next = nextPage(url = "two"), savedPages = ["one"], staged = [(sha = "a", committedAt = 32)], mode = replacement)
+  let state: ImportLifecycle = (ownership = (repositoryId = "42", lastLeaseId = 1, revision = 2, lease = held(id = 1, expiresAt = (value = 300))), active = running(jobId = "7", progress = progress), published = nothingPublished, pendingCleanup = [])
+  restartMissingTip(state, (repositoryId = "42", leaseId = 1, revision = 2), (value = 60), "7", "8", confirmedMissing(tip = "b", firstUrl = "new"))
+}
+
+test excludesPublishedJobFromCleanup {
+  let publication: PublishedImport = publishedJob(jobId = "7", history = published(tip = "a", cutoff = 50, commits = []))
+  let state: ImportLifecycle = (ownership = (repositoryId = "42", lastLeaseId = 1, revision = 2, lease = noLease), active = noActiveImport, published = publication, pendingCleanup = ["7", "8"])
+  eligibleCleanupJobs(state)
+}

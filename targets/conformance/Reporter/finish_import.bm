@@ -7,6 +7,7 @@ type ImportMode: replacement | incremental(baseTip: CommitSha, baseCutoff: TimeC
 type Publication: noPublication | published(tip: CommitSha, cutoff: TimeCount, commits: Commits)
 type ImportCheckpoint: (progress: PageProgress, mode: ImportMode, tip: CommitSha, cutoff: TimeCount, scope: HistoryScope, staged: Commits)
 type PublicationPlan: keepPrevious | consider(commits: Commits)
+type PublicationCandidate: unchangedPublication | preparedHistory(commits: Commits)
 
 platform HistoryOrdering {
   fn sort(commits: Commits): Commits
@@ -48,20 +49,27 @@ fn planPublication(checkpoint: ImportCheckpoint, previous: Publication): Publica
   }
 }
 
-entry fn finishImport(checkpoint: ImportCheckpoint, previous: Publication): Publication needs { HistoryOrdering } {
+fn preparePublication(checkpoint: ImportCheckpoint, previous: Publication): PublicationCandidate {
   let plan: PublicationPlan = planPublication(checkpoint, previous)
   return match plan {
-    keepPrevious => previous
+    keepPrevious => unchangedPublication
     consider => {
       let unique: Deduplication = deduplicate(plan.commits)
       match unique {
-        timestampConflict => previous
-        deduplicated => {
-          let filtered: Commits = applyHistoryCutoff(unique.commits, checkpoint.scope)
-          let history: Commits = HistoryOrdering.sort(filtered)
-          published(tip = checkpoint.tip, cutoff = checkpoint.cutoff, commits = history)
-        }
+        timestampConflict => unchangedPublication
+        deduplicated => preparedHistory(commits = applyHistoryCutoff(unique.commits, checkpoint.scope))
       }
+    }
+  }
+}
+
+entry fn finishImport(checkpoint: ImportCheckpoint, previous: Publication): Publication needs { HistoryOrdering } {
+  let candidate: PublicationCandidate = preparePublication(checkpoint, previous)
+  return match candidate {
+    unchangedPublication => previous
+    preparedHistory => {
+      let history: Commits = HistoryOrdering.sort(candidate.commits)
+      published(tip = checkpoint.tip, cutoff = checkpoint.cutoff, commits = history)
     }
   }
 }
