@@ -4,11 +4,9 @@ type PageUrl: string
 type LeaseSnapshot: string
 type PagePayload: string
 type PinnedTip: string
-
 type Checkpoint: paging(next: PageUrl) | readyToPublish | missingCheckpoint
 type ImportBase: fullHistory | incrementalHistory
 type Lease: (snapshot: LeaseSnapshot, checkpoint: Checkpoint, base: ImportBase)
-
 type PageRead: pageFetched(page: PagePayload) | tipUnavailable | readStopped
 type PinRead: tipRecovered(pin: PinnedTip) | recoveryStopped
 type LeaseWrite: leaseSaved(updated: Lease) | leaseRejected

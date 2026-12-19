@@ -99,6 +99,7 @@ branch ends with its value expression.
 ```bm
 type CommitSha: string
 op CommitSha: ==, !=
+
 type RefreshPlan: defer | fetchDelta | rebuild
 
 fn plan(publishedTip: CommitSha, base: CommitSha, mergeBase: CommitSha): RefreshPlan {

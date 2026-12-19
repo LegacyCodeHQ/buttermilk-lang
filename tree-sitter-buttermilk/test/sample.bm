@@ -26,6 +26,7 @@ test hello {
 
 type Names: list<Body>+
 op Names: first, count
+
 let names: Names = ["Ada", "Bo"]
 
 fn (body: Body) twice(): Body {

@@ -252,6 +252,7 @@ names it, and the body may use it.
 ```bm
 type Minute: int
 op Minute: <=
+
 type Label: string
 op Label: ==
 
@@ -378,6 +379,7 @@ before any machine integer addition takes place.
 ```bm
 type Cents: int
 op Cents: +
+
 type Money: (amount: Cents)
 
 fn (money: Money) withTip(tip: Cents): Money

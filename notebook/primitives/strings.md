@@ -8,6 +8,7 @@ declared type (T2):
 
 ```bm
 type Body: string
+
 let greeting: Body = "hello"
 ```
 

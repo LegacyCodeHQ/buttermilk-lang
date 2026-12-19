@@ -48,10 +48,7 @@ Read it as "a `Point` is stored as an `x`, which is a `Meters`, and a `y`, which
 and each part's colon means "has type". A long declaration may wrap:
 
 ```bm
-type Line: (
-  start: Point,
-  end: Point
-)
+type Line: (start: Point, end: Point)
 ```
 
 A type declares only what its values are made of. Functions that work on them are
@@ -177,6 +174,7 @@ that declares it, as in Rust, Go and Elm.
 
 ```bm
 let room: Celsius = 25
+
 type Celsius: int
 ```
 

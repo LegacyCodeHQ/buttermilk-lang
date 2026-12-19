@@ -1,9 +1,12 @@
 type Minute: int in 0..<60
 op Minute: <
+
 type Minutes: list<Minute>+
 op Minutes: first
+
 type Offset: long in -10..<10
 op Offset: <
+
 type Half: first | second
 
 platform Clock {

@@ -6,7 +6,6 @@ type Meters: int
 op Meters: +, -
 
 type Body: string
-
 type Note: (title: Body, size: Meters)
 
 let base: Meters = 10

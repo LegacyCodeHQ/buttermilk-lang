@@ -3,6 +3,7 @@ import utc_day { TimeCount }
 type CommitSha: string
 op CommitSha: ==
 op TimeCount: <
+
 type Commit: (sha: CommitSha, committedAt: TimeCount)
 type Commits: list<Commit>
 op Commits: append

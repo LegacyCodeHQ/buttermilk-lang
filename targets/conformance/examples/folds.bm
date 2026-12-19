@@ -4,6 +4,7 @@ platform Console {
 
 type Item: int
 op Item: +, -
+
 type Items: list<Item>
 type Span: range<Item>
 

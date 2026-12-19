@@ -3,7 +3,6 @@ platform Console {
 }
 
 type Body: string
-
 type Note: (title: Body, text: Body)
 
 let hello: Body = "hello"

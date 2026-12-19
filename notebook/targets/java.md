@@ -31,9 +31,12 @@ contracts, each file class's values and functions and `Show.show` public; `agent
 ```bm
 type Meters: int
 op Meters: +
+
 type Point: (x: Meters, y: Meters)
 op Point: + (p, q) = (x = p.x + q.x, y = p.y + q.y)
+
 type Shape: circle(radius: Meters) | dot
+
 let origin: Point = (x = 0, y = 0)
 let s: Shape = circle(radius = 5)
 ```

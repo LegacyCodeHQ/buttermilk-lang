@@ -161,6 +161,7 @@ used, so removing one declaration can leave the next unused, one step at a time:
 
 ```bm
 type Meters: int
+
 let a: Meters = 1
 
 platform Process {

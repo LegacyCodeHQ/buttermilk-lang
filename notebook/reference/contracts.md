@@ -30,6 +30,7 @@ platform Console {
 }
 
 type Meters: int
+
 let height: Meters = 3
 
 platform Process {

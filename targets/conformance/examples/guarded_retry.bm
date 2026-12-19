@@ -1,5 +1,6 @@
 type UnixSeconds: long
 op UnixSeconds: +, <=
+
 type RetryDeadline: scheduled(at: UnixSeconds) | outsideRange
 
 fn retryAfterSecondFailure(now: UnixSeconds): UnixSeconds

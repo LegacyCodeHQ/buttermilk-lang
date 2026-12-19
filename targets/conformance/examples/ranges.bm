@@ -4,8 +4,8 @@ platform Console {
 
 type PageIndex: int
 op PageIndex: <=
-type PageRange: range<PageIndex>
 
+type PageRange: range<PageIndex>
 type Tick: long
 type TickRange: range<Tick>
 

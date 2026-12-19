@@ -19,6 +19,7 @@ A number literal is digits, with `-` before it for a negative one, as in Java:
 ```bm
 type Meters: int
 op Meters: -
+
 let below: Meters = -40
 let back: Meters = below - -2
 ```

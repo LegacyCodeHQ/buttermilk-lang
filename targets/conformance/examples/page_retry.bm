@@ -1,7 +1,9 @@
 type HourlySlot: long
 op HourlySlot: <
+
 type UnixSeconds: long
 op UnixSeconds: +, <, <=
+
 type RetryPhase: ready | waitingAfterFirstFailure | waitingAfterSecondFailure | deferred
 type PageRetry: (slot: HourlySlot, phase: RetryPhase, earliestAttempt: UnixSeconds)
 type RetryOutcome: recorded(state: PageRetry) | deadlineOutsideRange
@@ -42,8 +44,7 @@ fn pageFailure(retry: PageRetry, slot: HourlySlot, now: UnixSeconds): RetryOutco
       } else {
         deadlineOutsideRange
       }
-      waitingAfterSecondFailure =>
-        recorded(state = (slot = slot, phase = deferred, earliestAttempt = now))
+      waitingAfterSecondFailure => recorded(state = (slot = slot, phase = deferred, earliestAttempt = now))
       deferred => recorded(state = retry)
     }
   }
@@ -64,8 +65,7 @@ type PageUrl: string
 type PagePayload: string
 type AttemptIndex: int
 type FetchAttempts: range<AttemptIndex>
-type PageResponse: pageFetched(page: PagePayload) | transientFailure(observedAt: UnixSeconds)
-  | tipUnavailable | readStopped | deadlineOutsideRange | installationBlocked | renewalRejected
+type PageResponse: pageFetched(page: PagePayload) | transientFailure(observedAt: UnixSeconds) | tipUnavailable | readStopped | deadlineOutsideRange | installationBlocked | renewalRejected
 type RequestAccess: allowed | blocked
 type LeaseRenewal: renewed | rejected
 type FetchRun: pending(retry: PageRetry) | finished(result: PageResponse)
@@ -191,8 +191,7 @@ test defersWithoutAddingADelay {
 }
 
 test readsRecordedState {
-  stateOr(recorded(state = (slot = 5, phase = waitingAfterFirstFailure, earliestAttempt = 105)),
-    (slot = 5, phase = ready, earliestAttempt = 100))
+  stateOr(recorded(state = (slot = 5, phase = waitingAfterFirstFailure, earliestAttempt = 105)), (slot = 5, phase = ready, earliestAttempt = 100))
 }
 
 test fetchSucceedsWithoutWait {
@@ -261,7 +260,6 @@ test fetchReportsUnrepresentableDeadline {
   PageRequests.fetchOnce("page-2", 0) returns transientFailure(observedAt = 9007199254740987)
   fetchPageWithRetry("page-2", 0, 9007199254740987)
 }
-
 
 test blockedBeforeFirstFetch {
   PageRequests.mayRequest(0) returns blocked

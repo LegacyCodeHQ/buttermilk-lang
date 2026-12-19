@@ -32,6 +32,7 @@ platform Console {
 
 type Meters: int
 op Meters: +
+
 let a: Meters = 3
 
 platform Process {
@@ -109,8 +110,10 @@ name of the runner meets one of the program's.
 ```bm
 type Meters: int
 op Meters: +
+
 type Point: (x: Meters, y: Meters)
 op Point: + (p, q) = (x = p.x + q.x, y = p.y + q.y)
+
 let a: Meters = 3
 let o: Point = (x = a, y = 1) + (x = 2, y = 2)
 ```
@@ -140,6 +143,7 @@ A type with choices is a union, each choice marked by `$tag`:
 
 ```bm
 type Shape: circle(radius: Meters) | dot
+
 let s: Shape = circle(radius = 5)
 let d: Shape = dot
 ```
