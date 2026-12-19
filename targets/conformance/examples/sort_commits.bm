@@ -1,0 +1,71 @@
+import deduplicate_commits { CommitSha, Commits }
+
+type ShaOrder: before | atOrAfter
+type Insertion: pending(items: Commits) | placed(items: Commits)
+
+platform ShaOrdering {
+  fn compare(left: CommitSha, right: CommitSha): ShaOrder
+}
+
+entry fn sortCommits(input: Commits): Commits needs { ShaOrdering } {
+  let empty: Commits = []
+  return for incoming in input with sorted = empty {
+    let start: Insertion = pending(items = [])
+    let result: Insertion = for existing in sorted with insertion = start {
+      match insertion {
+        placed => placed(items = insertion.items.append(existing))
+        pending => {
+          let order: ShaOrder = ShaOrdering.compare(incoming.sha, existing.sha)
+          match order {
+            before => placed(items = insertion.items.append(incoming).append(existing))
+            atOrAfter => pending(items = insertion.items.append(existing))
+          }
+        }
+      }
+    }
+    match result {
+      pending => result.items.append(incoming)
+      placed => result.items
+    }
+  }
+}
+
+test sortsEmptyInput {
+  sortCommits([])
+}
+
+test keepsSingleCommit {
+  sortCommits([(sha = "b", committedAt = 10)])
+}
+
+test movesSmallerShaToFront {
+  ShaOrdering.compare("a", "b") returns before
+  sortCommits([(sha = "b", committedAt = 10), (sha = "a", committedAt = 20)])
+}
+
+test insertsBetweenTwoShas {
+  ShaOrdering.compare("c", "a") returns atOrAfter
+  ShaOrdering.compare("b", "a") returns atOrAfter
+  ShaOrdering.compare("b", "c") returns before
+  sortCommits([(sha = "a", committedAt = 30), (sha = "c", committedAt = 10),
+    (sha = "b", committedAt = 20)])
+}
+
+test keepsAlreadySortedCommits {
+  ShaOrdering.compare("b", "a") returns atOrAfter
+  sortCommits([(sha = "a", committedAt = 20), (sha = "b", committedAt = 10)])
+}
+
+test keepsInputOrderForEqualKeys {
+  ShaOrdering.compare("a", "a") returns atOrAfter
+  sortCommits([(sha = "a", committedAt = 20), (sha = "a", committedAt = 10)])
+}
+
+test stopsComparingAfterInsertion {
+  ShaOrdering.compare("b", "a") returns atOrAfter
+  ShaOrdering.compare("c", "a") returns atOrAfter
+  ShaOrdering.compare("c", "b") returns atOrAfter
+  ShaOrdering.compare("0", "a") returns before
+  sortCommits([(sha = "a", committedAt = 30), (sha = "b", committedAt = 10),
+    (sha = "c", committedAt = 20), (sha = "0", committedAt = 40)])
+}

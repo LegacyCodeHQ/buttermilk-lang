@@ -145,3 +145,30 @@ node targets/typescript/buttermilk-ts.ts /tmp/deduplicate_commits.json /tmp/dedu
 node targets/conformance/compare-reporter-deduplication.mjs \\
   ../legacy-code/apps/reporter /tmp/deduplicate_commits/generated/deduplicate_commits.ts
 ```
+
+## Reporter SHA ordering
+
+`targets/conformance/examples/sort_commits.bm` inserts each commit at its
+place in the sorted prefix. The outer fold visits the input. The inner fold
+walks the prefix and builds a new list with append. Once the new commit is
+inserted, the rest of the prefix is copied without further comparisons.
+Equal keys keep their input order.
+
+The missing operation is a strict ordering test for strings. The example asks
+`ShaOrdering.compare` whether the incoming SHA comes before the existing SHA.
+The comparison adapter implements Reporter's lexicographic order on lowercase
+hexadecimal SHAs. A strict string `<` would supply the whole comparison needed
+here. The example uses insertion sort to test the operations; it rebuilds
+lists during insertion.
+
+The optional comparison checks the generated TypeScript against Reporter's
+actual `finishImport` on every ordering of up to five distinct SHAs from a
+fixed set. The set includes a pair whose first differing character is the last
+one. The comparison checks the exact row order, including each row's timestamp.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/examples/sort_commits.bm > /tmp/sort_commits.json
+node targets/typescript/buttermilk-ts.ts /tmp/sort_commits.json /tmp/sort_commits
+node targets/conformance/compare-reporter-sha-sort.mjs \\
+  ../legacy-code/apps/reporter /tmp/sort_commits/generated/sort_commits.ts
+```

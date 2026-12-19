@@ -25,6 +25,7 @@ import ButtermilkTest.ReporterPlan
 import ButtermilkTest.ReporterRetry
 import ButtermilkTest.ReporterBackfillPages
 import ButtermilkTest.ReporterDeduplication
+import ButtermilkTest.ReporterShaSort
 import ButtermilkTest.Platform
 import ButtermilkTest.Tests
 import ButtermilkTest.Answers
