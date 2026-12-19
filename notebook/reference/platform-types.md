@@ -47,11 +47,36 @@ In Buttermilk a platform type is used as a declared type with parts is: made by
 writing its parts, `(status = 200, body = "hello")`, and read by naming them,
 `request.body`. Only its declaration says it is the framework's.
 
+## Output choices
+
+An `out` platform type may have choices. Buttermilk constructs the selected
+choice and its fields. The framework reads those fields, so they count as
+used even when no Buttermilk expression reads them. Each choice still needs
+a source in the program (U2). Choices of a type declared outside a platform
+continue to follow the ordinary unused-field rule.
+
+```bm
+type Body: string
+op Body: ==
+
+platform Http {
+  out type Reply: missing | found(body: Body)
+}
+
+entry fn reply(body: Body): Reply {
+  return if body == "" {
+    missing
+  } else {
+    found(body = body)
+  }
+}
+```
+
 ## Rules
 
 | ID | Rule |
 | -- | ---- |
-| B1 | A platform type has parts, a list, or a stored primitive: not choices |
+| B1 | Only an `out` platform type may have choices |
 | B2 | Buttermilk does not make a value of an `in` type |
 
 A platform type's name follows a type's (T3, T4), and so do its parts (T5, T6,
@@ -63,4 +88,4 @@ in `agent/` ([Generated and agent code](../targets/#generated-and-agent-code)).
 
 ## Not decided yet
 
-- Platform types stored as a primitive, or with choices.
+- Choices for `in` and `in out` platform types.

@@ -1232,6 +1232,10 @@ def AllUsed (file : File) : Prop :=
   (∀ d ∈ file.decls, DeclUsed file file.uses d) ∧ ∃ f ∈ file.fns, f.entry = true
 -- #endregion used
 
+/-- An output platform type can have choices (B1). -/
+def ValidPlatformType (decl : Direction × TypeDecl) : Prop :=
+  decl.1 = .out ∨ ∀ choices, decl.2.body ≠ .choices choices
+
 /-- A file is valid when every type declaration is (T1–T3, T5–T8, T10, T11), every
 type has a value that can be written (T9), no two types share a name (T4), every
 value declaration is valid (V1, V3–V5, O4, O6, O7, O9), no two values share a name
@@ -1256,7 +1260,7 @@ def Valid (file : File) : Prop :=
     (file.otherFns.map (·.name.text)).Nodup ∧
     (∀ p ∈ file.platforms, ValidContractDecl file p.contract) ∧
     (file.platforms.map (·.name.text)).Nodup ∧
-    (∀ t ∈ file.platformTypes, ∀ cs, t.body ≠ .choices cs) ∧
+    (∀ decl ∈ file.platformTypes, ValidPlatformType decl) ∧
     (∀ p ∈ file.platforms, p.items ≠ []) ∧
     (∀ t ∈ file.tests, ValidTest file t) ∧
     (file.tests.map (·.name.text)).Nodup ∧

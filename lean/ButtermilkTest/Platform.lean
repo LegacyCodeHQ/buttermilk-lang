@@ -46,9 +46,30 @@ def http := "platform Http {\n  in type Request: (body: Body)\n  out type Respon
   "entry fn main(): ExitCode needs { Store } {\n  Store.save(r)\n  return 0\n}\n" ++
   "let r: Record = (body = \"x\")") == []
 
--- B1: a platform type has parts, a list or a primitive, but no choices.
+-- B1: choices are supported in the output direction.
 #guard errors (base ++ "platform Http {\n  out type Code: int\n}") == []
-#guard errors (base ++ "platform Http {\n  out type Reply: ok | missing\n}") == [(.B1, 4, 12)]
+#guard errors (base ++ "platform Http {\n  out type Reply: ok | missing\n}") == []
+#guard errors (base ++ "platform Http {\n  in type Reply: ok | missing\n}") == [(.B1, 4, 11)]
+#guard errors (base ++ "platform Http {\n  in out type Reply: ok | missing\n}") == [(.B1, 4, 15)]
+
+private def replyBody := "type Body: string\nop Body: ==\n"
+private def replyChoice := "type Reply: missing | found(body: Body)\n"
+private def makeReply :=
+  "entry fn reply(body: Body): Reply {\n  return if body == \"\" { missing } else { found(body = body) }\n}\n"
+private def outputReply := replyBody ++ "platform Http { out " ++ replyChoice ++ "}\n" ++ makeReply
+
+-- Only the output choice delegates reads of its fields to the framework.
+#guard all outputReply == []
+#guard all (replyBody ++ replyChoice ++ makeReply) == [.U3]
+#guard all (outputReply.replace "{ missing }" "{ found(body = body) }") == [.U2]
+
+#guard (match parseProgram outputReply with
+  | .ok file =>
+    (IR.lowerSource "reply.bm" file).types.any fun t =>
+      t.name == "Reply" && t.platform == some "out" &&
+        (match t.body with | .choices cs => cs.length == 2 | _ => false)
+  | .error _ => false)
+
 -- B2: Buttermilk does not make a value of an `in` type.
 #guard errors (base ++ http ++ "let r: Request = (body = \"x\")") == [(.B2, 7, 18)]
 -- T4: a platform type's name is a type's.

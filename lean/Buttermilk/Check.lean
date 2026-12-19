@@ -1759,16 +1759,19 @@ def typeErrors (file : File) (writableNames : List String) (t : TypeDecl) : List
       fix := "add a choice that ends it, such as `| end`" }] else []) ++
     limitErrors t ++ rangedOpErrors file t
 
-/-- A platform type's own error (B1): it has parts. -/
-def platformErrors (t : TypeDecl) : List Error :=
-  match t.body with
-  | .choices _ => [{
-      id := .B1
-      message := s!"`{t.name.text}` is a platform type, so it has no choices"
-      position := t.name.position
-      found := .text t.name.text
-      fix := s!"parts, a list or a primitive, or a declared type: `type {t.name.text}: …`" }]
-  | _ => []
+/-- Only output platform types may declare choices (B1). -/
+def platformErrors (decl : Direction × TypeDecl) : List Error :=
+  match decl with
+  | (.out, _) => []
+  | (_, t) =>
+    match t.body with
+    | .choices _ => [{
+        id := .B1
+        message := s!"only an `out` platform type may have choices, but `{t.name.text}` comes in"
+        position := t.name.position
+        found := .text t.name.text
+        fix := s!"use an output type, `out type {t.name.text}: …`, or a declared type" }]
+    | _ => []
 
 /-- Function bodies accept match and if expressions. Other expression sites retain their original checks. -/
 def fnErrorsInMode (file : File) (f : FnDecl) (matchFunctions : Bool) : List Error :=
@@ -1785,7 +1788,7 @@ def checkDecls (file : File) (writableNames : List String) :
       checkDecls file writableNames (addSeen types t.name) values fns contracts decls matchFunctions
   | types, values, fns, contracts, .platform p :: decls, matchFunctions =>
     walk (·.name) (typeErrors file writableNames) .T4 "declaration" types (p.types.map (·.2)) ++
-      (p.types.flatMap fun dt => platformErrors dt.2) ++
+      (p.types.flatMap platformErrors) ++
       contractErrors file p.contract ++ repeatError .C1 "platform" contracts p.name ++
       platformEmptyErrors p ++
       checkDecls file writableNames (seenAfter (·.name) types (p.types.map (·.2))) values fns
@@ -3439,11 +3442,11 @@ theorem mainRepeats_eq_nil_iff (file : File) : mainRepeats file = [] ↔ file.ma
   | nil => simp
   | cons first rest => simp
 
-/-- A platform type has no error of its own exactly when it has no choices (B1). -/
-theorem platformErrors_eq_nil_iff (t : TypeDecl) :
-    platformErrors t = [] ↔ ∀ cs, t.body ≠ .choices cs := by
-  unfold platformErrors
-  split <;> simp_all
+/-- The checker reports B1 exactly when the direction disallows choices. -/
+theorem platformErrors_eq_nil_iff (decl : Direction × TypeDecl) :
+    platformErrors decl = [] ↔ ValidPlatformType decl := by
+  obtain ⟨direction, t⟩ := decl
+  cases direction <;> cases h : t.body <;> simp [platformErrors, ValidPlatformType, h]
 
 /-- The checker finds no C6 error in a platform exactly when it declares something. -/
 theorem platformEmptyErrors_eq_nil_iff (p : PlatformDecl) : platformEmptyErrors p = [] ↔ p.items ≠ [] := by
@@ -3478,8 +3481,8 @@ theorem checkDeclsInMode_eq_nil_iff (file : File) (w : List String) (matchFuncti
             (decls.filterMap fun | .fn f => if f.name.text == "main" then none else some f | _ => none) = [] ∧
           walk (·.name) (contractErrors file) .C1 "platform" contracts
             ((decls.filterMap fun | .platform p => some p | _ => none).map PlatformDecl.contract) = [] ∧
-          (∀ t ∈ (decls.filterMap fun | .platform p => some p | _ => none).flatMap (fun p => p.types.map (·.2)),
-            platformErrors t = []) ∧
+          (∀ decl ∈ (decls.filterMap fun | .platform p => some p | _ => none).flatMap (·.types),
+            platformErrors decl = []) ∧
           ∀ p ∈ decls.filterMap (fun | .platform p => some p | _ => none), platformEmptyErrors p = []
   | _, _, _, _, [] => by simp [checkDecls, walk]
   | types, values, fns, contracts, .type t :: decls => by
