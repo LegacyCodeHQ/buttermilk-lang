@@ -63,8 +63,11 @@ node targets/conformance/compare-reporter-backfill.mjs \
 
 `fetchPageWithRetry` in `targets/conformance/examples/page_retry.bm` uses the
 same `pageFailure` function as the standalone retry policy. Each call starts
-with the page URL, the delivery's slot, and a starting time. A platform call
-attempts one fetch and supplies the observation time on a transient failure.
+with the page URL, the delivery's slot, and a starting time. Before each fetch,
+including after a wait, the entry checks installation access and then renews
+the current lease. A blocked installation skips renewal and fetch. A rejected
+renewal skips fetch. Each stop keeps its own result tag. The platform supplies
+the observation time on a transient failure.
 The timer waits until the calculated deadline. Fetches use the same URL, and
 the wait contract is expected to finish at or after its deadline. The next
 attempt uses the next zero-based attempt index so the conformance tests can
@@ -79,8 +82,9 @@ Authentication recovery and rate limiting stay in the host adapter.
 To exercise both ported entry points together, generate `page_retry.bm` and
 pass the resulting TypeScript as the comparison command's third argument.
 The mock backfill adapter calls `fetchPageWithRetry` on its fetch boundary.
-The comparison also checks the waits and confirms that a failed second page
-leaves the saved checkpoint pointing to that page.
+The comparison checks the access, renewal, fetch, and wait order. If access
+becomes blocked or renewal is rejected after a wait, the saved checkpoint
+still points to the page that failed.
 
 ```sh
 lean/.lake/build/bin/buttermilk ir targets/conformance/examples/page_retry.bm > /tmp/page_retry.json

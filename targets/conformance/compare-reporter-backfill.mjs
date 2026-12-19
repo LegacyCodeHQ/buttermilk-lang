@@ -45,6 +45,14 @@ if (fetchPageWithRetry) {
     { name: "keeps the saved checkpoint after three transient failures", size: 2, transientCount: 3, expectedWaits: [5, 30] },
     { name: "stops on a non-transient failure after waiting once", size: 2, transientCount: 1,
       failAt: 2, failure: "permissionDenied", expectedWaits: [5] },
+    { name: "blocked access skips the first fetch", size: 2, blockAt: 100,
+      expectedGuardStop: "checkInstallationAccess" },
+    { name: "rejected renewal skips the first fetch", size: 2, rejectRenewalAt: 100,
+      expectedGuardStop: "renewLease" },
+    { name: "checks access again after waiting and keeps page 2", size: 2, transientCount: 1, blockAt: 105,
+      expectedWaits: [5], expectedGuardStop: "checkInstallationAccess" },
+    { name: "renews the lease again after waiting and keeps page 2", size: 2, transientCount: 1, rejectRenewalAt: 105,
+      expectedWaits: [5], expectedGuardStop: "renewLease" },
   );
 }
 
@@ -62,6 +70,20 @@ function mock(scenario) {
     initial, effects,
     get durable() { return durable; },
     get time() { return now; },
+    mayRequest(id, at) {
+      assert.equal(id, installationId("8"));
+      assert.equal(at, now);
+      const allowed = at !== scenario.blockAt;
+      if (fetchPageWithRetry) effects.push(["checkInstallationAccess", at, allowed]);
+      return allowed;
+    },
+    renew(guard, at) {
+      checkGuard(guard);
+      assert.equal(at, now);
+      const renewed = at !== scenario.rejectRenewalAt;
+      if (fetchPageWithRetry) effects.push(["renewLease", at, guard, renewed]);
+      return renewed;
+    },
     sleep(seconds) {
       effects.push(["wait", now, seconds]);
       now = unixSeconds(now + seconds);
@@ -130,7 +152,9 @@ async function runReporter(scenario, ops) {
         ? { kind: "pinned", scope, firstUrl: urlFor(2) } : { kind: "tipUnavailable" },
     }),
     store: {
-      claim: async () => toReporter(ops.initial, scenario), mayRequest: async () => true, renew: async guard => guard,
+      claim: async () => toReporter(ops.initial, scenario),
+      mayRequest: async (id, at) => ops.mayRequest(id, at),
+      renew: async (guard, at) => ops.renew(fromReporter(guard), at) ? guard : undefined,
       start: unexpected, observeTip: unexpected, pause: unexpected,
       save: async (guard, _, page) => {
         const lease = ops.save(fromReporter(guard), indexOf(page.url));
@@ -161,6 +185,14 @@ function fetchForBackfill(ops, guard, url) {
   if (!fetchPageWithRetry) return fetchOnce(ops, guard, url);
   let attempts = 0;
   const response = fetchPageWithRetry({
+    mayRequest(attempt) {
+      assert.equal(attempt, attempts);
+      return { $tag: ops.mayRequest(installationId("8"), ops.time) ? "allowed" : "blocked" };
+    },
+    renewLease(attempt) {
+      assert.equal(attempt, attempts);
+      return { $tag: ops.renew(guard, ops.time) ? "renewed" : "rejected" };
+    },
     fetchOnce(requestedUrl, attempt) {
       assert.equal(requestedUrl, url);
       assert.equal(attempt, attempts++);
@@ -172,7 +204,14 @@ function fetchForBackfill(ops, guard, url) {
     },
   }, url, BigInt(Math.floor(time / 3600)), BigInt(ops.time));
   if (response.$tag === "deadlineOutsideRange") throw new RangeError("Invalid Reporter unixSeconds");
-  return response.$tag === "transientFailure" ? { $tag: "readStopped" } : response;
+  switch (response.$tag) {
+    case "transientFailure":
+    case "installationBlocked":
+    case "renewalRejected":
+      return { $tag: "readStopped" };
+    default:
+      return response;
+  }
 }
 
 function runBM(scenario, ops) {
@@ -184,8 +223,14 @@ function runBM(scenario, ops) {
       const lease = ops.save(fromButtermilk(guard), indexOf(page));
       return lease ? { $tag: "leaseSaved", updated: toButtermilk(lease, scenario) } : { $tag: "leaseRejected" };
     },
-    recoverPinnedTip: guard => ops.recover(fromButtermilk(guard))
-      ? { $tag: "tipRecovered", pin: "replacement" } : { $tag: "recoveryStopped" },
+    recoverPinnedTip(guard) {
+      const lease = fromButtermilk(guard);
+      // Recovery still runs in the host adapter, including its request guards.
+      if (fetchPageWithRetry && (!ops.mayRequest(installationId("8"), ops.time) || !ops.renew(lease, ops.time))) {
+        return { $tag: "recoveryStopped" };
+      }
+      return ops.recover(lease) ? { $tag: "tipRecovered", pin: "replacement" } : { $tag: "recoveryStopped" };
+    },
     restartImport(guard, pin) {
       assert.equal(pin, "replacement");
       const lease = ops.restart(fromButtermilk(guard));
@@ -203,7 +248,16 @@ for (const scenario of scenarios) {
   const actual = runBM(scenario, buttermilk);
   assert.deepEqual({ effects: buttermilk.effects, durable: buttermilk.durable, actual },
     { effects: reporter.effects, durable: reporter.durable, actual: expected }, scenario.name);
-  if (scenario.size === 26) assert.equal(buttermilk.effects.length, 50);
+  if (scenario.size === 26) {
+    assert.equal(buttermilk.effects.filter(([operation]) => operation === "fetchCommitPage").length, 25);
+    assert.equal(buttermilk.effects.filter(([operation]) => operation === "saveCheckpoint").length, 25);
+  }
+  if (scenario.expectedGuardStop) {
+    assert.equal(buttermilk.effects.at(-1)[0], scenario.expectedGuardStop);
+    assert.equal(buttermilk.effects.at(-1).at(-1), false);
+    assert.deepEqual(buttermilk.durable,
+      scenario.transientCount ? { revision: 1, next: 2 } : { revision: 0, next: 1 });
+  }
   if (scenario.expectedWaits) {
     assert.deepEqual(buttermilk.effects.filter(([operation]) => operation === "wait").map(([, , duration]) => duration),
       scenario.expectedWaits);

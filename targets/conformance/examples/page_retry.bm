@@ -64,11 +64,16 @@ type PageUrl: string
 type PagePayload: string
 type AttemptIndex: int
 type FetchAttempts: range<AttemptIndex>
-type PageResponse: pageFetched(page: PagePayload) | transientFailure(observedAt: UnixSeconds) | tipUnavailable | readStopped | deadlineOutsideRange
+type PageResponse: pageFetched(page: PagePayload) | transientFailure(observedAt: UnixSeconds)
+  | tipUnavailable | readStopped | deadlineOutsideRange | installationBlocked | renewalRejected
+type RequestAccess: allowed | blocked
+type LeaseRenewal: renewed | rejected
 type FetchRun: pending(retry: PageRetry) | finished(result: PageResponse)
 type RetryAction: waitForRetry | stopRetry
 
 platform PageRequests {
+  fn mayRequest(attempt: AttemptIndex): RequestAccess
+  fn renewLease(attempt: AttemptIndex): LeaseRenewal
   fn fetchOnce(url: PageUrl, attempt: AttemptIndex): PageResponse
   fn waitUntil(observedAt: UnixSeconds, deadline: UnixSeconds): unit
 }
@@ -90,11 +95,26 @@ entry fn fetchPageWithRetry(url: PageUrl, slot: HourlySlot, startedAt: UnixSecon
     match progress {
       finished => progress
       pending => {
-        let response: PageResponse = PageRequests.fetchOnce(url, attempt)
+        let access: RequestAccess = PageRequests.mayRequest(attempt)
+        let response: PageResponse = match access {
+          blocked => installationBlocked
+          allowed => {
+            let renewal: LeaseRenewal = PageRequests.renewLease(attempt)
+            match renewal {
+              rejected => renewalRejected
+              renewed => {
+                let fetched: PageResponse = PageRequests.fetchOnce(url, attempt)
+                fetched
+              }
+            }
+          }
+        }
         match response {
           pageFetched => finished(result = pageFetched(page = response.page))
           tipUnavailable => finished(result = response)
           readStopped => finished(result = response)
+          installationBlocked => finished(result = response)
+          renewalRejected => finished(result = response)
           deadlineOutsideRange => finished(result = response)
           transientFailure => {
             let outcome: RetryOutcome = pageFailure(progress.retry, slot, response.observedAt)
@@ -176,42 +196,97 @@ test readsRecordedState {
 }
 
 test fetchSucceedsWithoutWait {
+  PageRequests.mayRequest(0) returns allowed
+  PageRequests.renewLease(0) returns renewed
   PageRequests.fetchOnce("page-2", 0) returns pageFetched(page = "commits")
   fetchPageWithRetry("page-2", 0, 100)
 }
 
 test fetchSucceedsAfterFirstWait {
+  PageRequests.mayRequest(0) returns allowed
+  PageRequests.renewLease(0) returns renewed
   PageRequests.fetchOnce("page-2", 0) returns transientFailure(observedAt = 100)
+  PageRequests.mayRequest(1) returns allowed
+  PageRequests.renewLease(1) returns renewed
   PageRequests.fetchOnce("page-2", 1) returns pageFetched(page = "commits")
   fetchPageWithRetry("page-2", 0, 100)
 }
 
 test fetchSucceedsAfterSecondWait {
+  PageRequests.mayRequest(0) returns allowed
+  PageRequests.renewLease(0) returns renewed
   PageRequests.fetchOnce("page-2", 0) returns transientFailure(observedAt = 100)
+  PageRequests.mayRequest(1) returns allowed
+  PageRequests.renewLease(1) returns renewed
   PageRequests.fetchOnce("page-2", 1) returns transientFailure(observedAt = 105)
+  PageRequests.mayRequest(2) returns allowed
+  PageRequests.renewLease(2) returns renewed
   PageRequests.fetchOnce("page-2", 2) returns pageFetched(page = "commits")
   fetchPageWithRetry("page-2", 0, 100)
 }
 
 test fetchStopsAfterThirdFailure {
+  PageRequests.mayRequest(0) returns allowed
+  PageRequests.renewLease(0) returns renewed
   PageRequests.fetchOnce("page-2", 0) returns transientFailure(observedAt = 100)
+  PageRequests.mayRequest(1) returns allowed
+  PageRequests.renewLease(1) returns renewed
   PageRequests.fetchOnce("page-2", 1) returns transientFailure(observedAt = 105)
+  PageRequests.mayRequest(2) returns allowed
+  PageRequests.renewLease(2) returns renewed
   PageRequests.fetchOnce("page-2", 2) returns transientFailure(observedAt = 135)
   fetchPageWithRetry("page-2", 0, 100)
 }
 
 test fetchStopsOnMissingTip {
+  PageRequests.mayRequest(0) returns allowed
+  PageRequests.renewLease(0) returns renewed
   PageRequests.fetchOnce("page-2", 0) returns tipUnavailable
   fetchPageWithRetry("page-2", 0, 100)
 }
 
 test fetchStopsAfterNonTransientFailure {
+  PageRequests.mayRequest(0) returns allowed
+  PageRequests.renewLease(0) returns renewed
   PageRequests.fetchOnce("page-2", 0) returns transientFailure(observedAt = 100)
+  PageRequests.mayRequest(1) returns allowed
+  PageRequests.renewLease(1) returns renewed
   PageRequests.fetchOnce("page-2", 1) returns readStopped
   fetchPageWithRetry("page-2", 0, 100)
 }
 
 test fetchReportsUnrepresentableDeadline {
+  PageRequests.mayRequest(0) returns allowed
+  PageRequests.renewLease(0) returns renewed
   PageRequests.fetchOnce("page-2", 0) returns transientFailure(observedAt = 9007199254740987)
   fetchPageWithRetry("page-2", 0, 9007199254740987)
+}
+
+
+test blockedBeforeFirstFetch {
+  PageRequests.mayRequest(0) returns blocked
+  fetchPageWithRetry("page-2", 0, 100)
+}
+
+test renewalRejectedBeforeFirstFetch {
+  PageRequests.mayRequest(0) returns allowed
+  PageRequests.renewLease(0) returns rejected
+  fetchPageWithRetry("page-2", 0, 100)
+}
+
+test blockedAfterFirstWait {
+  PageRequests.mayRequest(0) returns allowed
+  PageRequests.renewLease(0) returns renewed
+  PageRequests.fetchOnce("page-2", 0) returns transientFailure(observedAt = 100)
+  PageRequests.mayRequest(1) returns blocked
+  fetchPageWithRetry("page-2", 0, 100)
+}
+
+test renewalRejectedAfterFirstWait {
+  PageRequests.mayRequest(0) returns allowed
+  PageRequests.renewLease(0) returns renewed
+  PageRequests.fetchOnce("page-2", 0) returns transientFailure(observedAt = 100)
+  PageRequests.mayRequest(1) returns allowed
+  PageRequests.renewLease(1) returns rejected
+  fetchPageWithRetry("page-2", 0, 100)
 }

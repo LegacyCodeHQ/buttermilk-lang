@@ -39,26 +39,41 @@ private def recorded (slot : Nat) (phase : String) (earliestAttempt : Nat) : Str
       ("fetchStopsAfterThirdFailure", "transientFailure(observedAt = 135)"),
       ("fetchStopsOnMissingTip", "tipUnavailable"),
       ("fetchStopsAfterNonTransientFailure", "readStopped"),
-      ("fetchReportsUnrepresentableDeadline", "deadlineOutsideRange")]
+      ("fetchReportsUnrepresentableDeadline", "deadlineOutsideRange"),
+      ("blockedBeforeFirstFetch", "installationBlocked"),
+      ("renewalRejectedBeforeFirstFetch", "renewalRejected"),
+      ("blockedAfterFirstWait", "installationBlocked"),
+      ("renewalRejectedAfterFirstWait", "renewalRejected")]
     traces.map (fun (name, trace) => (name, trace.bind List.getLast?)) ==
       expected.map (fun (name, result) => (name, some ("  returns " ++ result)))
   | .error _ => false
 
-private def firstFetch := "  PageRequests.fetchOnce(\"page-2\", 0)"
-private def firstRetry := ["  PageRequests.waitUntil(100, 105)", "  PageRequests.fetchOnce(\"page-2\", 1)"]
-private def secondRetry := ["  PageRequests.waitUntil(105, 135)", "  PageRequests.fetchOnce(\"page-2\", 2)"]
+private def access (attempt : Nat) := s!"  PageRequests.mayRequest({attempt})"
+private def renewal (attempt : Nat) := s!"  PageRequests.renewLease({attempt})"
+
+private def fetch (attempt : Nat) :=
+  [access attempt, renewal attempt, s!"  PageRequests.fetchOnce(\"page-2\", {attempt})"]
+
+private def firstWait := "  PageRequests.waitUntil(100, 105)"
+private def secondWait := "  PageRequests.waitUntil(105, 135)"
+private def firstRetry := firstWait :: fetch 1
+private def secondRetry := secondWait :: fetch 2
 
 #guard match parseProgram source with
   | .ok file =>
     let traces := IR.runTestsIR (IR.lowerSource "page_retry.bm" file)
     let effects := fun name => ((traces.lookup name).join.getD []).filter (·.startsWith "  PageRequests.")
-    effects "fetchSucceedsWithoutWait" == [firstFetch] &&
-    effects "fetchSucceedsAfterFirstWait" == (firstFetch :: firstRetry) &&
-    effects "fetchSucceedsAfterSecondWait" == (firstFetch :: (firstRetry ++ secondRetry)) &&
-    effects "fetchStopsAfterThirdFailure" == (firstFetch :: (firstRetry ++ secondRetry)) &&
-    effects "fetchStopsOnMissingTip" == [firstFetch] &&
-    effects "fetchStopsAfterNonTransientFailure" == (firstFetch :: firstRetry) &&
-    effects "fetchReportsUnrepresentableDeadline" == [firstFetch]
+    effects "fetchSucceedsWithoutWait" == fetch 0 &&
+    effects "fetchSucceedsAfterFirstWait" == (fetch 0 ++ firstRetry) &&
+    effects "fetchSucceedsAfterSecondWait" == (fetch 0 ++ firstRetry ++ secondRetry) &&
+    effects "fetchStopsAfterThirdFailure" == (fetch 0 ++ firstRetry ++ secondRetry) &&
+    effects "fetchStopsOnMissingTip" == fetch 0 &&
+    effects "fetchStopsAfterNonTransientFailure" == (fetch 0 ++ firstRetry) &&
+    effects "fetchReportsUnrepresentableDeadline" == fetch 0 &&
+    effects "blockedBeforeFirstFetch" == [access 0] &&
+    effects "renewalRejectedBeforeFirstFetch" == [access 0, renewal 0] &&
+    effects "blockedAfterFirstWait" == (fetch 0 ++ [firstWait, access 1]) &&
+    effects "renewalRejectedAfterFirstWait" == (fetch 0 ++ [firstWait, access 1, renewal 1])
   | .error _ => false
 
 end ButtermilkTest.ReporterRetry
