@@ -271,8 +271,8 @@ structure FnDecl where
   /-- Whether it is a type's function, its first parameter the value it is called
   on, written before its name: `fn (money: Money) doubled()`. -/
   method : Bool := false
-  pre : Option Predicate := none
-  post : Option Predicate := none
+  pre : List Predicate := []
+  post : List Predicate := []
   deriving Repr
 
 /-- A line of a test (notebook: reference/tests): a value of its own, or its call to

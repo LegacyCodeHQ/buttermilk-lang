@@ -1,10 +1,12 @@
 ================================================================================
-Two bounds on one function
+Repeated requirements and guarantees
 ================================================================================
 
 fn removeOne(stock: Stock): Stock
   requires stock > 0
+  requires stock <= 10
   ensures result >= -1
+  ensures result <= 9
 {
   return stock - 1
 }
@@ -18,16 +20,18 @@ fn removeOne(stock: Stock): Stock
       (param name: (name) type: (name)))
     result: (name)
     (precondition subject: (name) bound: (number))
+    (precondition subject: (name) bound: (number))
     (postcondition subject: (name) bound: (negative (number)))
+    (postcondition subject: (name) bound: (number))
     body: (body
       (return_step value: (binary left: (name) right: (number))))))
 
 ================================================================================
-A clause cannot repeat
+A requirement cannot follow a guarantee
 :error
 ================================================================================
 
-fn f(x: N): N requires x > 0 requires x > 1 { return x }
+fn f(x: N): N ensures result > 0 requires x > 1 { return x }
 
 --------------------------------------------------------------------------------
 

@@ -92,7 +92,7 @@ def postOutcome (file : File) (f : FnDecl) (p : ParamDecl) (c : Predicate) : Out
 /-- Every body result for every admitted integer satisfies its declared guarantee.
 The checker has already established the unary signature. -/
 theorem postcondition_sound {withMatch : Bool} {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}
-    (ok : (postOutcome file f p c).error? = none) (hp : f.params = [p]) (hc : f.post = some c)
+    (ok : (postOutcome file f p c).error? = none) (hp : f.params = [p])
     {x : Int} (hx : Admitted (file.integerStorage p.type.text) f.pre x) {r : Result}
     (he : SourceEvaluatesBody file withMatch (bindParams f.params [.number x]) f.steps f.returnValue f.result.text r) :
     ∃ y, r = .number y ∧ HoldsFor c x y := by
@@ -118,7 +118,7 @@ def forwards (file : File) : Nat → FnDecl → ParamDecl → Predicate → Opti
     | [], .call name [arg] =>
       match file.fnNamed? name.text with
       | some g =>
-        match g.params, g.post with
+        match g.params, g.post.find? (fun d => d.parameter.isNone && (clauseEvidence d).proves c) with
         | [q], some d =>
           match estimate file [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))] q.type.text arg with
           | .known b =>
@@ -173,13 +173,13 @@ theorem forwards_sound {withMatch : Bool} {file : File} (fuel : Nat) {f : FnDecl
           have ha : Admitted (file.integerStorage q.type.text) g.pre n := by
             refine ⟨Int.le_trans blo hlo, Int.le_trans hhi bhi, ?_⟩
             intro pred hpred
-            have hpre : b.evidence.proves pred = true := by simpa [hpred] using preOk
+            have hpre : b.evidence.proves pred = true := List.all_eq_true.mp preOk pred hpred
             exact Evidence.proves_sound hpre (Bounds.evidence_contains hlo hhi)
           rw [← hparams] at body
           obtain ⟨y, hy, hd⟩ : ∃ y, r = .number y ∧ HoldsFor d n y := by
             simp only [Bool.or_eq_true] at checked
             rcases checked with base | next
-            · exact postcondition_sound (by simpa using base) hparams hpost ha body
+            · exact postcondition_sound (by simpa using base) hparams ha body
             · cases hnext : forwards file fuel g q d with
               | none => simp [hnext] at next
               | some _ =>
@@ -198,7 +198,7 @@ def postCheck (file : File) (f : FnDecl) (p : ParamDecl) (c : Predicate) : Check
 
 /-- A successful return check proves the declared guarantee for each admitted input. -/
 theorem postCheck_sound {withMatch : Bool} {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}
-    (ok : (postCheck file f p c).error? = none) (hp : f.params = [p]) (hc : f.post = some c)
+    (ok : (postCheck file f p c).error? = none) (hp : f.params = [p])
     {x : Int} (hx : Admitted (file.integerStorage p.type.text) f.pre x) {r : Result}
     (he : SourceEvaluatesBody file withMatch (bindParams f.params [.number x]) f.steps f.returnValue f.result.text r) :
     ∃ y, r = .number y ∧ HoldsFor c x y := by
@@ -207,12 +207,10 @@ theorem postCheck_sound {withMatch : Bool} {file : File} {f : FnDecl} {p : Param
   split at ok
   · obtain ⟨y, hy, holds, _⟩ := forwards_sound _ hp (by assumption) hx he
     exact ⟨y, hy, holds⟩
-  · exact postcondition_sound ok hp hc hx he
+  · exact postcondition_sound ok hp hx he
 
 def postChecks (file : File) (f : FnDecl) : List Check :=
-  match f.post with
-  | none => []
-  | some c =>
+  f.post.flatMap fun c =>
     match c.fields, f.params with
     | some (out, input), _ => [fieldPostCheck f c out input]
     | none, [p] => [postCheck file f p c]

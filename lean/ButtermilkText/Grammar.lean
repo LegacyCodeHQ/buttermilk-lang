@@ -697,6 +697,16 @@ def clauseAt (keyword : String) (i : Nat) : Except Error (Option Predicate × Na
   return (some { subject, comparison := cmp, literal := n.text, position := n.position,
                  offsets }, k)
 
+private def clausesAt (keyword : String) : Nat → Nat → Except Error (List Predicate × Nat)
+  | 0, i => pure ([], i)
+  | fuel + 1, i => do
+    let (clause, j) ← clauseAt ts keyword i
+    match clause with
+    | none => return ([], i)
+    | some c =>
+      let (rest, k) ← clausesAt keyword fuel j
+      return (c :: rest, k)
+
 /-- A function, from `fn`: `fn name(params): Type [needs] { steps return value }`. -/
 def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
   let (receiver, i) ← if isAt ts .openParen (i + 1) then do
@@ -724,10 +734,10 @@ def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
       let i ← expectAt ts .openBrace .P18 "expected `{` after `needs`" "needs { Console }" (i + 1)
       needsAt ts ts.size i []
     | _ => .ok ([], i)
-  let (pre, i) ← clauseAt ts "requires" i
-  let (post, i) ← clauseAt ts "ensures" i
+  let (pre, i) ← clausesAt ts "requires" ts.size i
+  let (post, i) ← clausesAt ts "ensures" ts.size i
   if ts[i]? == some (.word, "requires") || ts[i]? == some (.word, "ensures") then
-    throw (errorAt ts .P31 "expected at most one `requires` followed by at most one `ensures`"
+    throw (errorAt ts .P31 "write every `requires` before the `ensures` clauses"
       "requires stock > 0 ensures result >= 0" i)
   let i ← expectAt ts .openBrace .P19 "expected `{` to start the function's body"
     s!"fn {name.text}(): {result.text} \{ return 0 }" i

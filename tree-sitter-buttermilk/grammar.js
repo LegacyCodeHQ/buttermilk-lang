@@ -129,8 +129,8 @@ export default grammar({
         ":",
         field("result", $.name),
         optional(field("needs", $.needs)),
-        optional($.precondition),
-        optional($.postcondition),
+        repeat($.precondition),
+        repeat($.postcondition),
         field("body", $.body),
       ),
 

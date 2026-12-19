@@ -167,9 +167,9 @@ private theorem composedBodyShiftWith_sound {changes : FnDecl → Option Int} {f
 and the body must have safe bounds over its declared input domain. -/
 private def exactChangeWith (changes : FnDecl → Option Int) (file : File) (f : FnDecl) : Option Int := do
   let [p] := f.params | none
-  let c ← f.post
-  if f.entry || c.comparison != .eq || c.parameter.map (·.text) != some p.name.text ||
-      c.subject.text != "result" then none else
+  let c ← f.post.find? (fun c => c.comparison == .eq &&
+    c.parameter.map (·.text) == some p.name.text && c.subject.text == "result")
+  if f.entry then none else
     let k ← composedBodyShiftWith changes file f.result.text f.returnValue [(p.name.text, some 0)] f.steps
     match estimateCallBodyWith changes file f.result.text f.returnValue [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))] f.steps with
     | .known _ => if k = threshold (relativeTarget c) then some k else none
@@ -182,7 +182,8 @@ private theorem exactChangeWith_sound {changes : FnDecl → Option Int} {file : 
       f.steps f.returnValue f.result.text r) : r = .number (x + k) := by
   unfold exactChangeWith at h
   simp only [hp] at h
-  cases hc : f.post with
+  cases hc : f.post.find? (fun c => c.comparison == .eq &&
+      c.parameter.map (·.text) == some p.name.text && c.subject.text == "result") with
   | none => simp [hc] at h
   | some c =>
     simp only [hc, Bind.bind, Option.bind] at h

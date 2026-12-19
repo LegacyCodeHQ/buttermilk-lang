@@ -167,7 +167,8 @@ def declShape : Decl → Shape
         | _, _ => [.token, .token, paramsShape m.params, .token, .token]) ++
       (if m.needs.isEmpty then []
        else [.node .needs ([.token, .token] ++ sepBy (m.needs.map fun _ => .token) ++ [.token])]) ++
-      clauseShape .precondition m.pre ++ clauseShape .postcondition m.post ++
+      m.pre.flatMap (fun c => clauseShape .precondition (some c)) ++
+      m.post.flatMap (fun c => clauseShape .postcondition (some c)) ++
       [.node .body ([.token] ++ m.steps.map stepShape ++
         [.node .returnStep [.token, valueShape m.returnValue], .token])])
   | .test t =>

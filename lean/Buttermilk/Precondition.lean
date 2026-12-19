@@ -32,7 +32,7 @@ theorem bindLocal_sound {withMatch : Bool} {file : File} {s : Scope} {env : Env}
 /-- The type checker has already checked the arity and the clause subject. -/
 def obligation (file : File) (s : Scope) (key : String) (args : List Value) : List Obligation :=
   match file.fnNamed? key, args with
-  | some { pre := some c, params := [p], .. }, [v] => [⟨key, c, s, v, p.type.text⟩]
+  | some { pre := clauses, params := [p], .. }, [v] => clauses.map (fun c => ⟨key, c, s, v, p.type.text⟩)
   | _, _ => []
 
 mutual
@@ -97,7 +97,7 @@ def testCalls (file : File) : Scope → List TestLine → List Obligation
 
 /-- The platform supplies an entry parameter within its declared representation. -/
 def entryParameterBounds (file : File) (p : ParamDecl) : Option Bounds :=
-  if intBacked file p.type.text then some (input (file.integerStorage p.type.text) none) else none
+  if intBacked file p.type.text then some (input (file.integerStorage p.type.text) []) else none
 
 def entryScope (file : File) (params : List ParamDecl) : Scope :=
   params.map fun p => (p.name.text, entryParameterBounds file p)
@@ -123,16 +123,17 @@ theorem entryScope_sound (file : File) (params : List ParamDecl) (args : List Re
 
 /-- A contracted function starts with all its permitted integer inputs. -/
 def callerScope (file : File) (f : FnDecl) : Scope :=
-  match f.pre.isSome || f.post.any (·.fields.isNone), f.params with
+  match !f.pre.isEmpty || f.post.any (·.fields.isNone), f.params with
   | true, [p] => [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))]
   | _, _ => if f.entry then entryScope file f.params else f.params.map fun p => (p.name.text, none)
 
 /-- Every admitted argument represents the bounds assumed inside its caller. -/
 theorem callerScope_sound {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}
-    (hp : f.params = [p]) (hc : f.pre = some c) {x : Int} (hx : Admitted (file.integerStorage p.type.text) f.pre x) :
+    (hp : f.params = [p]) (hc : c ∈ f.pre) {x : Int} (hx : Admitted (file.integerStorage p.type.text) f.pre x) :
     Models (callerScope file f) (bindParams f.params [.number x]) := by
-  rw [hc] at hx
-  simp only [callerScope, hp, hc, bindParams, Option.isSome_some, Bool.true_or]
+  have nonempty : f.pre.isEmpty = false := by
+    cases he : f.pre <;> simp_all
+  simp only [callerScope, hp, nonempty, bindParams, Bool.not_false, Bool.true_or]
   exact empty_models.bind _ (by intro i hi; cases hi; exact input_contains hx)
 
 /-- Visit every syntactic context in which a pure function can be called. -/

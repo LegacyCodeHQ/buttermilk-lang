@@ -3,14 +3,18 @@ op Stock: -
 
 fn removeOne(stock: Stock): Stock
   requires stock > 0
+  requires stock <= 10
   ensures result >= 0
+  ensures result <= 9
 {
   return stock - 1
 }
 
 fn sell(stock: Stock): Stock
   requires stock > 0
+  requires stock <= 10
   ensures result >= 0
+  ensures result <= 9
 {
   return removeOne(stock)
 }

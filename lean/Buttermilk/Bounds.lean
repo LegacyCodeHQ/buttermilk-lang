@@ -95,22 +95,37 @@ theorem Bounds.evidence_contains {b : Bounds} {x : Int} (lo : b.lo ≤ x) (hi : 
   simpa [Bounds.evidence, Evidence.contains] using And.intro lo hi
 
 /-- Intersect the declared bounds with the signed integer range. -/
-def input (representation : String) (pre : Option Predicate) : Bounds :=
-  let b := pre.map clauseEvidence |>.getD { lo := none, hi := none }
-  ⟨max (integerMin representation) (b.lo.getD (integerMin representation)), min (integerMax representation) (b.hi.getD (integerMax representation))⟩
+def input (representation : String) : List Predicate → Bounds
+  | [] => ⟨integerMin representation, integerMax representation⟩
+  | c :: rest =>
+    let bounds := input representation rest
+    let limits := clauseEvidence c
+    ⟨max bounds.lo (limits.lo.getD bounds.lo), min bounds.hi (limits.hi.getD bounds.hi)⟩
 
-def Admitted (representation : String) (pre : Option Predicate) (x : Int) : Prop :=
-  (integerMin representation) ≤ x ∧ x ≤ (integerMax representation) ∧ ∀ c, pre = some c → Holds c x
+def Admitted (representation : String) (pre : List Predicate) (x : Int) : Prop :=
+  integerMin representation ≤ x ∧ x ≤ integerMax representation ∧ ∀ c ∈ pre, Holds c x
 
-theorem input_contains {representation : String} {pre : Option Predicate} {x : Int} (h : Admitted representation pre x) :
-    (input representation pre).contains (.number x) := by
-  cases pre with
-  | none => simpa [Admitted, Bounds.contains, input] using h
-  | some p =>
-    have hh := h.2.2 p rfl
-    cases hc : p.comparison <;>
-      simp [Holds, hc] at hh <;> simp [Bounds.contains, input, clauseEvidence, hc] <;>
-      have := h.1 <;> have := h.2.1 <;> omega
+theorem input_contains {representation : String} {pre : List Predicate} {x : Int}
+    (h : Admitted representation pre x) : (input representation pre).contains (.number x) := by
+  induction pre with
+  | nil => simpa [Admitted, Bounds.contains, input] using h
+  | cons c rest ih =>
+    obtain ⟨_, eq, lo, hi⟩ := ih ⟨h.1, h.2.1, fun d hd => h.2.2 d (List.mem_cons_of_mem _ hd)⟩
+    cases eq
+    have clause := (clauseEvidence_iff c x).mpr (h.2.2 c (by simp))
+    refine ⟨x, rfl, ?_, ?_⟩
+    · cases hl : (clauseEvidence c).lo with
+      | none => simpa [input, hl] using lo
+      | some n =>
+        have hn := clause.1 n hl
+        simp [input, hl]
+        omega
+    · cases hh : (clauseEvidence c).hi with
+      | none => simpa [input, hh] using hi
+      | some n =>
+        have hn := clause.2.1 n hh
+        simp [input, hh]
+        omega
 
 abbrev Scope := List (String × Option Bounds)
 abbrev Env := List (String × Result)

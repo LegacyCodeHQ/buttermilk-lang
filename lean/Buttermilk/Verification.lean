@@ -36,21 +36,21 @@ theorem verified_calls {withMatch : Bool} {file : File} (ok : verify file = [])
 by a pure match. -/
 theorem verified_return_result {withMatch : Bool} {file : File} (ok : verify file = [])
     {f : FnDecl} (mem : f ∈ file.fns) {p : ParamDecl} (params : f.params = [p])
-    {post : Predicate} (hc : f.post = some post) (numeric : post.fields = none) {x : Int} (hx : Admitted (file.integerStorage p.type.text) f.pre x)
+    {post : Predicate} (hc : post ∈ f.post) (numeric : post.fields = none) {x : Int} (hx : Admitted (file.integerStorage p.type.text) f.pre x)
     {r : Result}
     (he : SourceEvaluatesBody file withMatch (bindParams f.params [.number x])
       f.steps f.returnValue f.result.text r) : ∃ y, r = .number y ∧ HoldsFor post x y := by
   have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).2 f mem
-  simp only [postErrors, postChecks, params, hc, numeric, List.filterMap_cons, List.filterMap_nil] at checked
-  have hcheck : (postCheck file f p post).error? = none := by
-    cases h : (postCheck file f p post).error? <;> simp_all
-  exact postCheck_sound hcheck params hc hx he
+  have perClause := List.flatMap_eq_nil_iff.mp
+    (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) post hc
+  simp [params, numeric] at perClause
+  exact postCheck_sound perClause params hx he
 
 /-- For each admitted input a verified function with a postcondition has a
 result in the reference semantics, and every such result satisfies the clause. -/
 theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = [])
     {name : String} {f : FnDecl} (found : file.fnNamed? name = some f)
-    {post : Predicate} (hc : f.post = some post) (numeric : post.fields = none) {x : Int}
+    {post : Predicate} (hc : post ∈ f.post) (numeric : post.fields = none) {x : Int}
     (hx : Admitted (file.integerStorage ((f.params.head?.map (·.type.text)).getD "")) f.pre x) :
     let returns := EvaluatesBody file (bindParams f.params [.number x])
       f.steps f.returnValue f.result.text
@@ -58,7 +58,16 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
   have mem : f ∈ file.fns := List.mem_of_find?_eq_some found
   have hf := valid.2.2.2.2.2.2.2.2.1 f mem
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, clauses, _⟩ := hf
-  simp only [ValidClauses, hc, numeric, Option.any, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, Option.isSome_some, Bool.or_true, ↓reduceIte] at clauses
+  have hpresent : f.post.isEmpty = false := by
+    cases h : f.post <;> simp_all
+  have noFields : f.post.any (·.fields.isSome) = false := by
+    cases h : f.post.any (·.fields.isSome)
+    · rfl
+    · simp [ValidClauses, h] at clauses
+      have bad := clauses post hc
+      simp [fieldClauseOK, numeric] at bad
+  simp only [ValidClauses, noFields, Bool.false_eq_true, ↓reduceIte, hpresent, Bool.not_false,
+    Bool.or_true] at clauses
   split at clauses <;> try contradiction
   rename_i p hp
   have hshape : ShapeArgs file [.number x] f.params := by
@@ -74,16 +83,16 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
 /-- A verified field equality holds on every evaluated return. -/
 theorem verified_field_return {file : File} {f : FnDecl} {c : Predicate} {out input root : Name}
     {withMatch : Bool} {env : Env} {original r : Result}
-    (ok : verify file = []) (mem : f ∈ file.fns) (hc : f.post = some c)
+    (ok : verify file = []) (mem : f ∈ file.fns) (hc : c ∈ f.post)
     (fields : c.fields = some (out, input)) (param : c.parameter = some root)
     (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r)
     (bound : env.lookup root.text = some original) :
     ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
   have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).2 f mem
-  simp only [postErrors, postChecks, hc, fields, List.filterMap_cons, List.filterMap_nil] at checked
-  have hcheck : (fieldPostCheck f c out input).error? = none := by
-    cases h : (fieldPostCheck f c out input).error? <;> simp_all
-  exact fieldPostCheck_sound hcheck param ev bound
+  have perClause := List.flatMap_eq_nil_iff.mp
+    (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) c hc
+  simp [fields] at perClause
+  exact fieldPostCheck_sound perClause param ev bound
 
 end Verification
 end Buttermilk

@@ -30,8 +30,8 @@ def program (clauses : String := both) (arg : String := "5") (body : String := "
 -- Clause names are reserved. Only the postcondition gives result special meaning.
 #guard ids "type Stock: int let requires: Stock = 1" == ["P11"]
 #guard ids "type Stock: int let ensures: Stock = 1" == ["P11"]
-#guard ids (program "requires stock > 0 requires stock > 1") == ["P31"]
-#guard ids (program "ensures result > 0 ensures result > 1") == ["P31"]
+#guard ids (program "requires stock > 0 requires stock > 1") == []
+#guard ids (program "ensures result > 0 ensures result > 1") == ["K6", "K6"]
 #guard ids (program "ensures result > 0 requires stock > 0") == ["P31"]
 #guard ids (program "requires stock < 0") == ["K4"]
 #guard ids (program "requires stock > stock") == ["P31"]
@@ -236,5 +236,19 @@ def tipContract (currency : String) (clause : String := "ensures result.currency
 #guard ids (tipContract "\"USD\"") == ["K5"]
 #guard ids (tipContract "money.currency" "ensures result.currency == money.amount") == ["K2"]
 #guard ids (tipContract "money.currency" "ensures result.missing == money.currency") == ["K2"]
+
+def bounded := "requires stock >= 1 requires stock <= 10 ensures result >= 0 ensures result <= 9"
+#guard ids (program bounded "5") == []
+#guard ids (program bounded "0") == ["K4"]
+#guard ids (program bounded "11") == ["K4"]
+#guard ids (program (bounded ++ " ensures result <= 8") "5") == ["K5"]
+
+#guard ids (removal bounded ++
+  "fn sell(n: Stock): Stock requires n >= 1 requires n <= 10 ensures result <= 9 { return removeOne(n) } " ++
+  "entry fn run(): Stock { return sell(5) }") == []
+#guard ids (removal bounded ++
+  "fn sell(n: Stock): Stock requires n >= 1 requires n <= 11 { return removeOne(n) } " ++
+  "entry fn run(): Stock { return sell(5) }") == ["K4"]
+#guard ids (tipContract "money.currency" "ensures result.currency == money.currency ensures result.currency == money.currency") == []
 
 end ButtermilkTest.Verification

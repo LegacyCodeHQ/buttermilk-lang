@@ -31,7 +31,7 @@ guarantee at one, even if every call in the file passes five.
 
 | ID | Rule |
 | --- | --- |
-| P31 | After the result type, write at most one `requires`, then at most one `ensures`. Either can be omitted. Compare with a signed integer literal of the subject’s representation using `>`, `>=`, `<`, `<=`, `==` or `!=`. |
+| P31 | After the result type, write the `requires` clauses before the `ensures` clauses. Either can be omitted. Compare with a signed integer literal of the subject’s representation using `>`, `>=`, `<`, `<=`, `==` or `!=`. |
 | K1 | Only a pure function with one parameter can carry clauses. Its parameter and result must both be backed by `int`. A receiver counts as a parameter. |
 | K2 | The left side of `requires` names that parameter. The left side of `ensures` starts with `result`. See [Arithmetic in a clause](#arithmetic-in-a-clause) for comparing with the input. |
 | K3 | The literal takes the left side's type and must fit its signed integer range. |
@@ -203,10 +203,21 @@ The verifier uses the narrower interval to check calls and estimate results
 inside the branch. The fact belongs to that branch and does not change the
 bounds after the conditional.
 
+### Multiple clauses
+
+Write any number of `requires` clauses followed by any number of
+`ensures` clauses. Every requirement must hold at a call, and the body
+must establish every guarantee under all its requirements. The verifier
+intersects the input ranges. For example, `requires stock >= 1` and
+`requires stock <= 10` together admit stock from one through ten.
+
+Each clause has its own check and diagnostic. The existing restrictions
+on integer signatures and field-preservation contracts still apply.
+
 ### Deferred
 
 Revisit whether the two clauses should stay independently optional.
-Using a callee’s postcondition in larger expressions, multiple parameters or clauses,
+Using a callee’s postcondition in larger expressions, multiple parameters in numeric contracts,
 logical operators, other comparisons and platform contracts are outside V1.
 
 ## Long deadlines

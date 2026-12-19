@@ -1387,16 +1387,18 @@ def specificationErrors (file : File) (f : FnDecl) : List Error :=
     message := "function clauses need a pure function with one integer parameter and an integer result",
     fix := "use a non-entry function with one parameter and both types stored as `int`" }]
   if f.post.any (·.fields.isSome) then
-    if fieldClauseOK file f then [] else
-      [{ id := .K2, position := f.post.map (·.subject.position) |>.getD f.name.position,
-         found := .text "result", message := "field equality requires matching result and input field types",
-         fix := "compare fields of the same named type in a pure function without requires" }]
-  else if f.pre.isSome || f.post.isSome then
+    f.post.flatMap fun c =>
+      if fieldClauseOK file f c then [] else
+        [{ id := .K2, position := c.subject.position, found := .text c.subject.text,
+           message := "field equality requires matching result and input field types",
+           fix := "compare fields of the same named type in a pure function without requires" }]
+  else if !f.pre.isEmpty || !f.post.isEmpty then
     match f.params with
     | [p] =>
       if !f.entry && intBacked file p.type.text && intBacked file f.result.text then
-        clauseErrors (file.integerStorage p.type.text) p.name.text none f.pre ++
-          clauseErrors (file.integerStorage f.result.text) "result" (if p.type.text == f.result.text then some p.name.text else none) f.post
+        f.pre.flatMap (fun c => clauseErrors (file.integerStorage p.type.text) p.name.text none (some c)) ++
+          f.post.flatMap (fun c => clauseErrors (file.integerStorage f.result.text) "result"
+            (if p.type.text == f.result.text then some p.name.text else none) (some c))
       else bad
     | _ => bad
   else []
@@ -3156,10 +3158,10 @@ theorem specificationErrors_iff (file : File) (f : FnDecl) :
   unfold specificationErrors ValidClauses
   dsimp only
   split
-  · split <;> simp_all
+  · simp [List.flatMap_eq_nil_iff]
   · split
     · split
-      · split <;> simp_all [clauseErrors_iff, and_assoc]
+      · split <;> simp_all [List.flatMap_eq_nil_iff, clauseErrors_iff, and_assoc]
       · simp
     · simp
 
