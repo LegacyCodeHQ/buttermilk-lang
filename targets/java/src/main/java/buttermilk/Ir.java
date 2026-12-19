@@ -72,7 +72,12 @@ final class Ir {
       String platform,
       String list,
       Boolean nonEmpty,
-      String file) {}
+      String file,
+      Limits limits) {}
+
+  /** A type's range: its first value and the value after its last, as decimal text. */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  record Limits(String from, String until) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Field(String name, Expr value) {}

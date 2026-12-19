@@ -423,4 +423,87 @@ class GeneratorTest {
     Generator.Refused e = assertThrows(Generator.Refused.class, () -> Generator.generate(old));
     assertEquals("IR version \"-50\" is not one buttermilk-java reads: it reads \"0.0.0\"", e.getMessage());
   }
+
+  private static final String RANGED =
+      """
+      {"version": "0.0.0", "source": "minutes.bm",
+       "types": [
+         {"name": "Minute", "builtin": false, "stored": "int", "limits": {"from": "0", "until": "UNTIL"}},
+         {"name": "Offset", "builtin": false, "stored": "long", "limits": {"from": "-10", "until": "10"}},
+         {"name": "Now", "builtin": false, "platform": "in",
+          "parts": [{"name": "minute", "type": "Minute"}, {"name": "offset", "type": "Offset"}]}],
+       "operations": [],
+       "contracts": [{"name": "Store", "operations": [{"name": "previous", "params": [], "returns": "Minute"}]}],
+       "values": [],
+       "functions": [{"name": "half", "entry": true, "at": {"line": 1, "column": 1},
+         "params": [{"name": "now", "type": "Now"}], "result": "Minute", "needs": ["Store"],
+         "steps": [{"let": "before", "type": "Minute", "at": {"line": 2, "column": 3},
+                    "contract": "Store", "operation": "previous", "arguments": []}],
+         "returnValue": {"ref": "before", "kind": "local", "type": "Minute"}}]}""";
+
+  private static java.util.Map<String, String> ranged(String until) throws Exception {
+    return Generator.generate(new ObjectMapper().readValue(RANGED.replace("UNTIL", until), Ir.Program.class));
+  }
+
+  @Test
+  void aRangedValueIsCheckedWhereThePlatformHandsItIn() throws Exception {
+    java.util.Map<String, String> files = ranged("60");
+    String src = all(files);
+    contains(src, "Now.bmCheck_(now, \"half: now\");", "Minute.bmCheck_(before, \"Store.previous\");",
+        "if (v.value() < 0 || v.value() >= 60) {", "if (v.value() < -10L || v.value() >= 10L) {",
+        "public final class BoundaryError extends java.lang.RuntimeException");
+    java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("ranged");
+    java.nio.file.Path generated = java.nio.file.Files.createDirectories(dir.resolve("generated"));
+    for (var file : files.entrySet()) {
+      java.nio.file.Files.writeString(generated.resolve(file.getKey()), file.getValue());
+    }
+    java.nio.file.Files.writeString(generated.resolve("Probe.java"), """
+        package generated;
+
+        public final class Probe {
+          static java.lang.String run(int answer, int minute, long offset) {
+            try {
+              Store store = () -> new Minute(answer);
+              return java.lang.String.valueOf(Program.half(store, new Now(new Minute(minute), new Offset(offset))).value());
+            } catch (BoundaryError e) {
+              return e.getMessage();
+            }
+          }
+
+          public static java.util.List<java.lang.String> all() {
+            return java.util.List.of(run(45, 0, -10), run(59, 59, 9), run(45, 60, 0), run(45, -1, 0),
+                run(45, 5, 10), run(75, 5, 0));
+          }
+        }
+        """);
+    java.util.List<java.lang.String> sources = new java.util.ArrayList<>();
+    try (var paths = java.nio.file.Files.list(generated)) {
+      paths.forEach(path -> sources.add(path.toString()));
+    }
+    java.nio.file.Path classes = java.nio.file.Files.createDirectories(dir.resolve("classes"));
+    java.util.List<java.lang.String> arguments = new java.util.ArrayList<>(List.of("-d", classes.toString()));
+    arguments.addAll(sources);
+    assertEquals(0, javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(new java.lang.String[0])));
+    try (var loader = new java.net.URLClassLoader(new java.net.URL[] {classes.toUri().toURL()})) {
+      Object outcomes = loader.loadClass("generated.Probe").getMethod("all").invoke(null);
+      assertEquals(List.of("45", "59",
+          "half: now.minute: 60 is outside Minute's range 0..<60",
+          "half: now.minute: -1 is outside Minute's range 0..<60",
+          "half: now.offset: 10 is outside Offset's range -10..<10",
+          "Store.previous: 75 is outside Minute's range 0..<60"), outcomes);
+    }
+  }
+
+  @Test
+  void aComparisonThatCannotFailIsLeftOut() throws Exception {
+    String src = all(ranged("2147483648"));
+    contains(src, "if (v.value() < 0) {");
+    assertTrue(!src.contains("2147483648)"), () -> "an upper limit past int is compared:\n" + src);
+  }
+
+  @Test
+  void aProgramWithoutARangeWritesNoChecks() throws Exception {
+    String src = all(Generator.generate(program(METERS, "", "", RETURN_ZERO)));
+    assertTrue(!src.contains("BoundaryError") && !src.contains("bmCheck_"), () -> src);
+  }
 }

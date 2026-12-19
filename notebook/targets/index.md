@@ -110,4 +110,4 @@ broke the contract, at that boundary.
 
 | | TypeScript | Go | Java |
 | --- | --- | --- | --- |
-| Error | `BoundaryError`, thrown | `BoundaryError`, a panic | Not yet |
+| Error | `BoundaryError`, thrown | `BoundaryError`, a panic | `BoundaryError`, thrown |

@@ -111,6 +111,7 @@ final class Generator {
 
   private Generator(Program program) {
     this.program = program;
+    reservedTypes.add("BoundaryError");
     for (Contract c : program.contracts()) {
       reservedTypes.add(c.name() + "Impl");
     }
@@ -132,9 +133,121 @@ final class Generator {
     for (ValueDecl v : program.values()) {
       owners.put(v.name(), fileClass(v.file()));
     }
+    findGuarded();
     for (Function f : program.functions()) {
       owners.put(f.name(), fileClass(f.file()));
     }
+  }
+
+  /** The types whose values hold, at any depth, a value of a type with a range. */
+  private final Set<String> guarded = new HashSet<>();
+
+  private void findGuarded() {
+    for (TypeDecl t : program.types()) {
+      if (t.limits() != null) {
+        guarded.add(t.name());
+      }
+    }
+    for (boolean changed = true; changed; ) {
+      changed = false;
+      for (TypeDecl t : program.types()) {
+        if (!guarded.contains(t.name()) && inside(t).stream().anyMatch(n -> guarded.contains(n) && types.containsKey(n))) {
+          guarded.add(t.name());
+          changed = true;
+        }
+      }
+    }
+  }
+
+  private static List<String> inside(TypeDecl t) {
+    List<String> names = new ArrayList<>();
+    if (t.parts() != null) {
+      t.parts().forEach(q -> names.add(q.type()));
+    }
+    if (t.choices() != null) {
+      t.choices().forEach(c -> c.parts().forEach(q -> names.add(q.type())));
+    }
+    if (t.list() != null) {
+      names.add(t.list());
+    }
+    if (t.range() != null) {
+      names.add(t.range());
+    }
+    return names;
+  }
+
+  /** What a value outside its type's range throws: the message says where it came in. */
+  private static final String BOUNDARY_ERROR =
+      "/** A value the platform handed in is outside its type's range: the message says where it came in. */\n"
+          + "public final class BoundaryError extends java.lang.RuntimeException {\n"
+          + "  private static final long serialVersionUID = 1L;\n\n"
+          + "  public BoundaryError(java.lang.String message) {\n"
+          + "    super(message);\n"
+          + "  }\n"
+          + "}\n";
+
+  /** A check of a guarded type's value at the boundary, by the path it is at: `Minute.bmCheck_(v, where)`. */
+  private String check(String typ, String value, String where) {
+    return typeName(typ) + ".bmCheck_(" + value + ", " + where + ");";
+  }
+
+  /** A guarded type's check, a static method of the type: each value with a range inside it. */
+  private String checkMethod(TypeDecl t, String indent) {
+    List<String> body = new ArrayList<>();
+    if (t.stored() != null && t.limits() != null) {
+      boolean wide = t.stored().equals("long");
+      java.math.BigInteger from = new java.math.BigInteger(t.limits().from());
+      java.math.BigInteger until = new java.math.BigInteger(t.limits().until());
+      java.math.BigInteger lowest = java.math.BigInteger.valueOf(wide ? Long.MIN_VALUE : Integer.MIN_VALUE);
+      java.math.BigInteger highest = java.math.BigInteger.valueOf(wide ? Long.MAX_VALUE : Integer.MAX_VALUE);
+      String suffix = wide ? "L" : "";
+      // A comparison that can never fail is left out: its literal may not fit the type.
+      List<String> outside = new ArrayList<>();
+      if (from.compareTo(lowest) > 0) {
+        outside.add("v.value() < " + from + suffix);
+      }
+      if (until.compareTo(highest) <= 0) {
+        outside.add("v.value() >= " + until + suffix);
+      }
+      if (!outside.isEmpty()) {
+        body.add("if (" + String.join(" || ", outside) + ") {");
+        body.add("  throw new BoundaryError(where + \": \" + v.value() + \" is outside " + t.name() + "'s range "
+            + t.limits().from() + "..<" + t.limits().until() + "\");");
+        body.add("}");
+      }
+    } else if (t.parts() != null) {
+      for (PartType q : t.parts()) {
+        if (guarded.contains(q.type())) {
+          body.add(check(q.type(), "v." + name(q.name()) + "()", "where + \"." + q.name() + "\""));
+        }
+      }
+    } else if (t.choices() != null) {
+      for (Choice c : t.choices()) {
+        List<String> checks = new ArrayList<>();
+        for (PartType q : c.parts()) {
+          if (guarded.contains(q.type())) {
+            checks.add("  " + check(q.type(), "c." + name(q.name()) + "()", "where + \"." + q.name() + "\""));
+          }
+        }
+        if (!checks.isEmpty()) {
+          body.add("if (v instanceof " + choiceRecord(t.name(), c.tag()) + " c) {");
+          body.addAll(checks);
+          body.add("}");
+        }
+      }
+    } else if (t.list() != null) {
+      body.add("for (int i = 0; i < v.value().size(); i++) {");
+      body.add("  " + check(t.list(), "v.value().get(i)", "where + \"[\" + i + \"]\""));
+      body.add("}");
+    } else if (t.range() != null) {
+      body.add(check(t.range(), "v.start()", "where + \".start\""));
+      body.add(check(t.range(), "v.end()", "where + \".end\""));
+    }
+    StringBuilder b = new StringBuilder(indent + "static void bmCheck_(" + typeName(t.name()) + " v, java.lang.String where) {\n");
+    for (String line : body) {
+      b.append(indent).append("  ").append(line).append("\n");
+    }
+    return b.append(indent).append("}\n").toString();
   }
 
   /** The Java program for the IR: each file's name, then its text, in order. */
@@ -423,34 +536,40 @@ final class Generator {
 
   private String typeDecl(TypeDecl t) {
     String n = typeName(t.name());
+    String checked = guarded.contains(t.name()) ? checkMethod(t, "  ") : "";
     if (t.choices() != null) {
       StringBuilder b = new StringBuilder("public sealed interface " + n + " {\n");
       for (Choice c : t.choices()) {
         b.append("  record ").append(choiceRecord(t.name(), c.tag())).append("(")
             .append(components(c.parts())).append(") implements ").append(n).append(" {}\n");
       }
-      String ops = operations(t, "  ", true);
+      String ops = joined(operations(t, "  ", true), checked);
       if (!ops.isEmpty()) {
         b.append("\n").append(ops);
       }
       return b.append("}\n").toString();
     }
     if (t.list() != null) {
-      String ops = operations(t, "  ", false);
+      String ops = joined(operations(t, "  ", false), checked);
       String header = "public record " + n + "(java.util.List<" + javaType(t.list()) + "> value)";
       return ops.isEmpty() ? header + " {}\n" : header + " {\n" + ops + "}\n";
     }
     if (t.range() != null) {
       String item = javaType(t.range());
       String header = "public record " + n + "(" + item + " start, " + item + " end)";
-      String ops = operations(t, "  ", false);
+      String ops = joined(operations(t, "  ", false), checked);
       return ops.isEmpty() ? header + " {}\n" : header + " {\n" + ops + "}\n";
     }
     String stored = t.stored() == null ? null
         : t.stored().equals("string") ? "java.lang.String" : t.stored().equals("long") ? "long" : javaType(t.stored());
     String header = "public record " + n + "(" + (stored != null ? stored + " value" : components(t.parts())) + ")";
-    String ops = operations(t, "  ", false);
+    String ops = joined(operations(t, "  ", false), checked);
     return ops.isEmpty() ? header + " {}\n" : header + " {\n" + ops + "}\n";
+  }
+
+  /** A type's operations, then its check, a blank line between them. */
+  private static String joined(String ops, String checked) {
+    return ops.isEmpty() || checked.isEmpty() ? ops + checked : ops + "\n" + checked;
   }
 
   // ---- Show ----
@@ -556,6 +675,12 @@ final class Generator {
     String method = entryName(f.name());
     StringBuilder b = new StringBuilder("  public static " + javaType(f.result()) + " " + method + "(");
     b.append(String.join(", ", params)).append(") {\n");
+    // What the platform hands in is checked before anything else runs.
+    for (PartType p : f.params()) {
+      if (guarded.contains(p.type())) {
+        b.append("    ").append(check(p.type(), name(p.name()), javaString(f.name() + ": " + p.name()))).append("\n");
+      }
+    }
     appendSteps(b, f.steps(), "    ", Place.MAIN);
     return b.append("    return ").append(expr(f.returnValue(), Place.MAIN)).append(";\n  }\n").toString();
   }
@@ -580,6 +705,11 @@ final class Generator {
         }
         out.append(needName(step.contract())).append(".").append(name(step.operation()))
             .append("(").append(String.join(", ", args)).append(");\n");
+        // An answer the platform hands back is checked where it comes in.
+        if (step.let() != null && !step.let().equals("_") && guarded.contains(step.type())) {
+          out.append(indent).append(check(step.type(), name(step.let()), javaString(step.contract() + "." + step.operation())))
+              .append("\n");
+        }
       }
     }
   }
@@ -689,6 +819,9 @@ final class Generator {
       files.put(typeName(c.name()) + ".java", header + contract(c));
     }
     files.put("Show.java", header + show());
+    if (!guarded.isEmpty()) {
+      files.put("BoundaryError.java", header + BOUNDARY_ERROR);
+    }
     return files;
   }
 
