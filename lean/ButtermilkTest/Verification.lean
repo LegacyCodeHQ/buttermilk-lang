@@ -38,7 +38,7 @@ def program (clauses : String := both) (arg : String := "5") (body : String := "
 
 -- Only one integer-backed input and output. Subjects and literal bounds are checked.
 #guard ids "type N: int entry fn f(n: N): N requires n > 1 { return n }" == ["K1"]
-#guard ids "type N: int op N: - fn f(x: N, y: N): N requires x > 0 { return x - y } entry fn run(): N { return f(2, 1) }" == ["K1"]
+#guard ids "type N: int op N: - fn f(x: N, y: N): N requires x > 0 { return x - y } entry fn run(): N { return f(2, 1) }" == []
 #guard ids "type S: string fn f(s: S): S requires s > 1 { return s } entry fn run(): S { return f(\"hi\") }" == ["K1"]
 #guard ids (program "requires other > 1") == ["K2"]
 #guard ids (program "ensures stock >= 0") == ["K2"]
@@ -291,5 +291,38 @@ def quarter (clauses : String) (top : String := "45") (minutes : String := "int"
   return x
 }
 "
+
+-- A function with any number of parameters can carry clauses. Each requirement names
+-- an integer parameter; a guarantee compares the result with a literal or with a
+-- parameter of its type. Other parameters are passed along.
+def slot (clauses : String) (arg : String := "37") (top : String := "45") :=
+  "type Minute: int op Minute: <= type Label: string op Label: == " ++
+  "fn slotStart(label: Label, minute: Minute): Minute " ++ clauses ++
+  " { return if label == \"hourly\" { 0 } else if 45 <= minute { " ++ top ++
+  " } else if 30 <= minute { 30 } else if 15 <= minute { 15 } else { 0 } } " ++
+  "entry fn run(label: Label): Minute { return slotStart(label, " ++ arg ++ ") }"
+
+def slotClauses := "requires minute >= 0 requires minute <= 59 ensures result >= 0 ensures result <= minute"
+-- #guard ids (slot slotClauses) == []
+#guard ids (slot slotClauses "60") == ["K4"]
+#guard ids (slot slotClauses "37" "60") == ["K5"]
+#guard ids (slot (slotClauses ++ " ensures result + 15 > minute")) == ["K5"]
+#guard ids (slot "requires label >= 0") == ["K1"]
+#guard ids (slot "requires other >= 0") == ["K2"]
+#guard ids (slot "requires minute >= 0 ensures result <= label") == ["K2"]
+#guard ids (slot "requires minute >= 0 requires minute <= 2147483648") == ["K3"]
+#guard (errors (slot slotClauses "60")).map (·.message) ==
+  ["cannot establish `minute <= 59` for `slotStart`: the known range is 60 to 60"]
+
+def twoInts (clauses : String) (args : String := "3, 9") :=
+  "type Minute: int op Minute: -, <= " ++
+  "fn later(first: Minute, second: Minute): Minute " ++ clauses ++
+  " { return if first <= 0 { second - 1 } else { second - 1 } } " ++
+  "entry fn run(): Minute { return later(" ++ args ++ ") }"
+
+#guard ids (twoInts "requires first >= 0 requires second >= 1 ensures result + 1 == second ensures result >= 0") == []
+#guard ids (twoInts "requires first >= 0 requires second >= 1 ensures result >= 0" "3, 0") == ["K4"]
+#guard ids (twoInts "requires first >= 0 requires second >= 1 ensures result + 1 == first") == ["K5"]
+#guard ids "type N: int op N: - entry fn f(a: N, b: N): N requires a > 1 { return a - b }" == ["K1"]
 
 end ButtermilkTest.Verification

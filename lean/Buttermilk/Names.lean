@@ -247,13 +247,12 @@ def opDeclNames (file : File) (o : ContractOpDecl) : List Occurrence :=
 /-- The subject of requires refers to the parameter. The result of ensures
 has the return type and no renamable declaration, even for a parameter named result. -/
 def clauseNames (file : File) (f : FnDecl) : List Occurrence :=
-  let pre : List Occurrence := match f.params with
-    | [p] => f.pre.flatMap fun c =>
-      if c.subject.text == p.name.text then
-        [⟨c.subject, some p.name, p.type.text⟩, ⟨⟨c.literal, c.position⟩, none, p.type.text⟩] ++
-          c.offsets.map (fun o => ⟨o.amount, none, p.type.text⟩)
-      else []
-    | _ => []
+  let pre : List Occurrence := f.pre.flatMap fun c =>
+    match f.params.find? (·.name.text == c.subject.text) with
+    | some p =>
+      [⟨c.subject, some p.name, p.type.text⟩, ⟨⟨c.literal, c.position⟩, none, p.type.text⟩] ++
+        c.offsets.map (fun o => ⟨o.amount, none, p.type.text⟩)
+    | none => []
   let post : List Occurrence := f.post.flatMap fun c =>
       [⟨c.subject, none, f.result.text⟩] ++
       (match c.parameter with

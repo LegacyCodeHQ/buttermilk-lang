@@ -1380,6 +1380,20 @@ def clauseErrors (representation subject : String) (parameter : Option String) :
             message := "expected the input parameter with the same type as the result",
             fix := "use the parameter of the result type or an integer literal" }])
 
+/-- A requirement of a function whose parameters are not one: it names an integer
+parameter, and its literals fit that parameter's representation. -/
+def namedRequirementErrors (file : File) (f : FnDecl) (ps : List ParamDecl) (c : Predicate) : List Error :=
+  match ps.find? (·.name.text == c.subject.text) with
+  | some p =>
+    if intBacked file p.type.text then
+      clauseErrors (file.integerStorage p.type.text) p.name.text none (some c)
+    else [{ id := .K1, position := c.subject.position, found := .text c.subject.text,
+            message := s!"`{c.subject.text}` is not stored as an integer, so a requirement cannot name it",
+            fix := "name a parameter stored as `int` or `long`" }]
+  | none => [{ id := .K2, position := c.subject.position, found := .text c.subject.text,
+               message := s!"`{c.subject.text}` is not a parameter of `{f.name.text}`",
+               fix := "name one of the function's parameters" }]
+
 /-- Reject unsupported signatures before checking the subjects. -/
 def specificationErrors (file : File) (f : FnDecl) : List Error :=
   let bad : List Error := [{
@@ -1400,7 +1414,12 @@ def specificationErrors (file : File) (f : FnDecl) : List Error :=
           f.post.flatMap (fun c => clauseErrors (file.integerStorage f.result.text) "result"
             (if p.type.text == f.result.text then some p.name.text else none) (some c))
       else bad
-    | _ => bad
+    | ps =>
+      if !f.entry && intBacked file f.result.text then
+        f.pre.flatMap (namedRequirementErrors file f ps) ++
+          f.post.flatMap (fun c => clauseErrors (file.integerStorage f.result.text) "result"
+            (relationalParameter f c) (some c))
+      else bad
   else []
 
 /-- The errors in a function, in order: its name (V1, F7), `main`'s kind and result
@@ -3152,6 +3171,17 @@ theorem clauseErrors_iff (representation name : String) (parameter : Option Stri
     cases h : c.parameter <;>
       simp [clauseErrors, ValidClause, h, List.flatMap_eq_nil_iff, clauseLiteralErrors_iff, and_assoc]
 
+theorem namedRequirementErrors_iff (file : File) (f : FnDecl) (ps : List ParamDecl) (c : Predicate) :
+    namedRequirementErrors file f ps c = [] ↔ ∃ p, ps.find? (·.name.text == c.subject.text) = some p ∧
+      intBacked file p.type.text ∧ ValidClause (file.integerStorage p.type.text) p.name.text none (some c) := by
+  unfold namedRequirementErrors
+  cases h : ps.find? (·.name.text == c.subject.text) with
+  | none => simp
+  | some p =>
+    by_cases numeric : intBacked file p.type.text = true
+    · simp [numeric, clauseErrors_iff]
+    · simp [numeric]
+
 /-- Signatures and clause operands meet K1–K3 exactly when the checker accepts. -/
 theorem specificationErrors_iff (file : File) (f : FnDecl) :
     specificationErrors file f = [] ↔ ValidClauses file f := by
@@ -3162,7 +3192,7 @@ theorem specificationErrors_iff (file : File) (f : FnDecl) :
   · split
     · split
       · split <;> simp_all [List.flatMap_eq_nil_iff, clauseErrors_iff, and_assoc]
-      · simp
+      · split <;> simp_all [List.flatMap_eq_nil_iff, namedRequirementErrors_iff, clauseErrors_iff, and_assoc]
     · simp
 
 /-- The checker finds no error in a function exactly when it is valid. -/

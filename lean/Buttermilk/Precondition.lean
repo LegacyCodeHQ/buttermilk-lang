@@ -1,4 +1,5 @@
 import Buttermilk.CallEstimate
+import Buttermilk.ParameterContracts
 import Buttermilk.VerificationCheck
 
 /-! Check each call in its own lexical scope. A function's own requirement bounds its parameter. Other parameters and platform
@@ -33,6 +34,9 @@ theorem bindLocal_sound {withMatch : Bool} {file : File} {s : Scope} {env : Env}
 def obligation (file : File) (s : Scope) (key : String) (args : List Value) : List Obligation :=
   match file.fnNamed? key, args with
   | some { pre := clauses, params := [p], .. }, [v] => clauses.map (fun c => ⟨key, c, s, v, p.type.text⟩)
+  | some { pre := clauses, params := ps, .. }, vs =>
+    clauses.filterMap fun c =>
+      ((ps.zip vs).find? (·.1.name.text == c.subject.text)).map fun (p, v) => ⟨key, c, s, v, p.type.text⟩
   | _, _ => []
 
 mutual
@@ -126,6 +130,7 @@ functions start from their parameter types. -/
 def callerScope (file : File) (f : FnDecl) : Scope :=
   match !f.pre.isEmpty || f.post.any (·.fields.isNone), f.params with
   | true, [p] => [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))]
+  | true, _ => contractScope file f
   | _, _ => entryScope file f.params
 
 /-- Without a numeric contract, well-represented inputs model the caller's starting scope. -/

@@ -46,10 +46,38 @@ theorem verified_return_result {withMatch : Bool} {file : File} (ok : verify fil
   simp [params, numeric] at perClause
   exact postCheck_sound perClause params hx he
 
+/-- A checked guarantee of a function whose parameters are not one holds for
+every result, given arguments that meet each parameter's requirements. -/
+theorem verified_return_many {withMatch : Bool} {file : File} (ok : verify file = [])
+    {f : FnDecl} (mem : f ∈ file.fns) (notOne : ∀ p, f.params ≠ [p])
+    {post : Predicate} (hc : post ∈ f.post) (numeric : post.fields = none)
+    {args : List Result} (hargs : ArgsAdmitted file f f.params args) {r : Result}
+    (he : SourceEvaluatesBody file withMatch (bindParams f.params args)
+      f.steps f.returnValue f.result.text r) :
+    ∃ y, r = .number y ∧ HoldsWith post (bindParams f.params args) y := by
+  have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).2 f mem
+  have perClause := List.flatMap_eq_nil_iff.mp
+    (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) post hc
+  have many : (manyCheck file f post).error? = none := by
+    revert perClause
+    cases hp : f.params with
+    | nil =>
+      simp only [numeric, hp]
+      intro h
+      cases e : (manyCheck file f post).error? <;> simp_all
+    | cons q rest =>
+      cases rest with
+      | nil => exact absurd hp (notOne q)
+      | cons q' rest' =>
+        simp only [numeric, hp]
+        intro h
+        cases e : (manyCheck file f post).error? <;> simp_all
+  exact manyCheck_sound many hargs he
+
 /-- For each admitted input a verified function with a postcondition has a
 result in the reference semantics, and every such result satisfies the clause. -/
 theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = [])
-    {name : String} {f : FnDecl} (found : file.fnNamed? name = some f)
+    {name : String} {f : FnDecl} (found : file.fnNamed? name = some f) {p : ParamDecl} (hp : f.params = [p])
     {post : Predicate} (hc : post ∈ f.post) (numeric : post.fields = none) {x : Int}
     (hx : Admitted (file.integerStorage ((f.params.head?.map (·.type.text)).getD "")) f.pre x) :
     let returns := EvaluatesBody file (bindParams f.params [.number x])
@@ -68,8 +96,7 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
       simp [fieldClauseOK, numeric] at bad
   simp only [ValidClauses, noFields, Bool.false_eq_true, ↓reduceIte, hpresent, Bool.not_false,
     Bool.or_true] at clauses
-  split at clauses <;> try contradiction
-  rename_i p hp
+  rw [hp] at clauses
   have hshape : ShapeArgs file [.number x] f.params := by
     rw [hp]
     refine .cons ?_ .nil

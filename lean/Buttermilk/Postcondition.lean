@@ -2,6 +2,7 @@ import Buttermilk.CallEstimate
 import Buttermilk.FieldPostcondition
 import Buttermilk.FieldAddition
 import Buttermilk.RelativeBounds
+import Buttermilk.ParameterContracts
 
 /-! Prove a postcondition over the full permitted input interval, independently
 of the arguments supplied by a program or its tests. -/
@@ -240,7 +241,7 @@ def postChecks (file : File) (f : FnDecl) : List Check :=
        | none => fieldPostCheck f c out input
        | some a => fieldAdditionCheck file f c out input a]
     | none, [p] => [postCheck file f p c]
-    | _, _ => []
+    | none, _ => [manyCheck file f c]
 
 def postErrors (file : File) (f : FnDecl) : List Error :=
   (postChecks file f).filterMap Check.error?

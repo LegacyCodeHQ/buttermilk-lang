@@ -726,8 +726,15 @@ def fieldClauseOK (file : File) (f : FnDecl) (c : Predicate) : Bool :=
          | _, _ => false)
     | _, _ => false
 
-/-- Numeric clauses apply to pure unary integer functions. Field equality has
-its own signature rule (K1–K3). -/
+/-- The parameter a guarantee may compare the result with: the one it names, when
+that parameter has the result's type. -/
+def relationalParameter (f : FnDecl) (c : Predicate) : Option String :=
+  c.parameter.bind fun n =>
+    if f.params.any (fun p => p.name.text == n.text && p.type.text == f.result.text) then some n.text else none
+
+/-- Numeric clauses apply to pure functions with an integer result. A requirement
+names an integer parameter; a guarantee compares the result with a literal or a
+parameter of its type. Field equality has its own signature rule (K1–K3). -/
 def ValidClauses (file : File) (f : FnDecl) : Prop :=
   if f.post.any (·.fields.isSome) then ∀ c ∈ f.post, fieldClauseOK file f c = true
   else if !f.pre.isEmpty || !f.post.isEmpty then
@@ -736,7 +743,11 @@ def ValidClauses (file : File) (f : FnDecl) : Prop :=
         (∀ c ∈ f.pre, ValidClause (file.integerStorage p.type.text) p.name.text none (some c)) ∧
         (∀ c ∈ f.post, ValidClause (file.integerStorage f.result.text) "result"
           (if p.type.text == f.result.text then some p.name.text else none) (some c))
-    | _ => False
+    | ps => f.entry = false ∧ intBacked file f.result.text ∧
+        (∀ c ∈ f.pre, ∃ p, ps.find? (·.name.text == c.subject.text) = some p ∧
+          intBacked file p.type.text ∧ ValidClause (file.integerStorage p.type.text) p.name.text none (some c)) ∧
+        (∀ c ∈ f.post, ValidClause (file.integerStorage f.result.text) "result"
+          (relationalParameter f c) (some c))
   else True
 
 /-- A test's lines (notebook: reference/tests), with `env` its values so far and `ran`

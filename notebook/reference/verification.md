@@ -32,8 +32,8 @@ guarantee at one, even if every call in the file passes five.
 | ID | Rule |
 | --- | --- |
 | P31 | After the result type, write the `requires` clauses before the `ensures` clauses. Either can be omitted. Compare with a signed integer literal of the subject’s representation using `>`, `>=`, `<`, `<=`, `==` or `!=`. An `ensures` clause can compare with the input parameter instead. |
-| K1 | Only a pure function with one parameter can carry clauses. Its parameter and result must both be backed by `int`. A receiver counts as a parameter. |
-| K2 | The left side of `requires` names that parameter. The left side of `ensures` starts with `result`. See [Comparing the result with the input](#comparing-the-result-with-the-input) for a guarantee whose right side is the input. |
+| K1 | Only a pure function can carry clauses, and its result must be backed by `int` or `long`. A function with one parameter needs it backed the same way. With any other number of parameters, each requirement names a parameter backed by `int` or `long`; other parameters are allowed and no clause names them. A receiver counts as a parameter. |
+| K2 | The left side of `requires` names that parameter, or with several parameters one of them. The left side of `ensures` starts with `result`. See [Comparing the result with the input](#comparing-the-result-with-the-input) for a guarantee whose right side is the input. |
 | K3 | The literal takes the left side's type and must fit its signed integer range. |
 | K4 | Every call must establish the callee's precondition. An unknown argument cannot establish it. |
 | K5 | For every permitted input, the function must establish its postcondition. A result the verifier cannot bound fails this check. |
@@ -198,6 +198,53 @@ A branch with local steps is bounded as a whole: the steps' bindings give
 its interval, and the verifier does not look for further branches in it.
 A caller does not yet use a relational guarantee: it gains no bound on the
 result from `ensures result <= minute`.
+
+### Several parameters
+
+A function with any number of parameters can carry clauses. Each
+requirement names the parameter it constrains, and a call must establish
+it for the argument in that position. A guarantee compares the result with
+a literal, or with a parameter of the result's type. A parameter that is
+not an integer, such as a choice or a string, is passed along: no clause
+names it, and the body may use it.
+
+```bm
+type Minute: int
+op Minute: <=
+type Label: string
+op Label: ==
+
+fn slotStart(label: Label, minute: Minute): Minute
+  requires minute >= 0
+  requires minute <= 59
+  ensures result >= 0
+  ensures result <= minute
+{
+  return if label == "hourly" {
+    0
+  } else if 45 <= minute {
+    45
+  } else if 30 <= minute {
+    30
+  } else if 15 <= minute {
+    15
+  } else {
+    0
+  }
+}
+```
+
+Inside the body each integer parameter starts with the values its own
+requirements admit; another parameter has no interval. A condition on the
+label narrows nothing, and the conditions on the minute narrow it as before.
+Calling `slotStart(label, 60)` fails K4 at the second argument.
+
+The single-parameter form keeps what it already has: a caller uses its
+guarantee to bound a call's result, and a guarantee passes through a
+returned call. A function with several parameters has neither yet: a call
+to it has no known bound, and its body is checked on its own. A condition
+that compares two parameters, such as `if first <= second`, narrows
+neither of them.
 
 ### Composing exact changes
 
