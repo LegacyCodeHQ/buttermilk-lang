@@ -45,8 +45,7 @@ A terminal result stays in the accumulator for the remaining slots. A stopped
 read or rejected save or restart therefore makes no further platform calls.
 A lease that is ready to publish is published after the fold. The adapter boundary
 includes the read policy and guarded writes. Acquiring the initial lease,
-authentication, retry timing, logging, and thrown infrastructure errors stay
-in the host.
+authentication, logging, and thrown infrastructure errors stay in the host.
 
 The optional comparison uses the actual Reporter TypeScript runner and the
 generated Buttermilk TypeScript for the same scenarios. It checks the operation
@@ -57,4 +56,36 @@ lean/.lake/build/bin/buttermilk ir targets/conformance/examples/backfill_pages.b
 node targets/typescript/buttermilk-ts.ts /tmp/backfill_pages.json /tmp/backfill_pages
 node targets/conformance/compare-reporter-backfill.mjs \
   ../legacy-code/apps/reporter /tmp/backfill_pages/generated/backfill_pages.ts
+```
+
+
+### Fetching a page with retries
+
+`fetchPageWithRetry` in `targets/conformance/examples/page_retry.bm` uses the
+same `pageFailure` function as the standalone retry policy. Each call starts
+with the page URL, the delivery's slot, and a starting time. A platform call
+attempts one fetch and supplies the observation time on a transient failure.
+The timer waits until the calculated deadline. Fetches use the same URL, and
+the wait contract is expected to finish at or after its deadline. The next
+attempt uses the next zero-based attempt index so the conformance tests can
+give separate answers for the same URL.
+
+The fold allows three fetches. A transient failure on the first or second
+fetch schedules a wait. A third transient failure ends the run, as do a
+successful page, a missing tip, a stopped read, or an unrepresentable
+deadline. Remaining slots make no calls after the outcome is known.
+Authentication recovery and rate limiting stay in the host adapter.
+
+To exercise both ported entry points together, generate `page_retry.bm` and
+pass the resulting TypeScript as the comparison command's third argument.
+The mock backfill adapter calls `fetchPageWithRetry` on its fetch boundary.
+The comparison also checks the waits and confirms that a failed second page
+leaves the saved checkpoint pointing to that page.
+
+```sh
+lean/.lake/build/bin/buttermilk ir targets/conformance/examples/page_retry.bm > /tmp/page_retry.json
+node targets/typescript/buttermilk-ts.ts /tmp/page_retry.json /tmp/page_retry
+node targets/conformance/compare-reporter-backfill.mjs \
+  ../legacy-code/apps/reporter /tmp/backfill_pages/generated/backfill_pages.ts \
+  /tmp/page_retry/generated/page_retry.ts
 ```

@@ -32,9 +32,33 @@ private def recorded (slot : Nat) (phase : String) (earliestAttempt : Nat) : Str
       ("reportsFirstDeadlineOutsideRange", "deadlineOutsideRange"),
       ("reportsSecondDeadlineOutsideRange", "deadlineOutsideRange"),
       ("defersWithoutAddingADelay", recorded 5 "deferred" 9007199254740991),
-      ("readsRecordedState", state 5 "waitingAfterFirstFailure" 105)]
+      ("readsRecordedState", state 5 "waitingAfterFirstFailure" 105),
+      ("fetchSucceedsWithoutWait", "pageFetched(page = \"commits\")"),
+      ("fetchSucceedsAfterFirstWait", "pageFetched(page = \"commits\")"),
+      ("fetchSucceedsAfterSecondWait", "pageFetched(page = \"commits\")"),
+      ("fetchStopsAfterThirdFailure", "transientFailure(observedAt = 135)"),
+      ("fetchStopsOnMissingTip", "tipUnavailable"),
+      ("fetchStopsAfterNonTransientFailure", "readStopped"),
+      ("fetchReportsUnrepresentableDeadline", "deadlineOutsideRange")]
     traces.map (fun (name, trace) => (name, trace.bind List.getLast?)) ==
       expected.map (fun (name, result) => (name, some ("  returns " ++ result)))
+  | .error _ => false
+
+private def firstFetch := "  PageRequests.fetchOnce(\"page-2\", 0)"
+private def firstRetry := ["  PageRequests.waitUntil(100, 105)", "  PageRequests.fetchOnce(\"page-2\", 1)"]
+private def secondRetry := ["  PageRequests.waitUntil(105, 135)", "  PageRequests.fetchOnce(\"page-2\", 2)"]
+
+#guard match parseProgram source with
+  | .ok file =>
+    let traces := IR.runTestsIR (IR.lowerSource "page_retry.bm" file)
+    let effects := fun name => ((traces.lookup name).join.getD []).filter (·.startsWith "  PageRequests.")
+    effects "fetchSucceedsWithoutWait" == [firstFetch] &&
+    effects "fetchSucceedsAfterFirstWait" == (firstFetch :: firstRetry) &&
+    effects "fetchSucceedsAfterSecondWait" == (firstFetch :: (firstRetry ++ secondRetry)) &&
+    effects "fetchStopsAfterThirdFailure" == (firstFetch :: (firstRetry ++ secondRetry)) &&
+    effects "fetchStopsOnMissingTip" == [firstFetch] &&
+    effects "fetchStopsAfterNonTransientFailure" == (firstFetch :: firstRetry) &&
+    effects "fetchReportsUnrepresentableDeadline" == [firstFetch]
   | .error _ => false
 
 end ButtermilkTest.ReporterRetry

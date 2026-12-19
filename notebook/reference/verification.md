@@ -249,7 +249,7 @@ narrows the name's existing interval in each branch. For
 branch has a lower bound of 11. The same rule covers a literal on the left.
 Nested conditions intersect the bounds of their enclosing branch.
 
-Integer entry parameters start with their declared representation's range.
+Integer function parameters start with their declared representation's range.
 A contract or an estimated initializer can also supply a starting interval.
 The verifier uses the narrower interval to check calls and estimate results
 inside the branch. The fact belongs to that branch and does not change the

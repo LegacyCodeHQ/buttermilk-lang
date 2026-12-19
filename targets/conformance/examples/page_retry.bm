@@ -20,7 +20,7 @@ fn afterSecondFailure(now: UnixSeconds): UnixSeconds
   return now + 30
 }
 
-entry fn recordPageFailure(retry: PageRetry, slot: HourlySlot, now: UnixSeconds): RetryOutcome {
+fn pageFailure(retry: PageRetry, slot: HourlySlot, now: UnixSeconds): RetryOutcome {
   return if slot < retry.slot {
     recorded(state = retry)
   } else if now < retry.earliestAttempt {
@@ -49,10 +49,76 @@ entry fn recordPageFailure(retry: PageRetry, slot: HourlySlot, now: UnixSeconds)
   }
 }
 
+entry fn recordPageFailure(retry: PageRetry, slot: HourlySlot, now: UnixSeconds): RetryOutcome {
+  return pageFailure(retry, slot, now)
+}
+
 entry fn stateOr(outcome: RetryOutcome, fallback: PageRetry): PageRetry {
   return match outcome {
     recorded => outcome.state
     deadlineOutsideRange => fallback
+  }
+}
+
+type PageUrl: string
+type PagePayload: string
+type AttemptIndex: int
+type FetchAttempts: range<AttemptIndex>
+type PageResponse: pageFetched(page: PagePayload) | transientFailure(observedAt: UnixSeconds) | tipUnavailable | readStopped | deadlineOutsideRange
+type FetchRun: pending(retry: PageRetry) | finished(result: PageResponse)
+type RetryAction: waitForRetry | stopRetry
+
+platform PageRequests {
+  fn fetchOnce(url: PageUrl, attempt: AttemptIndex): PageResponse
+  fn waitUntil(observedAt: UnixSeconds, deadline: UnixSeconds): unit
+}
+
+let fetchAttempts: FetchAttempts = 0..<3
+
+fn retryAction(phase: RetryPhase): RetryAction {
+  return match phase {
+    ready => waitForRetry
+    waitingAfterFirstFailure => waitForRetry
+    waitingAfterSecondFailure => waitForRetry
+    deferred => stopRetry
+  }
+}
+
+entry fn fetchPageWithRetry(url: PageUrl, slot: HourlySlot, startedAt: UnixSeconds): PageResponse needs { PageRequests } {
+  let initial: FetchRun = pending(retry = (slot = slot, phase = ready, earliestAttempt = startedAt))
+  let run: FetchRun = for attempt in fetchAttempts with progress = initial {
+    match progress {
+      finished => progress
+      pending => {
+        let response: PageResponse = PageRequests.fetchOnce(url, attempt)
+        match response {
+          pageFetched => finished(result = pageFetched(page = response.page))
+          tipUnavailable => finished(result = response)
+          readStopped => finished(result = response)
+          deadlineOutsideRange => finished(result = response)
+          transientFailure => {
+            let outcome: RetryOutcome = pageFailure(progress.retry, slot, response.observedAt)
+            match outcome {
+              deadlineOutsideRange => finished(result = deadlineOutsideRange)
+              recorded => {
+                let action: RetryAction = retryAction(outcome.state.phase)
+                match action {
+                  stopRetry => finished(result = response)
+                  waitForRetry => {
+                    PageRequests.waitUntil(response.observedAt, outcome.state.earliestAttempt)
+                    pending(retry = outcome.state)
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return match run {
+    finished => run.result
+    pending => readStopped
   }
 }
 
@@ -107,4 +173,45 @@ test defersWithoutAddingADelay {
 test readsRecordedState {
   stateOr(recorded(state = (slot = 5, phase = waitingAfterFirstFailure, earliestAttempt = 105)),
     (slot = 5, phase = ready, earliestAttempt = 100))
+}
+
+test fetchSucceedsWithoutWait {
+  PageRequests.fetchOnce("page-2", 0) returns pageFetched(page = "commits")
+  fetchPageWithRetry("page-2", 0, 100)
+}
+
+test fetchSucceedsAfterFirstWait {
+  PageRequests.fetchOnce("page-2", 0) returns transientFailure(observedAt = 100)
+  PageRequests.fetchOnce("page-2", 1) returns pageFetched(page = "commits")
+  fetchPageWithRetry("page-2", 0, 100)
+}
+
+test fetchSucceedsAfterSecondWait {
+  PageRequests.fetchOnce("page-2", 0) returns transientFailure(observedAt = 100)
+  PageRequests.fetchOnce("page-2", 1) returns transientFailure(observedAt = 105)
+  PageRequests.fetchOnce("page-2", 2) returns pageFetched(page = "commits")
+  fetchPageWithRetry("page-2", 0, 100)
+}
+
+test fetchStopsAfterThirdFailure {
+  PageRequests.fetchOnce("page-2", 0) returns transientFailure(observedAt = 100)
+  PageRequests.fetchOnce("page-2", 1) returns transientFailure(observedAt = 105)
+  PageRequests.fetchOnce("page-2", 2) returns transientFailure(observedAt = 135)
+  fetchPageWithRetry("page-2", 0, 100)
+}
+
+test fetchStopsOnMissingTip {
+  PageRequests.fetchOnce("page-2", 0) returns tipUnavailable
+  fetchPageWithRetry("page-2", 0, 100)
+}
+
+test fetchStopsAfterNonTransientFailure {
+  PageRequests.fetchOnce("page-2", 0) returns transientFailure(observedAt = 100)
+  PageRequests.fetchOnce("page-2", 1) returns readStopped
+  fetchPageWithRetry("page-2", 0, 100)
+}
+
+test fetchReportsUnrepresentableDeadline {
+  PageRequests.fetchOnce("page-2", 0) returns transientFailure(observedAt = 9007199254740987)
+  fetchPageWithRetry("page-2", 0, 9007199254740987)
 }

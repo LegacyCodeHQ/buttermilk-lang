@@ -95,7 +95,7 @@ def testCalls (file : File) : Scope → List TestLine → List Obligation
   | s, .answer _ _ args v :: rest =>
     argCalls file s args ++ calls file s v ++ testCalls file s rest
 
-/-- The platform supplies an entry parameter within its declared representation. -/
+/-- A typed parameter starts within its declared integer representation. -/
 def entryParameterBounds (file : File) (p : ParamDecl) : Option Bounds :=
   if intBacked file p.type.text then some (input (file.integerStorage p.type.text) []) else none
 
@@ -107,7 +107,7 @@ def EntryInputs (file : File) : List ParamDecl → List Result → Prop
   | p :: ps, r :: rs => (∀ b, entryParameterBounds file p = some b → b.contains r) ∧ EntryInputs file ps rs
   | _, _ => False
 
-/-- Typed entry inputs establish the initial ranges, including the input used
+/-- Typed inputs establish the initial ranges, including the input used
 by integer predicates before a function has any other evidence. -/
 theorem entryScope_sound (file : File) (params : List ParamDecl) (args : List Result)
     (inputs : EntryInputs file params args) : Models (entryScope file params) (bindParams params args) := by
@@ -121,11 +121,19 @@ theorem entryScope_sound (file : File) (params : List ParamDecl) (args : List Re
     | nil => contradiction
     | cons r rs => exact (ih rs inputs.2).bind p.name.text inputs.1
 
-/-- A contracted function starts with all its permitted integer inputs. -/
+/-- A contracted function starts with all its permitted integer inputs. Other
+functions start from their parameter types. -/
 def callerScope (file : File) (f : FnDecl) : Scope :=
   match !f.pre.isEmpty || f.post.any (·.fields.isNone), f.params with
   | true, [p] => [(p.name.text, some (input (file.integerStorage p.type.text) f.pre))]
-  | _, _ => if f.entry then entryScope file f.params else f.params.map fun p => (p.name.text, none)
+  | _, _ => entryScope file f.params
+
+/-- Without a numeric contract, well-represented inputs model the caller's starting scope. -/
+theorem callerScope_typed_sound {file : File} {f : FnDecl} {args : List Result}
+    (noPre : f.pre = []) (noNumericPost : f.post.any (·.fields.isNone) = false)
+    (inputs : EntryInputs file f.params args) :
+    Models (callerScope file f) (bindParams f.params args) := by
+  simpa [callerScope, noPre, noNumericPost] using entryScope_sound file f.params args inputs
 
 /-- Every admitted argument represents the bounds assumed inside its caller. -/
 theorem callerScope_sound {file : File} {f : FnDecl} {p : ParamDecl} {c : Predicate}

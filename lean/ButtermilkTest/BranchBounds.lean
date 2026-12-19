@@ -37,6 +37,15 @@ private def nested : String :=
 #guard (checkCommand "nested.bm" nested).exit == 0
 #guard (checkCommand "nested.bm" (nested.replace "amount >= 1" "amount >= 0")).stderr.startsWith "error[K4]"
 
+private def pureGuard : String :=
+  "type Amount: int\nop Amount: >\n" ++
+  "fn positive(amount: Amount): Amount requires amount > 0 { return amount }\n" ++
+  "fn guarded(amount: Amount): Amount { return if amount > 0 { positive(amount) } else { 0 } }\n" ++
+  "entry fn run(amount: Amount): Amount { return guarded(amount) }\n"
+
+#guard (checkCommand "pure_guard.bm" pureGuard).exit == 0
+#guard (checkCommand "pure_guard.bm" (pureGuard.replace "else { 0 }" "else { positive(amount) }")).stderr.startsWith "error[K4]"
+
 private def noLeak : String :=
   "type Amount: int\nop Amount: >\n" ++
   "fn positive(amount: Amount): Amount requires amount > 0 { return amount }\n" ++

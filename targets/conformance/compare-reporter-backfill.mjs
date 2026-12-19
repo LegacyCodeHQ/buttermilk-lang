@@ -4,13 +4,16 @@ import { pathToFileURL } from "node:url";
 
 // Generate backfill_pages.bm with buttermilk-ts before running this comparison.
 // The first argument is the Reporter application root in the LegacyCode workspace.
-const [reporterRoot, generated] = process.argv.slice(2);
+const [reporterRoot, generated, generatedRetry] = process.argv.slice(2);
 if (!reporterRoot || !generated) {
-  console.error("usage: node compare-reporter-backfill.mjs <reporter-app-root> <generated-backfill_pages.ts>");
+  console.error("usage: node compare-reporter-backfill.mjs <reporter-app-root> <generated-backfill_pages.ts> [generated-page_retry.ts]");
   process.exit(2);
 }
 
 const { runBackfillPages } = await import(pathToFileURL(resolve(generated)));
+const fetchPageWithRetry = generatedRetry
+  ? (await import(pathToFileURL(resolve(generatedRetry)))).fetchPageWithRetry
+  : undefined;
 const root = pathToFileURL(resolve(reporterRoot) + sep);
 const { runFirstBackfill } = await import(new URL("src/application/first-backfill-runner.ts", root));
 const { branchRef, commitSha, pageUrl, repositoryName } = await import(new URL("src/domain/git.ts", root));
@@ -35,8 +38,20 @@ const scenarios = [
   { name: "publishes an already-ready checkpoint", size: 2, initiallyReady: true },
 ];
 
+if (fetchPageWithRetry) {
+  scenarios.push(
+    { name: "fetches the same page after a five-second wait", size: 2, transientCount: 1, expectedWaits: [5] },
+    { name: "fetches the same page after both retry waits", size: 2, transientCount: 2, expectedWaits: [5, 30] },
+    { name: "keeps the saved checkpoint after three transient failures", size: 2, transientCount: 3, expectedWaits: [5, 30] },
+    { name: "stops on a non-transient failure after waiting once", size: 2, transientCount: 1,
+      failAt: 2, failure: "permissionDenied", expectedWaits: [5] },
+  );
+}
+
 function mock(scenario) {
   const effects = [];
+  let now = time;
+  let transientRemaining = scenario.transientCount ?? 0;
   let nextRevision = 0;
   let durable = null;
   const makeLease = (next) => ({ revision: nextRevision++, next });
@@ -46,10 +61,19 @@ function mock(scenario) {
   return {
     initial, effects,
     get durable() { return durable; },
+    get time() { return now; },
+    sleep(seconds) {
+      effects.push(["wait", now, seconds]);
+      now = unixSeconds(now + seconds);
+    },
     fetch(guard, index) {
       checkGuard(guard);
       assert.equal(guard.next, index);
       effects.push(["fetchCommitPage", guard, index]);
+      if (index === 2 && transientRemaining > 0) {
+        transientRemaining--;
+        return "transient";
+      }
       return index === scenario.failAt ? scenario.failure : "page";
     },
     save(guard, index) {
@@ -95,7 +119,7 @@ const toButtermilk = (lease, scenario) => ({
 
 async function runReporter(scenario, ops) {
   const result = await runFirstBackfill({
-    repositoryId: repo, now: () => time, log() {}, logProgress() {}, sleep: unexpected,
+    repositoryId: repo, now: () => ops.time, log() {}, logProgress() {}, sleep: async seconds => ops.sleep(seconds),
     github: async () => ({
       resolve: unexpected, compare: unexpected,
       page: async (guard, currentScope, url) => {
@@ -126,12 +150,35 @@ async function runReporter(scenario, ops) {
   return disposition;
 }
 
+function fetchOnce(ops, guard, url) {
+  const result = ops.fetch(guard, indexOf(url));
+  if (result === "page") return { $tag: "pageFetched", page: url };
+  if (result === "transient") return { $tag: "transientFailure", observedAt: BigInt(ops.time) };
+  return { $tag: result === "tipUnavailable" ? "tipUnavailable" : "readStopped" };
+}
+
+function fetchForBackfill(ops, guard, url) {
+  if (!fetchPageWithRetry) return fetchOnce(ops, guard, url);
+  let attempts = 0;
+  const response = fetchPageWithRetry({
+    fetchOnce(requestedUrl, attempt) {
+      assert.equal(requestedUrl, url);
+      assert.equal(attempt, attempts++);
+      return fetchOnce(ops, guard, requestedUrl);
+    },
+    waitUntil(observedAt, deadline) {
+      assert.equal(observedAt, BigInt(ops.time));
+      ops.sleep(Math.max(0, Number(deadline - observedAt)));
+    },
+  }, url, BigInt(Math.floor(time / 3600)), BigInt(ops.time));
+  if (response.$tag === "deadlineOutsideRange") throw new RangeError("Invalid Reporter unixSeconds");
+  return response.$tag === "transientFailure" ? { $tag: "readStopped" } : response;
+}
+
 function runBM(scenario, ops) {
   const result = runBackfillPages({
     fetchCommitPage(guard, url) {
-      const result = ops.fetch(fromButtermilk(guard), indexOf(url));
-      if (result === "page") return { $tag: "pageFetched", page: url };
-      return { $tag: result === "tipUnavailable" ? "tipUnavailable" : "readStopped" };
+      return fetchForBackfill(ops, fromButtermilk(guard), url);
     },
     saveCheckpoint(guard, page) {
       const lease = ops.save(fromButtermilk(guard), indexOf(page));
@@ -157,5 +204,12 @@ for (const scenario of scenarios) {
   assert.deepEqual({ effects: buttermilk.effects, durable: buttermilk.durable, actual },
     { effects: reporter.effects, durable: reporter.durable, actual: expected }, scenario.name);
   if (scenario.size === 26) assert.equal(buttermilk.effects.length, 50);
+  if (scenario.expectedWaits) {
+    assert.deepEqual(buttermilk.effects.filter(([operation]) => operation === "wait").map(([, , duration]) => duration),
+      scenario.expectedWaits);
+    if (scenario.transientCount === 3 || scenario.failAt === 2) {
+      assert.deepEqual(buttermilk.durable, { revision: 1, next: 2 });
+    }
+  }
   console.log("✓ " + scenario.name);
 }
