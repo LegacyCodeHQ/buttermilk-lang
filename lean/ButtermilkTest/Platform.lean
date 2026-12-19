@@ -6,7 +6,7 @@ import ButtermilkTest.Rules
 # Platform types
 
 `platform Http { in type … }` (notebook: reference/platforms): what reads,
-B1, B2, which parts are unused, the layout and the IR.
+B2, which parts are unused, the layout and the IR.
 -/
 
 namespace ButtermilkTest.Platform
@@ -46,11 +46,11 @@ def http := "platform Http {\n  in type Request: (body: Body)\n  out type Respon
   "entry fn main(): ExitCode needs { Store } {\n  Store.save(r)\n  return 0\n}\n" ++
   "let r: Record = (body = \"x\")") == []
 
--- B1: choices are supported in the output direction.
+-- Platform declarations accept choices in every direction.
 #guard errors (base ++ "platform Http {\n  out type Code: int\n}") == []
 #guard errors (base ++ "platform Http {\n  out type Reply: ok | missing\n}") == []
-#guard errors (base ++ "platform Http {\n  in type Reply: ok | missing\n}") == [(.B1, 4, 11)]
-#guard errors (base ++ "platform Http {\n  in out type Reply: ok | missing\n}") == [(.B1, 4, 15)]
+#guard errors (base ++ "platform Http {\n  in type Reply: ok | missing\n}") == []
+#guard errors (base ++ "platform Http {\n  in out type Reply: ok | missing\n}") == []
 
 private def replyBody := "type Body: string\nop Body: ==\n"
 private def replyChoice := "type Reply: missing | found(body: Body)\n"
@@ -69,6 +69,24 @@ private def outputReply := replyBody ++ "platform Http { out " ++ replyChoice ++
       t.name == "Reply" && t.platform == some "out" &&
         (match t.body with | .choices cs => cs.length == 2 | _ => false)
   | .error _ => false)
+
+private def incomingReply : String :=
+  "type Body: string\nplatform Http { in type Reply: missing | found(body: Body) }\n" ++
+  "entry fn showReply(reply: Reply): Body { return match reply { missing => \"\" found => reply.body } }\n"
+
+#guard (checkCommand "reply.bm" incomingReply).exit == 0
+#guard all (incomingReply.replace "found => reply.body" "found => \"\"") == [.U3]
+#guard all (incomingReply.replace "missing => \"\" " "") == [.MA2]
+#guard all (incomingReply.replace "missing | found(body: Body)" "missing(body: Body) | found(body: Body)") == [.U3]
+#guard all (incomingReply.replace "in type Reply" "in out type Reply" |>.replace "found => reply.body" "found => \"\"") == []
+-- The declaration itself supplies tags even when this entry only constructs one.
+#guard all ("type Body: string\nplatform Http { in out type Reply: missing | found(body: Body) }\n" ++
+  "entry fn makeReply(body: Body): Reply { return found(body = body) }\n") == []
+#guard all (incomingReply ++ "entry fn rejectBare(): Reply { return missing }\n") == [.B2]
+#guard all (incomingReply ++ "entry fn rejectPayload(): Reply { return found(body = \"hello\") }\n") == [.B2]
+#guard (checkCommand "reply.bm"
+  (incomingReply ++ "test handlesBoth { let reply: Reply = found(body = \"hello\") showReply(reply) }\n" ++
+    "test handlesMissing { showReply(missing) }\n")).exit == 0
 
 -- B2: Buttermilk does not make a value of an `in` type.
 #guard errors (base ++ http ++ "let r: Request = (body = \"x\")") == [(.B2, 7, 18)]

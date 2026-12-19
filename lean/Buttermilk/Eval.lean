@@ -1260,7 +1260,7 @@ theorem declares_form (file : File) (hv : Valid file) (type : String) (op : Op)
 /-- A valid file's lists are as `ListOK` says. -/
 theorem valid_listOK (file : File) (hv : Valid file) : ListOK file := by
   refine ⟨fun ⟨ty, hmem⟩ => ?_, fun type t item ne ht hb hdecl => ?_⟩
-  · obtain ⟨t, r, ht, hb, _, hlim⟩ := hv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ty hmem
+  · obtain ⟨t, r, ht, hb, _, hlim⟩ := hv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ty hmem
     exact ⟨t, r, ht, hb, hlim⟩
   simp only [File.declaredOps, List.mem_flatMap, List.mem_map] at hdecl
   obtain ⟨d, hdm, o, ho, heq⟩ := hdecl
@@ -1310,7 +1310,7 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
     simp only [Value.deps, htypes] at hdeps
     obtain ⟨rs, hev, hs⟩ := fitsParts_evaluates file hv env envR he hfp hdeps
     exact ⟨_, .parts (by rw [htypes]; exact hev), .parts hn hb hs⟩
-  | .tag tag fields, type, .tag (t := t) (choices := cs) (choice := c) hn hb hc hfp, hdeps => by
+  | .tag tag fields, type, .tag (t := t) (choices := cs) (choice := c) hn hb hc _ hfp, hdeps => by
     have hco : choiceOf? file type tag.text = some c := by
       obtain ⟨tn, tb⟩ := t; simp only at hb; subst hb; simp [choiceOf?, hn, hc]
     have htypes : file.choicePartTypes type tag.text = c.parts.map (·.type.text) := by
@@ -1318,7 +1318,7 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
     simp only [Value.deps, htypes] at hdeps
     obtain ⟨rs, hev, hs⟩ := fitsParts_evaluates file hv env envR he hfp hdeps
     exact ⟨_, .tag (by rw [htypes]; exact hev), .tag hn hb hc hs⟩
-  | .path tag [], type, .tagAlone (choice := c) hc hp, _ => by
+  | .path tag [], type, .tagAlone (choice := c) hc hp _, _ => by
     refine ⟨_, .tagAlone hc, ?_⟩
     unfold choiceOf? at hc
     split at hc
@@ -1822,7 +1822,7 @@ which the checker finds by running it). -/
 theorem valid_tests_run (file : File) (hv : Valid file) :
     ∀ t ∈ file.tests, (∃ out, RunsTest file t out) ∨ ∃ c, StopsTest file t c := by
   intro t ht
-  obtain ⟨_, hl⟩ := hv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 t ht
+  obtain ⟨_, hl⟩ := hv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 t ht
   exact testLines_run file hv t.lines [] [] [] false (fun _ h => by simp at h)
     ⟨fun _ _ => by simp, fun _ _ h => by simp at h⟩ hl rfl
 -- #endregion valid-tests-run

@@ -48,7 +48,7 @@ platform Store {
 | C6 | A platform declares something: a type or an operation |
 | U8 | A platform with operations is needed by an entry point |
 
-Its types follow [Platform types](./platform-types)' rules, B1 and B2, and its
+Its types follow [Platform types](./platform-types)' rules, including B2, and its
 operations [Contracts](./contracts)' rules, C2 to C5.
 
 Only a platform with operations is something to call: an entry point needs it,

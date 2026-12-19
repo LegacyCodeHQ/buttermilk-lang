@@ -1302,7 +1302,7 @@ mutual
 private theorem fitsContainsNoMatch {file : File} {test : Bool} {env : List (String × String)} :
     ∀ {v : Value} {type : String}, Fits file test env v type → containsControl v = false
   | _, _, .number .. | _, _, .text .. | _, _, .path .. | _, _, .tagAlone .. => rfl
-  | _, _, .parts _ _ _ h | _, _, .tag _ _ _ h => fieldsFitContainNoMatch h
+  | _, _, .parts _ _ _ h | _, _, .tag _ _ _ _ h => fieldsFitContainNoMatch h
   | _, _, .binary _ _ left right _ | _, _, .range _ _ left right _ | _, _, .listAppend _ _ left right _ =>
     by simp [containsControl, fitsContainsNoMatch left, fitsContainsNoMatch right]
   | _, _, .list _ _ _ h _ => itemsFitContainNoMatch h

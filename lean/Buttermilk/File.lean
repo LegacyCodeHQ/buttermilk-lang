@@ -85,10 +85,6 @@ def File.types (file : File) : List TypeDecl :=
 def File.platforms (file : File) : List PlatformDecl :=
   file.decls.filterMap fun | .platform p => some p | _ => none
 
-/-- The file's platform types and their directions, in order. -/
-def File.platformTypes (file : File) : List (Direction × TypeDecl) :=
-  file.platforms.flatMap (·.types)
-
 /-- The direction of the type of this name, when it is a platform type: of the first
 type declared with the name, the one every rule finds by it (`typeNamed?`). A plain
 type of the name has none, even when a platform type of the name follows it. -/

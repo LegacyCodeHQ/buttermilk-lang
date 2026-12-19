@@ -693,6 +693,7 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
         found := .text "("
         fix := s!"a value `{name}` can hold" }]
   | .tag tag fields, name =>
+    madeInErrors file test name tag.position tag.text ++
     match file.typeNamed? name with
     | some { body := .choices choices, .. } =>
       match choices.find? (·.tag.text == tag.text) with
@@ -737,6 +738,7 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
     if parts.isEmpty then
       match choiceOf? file name head.text with
       | some choice =>
+        madeInErrors file test name head.position head.text ++
         match choice.parts with
         | [] => []
         | part :: _ => [{
@@ -1759,20 +1761,6 @@ def typeErrors (file : File) (writableNames : List String) (t : TypeDecl) : List
       fix := "add a choice that ends it, such as `| end`" }] else []) ++
     limitErrors t ++ rangedOpErrors file t
 
-/-- Only output platform types may declare choices (B1). -/
-def platformErrors (decl : Direction × TypeDecl) : List Error :=
-  match decl with
-  | (.out, _) => []
-  | (_, t) =>
-    match t.body with
-    | .choices _ => [{
-        id := .B1
-        message := s!"only an `out` platform type may have choices, but `{t.name.text}` comes in"
-        position := t.name.position
-        found := .text t.name.text
-        fix := s!"use an output type, `out type {t.name.text}: …`, or a declared type" }]
-    | _ => []
-
 /-- Function bodies accept match and if expressions. Other expression sites retain their original checks. -/
 def fnErrorsInMode (file : File) (f : FnDecl) (matchFunctions : Bool) : List Error :=
   if matchFunctions then (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0 && e.id != .FO0 && e.id != .O10) else fnErrors file f
@@ -1788,7 +1776,6 @@ def checkDecls (file : File) (writableNames : List String) :
       checkDecls file writableNames (addSeen types t.name) values fns contracts decls matchFunctions
   | types, values, fns, contracts, .platform p :: decls, matchFunctions =>
     walk (·.name) (typeErrors file writableNames) .T4 "declaration" types (p.types.map (·.2)) ++
-      (p.types.flatMap platformErrors) ++
       contractErrors file p.contract ++ repeatError .C1 "platform" contracts p.name ++
       platformEmptyErrors p ++
       checkDecls file writableNames (seenAfter (·.name) types (p.types.map (·.2))) values fns
@@ -1828,7 +1815,7 @@ def declUnused (file : File) (uses : List Use) : Decl → List Error
     p.types.flatMap fun (d, t) =>
       (if uses.contains (.type t.name.text) then []
         else [unusedError .U1 s!"type `{t.name.text}` is never used" t.name]) ++
-      (t.choiceDecls.filter fun c => !uses.contains (.choice t.name.text c.tag.text)).map
+      (t.choiceDecls.filter fun c => d == .out && !uses.contains (.choice t.name.text c.tag.text)).map
         (fun c => unusedError .U2 s!"choice `{c.tag.text}` of `{t.name.text}` has no source" c.tag
           "construct a value with this tag, or remove the choice") ++
       (t.partDecls.filter fun tp => d == .in && !uses.contains (.part t.name.text tp.1 tp.2.name.text)).map
@@ -2401,10 +2388,10 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
         simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
   | .tag tag fields, name => by
-    unfold fitErrors
+    simp only [fitErrors, List.append_eq_nil_iff, madeInErrors_eq_nil_iff]
     cases hn : file.typeNamed? name with
     | none =>
-      simp only [reduceCtorEq, false_iff]
+      simp only [reduceCtorEq, and_false, false_iff]
       intro hf; cases hf; simp_all
     | some t =>
       obtain ⟨tn, body⟩ := t
@@ -2413,27 +2400,27 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
         simp only
         cases hc : cs.find? (·.tag.text == tag.text) with
         | none =>
-          simp only [reduceCtorEq, false_iff]
+          simp only [reduceCtorEq, and_false, false_iff]
           intro hf
           cases hf with
-          | tag hn' hb hc' _ => rw [hn] at hn'; cases hn'; cases hb; simp_all
+          | tag hn' hb hc' _ _ => rw [hn] at hn'; cases hn'; cases hb; simp_all
         | some choice =>
           simp only
           rw [fieldsErrors_eq_nil_iff file test env fields choice.parts tag.position]
           constructor
-          · intro h; exact .tag hn rfl hc h
+          · rintro ⟨allowed, read⟩; exact .tag hn rfl hc allowed read
           · intro hf
             cases hf with
-            | tag hn' hb hc' hfp =>
-              rw [hn] at hn'; cases hn'; cases hb; rw [hc] at hc'; cases hc'; exact hfp
+            | tag hn' hb hc' allowed hfp =>
+              rw [hn] at hn'; cases hn'; cases hb; rw [hc] at hc'; cases hc'; exact ⟨allowed, hfp⟩
       | stored r =>
-        simp only [reduceCtorEq, false_iff]
+        simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
       | parts ps =>
-        simp only [reduceCtorEq, false_iff]
+        simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
       | list item ne | range item =>
-        simp only [reduceCtorEq, false_iff]
+        simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all
   | .path head parts, name => by
     have named : ∀ (h : parts = [] → choiceOf? file name head.text = none),
@@ -2470,7 +2457,7 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
         · intro hf; exact .path hnot ht hf
         · intro hf
           cases hf with
-          | tagAlone hc _ => rw [hnot rfl] at hc; cases hc
+          | tagAlone hc _ _ => rw [hnot rfl] at hc; cases hc
           | path _ ht' hf' => rw [ht] at ht'; cases ht'; exact hf'
       | none =>
         simp only
@@ -2478,7 +2465,7 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
         · intro h; split at h <;> (try split at h) <;> simp at h
         · intro hf
           cases hf with
-          | tagAlone hc _ => rw [hnot rfl] at hc; cases hc
+          | tagAlone hc _ _ => rw [hnot rfl] at hc; cases hc
           | path _ ht' _ => rw [ht] at ht'; cases ht'
     unfold fitErrors
     cases parts with
@@ -2488,12 +2475,19 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
       | some choice =>
         simp only
         cases hp : choice.parts with
-        | nil => simp only [true_iff]; exact .tagAlone hc hp
+        | nil =>
+          simp only [List.append_nil, madeInErrors_eq_nil_iff]
+          constructor
+          · exact .tagAlone hc hp
+          · intro h
+            cases h with
+            | tagAlone _ _ allowed => exact allowed
+            | path hnot _ _ => rw [hnot rfl] at hc; cases hc
         | cons part _ =>
-          simp only [reduceCtorEq, false_iff]
+          simp only [List.append_eq_nil_iff, reduceCtorEq, and_false, false_iff]
           intro hf
           cases hf with
-          | tagAlone hc' hp' => rw [hc] at hc'; cases hc'; rw [hp] at hp'; cases hp'
+          | tagAlone hc' hp' _ => rw [hc] at hc'; cases hc'; rw [hp] at hp'; cases hp'
           | path hnot _ _ => rw [hnot rfl] at hc; cases hc
       | none => exact named (fun _ => hc)
     | cons p ps =>
@@ -3442,12 +3436,6 @@ theorem mainRepeats_eq_nil_iff (file : File) : mainRepeats file = [] ↔ file.ma
   | nil => simp
   | cons first rest => simp
 
-/-- The checker reports B1 exactly when the direction disallows choices. -/
-theorem platformErrors_eq_nil_iff (decl : Direction × TypeDecl) :
-    platformErrors decl = [] ↔ ValidPlatformType decl := by
-  obtain ⟨direction, t⟩ := decl
-  cases direction <;> cases h : t.body <;> simp [platformErrors, ValidPlatformType, h]
-
 /-- The checker finds no C6 error in a platform exactly when it declares something. -/
 theorem platformEmptyErrors_eq_nil_iff (p : PlatformDecl) : platformEmptyErrors p = [] ↔ p.items ≠ [] := by
   unfold platformEmptyErrors
@@ -3481,8 +3469,6 @@ theorem checkDeclsInMode_eq_nil_iff (file : File) (w : List String) (matchFuncti
             (decls.filterMap fun | .fn f => if f.name.text == "main" then none else some f | _ => none) = [] ∧
           walk (·.name) (contractErrors file) .C1 "platform" contracts
             ((decls.filterMap fun | .platform p => some p | _ => none).map PlatformDecl.contract) = [] ∧
-          (∀ decl ∈ (decls.filterMap fun | .platform p => some p | _ => none).flatMap (·.types),
-            platformErrors decl = []) ∧
           ∀ p ∈ decls.filterMap (fun | .platform p => some p | _ => none), platformEmptyErrors p = []
   | _, _, _, _, [] => by simp [checkDecls, walk]
   | types, values, fns, contracts, .type t :: decls => by
@@ -3492,40 +3478,40 @@ theorem checkDeclsInMode_eq_nil_iff (file : File) (w : List String) (matchFuncti
   | types, values, fns, contracts, .platform p :: decls => by
     simp only [checkDecls, List.flatMap_cons, List.filterMap_cons, Decl.typeDecls, walk_append, walk,
       List.append_eq_nil_iff, checkDeclsInMode_eq_nil_iff file w matchFunctions _ values fns _ decls, List.forall_mem_append,
-      List.forall_mem_cons, List.forall_mem_map, List.flatMap_eq_nil_iff, List.map_cons, and_assoc]
+      List.forall_mem_cons, List.map_cons, and_assoc]
     constructor
-    · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
-      exact ⟨h1, h6, h7, h8, h9, h10, h3, h4, h11, h2, h12, h5, h13⟩
-    · rintro ⟨h1, h6, h7, h8, h9, h10, h3, h4, h11, h2, h12, h5, h13⟩
-      exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
+    · rintro ⟨h1, h3, h4, h5, h6, h7, h8, h9, h10, h11, h13⟩
+      exact ⟨h1, h6, h7, h8, h9, h10, h3, h4, h11, h5, h13⟩
+    · rintro ⟨h1, h6, h7, h8, h9, h10, h3, h4, h11, h5, h13⟩
+      exact ⟨h1, h3, h4, h5, h6, h7, h8, h9, h10, h11, h13⟩
   | types, values, fns, contracts, .value v :: decls => by
     simp only [checkDecls, List.flatMap_cons, List.filterMap_cons, Decl.typeDecls, List.nil_append, walk,
       List.append_eq_nil_iff, checkDeclsInMode_eq_nil_iff file w matchFunctions types _ fns contracts decls, and_assoc]
     constructor
-    · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩; exact ⟨h3, h1, h2, h4, h5, h6, h7, h8, h9, h10⟩
-    · rintro ⟨h3, h1, h2, h4, h5, h6, h7, h8, h9, h10⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
+    · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩; exact ⟨h3, h1, h2, h4, h5, h6, h7, h8, h9⟩
+    · rintro ⟨h3, h1, h2, h4, h5, h6, h7, h8, h9⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
   | types, values, fns, contracts, .op d :: decls => by
     simp only [checkDecls, List.flatMap_cons, List.filterMap_cons, Decl.typeDecls, List.nil_append,
       List.append_eq_nil_iff, checkDeclsInMode_eq_nil_iff file w matchFunctions types values fns contracts decls,
       List.forall_mem_cons, and_assoc]
     constructor
-    · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩; exact ⟨h2, h3, h1, h4, h5, h6, h7, h8, h9⟩
-    · rintro ⟨h2, h3, h1, h4, h5, h6, h7, h8, h9⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
+    · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩; exact ⟨h2, h3, h1, h4, h5, h6, h7, h8⟩
+    · rintro ⟨h2, h3, h1, h4, h5, h6, h7, h8⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
   | types, values, fns, contracts, .fn f :: decls => by
     by_cases hm : f.name.text = "main"
     · simp only [checkDecls, List.flatMap_cons, List.filterMap_cons, Decl.typeDecls, List.nil_append, hm,
         beq_self_eq_true, ↓reduceIte, List.append_eq_nil_iff,
         checkDeclsInMode_eq_nil_iff file w matchFunctions types values fns contracts decls, List.forall_mem_cons, and_assoc]
       constructor
-      · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩; exact ⟨h2, h3, h4, h1, h5, h6, h7, h8, h9⟩
-      · rintro ⟨h2, h3, h4, h1, h5, h6, h7, h8, h9⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
+      · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩; exact ⟨h2, h3, h4, h1, h5, h6, h7, h8⟩
+      · rintro ⟨h2, h3, h4, h1, h5, h6, h7, h8⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
     · have hb : (f.name.text == "main") = false := by simpa using hm
       simp only [checkDecls, List.flatMap_cons, List.filterMap_cons, Decl.typeDecls, List.nil_append, hb,
         Bool.false_eq_true, ↓reduceIte, walk, List.append_eq_nil_iff,
         checkDeclsInMode_eq_nil_iff file w matchFunctions types values _ contracts decls, List.forall_mem_cons, and_assoc]
       constructor
-      · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩; exact ⟨h3, h4, h5, h1, h6, h2, h7, h8, h9, h10⟩
-      · rintro ⟨h3, h4, h5, h1, h6, h2, h7, h8, h9, h10⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
+      · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩; exact ⟨h3, h4, h5, h1, h6, h2, h7, h8, h9⟩
+      · rintro ⟨h3, h4, h5, h1, h6, h2, h7, h8, h9⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
   | types, values, fns, contracts, .test _ :: decls => by
     simp only [checkDecls, List.flatMap_cons, List.filterMap_cons, Decl.typeDecls, List.nil_append,
       checkDeclsInMode_eq_nil_iff file w matchFunctions types values fns contracts decls]
@@ -3683,7 +3669,7 @@ theorem check_eq_nil_iff (file : File) : check file false = [] ↔ Valid file :=
     loopErrors_eq_nil_iff, mainRepeats_eq_nil_iff, countErrors_eq_nil_iff, unusedErrors_eq_nil_iff]
   simp only [File.types, File.values, File.ops, File.fns, File.contracts, typeErrors_eq_nil_iff,
     valueErrors_eq_nil_iff, opErrors_eq_nil_iff, fnErrorsInMode, Bool.false_eq_true, ↓reduceIte, fnErrors_eq_nil_iff, contractErrors_eq_nil_iff,
-    platformErrors_eq_nil_iff, File.platformTypes, File.platforms, platformEmptyErrors_eq_nil_iff,
+    File.platforms, platformEmptyErrors_eq_nil_iff,
     List.forall_mem_map, List.map_map, Function.comp_def, PlatformDecl.contract,
     testErrors_eq_nil_iff,
     mem_writable_iff,
@@ -3696,10 +3682,10 @@ theorem check_eq_nil_iff (file : File) : check file false = [] ↔ Valid file :=
   simp only [imp_and, forall_and, File.otherFns, List.not_mem_nil, false_implies, implies_true,
     and_true, true_and, and_assoc]
   constructor
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h13, h14, h7, h15, h8, h9, h10, h11, h12, h16, h17, h18, h19⟩
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h13, h14, h7, h15, h8, h9, h10, h11, h12, h16, h17, h18, h19⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h12, h13, h14, h15, h16, h17, h18, h19⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h13, h14, h7, h15, h8, h9, h10, h12, h16, h17, h18, h19⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h13, h14, h7, h15, h8, h9, h10, h12, h16, h17, h18, h19⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h12, h13, h14, h15, h16, h17, h18, h19⟩
 -- #endregion check-eq-nil-iff
 -- #endregion check-correct
 

@@ -1,0 +1,52 @@
+type Body: string
+
+platform Gateway {
+  in type Request: missing | received(body: Body)
+  in out type Exchange: awaiting | sent(body: Body) | external(reference: Body)
+  fn read(): Request
+}
+
+fn requestBody(request: Request): Body {
+  return match request {
+    missing => ""
+    received => request.body
+  }
+}
+
+entry fn respond(request: Request): Body {
+  return requestBody(request)
+}
+
+entry fn readResponse(): Body needs { Gateway } {
+  let request: Request = Gateway.read()
+  return requestBody(request)
+}
+
+entry fn advance(exchange: Exchange): Exchange {
+  return match exchange {
+    awaiting => sent(body = "ready")
+    sent => exchange
+    external => exchange
+  }
+}
+
+test receivesBareChoice {
+  respond(missing)
+}
+
+test receivesChoiceWithFields {
+  respond(received(body = "hello"))
+}
+
+test platformCallSuppliesChoice {
+  Gateway.read() returns received(body = "from the platform")
+  readResponse()
+}
+
+test constructsBidirectionalChoice {
+  advance(awaiting)
+}
+
+test forwardsChoiceSuppliedByPlatform {
+  advance(external(reference = "external reference"))
+}

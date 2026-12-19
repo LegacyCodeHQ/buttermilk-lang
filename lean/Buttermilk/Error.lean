@@ -226,8 +226,6 @@ inductive ErrorId where
   | B3
   /-- `unit` is only a contract operation's result. -/
   | B4
-  /-- A platform type has parts. -/
-  | B1
   /-- Buttermilk does not make a value of an `in` type. -/
   | B2
   /-- A function other than an entry point takes at least one parameter. -/
@@ -421,7 +419,6 @@ def ErrorId.code : ErrorId → String
   | .C6 => "C6"
   | .B3 => "B3"
   | .B4 => "B4"
-  | .B1 => "B1"
   | .B2 => "B2"
   | .F1 => "F1"
   | .F2 => "F2"

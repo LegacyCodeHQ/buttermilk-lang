@@ -290,11 +290,11 @@ inductive Fits (file : File) (test : Bool) (env : List (String × String)) : Val
   | tag {tag : Name} {fields : List (Name × Value)} {name : String} {t : TypeDecl}
       {choices : List ChoiceDecl} {choice : ChoiceDecl} :
       file.typeNamed? name = some t → t.body = .choices choices →
-      choices.find? (·.tag.text == tag.text) = some choice → FitsParts file test env fields choice.parts →
-      Fits file test env (.tag tag fields) name
+      choices.find? (·.tag.text == tag.text) = some choice → (test = false → file.platformDir? name ≠ some .in) →
+      FitsParts file test env fields choice.parts → Fits file test env (.tag tag fields) name
   | tagAlone {tag : Name} {name : String} {choice : ChoiceDecl} :
       choiceOf? file name tag.text = some choice → choice.parts = [] →
-      Fits file test env (.path tag []) name
+      (test = false → file.platformDir? name ≠ some .in) → Fits file test env (.path tag []) name
   | path {head : Name} {parts : List Name} {name type : String} :
       (parts = [] → choiceOf? file name head.text = none) →
       nameType file env head.text = some type → followParts file type parts = some name →
@@ -1201,12 +1201,11 @@ def File.uses (file : File) : List Use :=
     | _ => none
   uses ++ inputChoices file file.allTypes.length [] inputs
 
-/-- A platform's type is used: by its name (U1), each choice by its tag (U2), and,
-for one that comes in, each part by being read (U3); Buttermilk makes what goes
-out, so its parts are the platform's to read. -/
+/-- A platform type must be used (U1). Output-only choices need a program
+source (U2). Input-only parts need a program read (U3). -/
 def PlatformTypeUsed (uses : List Use) (d : Direction) (t : TypeDecl) : Prop :=
   Use.type t.name.text ∈ uses ∧
-    (∀ c ∈ t.choiceDecls, Use.choice t.name.text c.tag.text ∈ uses) ∧
+    (∀ c ∈ t.choiceDecls, d = .out → Use.choice t.name.text c.tag.text ∈ uses) ∧
     ∀ tp ∈ t.partDecls, d = .in → Use.part t.name.text tp.1 tp.2.name.text ∈ uses
 
 /-- U1–U9: a declaration is used by another declaration, or by `main`. A type by
@@ -1240,10 +1239,6 @@ def AllUsed (file : File) : Prop :=
   (∀ d ∈ file.decls, DeclUsed file file.uses d) ∧ ∃ f ∈ file.fns, f.entry = true
 -- #endregion used
 
-/-- An output platform type can have choices (B1). -/
-def ValidPlatformType (decl : Direction × TypeDecl) : Prop :=
-  decl.1 = .out ∨ ∀ choices, decl.2.body ≠ .choices choices
-
 /-- A file is valid when every type declaration is (T1–T3, T5–T8, T10, T11), every
 type has a value that can be written (T9), no two types share a name (T4), every
 value declaration is valid (V1, V3–V5, O4, O6, O7, O9), no two values share a name
@@ -1268,7 +1263,6 @@ def Valid (file : File) : Prop :=
     (file.otherFns.map (·.name.text)).Nodup ∧
     (∀ p ∈ file.platforms, ValidContractDecl file p.contract) ∧
     (file.platforms.map (·.name.text)).Nodup ∧
-    (∀ decl ∈ file.platformTypes, ValidPlatformType decl) ∧
     (∀ p ∈ file.platforms, p.items ≠ []) ∧
     (∀ t ∈ file.tests, ValidTest file t) ∧
     (file.tests.map (·.name.text)).Nodup ∧

@@ -47,13 +47,25 @@ In Buttermilk a platform type is used as a declared type with parts is: made by
 writing its parts, `(status = 200, body = "hello")`, and read by naming them,
 `request.body`. Only its declaration says it is the framework's.
 
-## Output choices
+## Platform choices
 
-An `out` platform type may have choices. Buttermilk constructs the selected
-choice and its fields. The framework reads those fields, so they count as
-used even when no Buttermilk expression reads them. Each choice still needs
-a source in the program (U2). Choices of a type declared outside a platform
-continue to follow the ordinary unused-field rule.
+A platform type can have choices in any direction. The direction determines
+where the tag can come from and who reads its fields.
+
+| Direction | Source of each tag (U2) | Who can read its fields (U3) |
+| --------- | ----------------------- | ---------------------------- |
+| `in` | The framework supplies each tag | Buttermilk |
+| `out` | Buttermilk needs a source for each tag | The framework |
+| `in out` | The framework can supply each tag, and Buttermilk can also construct it | Either |
+
+Buttermilk can receive or pass on an `in` choice. Only the framework
+constructs it, except that tests can construct examples of incoming values.
+This rule applies both to a bare tag and to a tag with fields. An `in out`
+choice can be received and constructed in the same program.
+
+A match on any choice covers every declared tag. Reading one tag's field
+does not count as reading the fields of another tag. Ordinary declared
+choices keep their existing source and unused-field rules.
 
 ```bm
 type Body: string
@@ -72,11 +84,13 @@ entry fn reply(body: Body): Reply {
 }
 ```
 
+The conformance example `platform_choices.bm` exercises entry inputs, platform
+call results, and bidirectional choices.
+
 ## Rules
 
 | ID | Rule |
 | -- | ---- |
-| B1 | Only an `out` platform type may have choices |
 | B2 | Buttermilk does not make a value of an `in` type |
 
 A platform type's name follows a type's (T3, T4), and so do its parts (T5, T6,
@@ -85,7 +99,3 @@ T10). A platform type nothing uses is unused (U1).
 In each target, `generated/` writes a platform type as plain data, Buttermilk's
 view of it; the agent writes the conversions between it and the framework's type
 in `agent/` ([Generated and agent code](../targets/#generated-and-agent-code)).
-
-## Not decided yet
-
-- Choices for `in` and `in out` platform types.
