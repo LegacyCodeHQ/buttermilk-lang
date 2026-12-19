@@ -201,6 +201,45 @@ its interval, and the verifier does not look for further branches in it.
 A caller does not yet use a relational guarantee: it gains no bound on the
 result from `ensures result <= minute`.
 
+### A value of a type with a range
+
+A name or a part whose type has a range ([Types](./types#a-range-of-values))
+is in that range, wherever it came from: the platform's values are checked
+where they come in, and Buttermilk makes none outside it. The verifier
+narrows what it knows of the value to the range.
+
+```bm
+type Minute: int in 0..<60
+op Minute: <=
+
+platform Clock {
+  in type Now: (minute: Minute)
+}
+
+fn slotStart(minute: Minute): Minute
+  requires minute >= 0
+  requires minute <= 59
+  ensures result <= minute
+{
+  return if 30 <= minute {
+    30
+  } else {
+    0
+  }
+}
+
+entry fn tick(now: Now): Minute {
+  return slotStart(now.minute)
+}
+```
+
+The call passes: `now.minute` is a `Minute`, so it is 0 to 59. With
+`type Minute: int in 0..<61` it fails K4, `the known range is 0 to 60`.
+
+In Lean, reading a name or a part at a type with a range evaluates only to
+a value in the range, and a value has a type's shape only when it is in it.
+A `Count` has no range, as a list can be of any length (L5).
+
 ### Several parameters
 
 A function with any number of parameters can carry clauses. Each

@@ -31,13 +31,13 @@ theorem copiesField_sound {file : File} {withMatch : Bool} {env : Env} {types : 
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       have nameBound : env.lookup name.text = some original := by simpa [h.1] using bound
       cases value with
-      | param _ lookup projected =>
+      | param _ lookup projected _ =>
         rw [nameBound] at lookup
         cases lookup
         have projection : original.project [input] = some r := by
           cases original <;> simpa [Result.project, h.2] using projected
         exact ⟨r, by simp [hn], projection⟩
-      | value _ lookup _ _ _ => rw [nameBound] at lookup; contradiction
+      | value _ lookup _ _ _ _ => rw [nameBound] at lookup; contradiction
     · rename_i different
       obtain ⟨r, lookup, projected⟩ := copiesField_sound h rest bound
       have different' : (out == n.text) = false := by

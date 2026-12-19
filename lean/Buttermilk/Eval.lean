@@ -131,7 +131,7 @@ type's parts, in order, for a type with parts; one of its tags, with that choice
 parts, for a type with choices. The range of the primitive is not part of it. -/
 inductive HasShape (file : File) : Result → String → Prop where
   | number {n : Int} {name : String} {t : TypeDecl} {representation : Name} :
-      file.typeNamed? name = some t → t.body = .stored representation →
+      file.typeNamed? name = some t → t.body = .stored representation → t.admits n = true →
       HasShape file (.number n) name
   | text {s : String} {name : String} {t : TypeDecl} {representation : Name} :
       file.typeNamed? name = some t → t.body = .stored representation →
@@ -170,6 +170,17 @@ end
 -- #endregion shape
 
 -- #region evaluates
+/-- Whether a result is in its type's range: a number of a type with a range is in
+it; anything else is (notebook: reference/types). -/
+def admitsResult (file : File) (type : String) (r : Result) : Bool :=
+  match file.typeNamed? type with
+  | some t =>
+    match t.body, r with
+    | .stored _, .number n => t.admits n
+    | .stored rep, _ => rep.text == "string" || t.limits.isNone
+    | _, _ => true
+  | none => true
+
 /-- A function's parameters bound to the values a call gives, in order. -/
 def bindParams : List ParamDecl → List Result → List (String × Result)
   | p :: ps, r :: rs => (p.name.text, r) :: bindParams ps rs
@@ -201,13 +212,14 @@ inductive SourceEvaluates (file : File) (withMatch : Bool) : List (String × Res
   | param {env : List (String × Result)} {head : Name} {parts : List Name} {type : String}
       {r result : Result} :
       (parts = [] → choiceOf? file type head.text = none) →
-      env.lookup head.text = some r → r.project parts = some result →
+      env.lookup head.text = some r → r.project parts = some result → admitsResult file type result = true →
       SourceEvaluates file withMatch env (.path head parts) type result
   | value {env : List (String × Result)} {head : Name} {parts : List Name} {type : String}
       {v : ValueDecl} {r result : Result} :
       (parts = [] → choiceOf? file type head.text = none) →
       env.lookup head.text = none → file.values.find? (·.name.text == head.text) = some v →
       SourceEvaluates file withMatch [] v.value v.type.text r → r.project parts = some result →
+      admitsResult file type result = true →
       SourceEvaluates file withMatch env (.path head parts) type result
   | primitive {env : List (String × Result)} {op : OpSym} {left right : Value} {type : String}
       {t : TypeDecl} {representation : Name} {a b : Int} :
@@ -332,11 +344,13 @@ def evalSourceValue (file : File) (withMatch : Bool) : Nat → List (String × R
   | fuel + 1, env, .path head names, type =>
     if names.isEmpty && (choiceOf? file type head.text).isSome then some (.tag head.text [])
     else
+      -- A name read at a type with a range holds a value in it.
+      let inRange := fun (r : Result) => if admitsResult file type r then some r else none
       match env.lookup head.text with
-      | some r => r.project names
+      | some r => (r.project names).bind inRange
       | none =>
         match file.values.find? (·.name.text == head.text) with
-        | some w => (evalSourceValue file withMatch fuel [] w.value w.type.text).bind (·.project names)
+        | some w => ((evalSourceValue file withMatch fuel [] w.value w.type.text).bind (·.project names)).bind inRange
         | none => none
   | fuel + 1, env, .binary sym left right, type => do
     let a ← evalSourceValue file withMatch fuel env left type
@@ -524,13 +538,23 @@ theorem evalSourceValue_sound (file : File) (withMatch : Bool) : ∀ (fuel : Nat
         | some _ => simp [hco] at hc
       split at h
       · rename_i r' hl
-        exact .param hcond hl h
+        simp only [Option.bind_eq_some_iff] at h
+        obtain ⟨x, hx, h⟩ := h
+        split at h
+        · rename_i hadm
+          cases h
+          exact .param hcond hl hx hadm
+        · cases h
       · rename_i hl
         split at h
         · rename_i w hw
           simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-          obtain ⟨rw, hrw, hp⟩ := h
-          exact .value hcond hl hw (evalSourceValue_sound file withMatch fuel [] w.value w.type.text rw hrw) hp
+          obtain ⟨x, ⟨rw, hrw, hp⟩, h⟩ := h
+          split at h
+          · rename_i hadm
+            cases h
+            exact .value hcond hl hw (evalSourceValue_sound file withMatch fuel [] w.value w.type.text rw hrw) hp hadm
+          · cases h
         · cases h
   | fuel + 1, env, .binary sym left right, type, r, h => by
     simp only [evalSourceValue, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
@@ -956,7 +980,8 @@ theorem lookup_eq_none_iff_not_mem (env : List (String × String)) (n : String) 
 /-- What a valid file's lists need: `Count` is stored as a primitive, and only a
 one-or-more list declares `first`. -/
 def ListOK (file : File) : Prop :=
-  ((∃ type, (type, Op.count) ∈ file.declaredOps) → ∃ t r, file.typeNamed? "Count" = some t ∧ t.body = .stored r) ∧
+  ((∃ type, (type, Op.count) ∈ file.declaredOps) → ∃ t r, file.typeNamed? "Count" = some t ∧ t.body = .stored r ∧
+    t.limits = none) ∧
     ∀ type t item nonEmpty, file.typeNamed? type = some t → t.body = .list item nonEmpty →
       (type, Op.first) ∈ file.declaredOps → nonEmpty = true
 
@@ -1031,9 +1056,9 @@ theorem project_shape (file : File) (hl : ListOK file) : ∀ (parts : List Name)
           · simp only [hc, beq_self_eq_true, Bool.true_and] at hf
             split at hf
             · rename_i hd
-              obtain ⟨ct, cr, hct, hcb⟩ := hl.1 ⟨_, by simpa using hd⟩
+              obtain ⟨ct, cr, hct, hcb, hlim⟩ := hl.1 ⟨_, by simpa using hd⟩
               obtain ⟨r', hr', hs'⟩ := project_shape file hl parts (.number items.length) "Count" target
-                (.number hct hcb) hf
+                (.number hct hcb (by simp [TypeDecl.admits, hlim])) hf
               exact ⟨r', by simp [Result.project, hc, hr'], hs'⟩
             · cases hf
           · have hcb : (part.text == "count") = false := by simpa using hc
@@ -1074,6 +1099,61 @@ where
           simp [List.lookup_cons, this, hf]
     | [], _ :: _, _, _, hsp, _ => by cases hsp
     | _ :: _, [], _, _, hsp, _ => by cases hsp
+
+/-- A value with a type's shape is in the type's range. -/
+theorem shape_admits {file : File} {r : Result} {type : String} (h : HasShape file r type) :
+    admitsResult file type r = true := by
+  cases h with
+  | number hn hb ha => simp [admitsResult, hn, hb, ha]
+  | text hn hb hs => simp [admitsResult, hn, hb, hs]
+  | parts hn hb _ => simp [admitsResult, hn, hb]
+  | tag hn hb _ _ => simp [admitsResult, hn, hb]
+  | list hn hb _ _ => simp [admitsResult, hn, hb]
+  | range hr _ _ _ =>
+    unfold admitsResult
+    cases ht : file.typeNamed? type with
+    | none => rfl
+    | some t =>
+      have hb : ∃ item, t.body = .range item := by
+        simp only [File.rangeItem?, ht] at hr
+        split at hr <;> simp_all
+      obtain ⟨item, hb⟩ := hb
+      simp [hb]
+
+/-- In a valid file, a type that declares `+` or `-` has no range (O2). -/
+theorem arithmetic_unranged (file : File) (hv : Valid file) {type : String} {op : Op} {t : TypeDecl}
+    (hd : Declares file type op) (leaves : op = .plus ∨ op = .minus) (ht : file.typeNamed? type = some t) :
+    t.limits = none := by
+  obtain ⟨hmem, hname⟩ := typeNamed?_mem ht
+  have hvt := hv.1 t (by simpa [File.allTypes, builtinTypes] using hmem)
+  obtain ⟨_, _, _, hlimits, hranged⟩ := hvt
+  cases hl : t.limits with
+  | none => rfl
+  | some ends =>
+    exfalso
+    obtain ⟨d, hdm, hdt, hop⟩ := hd
+    obtain ⟨t', ht', hform, _⟩ := hv.2.2.2.2.2.1 d hdm
+    rw [hdt, ht] at ht'
+    cases ht'
+    have hstored : ∃ r, t.body = .stored r := by
+      unfold limitsOK at hlimits
+      rw [hl] at hlimits
+      cases hb : t.body <;> simp [hb] at hlimits
+      exact ⟨_, rfl⟩
+    obtain ⟨r, hb⟩ := hstored
+    unfold rangedOpsOK at hranged
+    simp only [hl, Option.isNone_some, Bool.false_or, List.all_eq_true] at hranged
+    have hd' := hranged d hdm
+    rw [hdt, ← hname] at hd'
+    simp only [bne_self_eq_false, Bool.false_or] at hd'
+    cases hf : d.form with
+    | defined o _ _ _ => rw [hf, hb] at hform; exact hform
+    | short ops =>
+      rw [hf] at hd'
+      simp only [OpDecl.symbols, hf, List.mem_map] at hop
+      obtain ⟨o, ho, hoop⟩ := hop
+      have := List.all_eq_true.mp hd' o ho
+      rcases leaves with h | h <;> simp [leavesRange, hoop, h] at this
 
 /-- A type a valid file declares an operation for has a defined operation, when it
 has parts; and it has no choices. -/
@@ -1126,8 +1206,8 @@ theorem declares_form (file : File) (hv : Valid file) (type : String) (op : Op)
 /-- A valid file's lists are as `ListOK` says. -/
 theorem valid_listOK (file : File) (hv : Valid file) : ListOK file := by
   refine ⟨fun ⟨ty, hmem⟩ => ?_, fun type t item ne ht hb hdecl => ?_⟩
-  · obtain ⟨t, r, ht, hb, _⟩ := hv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ty hmem
-    exact ⟨t, r, ht, hb⟩
+  · obtain ⟨t, r, ht, hb, _, hlim⟩ := hv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ty hmem
+    exact ⟨t, r, ht, hb, hlim⟩
   simp only [File.declaredOps, List.mem_flatMap, List.mem_map] at hdecl
   obtain ⟨d, hdm, o, ho, heq⟩ := hdecl
   simp only [Prod.mk.injEq] at heq
@@ -1168,7 +1248,7 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
     ∀ {v : Value} {type : String}, Fits file test env v type →
       (∀ d ∈ v.deps file (env.map (·.1)) type, NodeOK file d) →
       ∃ r, Evaluates file envR v type r ∧ HasShape file r type
-  | _, _, .number hn hb _ _ _ _ _ _, _ => ⟨_, .number, .number hn hb⟩
+  | _, _, .number hn hb _ _ _ _ ha _, _ => ⟨_, .number, .number hn hb ha⟩
   | _, _, .text hn hb hs _, _ => ⟨_, .text, .text hn hb hs⟩
   | .parts fields _, type, .parts (t := t) (parts := ps) hn hb _ hfp, hdeps => by
     have htypes : file.partTypes type = ps.map (·.type.text) := by
@@ -1198,7 +1278,7 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
       subst this
       obtain ⟨r, hr, hs⟩ := he.2 _ _ hl
       obtain ⟨r', hr', hs'⟩ := project_shape file (valid_listOK file hv) parts r _ type hs hf
-      exact ⟨r', .param hcond hr hr', hs'⟩
+      exact ⟨r', .param hcond hr hr' (shape_admits hs'), hs'⟩
     | none =>
       simp only [nameType, hl, Option.map_eq_some_iff] at hnt
       obtain ⟨w, hw, hwt⟩ := hnt
@@ -1212,16 +1292,19 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
       obtain ⟨rw, hrw, hsw⟩ := hdeps _ hmem w hw
       rw [hwt] at hsw
       obtain ⟨r', hr', hs'⟩ := project_shape file (valid_listOK file hv) parts rw _ type hsw hf
-      exact ⟨r', .value hcond ((he.1 _ (value_ne_underscore file hv hw)).mp hl) hw (hwt ▸ hrw) hr', hs'⟩
+      exact ⟨r', .value hcond ((he.1 _ (value_ne_underscore file hv hw)).mp hl) hw (hwt ▸ hrw) hr' (shape_admits hs'), hs'⟩
   | .binary op left right, type, .binary hd hno hl hr, hdeps => by
     simp only [Value.deps, List.mem_cons, List.mem_append] at hdeps
     obtain ⟨a, hea, hsa⟩ := fits_evaluates file hv env envR he hl (fun d h => hdeps d (Or.inr (Or.inl h)))
     obtain ⟨b, heb, hsb⟩ := fits_evaluates file hv env envR he hr (fun d h => hdeps d (Or.inr (Or.inr h)))
     cases hsa with
-    | @number n _ t rep hn hbody =>
+    | @number n _ t rep hn hbody _ =>
       cases hsb with
-      | number hn' _ =>
-        exact ⟨_, .primitive hn hbody hea heb, .number hn hbody⟩
+      | number hn' _ _ =>
+        have leaves : op.op = .plus ∨ op.op = .minus := by
+          cases h : op.op <;> simp_all [Op.onList, Op.isComparison, Op.isEquality, Op.isOrdering]
+        have unranged := arithmetic_unranged file hv hd leaves hn
+        exact ⟨_, .primitive hn hbody hea heb, .number hn hbody (by simp [TypeDecl.admits, unranged])⟩
       | text hn' hb' hs' =>
         rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
         have := (declares_form file hv type op.op hd (Bool.or_eq_false_iff.mp hno).2 t hn).2.2.1 rep hbody
@@ -1281,10 +1364,10 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
     cases start <;> cases upper <;> try contradiction
     simp [literalRangeOrder] at ordered
     cases left with
-    | number ha ba _ _ _ _ _ =>
+    | number ha ba _ _ _ _ aa _ =>
       cases right with
-      | number hb bb _ _ _ _ _ =>
-        exact ⟨_, .range item ordered .number .number, .range item ordered (.number ha ba) (.number hb bb)⟩
+      | number hb bb _ _ _ _ ab _ =>
+        exact ⟨_, .range item ordered .number .number, .range item ordered (.number ha ba aa) (.number hb bb ab)⟩
   | .list items _, type, .list (t := t) (item := item) hn hb hne hfi _, hdeps => by
     have hitem : file.listItem? type = some item.text := by
       obtain ⟨tn, tb⟩ := t; simp only at hb; subst hb; simp [File.listItem?, hn]

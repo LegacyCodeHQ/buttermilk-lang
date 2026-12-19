@@ -76,6 +76,90 @@ private theorem hull_contains {a b : Estimate} {bound : Bounds} {r : Result}
     obtain ⟨n, rfl, hlo, hhi⟩ := hc
     exact ⟨n, rfl, by dsimp; omega, by dsimp; omega⟩
 
+/-- A type's range as bounds, for a type stored as an integer with a range
+(notebook: reference/types). -/
+def typeRange (file : File) (ty : String) : Option Bounds :=
+  match file.typeNamed? ty with
+  | some t =>
+    match t.body, t.limits with
+    | .stored rep, some (lo, hi) => if rep.text == "string" then none else some ⟨lo.text.toInt!, hi.text.toInt! - 1⟩
+    | _, _ => none
+  | none => none
+
+/-- A name or part read at a type with a range is in the range. -/
+theorem typeRange_sound {file : File} {ty : String} {b : Bounds} {withMatch : Bool} {env : Env}
+    {head : Name} {parts : List Name} {r : Result} (hr : typeRange file ty = some b)
+    (he : SourceEvaluates file withMatch env (.path head parts) ty r) : b.contains r := by
+  unfold typeRange at hr
+  cases ht : file.typeNamed? ty with
+  | none => simp [ht] at hr
+  | some t =>
+    simp only [ht] at hr
+    cases hb : t.body with
+    | stored rep =>
+      cases hl : t.limits with
+      | none => simp [hb, hl] at hr
+      | some ends =>
+        obtain ⟨lo, hi⟩ := ends
+        simp only [hb, hl] at hr
+        split at hr
+        · contradiction
+        · rename_i notString
+          cases hr
+          have inRange : ∀ x, admitsResult file ty x = true →
+              (Bounds.mk lo.text.toInt! (hi.text.toInt! - 1)).contains x := by
+            intro x hx
+            unfold admitsResult at hx
+            simp only [ht, hb] at hx
+            cases x with
+            | number n =>
+              simp only [TypeDecl.admits, hl, Bool.and_eq_true, decide_eq_true_eq] at hx
+              exact ⟨n, rfl, by dsimp; omega, by dsimp; omega⟩
+            | _ => simp_all
+          cases he with
+          | tagAlone hc =>
+            unfold choiceOf? at hc
+            rw [ht] at hc
+            obtain ⟨tn, tbody, tl⟩ := t
+            simp only at hb
+            subst hb
+            simp at hc
+          | param _ _ _ hadm => exact inRange _ hadm
+          | value _ _ _ _ _ hadm => exact inRange _ hadm
+    | _ => simp [hb] at hr
+
+/-- Narrow what is known of a name or part to its type's range. -/
+def narrowToType (file : File) (ty : String) : Value → Estimate → Estimate
+  | .path .., e =>
+    match typeRange file ty, e with
+    | some r, .known b => .known ⟨max b.lo r.lo, min b.hi r.hi⟩
+    | some r, .unknown => .known r
+    | _, e => e
+  | _, e => e
+
+theorem narrowToType_sound {file : File} {ty : String} {v : Value} {e : Estimate} {b : Bounds} {r : Result}
+    (base : ∀ b, e = .known b → b.contains r)
+    (inType : ∀ head parts rb, v = .path head parts → typeRange file ty = some rb → rb.contains r)
+    (hb : narrowToType file ty v e = .known b) : b.contains r := by
+  cases v
+  case path head parts =>
+    unfold narrowToType at hb
+    cases hr : typeRange file ty with
+    | none => simp only [hr] at hb; exact base b hb
+    | some rb =>
+      have hin := inType head parts rb rfl hr
+      cases e with
+      | known eb =>
+        simp only [hr, Estimate.known.injEq] at hb
+        subst hb
+        obtain ⟨n, rfl, l1, h1⟩ := base eb rfl
+        obtain ⟨m, hm, l2, h2⟩ := hin
+        cases hm
+        exact ⟨n, rfl, by dsimp; omega, by dsimp; omega⟩
+      | unknown => simp only [hr, Estimate.known.injEq] at hb; subst hb; exact hin
+      | overflow => simp [hr] at hb
+  all_goals (simp only [narrowToType] at hb; exact base b hb)
+
 private theorem defaultStepsSize (steps : Option (List Step)) :
     sizeOf (steps.getD []) ≤ sizeOf steps := by
   cases steps <;> simp
@@ -94,9 +178,9 @@ def estimate (file : File) (s : Scope) (ty : String) : Value → Estimate
     hull
       (estimateBody file ty yes (refineBranch file s operandType op.op true left right) (yesSteps.getD []))
       (estimateBody file ty no (refineBranch file s operandType op.op false left right) (noSteps.getD []))
-  | v => match atom file s file.values.length v ty with
+  | v => narrowToType file ty v (match atom file s file.values.length v ty with
     | some b => .known b
-    | none => .unknown
+    | none => .unknown)
 termination_by value => sizeOf value
 decreasing_by
   all_goals
@@ -138,10 +222,15 @@ theorem estimate_sound {file : File} {s : Scope} {env : Env} (hs : Models s env)
     b.contains r := by
   cases shape : v <;> rw [shape] at hb he <;> try simp only [estimate] at hb
   all_goals try
-    split at hb
-    · cases hb
-      exact atom_sound hs file.values.length (by assumption) he
-    · contradiction
+    refine narrowToType_sound (fun b' hb' => ?_) (fun head parts rb hv hr => ?_) hb
+    · revert hb'
+      split
+      · intro hb'
+        cases hb'
+        exact atom_sound hs file.values.length (by assumption) he
+      · intro hb'
+        cases hb'
+    · cases hv <;> exact typeRange_sound hr he
   case forValue => contradiction
   case ifValue op left right operandType yes no position =>
     obtain ⟨yesSteps, yesValue⟩ := yes

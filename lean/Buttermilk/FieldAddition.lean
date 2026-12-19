@@ -55,14 +55,14 @@ theorem matchesField_sound {file : File} {withMatch : Bool} {env : Env} {ty root
         simp [matchesPath] at h
         have actual : env.lookup head.text = some original := by simpa [h.1] using bound
         cases ev with
-        | param _ lookup value =>
+        | param _ lookup value _ =>
           rw [actual] at lookup
           cases lookup
           have same : original.project [field] = some r := by
             cases original <;> simpa [Result.project, h.2] using value
           rw [projected] at same
           exact (Option.some.inj same).symm
-        | value _ lookup _ _ _ => rw [actual] at lookup; contradiction
+        | value _ lookup _ _ _ _ => rw [actual] at lookup; contradiction
 
 def matchesAddend (file : File) (ty : String) (a : FieldAddend) (v : Value) : Bool :=
   match a, v with
@@ -91,11 +91,11 @@ theorem matchesAddend_sound {file : File} {withMatch : Bool} {env : Env} {ty : S
         have actual : env.lookup head.text = some (.number n) := by simpa [h.1] using value
         cases ev with
         | tagAlone tag => rw [h.2] at tag; contradiction
-        | param _ lookup projected =>
+        | param _ lookup projected _ =>
           rw [actual] at lookup
           cases lookup
           simpa [Result.project] using projected.symm
-        | value _ lookup _ _ _ => rw [actual] at lookup; contradiction
+        | value _ lookup _ _ _ _ => rw [actual] at lookup; contradiction
 
 /-- Recognize the exact expression of the field clause. -/
 def matchingSum (file : File) (ty root field : String) (a : FieldAddend) : Value → Option OpSym

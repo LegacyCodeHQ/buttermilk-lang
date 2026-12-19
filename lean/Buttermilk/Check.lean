@@ -1298,10 +1298,10 @@ theorem exitCodeType_iff (file : File) (name : String) :
     obtain ⟨tn, body⟩ := t
     cases body <;> simp
 
-/-- Whether `Count` is a type stored as `int`. -/
+/-- Whether `Count` is a type stored as `int` without a range. -/
 def countOK (file : File) : Bool :=
   match file.typeNamed? "Count" with
-  | some { body := .stored r, .. } => r.text == "int"
+  | some { body := .stored r, limits, .. } => r.text == "int" && limits.isNone
   | _ => false
 
 theorem countOK_iff (file : File) : countOK file = true ↔ CountOK file := by
@@ -1309,15 +1309,15 @@ theorem countOK_iff (file : File) : countOK file = true ↔ CountOK file := by
   cases h : file.typeNamed? "Count" with
   | none => simp
   | some t =>
-    obtain ⟨tn, body⟩ := t
-    cases body <;> simp
+    obtain ⟨tn, body, limits⟩ := t
+    cases body <;> simp [Option.isNone_iff_eq_none]
 
 /-- L5: each `count` an `op` line grants needs a `Count` stored as `int`. -/
 def countErrors (file : File) : List Error :=
   file.ops.flatMap fun d => d.symbols.filterMap fun o =>
     if o.op == .count && !countOK file then some {
       id := .L5
-      message := "`count` gives a `Count`, a type stored as `int`, which this program does not have"
+      message := "`count` gives a `Count`, a type stored as `int` without a range, which this program does not have"
       position := o.position
       found := .text "count"
       fix := "import it: `import std.lists { Count }`" }

@@ -92,7 +92,8 @@ result in the reference semantics, and every such result satisfies the clause. -
 theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = [])
     {name : String} {f : FnDecl} (found : file.fnNamed? name = some f) {p : ParamDecl} (hp : f.params = [p])
     {post : Predicate} (hc : post ∈ f.post) (numeric : post.fields = none) {x : Int}
-    (hx : Admitted (file.integerStorage ((f.params.head?.map (·.type.text)).getD "")) f.pre x) :
+    (hx : Admitted (file.integerStorage ((f.params.head?.map (·.type.text)).getD "")) f.pre x)
+    (inRange : ∀ t, file.typeNamed? p.type.text = some t → t.admits x = true) :
     let returns := EvaluatesBody file (bindParams f.params [.number x])
       f.steps f.returnValue f.result.text
     (∃ r, returns r) ∧ (∀ r, returns r → ∃ y, r = .number y ∧ HoldsFor post x y) := by
@@ -122,7 +123,7 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
     have ht := clauses.2.1
     unfold intBacked at ht
     split at ht <;> try contradiction
-    exact .number (by assumption) rfl
+    exact .number (by assumption) rfl (inRange _ (by assumption))
   obtain ⟨r, hr, _⟩ := valid_nodeOK file valid (.fn name) f found clauses.1 _ hshape
   exact ⟨⟨r, hr⟩, fun _ he => verified_return_result ok mem hp hc numeric (by simpa [hp] using hx) he⟩
 

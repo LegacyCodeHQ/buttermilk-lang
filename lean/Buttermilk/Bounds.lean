@@ -181,7 +181,7 @@ theorem atom_sound {file : File} {s : Scope} {env : Env} {v : Value} {ty : Strin
       subst b
       simp [Bounds.contains]
     case tagAlone h => rw [atom.eq_def] at ha; simp [h] at ha
-    case param head parts a hl hn hp =>
+    case param head parts a hl hn hp _ =>
       cases parts with
       | cons => simp [atom] at ha
       | nil =>
@@ -196,7 +196,7 @@ theorem atom_sound {file : File} {s : Scope} {env : Env} {v : Value} {ty : Strin
           simp [h, hl] at hm
           simp [Result.project] at hp
           exact hp ▸ hm
-    case value head parts d a hd hv hl hn hp =>
+    case value head parts d a hd hv hl hn hp _ =>
       cases parts with
       | cons => simp [atom] at ha
       | nil =>

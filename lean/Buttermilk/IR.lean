@@ -1408,7 +1408,7 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
   | _, _, _, _, .tagAlone hc, kind, names, _, _ => by
     simp only [lowerValue, List.isEmpty_nil, hc, Option.isSome_some, Bool.and_self, ↓reduceIte]
     exact .tag .nil
-  | env, .path head parts, type, r, .param hcond hl hp, kind, names, hk, hs => by
+  | env, .path head parts, type, r, .param hcond hl hp _, kind, names, hk, hs => by
     have hnot : (parts.isEmpty && (choiceOf? file type head.text).isSome) = false := by
       cases parts with
       | nil => simp [hcond rfl]
@@ -1421,7 +1421,7 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
     | some ty =>
       simp only
       exact lowerParts_eval file _ env parts _ ty _ r (.scoped (hk _) hl) hp
-  | env, .path head parts, type, r, .value (v := w) (r := rw) hcond hl hw hev hp, kind, names, hk, hs => by
+  | env, .path head parts, type, r, .value (v := w) (r := rw) hcond hl hw hev hp _, kind, names, hk, hs => by
     have hnot : (parts.isEmpty && (choiceOf? file type head.text).isSome) = false := by
       cases parts with
       | nil => simp [hcond rfl]

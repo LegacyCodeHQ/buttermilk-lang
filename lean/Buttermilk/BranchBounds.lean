@@ -79,11 +79,11 @@ private theorem refineName_sound {file : File} {scope : Scope} {env : Env} {name
         have evaluated : a = .number x := by
           cases named with
           | tagAlone tag => rw [integer_has_no_choice numeric] at tag; contradiction
-          | param _ found project =>
+          | param _ found project _ =>
             rw [runtime] at found
             cases found
             simpa [Result.project] using project.symm
-          | value _ missing _ _ _ => rw [runtime] at missing; contradiction
+          | value _ missing _ _ _ _ => rw [runtime] at missing; contradiction
         cases literal
         simp only [lookup, Option.join_some]
         intro key

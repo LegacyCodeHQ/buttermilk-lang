@@ -60,4 +60,24 @@ def minute (decl : String) (literal : String := "59") (ops : String := "") :=
 #guard (irJson (minute "type Minute: int in -10..<60")).contains "\"limits\":{\"from\":\"-10\",\"until\":\"60\"}"
 #guard !(irJson (minute "type Minute: int")).contains "limits"
 
+-- The verifier knows a value of a type with a range is in it: a part the platform
+-- hands in, a parameter, and a local copied from either.
+def slotCall (range : String) (arg : String := "now.minute") (local_ : String := "") :=
+  "type Minute: int" ++ range ++ " op Minute: <= platform Clock { in type Now: (minute: Minute) } " ++
+  "fn slotStart(minute: Minute): Minute requires minute >= 0 requires minute <= 59 ensures result <= minute " ++
+  "{ return if 30 <= minute { 30 } else { 0 } } " ++
+  "entry fn tick(now: Now): Minute { " ++ local_ ++ "return slotStart(" ++ arg ++ ") }"
+
+#guard ids (slotCall " in 0..<60") == []
+#guard ids (slotCall " in 0..<59") == []
+#guard ids (slotCall " in 0..<60" "m" "let m: Minute = now.minute ") == []
+#guard ids (slotCall " in 0..<61") == ["K4"]
+#guard ids (slotCall " in -1..<60") == ["K4"]
+#guard ids (slotCall "") == ["K4", "K4"]
+#guard (errors (slotCall " in 0..<61")).map (·.message) ==
+  ["cannot establish `minute <= 59` for `slotStart`: the known range is 0 to 60"]
+#guard ids ("type Minute: int in 0..<60 " ++
+  "fn slotStart(minute: Minute): Minute requires minute >= 0 requires minute <= 59 { return minute } " ++
+  "entry fn tick(minute: Minute): Minute { return slotStart(minute) }") == []
+
 end ButtermilkTest.RangedTypes

@@ -165,7 +165,10 @@ stores or walks over. A type's range limits every value of the type.
 
 The generated code checks the range where the platform hands a value in
 ([Checking a range at the boundary](../targets/#checking-a-range-at-the-boundary)).
-Not built yet: the verifier using the range as a fact about a value.
+So the language can rely on it: reading a name or a part at a type with a
+range gives a value in the range, in Lean's semantics as in each target.
+The verifier uses that fact
+([Verification](./verification#a-value-of-a-type-with-a-range)).
 
 ## Order
 

@@ -94,8 +94,8 @@ private theorem receiverFieldEstimate_sound {file : File} {s : Scope} {env : Env
       · obtain ⟨record, x, bound, projected, lo, hi⟩ := hr head.text field b known
         cases ev with
         | tagAlone tag => rw [noTag] at tag; contradiction
-        | value _ absent _ _ _ => rw [bound] at absent; contradiction
-        | param _ found path =>
+        | value _ absent _ _ _ _ => rw [bound] at absent; contradiction
+        | param _ found path _ =>
           rw [bound] at found
           cases found
           simp only [Result.project, Option.some.injEq] at path
@@ -111,8 +111,8 @@ private theorem receiverFieldEstimate_sound {file : File} {s : Scope} {env : Env
       rename_i global selected
       cases ev with
       | tagAlone tag => rw [noTag] at tag; contradiction
-      | param _ found _ => rw [noBinding] at found; contradiction
-      | value _ _ found evaluated projected =>
+      | param _ found _ _ => rw [noBinding] at found; contradiction
+      | value _ _ found evaluated projected _ =>
         rw [selected] at found
         cases found
         simp only [Result.project, Option.some.injEq] at projected

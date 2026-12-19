@@ -713,10 +713,11 @@ says. -/
 def FnNameOK (file : File) (f : FnDecl) : Prop :=
   (f.method = true → ValidMethod file f) ∧ (f.method = false → ValidLowerName f.name.text)
 
-/-- What a list's `count` gives, `Count`, is a type stored as `int` (L5): the
-standard library's, `import std.lists { Count }` (notebook: reference/lists). -/
+/-- What a list's `count` gives, `Count`, is a type stored as `int` without a range,
+as a list can be any length (L5): the standard library's, `import std.lists { Count }`
+(notebook: reference/lists). -/
 def CountOK (file : File) : Prop :=
-  ∃ t r, file.typeNamed? "Count" = some t ∧ t.body = .stored r ∧ r.text = "int"
+  ∃ t r, file.typeNamed? "Count" = some t ∧ t.body = .stored r ∧ r.text = "int" ∧ t.limits = none
 
 /-- Comparisons apply to any named integer without requiring an operation. -/
 def intBacked (file : File) (type : String) : Bool :=

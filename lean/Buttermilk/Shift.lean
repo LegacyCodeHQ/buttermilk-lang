@@ -58,11 +58,11 @@ theorem shift_sound {withMatch : Bool} {file : File} {wide : Bool} {ty : String}
       have actual := model n.text k known
       cases he with
       | tagAlone tag => rw [noTag] at tag; contradiction
-      | param _ lookup project =>
+      | param _ lookup project _ =>
         rw [actual] at lookup
         cases lookup
         simpa [Result.project] using project.symm
-      | value _ lookup _ _ _ => rw [actual] at lookup; contradiction
+      | value _ lookup _ _ _ _ => rw [actual] at lookup; contradiction
   case binary op left right =>
     cases right <;> try (dsimp at hs) <;> try contradiction
     case number text pos =>
