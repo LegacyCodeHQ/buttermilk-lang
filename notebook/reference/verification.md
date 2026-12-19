@@ -613,6 +613,52 @@ Today's field forms stay as they are. Folding them into this rule, so that
 copying a field and bounding a sum are just more clauses about fields, is left
 for later.
 
+### Contracts as expressions
+
+**Status:** Decided; built in steps, each listed below when it is built.
+
+A clause's grammar was its own: a subject, a comparison, and a literal or the
+input plus fixed numbers. Each new kind of claim needed a new clause form and a
+new verifier rule. A rule as plain as where a minute's slot starts could not be
+written:
+
+```bm unread
+fn slotStart(pushesPerHour: PushesPerHour, minute: Minute): Minute
+  ensures result == minute / slotLength(pushesPerHour) * slotLength(pushesPerHour)
+{
+  return …
+}
+```
+
+A clause is a comparison of two expressions written in Buttermilk.
+
+- **An expression** is an integer literal, a parameter or a part of one,
+  `result` or a part of it in a guarantee, a tag, `+`, `-`, `*` and `/`, or a
+  call to a function that is no entry point. A requirement does not read
+  `result`.
+- **Arithmetic is mathematical,** as it is in a clause already: no `op` line is
+  needed, and a type with a range may appear in it. A called function runs as
+  it runs anywhere, and its result is read as its number or its value.
+- **The comparison** is `<`, `<=`, `>`, `>=`, `==` or `!=` between two integers,
+  or `==` and `!=` between two values of one type with choices, which are equal
+  when their tags and parts are.
+- **Several clauses** all hold, as before.
+
+The verifier proves a clause one of two ways, and rejects a clause it cannot
+prove (K5), never assuming it.
+
+1. **By ranges,** as every clause is proved today, for the clauses that form
+   covers.
+2. **By every input,** when each parameter takes finitely many values: a type
+   with choices whose parts take finitely many values, a type with a range, or
+   a record of such parts, up to 100,000 inputs in all. The verifier runs the
+   function on each and checks the clause. This proves it: Lean's evaluation is
+   deterministic, so no run can give another result. `slotStart` takes 6 rates
+   and 60 minutes, 360 inputs.
+
+A requirement narrows the inputs every input is drawn from; a call must still
+establish it (K4).
+
 ### Deferred
 
 Revisit whether the two clauses should stay independently optional.

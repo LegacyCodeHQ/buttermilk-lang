@@ -67,6 +67,17 @@ integer field. A pure function on the timestamp divides the stored seconds
 by 86,400 and constructs the UTC day record. It uses a field read and record
 construction.
 
+## Integer multiplication
+
+A type stored as `int` or `long` may grant `*` in its short `op` line. The two
+operands and the result have the same declared type. Multiplication groups to
+the left and binds as tightly as division, more tightly than addition and
+subtraction, so `a / b * b` is `(a / b) * b`. Operands are evaluated left to
+right. A product follows the primitive's overflow rule: an `int` product wraps
+at 32 bits and a `long` product at 64 bits
+([Signed integers](../primitives/signed-integers)). A type with a range does not
+grant `*`, which could leave the range (O2).
+
 ## Comparisons and conditionals
 
 A string-backed type opts into `==` and `!=` individually. The short form can
