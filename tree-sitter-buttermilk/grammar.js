@@ -23,6 +23,8 @@ export default grammar({
   // Where a `let` step's value starts, a word may be a call's target, a path's head
   // or a platform's name until `.name` and what follows it tell.
   conflicts: ($) => [
+    // After `ensures`, a name starts a clause form or an expression.
+    [$.postcondition, $._word],
     // `in` after a platform type's body starts its range, or the next `in type`.
     [$.platform_type],
     [$._lead_method_call, $._word], [$.ask_step, $._word], [$._arm_call_step, $._word],
@@ -152,17 +154,22 @@ export default grammar({
         repeat($._clause_offset),
       ), $._comparison, field("bound", $._clause_number)),
     // A result field equals an input field (`== money.currency`) or compares with a
-    // literal (`>= 1`): the token after the comparison tells them apart.
-    postcondition: ($) => seq("ensures", field("subject", $.name),
-      choice(
-        seq(".", field("result_field", $.name), choice(
-          seq("=", "=", field("bound", $.name), ".", field("input_field", $.name),
-            optional(seq("+", field("addend", choice($.number, $.negative, $.name))))),
-          seq(repeat($._clause_offset), $._comparison, field("bound", choice($.number, $.negative))),
+    // literal (`>= 1`): the token after the comparison tells them apart. A guarantee
+    // in a clause form of its own, or two expressions compared. Where both read, the
+    // clause form is the reading.
+    postcondition: ($) => choice(
+      seq("ensures", field("subject", $.name),
+        choice(
+          seq(".", field("result_field", $.name), choice(
+            seq("=", "=", field("bound", $.name), ".", field("input_field", $.name),
+              optional(seq("+", field("addend", choice($.number, $.negative, $.name))))),
+            seq(repeat($._clause_offset), $._comparison, field("bound", choice($.number, $.negative))),
+          )),
+          seq(repeat($._clause_offset), $._comparison,
+            field("bound", choice($.number, $.negative, $.name))),
         )),
-        seq(repeat($._clause_offset), $._comparison,
-          field("bound", choice($.number, $.negative, $.name))),
-      )),
+      prec.dynamic(-1, seq("ensures", field("left", $._arith_value), $._comparison, field("right", $._arith_value))),
+    ),
     _comparison: () => choice(seq(choice(">", "<"), optional("=")), seq(choice("=", "!"), "=")),
     _clause_offset: ($) => seq(choice("+", "-"), $._clause_number),
     _clause_number: ($) => choice($.number, $.negative, $._not_a_number),

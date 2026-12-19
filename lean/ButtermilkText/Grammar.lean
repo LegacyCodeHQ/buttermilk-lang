@@ -791,6 +791,50 @@ private def clausesAt (keyword : String) : Nat → Nat → Except Error (List Pr
       let (rest, k) ← clausesAt keyword fuel j
       return (c :: rest, k)
 
+/-- Whether a guarantee's text ends here: the next clause, or the body. -/
+private def clauseEndsAt (i : Nat) : Bool :=
+  ts[i]? == some (.word, "requires") || ts[i]? == some (.word, "ensures") || isAt ts .openBrace i
+
+/-- The guarantees in a clause form of their own, up to the first one written as an
+expression: one the clause forms do not read, or read only in part. -/
+private def formGuaranteesAt (params : List String) : Nat → Nat → Except Error (List Predicate × Nat)
+  | 0, i => pure ([], i)
+  | fuel + 1, i =>
+    match clauseAt ts "ensures" i with
+    | .ok (some c, j) =>
+      -- A name on the right is the input only when it is a parameter; else a tag.
+      let input := c.fields.isSome || c.parameter.all (params.contains ·.text)
+      if clauseEndsAt ts j && input then do
+        let (rest, k) ← formGuaranteesAt params fuel j
+        return (c :: rest, k)
+      else pure ([], i)
+    | .ok (none, _) => pure ([], i)
+    | .error _ => pure ([], i)
+
+/-- A guarantee written as two expressions compared: `ensures left <= right`. -/
+private def claimAt (i : Nat) : Except Error (Claim × Nat) := do
+  let fix := "ensures result <= minute"
+  let (left, j) ← valueAt ts ts.size (i + 1)
+  let inclusive := isAt ts .equals (j + 1)
+  let comparison ←
+    if isAt ts .greater j then pure (if inclusive then Comparison.ge else .gt)
+    else if isAt ts .less j then pure (if inclusive then Comparison.le else .lt)
+    else if inclusive && isAt ts .equals j then pure Comparison.eq
+    else if inclusive && isAt ts .bang j then pure Comparison.ne
+    else throw (errorAt ts .P31 "expected a comparison between two expressions" fix j)
+  let (right, k) ← valueAt ts ts.size (j + if inclusive then 2 else 1)
+  return ({ left, comparison, right, keyword := indexPos i }, k)
+
+/-- The guarantees written as expressions, each after `ensures`. -/
+private def claimsAt : Nat → Nat → Except Error (List Claim × Nat)
+  | 0, i => pure ([], i)
+  | fuel + 1, i =>
+    if ts[i]? == some (.word, "ensures") then do
+      let (c, j) ← claimAt ts i
+      let (rest, k) ← claimsAt fuel j
+      return (c :: rest, k)
+    else pure ([], i)
+
 /-- A function, from `fn`: `fn name(params): Type [needs] { steps return value }`. -/
 def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
   let (receiver, i) ← if isAt ts .openParen (i + 1) then do
@@ -819,7 +863,9 @@ def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
       needsAt ts ts.size i []
     | _ => .ok ([], i)
   let (pre, i) ← clausesAt ts "requires" ts.size i
-  let (post, i) ← clausesAt ts "ensures" ts.size i
+  let paramNames := (receiver.map (·.name.text)).toList ++ params.map (·.name.text)
+  let (post, i) ← formGuaranteesAt ts paramNames ts.size i
+  let (claims, i) ← claimsAt ts ts.size i
   if ts[i]? == some (.word, "requires") || ts[i]? == some (.word, "ensures") then
     throw (errorAt ts .P31 "write every `requires` before the `ensures` clauses"
       "requires stock > 0 ensures result >= 0" i)
@@ -828,8 +874,8 @@ def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
   let (steps, returnValue, i) ← stepsAt ts ts.size i []
   match receiver with
   | some recv =>
-    .ok (.fn { entry, name, params := recv :: params, result, needs, pre, post, steps, returnValue, method := true }, i)
-  | none => .ok (.fn { entry, name, params, result, needs, pre, post, steps, returnValue }, i)
+    .ok (.fn { entry, name, params := recv :: params, result, needs, pre, post, claims, steps, returnValue, method := true }, i)
+  | none => .ok (.fn { entry, name, params, result, needs, pre, post, claims, steps, returnValue }, i)
 
 /-- One declaration, at a keyword. -/
 def declAt (i : Nat) : Except Error (Decl × Nat) :=

@@ -1152,6 +1152,13 @@ def testUses (file : File) : List (String × String) → List TestLine → List 
 /-- What a test's lines use. -/
 def TestDecl.bodyUses (file : File) (t : TestDecl) : List Use := testUses file [] t.lines
 
+/-- The functions an expression in a guarantee calls. A call's values are names or
+literals, so calls do not nest. -/
+def claimCalls : Value → List String
+  | .call fn _ => [fn.text]
+  | .binary _ left right => claimCalls left ++ claimCalls right
+  | _ => []
+
 /-- What one declaration uses. A type uses the types it is made of. A test's uses do not count: what only tests use is
 unused. -/
 def Decl.uses (file : File) : Decl → List Use
@@ -1164,7 +1171,8 @@ def Decl.uses (file : File) : Decl → List Use
   | .fn f =>
     .type f.result.text :: f.params.map (fun p => Use.type p.type.text) ++
       (if f.entry then f.params.map (fun p => Use.input p.type.text) else []) ++
-      f.needs.map (fun n => Use.contract n.text) ++ f.bodyUses file
+      f.needs.map (fun n => Use.contract n.text) ++ f.bodyUses file ++
+      f.claims.flatMap (fun c => (claimCalls c.left ++ claimCalls c.right).map Use.fn)
   | .test _ => []
 
 /-- Every choice reachable inside an input type can arrive from the boundary.

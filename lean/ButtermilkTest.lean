@@ -1,5 +1,6 @@
 import ButtermilkTest.Division
 import ButtermilkTest.Multiplication
+import ButtermilkTest.Claims
 import ButtermilkTest.LongSubtraction
 import Buttermilk
 import ButtermilkTest.Parse

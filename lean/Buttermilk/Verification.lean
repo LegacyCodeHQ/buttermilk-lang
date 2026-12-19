@@ -1,6 +1,7 @@
 import Buttermilk.Precondition
 import Buttermilk.Postcondition
 import Buttermilk.DivisionCheck
+import Buttermilk.Claims
 
 /-! Compile-time verification after ordinary validity checking, before IR lowering. -/
 
@@ -17,18 +18,40 @@ end Verification
 
 /-- Verify contracts before lowering. Errors are the failed checks in order. -/
 def verify (file : File) : List Error :=
-  (Verification.checks file).filterMap Verification.Check.error? ++ Verification.divisionChecks file
+  (Verification.checks file).filterMap Verification.Check.error? ++ Verification.divisionChecks file ++
+    Verification.claimErrors file
 
 namespace Verification
 
 theorem verify_errors (file : File) :
-    verify file = (preErrors file ++ file.fns.flatMap (postErrors file)) ++ divisionChecks file := by
-  simp only [verify, checks, preErrors, List.filterMap_append, List.filterMap_flatMap]
+    verify file = ((preErrors file ++ file.fns.flatMap (postErrors file)) ++ divisionChecks file) ++
+      claimErrors file := by
+  simp only [verify, checks, preErrors, List.filterMap_append, List.filterMap_flatMap, List.append_assoc]
   rfl
 
 private theorem contractErrorsOfVerified {file : File} (ok : verify file = []) :
     preErrors file ++ file.fns.flatMap (postErrors file) = [] :=
-  (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).1
+  (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).1).1
+
+/-- A verified file's guarantees written as expressions hold: for every argument of
+each parameter's shape that meets the requirements, on every result the function
+gives. -/
+theorem verified_claim {file : File} (hv : Valid file) (ok : verify file = []) {f : FnDecl}
+    (mem : f ∈ file.fns) {c : Claim} (hc : c ∈ f.claims) {args : List Result}
+    (shapes : ShapeArgs file args f.params) (meets : requirementsHold f args = true) {r : Result}
+    (he : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
+    claimTrue file (("result", r) :: bindParams f.params args) c = true := by
+  have clean : claimErrors file = [] := (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).2
+  have perClaim := List.flatMap_eq_nil_iff.mp clean f mem
+  have this : (claimOutcome file f c).error? = none := by
+    cases e : (claimOutcome file f c).error? with
+    | none => rfl
+    | some err =>
+      have member : err ∈ f.claims.filterMap (fun c => (claimOutcome file f c).error?) :=
+        List.mem_filterMap.mpr ⟨c, hc, e⟩
+      rw [perClaim] at member
+      cases member
+  exact claimOutcome_sound hv this shapes meets he
 
 /-- Every accepted obligation holds in all environments its bindings describe. -/
 theorem verified_calls {withMatch : Bool} {file : File} (ok : verify file = [])

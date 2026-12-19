@@ -107,3 +107,34 @@ fn (square: Square) grow(tip: Side): Square
     (postcondition subject: (name) result_field: (name) bound: (name) input_field: (name) addend: (number))
     body: (body
       (return_step value: (name)))))
+
+================================================================================
+A guarantee compares two expressions
+================================================================================
+
+fn slotStart(rate: Rate, minute: Minute): Minute
+  ensures result <= minute
+  ensures result == minute / length(rate) * length(rate)
+{
+  return minute
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (fn_decl
+    name: (name)
+    params: (params
+      (param name: (name) type: (name))
+      (param name: (name) type: (name)))
+    result: (name)
+    (postcondition subject: (name) bound: (name))
+    (postcondition
+      left: (name)
+      right: (binary
+        left: (binary
+          left: (name)
+          right: (call function: (name) argument: (name)))
+        right: (call function: (name) argument: (name))))
+    body: (body
+      (return_step value: (name)))))

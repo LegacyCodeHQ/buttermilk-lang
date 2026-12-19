@@ -277,6 +277,9 @@ def Decl.mapPositions (f : Position → Position) : Decl → Decl
       addend := c.addend.map (FieldAddend.mapPosition f) }
     .fn { entry := m.entry, name := m.name.mapPosition f,
             pre := m.pre.map locate, post := m.post.map locate,
+            claims := m.claims.map fun c =>
+              ({ left := c.left.mapPositions f, comparison := c.comparison,
+                 right := c.right.mapPositions f, keyword := f c.keyword } : Claim),
             params := m.params.map fun p => { name := p.name.mapPosition f, type := p.type.mapPosition f },
             result := m.result.mapPosition f,
             needs := m.needs.map (Name.mapPosition f),

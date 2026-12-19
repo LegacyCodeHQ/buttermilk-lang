@@ -160,6 +160,13 @@ def clauseShape (kind : NodeKind) : Option Predicate → List Shape
       (if c.comparison == .ge || c.comparison == .le || c.comparison == .eq || c.comparison == .ne then [.token] else []) ++
       [if c.parameter.isSome then .token else valueShape (.number c.literal c.position)])]
 
+/-- A guarantee written as an expression: `ensures`, the left side, the comparison's
+one or two tokens, and the right side. -/
+def claimShape (c : Claim) : Shape :=
+  .node .postcondition ([.token, valueShape c.left, .token] ++
+    (if c.comparison == .ge || c.comparison == .le || c.comparison == .eq || c.comparison == .ne then [.token] else []) ++
+    [valueShape c.right])
+
 /-- A declaration's shape. -/
 def declShape : Decl → Shape
   | .type t => .node .typeDecl ([.token, .token, .token] ++ bodyShape t.body ++ limitsShape t.limits)
@@ -184,6 +191,7 @@ def declShape : Decl → Shape
        else [.node .needs ([.token, .token] ++ sepBy (m.needs.map fun _ => .token) ++ [.token])]) ++
       m.pre.flatMap (fun c => clauseShape .precondition (some c)) ++
       m.post.flatMap (fun c => clauseShape .postcondition (some c)) ++
+      m.claims.map claimShape ++
       [.node .body ([.token] ++ m.steps.map stepShape ++
         [.node .returnStep [.token, valueShape m.returnValue], .token])])
   | .test t =>

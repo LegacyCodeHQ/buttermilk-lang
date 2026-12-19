@@ -1,0 +1,84 @@
+import ButtermilkText.Command
+import ButtermilkTest.Format
+
+/-! Guarantees written as expressions, proved by running the function on every input
+(notebook: reference/verification, Contracts as expressions). -/
+
+namespace ButtermilkTest.Claims
+
+open Buttermilk ButtermilkText
+open ButtermilkTest.Format (formatsAs)
+
+/-- The first line the checker writes, or `ok`. -/
+def firstLine (name text : String) : String :=
+  let out := checkCommand name text
+  if out.exit == 0 then "ok" else (out.stderr.splitOn "\n").headD ""
+
+def slots (sixAt : String := "50") (claim : String :=
+    "ensures result == minute / slotLength(pushesPerHour) * slotLength(pushesPerHour)") : String :=
+  "type Minute: int in 0..<60\nop Minute: <=\ntype PushesPerHour: four | six\n" ++
+  "fn slotLength(pushesPerHour: PushesPerHour): Minute { return match pushesPerHour { four => 15 six => 10 } }\n" ++
+  "fn slotStart(pushesPerHour: PushesPerHour, minute: Minute): Minute\n  ensures result <= minute\n  " ++ claim ++ "\n" ++
+  "{ return match pushesPerHour {\n" ++
+  "four => if 45 <= minute { 45 } else if 30 <= minute { 30 } else if 15 <= minute { 15 } else { 0 }\n" ++
+  "six => if " ++ sixAt ++ " <= minute { 50 } else if 40 <= minute { 40 } else if 30 <= minute { 30 } " ++
+  "else if 20 <= minute { 20 } else if 10 <= minute { 10 } else { 0 } } }\n" ++
+  "entry fn run(pushesPerHour: PushesPerHour, minute: Minute): Minute { return slotStart(pushesPerHour, minute) }\n"
+
+-- The full slot rule is proved by running all 120 inputs.
+#guard firstLine "slots.bm" (slots) == "ok"
+-- A boundary one minute late is reported with the input that breaks it.
+#guard firstLine "slots.bm" (slots "51") ==
+  "error[K5]: cannot prove this guarantee of `slotStart`: for pushesPerHour = six, minute = 50 the result is 40, where it does not hold"
+-- A false claim fails at the first input that breaks it.
+#guard (firstLine "slots.bm" (slots "50" "ensures result + slotLength(pushesPerHour) == minute")).startsWith
+  "error[K5]: cannot prove this guarantee of `slotStart`: for pushesPerHour = four, minute = 0"
+
+-- The reader keeps the clause forms, and reads the rest as expressions.
+#guard match parseProgram (slots) with
+  | .ok f => f.fns.any fun g => g.name.text == "slotStart" && g.post.length == 1 && g.claims.length == 1
+  | .error _ => false
+-- A name on the right that is no parameter is a tag, not the input.
+#guard match parseProgram
+    "type D: go | stop\nfn f(d: D): D\n  ensures result != stop\n{ return d }\n" with
+  | .ok f => f.fns.any fun g => g.post.isEmpty && g.claims.length == 1
+  | .error _ => false
+
+-- Values of a type with choices compare as equal or not.
+def decisions (retry : String) : String :=
+  "type Attempt: firstTry | retry\ntype Decision: sync | retrySync | wait\n" ++
+  "fn next(attempt: Attempt, other: Decision): Decision\n  ensures result != retrySync\n" ++
+  "{ return match attempt { firstTry => sync retry => " ++ retry ++ " } }\n" ++
+  "entry fn run(attempt: Attempt, other: Decision): Decision { return next(attempt, other) }\n"
+
+#guard firstLine "decisions.bm" (decisions "other") ==
+  "error[K5]: cannot prove this guarantee of `next`: for attempt = retry, other = retrySync the result is retrySync, where it does not hold"
+
+-- A requirement narrows the inputs the function runs on.
+def half (bound : String) : String :=
+  "type Minute: int in 0..<60\nfn half(minute: Minute): Minute\n  requires minute >= " ++ bound ++
+  "\n  ensures result * 2 >= 60\n{ return minute }\nentry fn run(): Minute { return half(45) }\n"
+
+#guard firstLine "half.bm" (half "30") == "ok"
+#guard firstLine "half.bm" (half "29") ==
+  "error[K5]: cannot prove this guarantee of `half`: for minute = 29 the result is 29, where it does not hold"
+
+-- A parameter with no finite set of values is reported, not assumed.
+#guard firstLine "same.bm"
+  "type Count: long\nfn same(count: Count): Count\n  ensures result * 1 == count\n{ return count }\nentry fn run(count: Count): Count { return same(count) }\n" ==
+  "error[K5]: cannot prove this guarantee of `same`: a parameter takes too many values to run the function on each; give it a type with a range or with choices"
+
+-- Dividing by zero in a claim makes it false.
+#guard firstLine "id.bm"
+  "type Minute: int in 0..<60\nfn id(minute: Minute): Minute\n  ensures result / minute == 1\n{ return minute }\nentry fn run(): Minute { return id(5) }\n" ==
+  "error[K5]: cannot prove this guarantee of `id`: for minute = 0 the result is 0, where it does not hold"
+
+-- A function a claim calls is used.
+#guard firstLine "slots.bm" (slots) == "ok"
+
+-- The formatter keeps a claim on its line.
+#guard formatsAs
+  "fn f(m: M): M\n  ensures result==m/length(m)*length(m)\n{\n  return m\n}\n"
+  "fn f(m: M): M\n  ensures result == m / length(m) * length(m)\n{\n  return m\n}\n"
+
+end ButtermilkTest.Claims

@@ -615,49 +615,91 @@ for later.
 
 ### Contracts as expressions
 
-**Status:** Decided; built in steps, each listed below when it is built.
+**Status:** Decided. Built for guarantees; built so far is listed at the end.
 
 A clause's grammar was its own: a subject, a comparison, and a literal or the
 input plus fixed numbers. Each new kind of claim needed a new clause form and a
-new verifier rule. A rule as plain as where a minute's slot starts could not be
-written:
+new verifier rule, and a rule as plain as where a minute's slot starts could not
+be written. A guarantee can now be a comparison of two expressions written in
+Buttermilk:
 
-```bm unread
+```bm
+type Minute: int in 0..<60
+op Minute: <=
+
+type PushesPerHour: four | six
+
+fn slotLength(pushesPerHour: PushesPerHour): Minute {
+  return match pushesPerHour {
+    four => 15
+    six => 10
+  }
+}
+
 fn slotStart(pushesPerHour: PushesPerHour, minute: Minute): Minute
+  ensures result <= minute
   ensures result == minute / slotLength(pushesPerHour) * slotLength(pushesPerHour)
 {
-  return …
+  return match pushesPerHour {
+    four => if 45 <= minute {
+      45
+    } else if 30 <= minute {
+      30
+    } else if 15 <= minute {
+      15
+    } else {
+      0
+    }
+    six => if 50 <= minute {
+      50
+    } else if 40 <= minute {
+      40
+    } else if 30 <= minute {
+      30
+    } else if 20 <= minute {
+      20
+    } else if 10 <= minute {
+      10
+    } else {
+      0
+    }
+  }
+}
+
+entry fn run(pushesPerHour: PushesPerHour, minute: Minute): Minute {
+  return slotStart(pushesPerHour, minute)
 }
 ```
 
-A clause is a comparison of two expressions written in Buttermilk.
-
 - **An expression** is an integer literal, a parameter or a part of one,
-  `result` or a part of it in a guarantee, a tag, `+`, `-`, `*` and `/`, or a
-  call to a function that is no entry point. A requirement does not read
-  `result`.
-- **Arithmetic is mathematical,** as it is in a clause already: no `op` line is
-  needed, and a type with a range may appear in it. A called function runs as
-  it runs anywhere, and its result is read as its number or its value.
+  `result` or a part of it, a tag, `+`, `-`, `*` and `/`, or a call to a
+  function that is no entry point, whose values are names or numbers.
+- **Arithmetic is mathematical:** no `op` line is needed, and a type with a
+  range may appear in it. A called function runs as it runs anywhere. Dividing by
+  zero makes the guarantee false.
 - **The comparison** is `<`, `<=`, `>`, `>=`, `==` or `!=` between two integers,
-  or `==` and `!=` between two values of one type with choices, which are equal
-  when their tags and parts are.
-- **Several clauses** all hold, as before.
+  or `==` and `!=` between two values, such as a result and a tag:
+  `ensures result != retrySync`.
+- **A bare name** is a parameter, `result`, or a tag of the type it is compared
+  with (K2).
+- **A clause form is read as one:** `ensures result <= minute` keeps its own
+  proof by ranges. A guarantee the clause forms do not read, and every guarantee
+  after it, is read as an expression.
 
-The verifier proves a clause one of two ways, and rejects a clause it cannot
-prove (K5), never assuming it.
+**Proved by every input.** When each parameter takes finitely many values, the
+verifier runs the function on each combination that meets the requirements, up
+to 100,000, and checks the guarantee on each result. A type with a range takes
+each number in it; a type whose choices have no parts takes each tag.
+`slotStart` takes 2 rates and 60 minutes, 120 inputs. A guarantee that fails
+names the input: moving the `six` boundary from 50 to 51 gives `for
+pushesPerHour = six, minute = 50 the result is 40, where it does not hold`. A
+parameter with no finite set of values, or a requirement other than a bound on
+one parameter, is reported, never assumed (K5).
 
-1. **By ranges,** as every clause is proved today, for the clauses that form
-   covers.
-2. **By every input,** when each parameter takes finitely many values: a type
-   with choices whose parts take finitely many values, a type with a range, or
-   a record of such parts, up to 100,000 inputs in all. The verifier runs the
-   function on each and checks the clause. This proves it: Lean's evaluation is
-   deterministic, so no run can give another result. `slotStart` takes 6 rates
-   and 60 minutes, 360 inputs.
-
-A requirement narrows the inputs every input is drawn from; a call must still
-establish it (K4).
+This is a proof, not a test: `domainOf_complete` shows every value of a
+parameter's shape is among those run, and evaluation is deterministic, so the
+result each run computes is the function's only result. `verified_claim` in
+`Buttermilk/Verification.lean` states it for a verified file.
 
 Built so far:
 
@@ -665,8 +707,12 @@ Built so far:
 - **Evaluation is deterministic**: in a valid file, a value in an environment and
   at a type evaluates to at most one result, and so does a body
   (`evaluates_deterministic_of_valid`, `body_deterministic_of_valid` in
-  `Buttermilk/Determinism.lean`). A primitive operation and a defined one are the
-  only two rules that could meet, and a valid file never declares both for a type.
+  `Buttermilk/Determinism.lean`).
+- **Guarantees as expressions, proved by every input**, as above.
+
+Not built yet: requirements written as expressions, which a call must then
+establish; parameters whose values are records or choices with parts; and the
+editor's mark on a proved expression guarantee.
 
 ### Deferred
 

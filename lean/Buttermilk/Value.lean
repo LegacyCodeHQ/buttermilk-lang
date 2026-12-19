@@ -292,6 +292,17 @@ structure Predicate where
   field : Option Name := none
   deriving Repr
 
+/-- A guarantee written as a comparison of two expressions, `ensures result == minute
+/ length * length` (notebook: reference/verification, Contracts as expressions). Its
+arithmetic is mathematical; `result` is what the function returns. -/
+structure Claim where
+  left : Value
+  comparison : Comparison
+  right : Value
+  /-- Where `ensures` is, for diagnostics. -/
+  keyword : Position
+  deriving Repr
+
 /-- A function, `fn echo(body: Body): Response { steps; return value }`, or an entry
 point, `entry fn main(): ExitCode needs { Console } { … }`, as written (notebook:
 reference/functions). -/
@@ -316,6 +327,8 @@ structure FnDecl where
   method : Bool := false
   pre : List Predicate := []
   post : List Predicate := []
+  /-- Guarantees written as expressions, after the other guarantees. -/
+  claims : List Claim := []
   deriving Repr
 
 /-- A line of a test (notebook: reference/tests): a value of its own, or its call to
