@@ -79,6 +79,17 @@ test("a whole program: its type, operation, values and main", () => {
   assert.ok(out.includes("export function show(v: unknown): string {"));
 });
 
+test("primitive int addition emits the modeled expression and preserves in-range endpoints", async () => {
+  const output = typescript(program({}));
+  assert.ok(output.includes(
+    "export function plusMeters(a: Meters, b: Meters): Meters { return (a + b) as Meters; }",
+  ));
+  const generated = await import(`data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(output))}`);
+  assert.equal(generated.plusMeters(2_147_483_646, 1), 2_147_483_647);
+  assert.equal(generated.plusMeters(-2_147_483_647, -1), -2_147_483_648);
+  assert.equal(generated.plusMeters(2_147_483_647, -2_147_483_647), 0);
+});
+
 test("main with no needs takes nothing", () => {
   const out = lines(typescript(program({ main: { at, needs: [], steps: [], exitCode: exitCode(0) } })));
   assert.ok(out.includes("export function main(): ExitCode {"));

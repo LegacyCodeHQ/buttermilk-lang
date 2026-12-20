@@ -33,11 +33,13 @@
   `2147483648` in TypeScript and Lean and `-2147483648` in Go and Java. An
   application can use an ordinary precondition when it needs a portable sum.
   [Integer overflow](../notebook/primitives/integers.md#overflow)
-- [ ] **Code generation is tested against Lean.** The lowering proof covers
-  the observations of a valid source test and its IR test. The TypeScript,
-  Go, and Java generators still rely on conformance tests. Identify the
-  smallest valuable target guarantee to prove, starting with behavior shared
-  across the three targets. [TypeScript target checks](../notebook/targets/typescript.md#in-lean)
+- [ ] **Target code generation has limited proof coverage.** The lowering
+  proof covers the observations of a valid source test and its IR test. On
+  2026-12-20, a Lean proof connected in-range primitive `int` addition in the
+  IR to the integer result of the TypeScript expression. The emitter has a
+  regression test for that expression. Broader coverage still relies on
+  conformance tests.
+  [TypeScript exact integer addition](../notebook/targets/typescript.md#exact-integer-addition)
 - [ ] **Application-wide proof coverage is limited.** Supported contracts
   cover rules such as retry-deadline arithmetic. Reporter’s stale-lease and
   publication invariants still rely on its separate Lean model and
@@ -75,5 +77,5 @@
   [Generated and agent code](../notebook/targets/index.md#generated-and-agent-code)
 
 The next language-toolchain question is which target code-generation
-guarantee to prove first. For Reporter, the first integration priority is
+guarantee to prove after in-range TypeScript addition. For Reporter, the first integration priority is
 checking regeneration and Lean, Buttermilk, and D1 parity in CI.

@@ -30,6 +30,7 @@ import Buttermilk.Postcondition
 import Buttermilk.Verification
 import Buttermilk.Determinism
 import Buttermilk.IR
+import Buttermilk.TypeScriptIntAddition
 import Buttermilk.RunPrefix
 import Buttermilk.MatchLower
 import Buttermilk.TestRun

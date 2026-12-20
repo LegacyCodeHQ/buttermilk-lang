@@ -185,6 +185,26 @@ the signed 32-bit boundary, so `2147483647 + 1` gives `2147483648`.
 Portable addition tests keep the sum within the signed 32-bit range.
 [Integer overflow](../primitives/integers#overflow)
 
+## Exact integer addition
+
+A primitive `int` addition emits `(a + b)` with a TypeScript type assertion.
+The assertion erases at runtime. If both input integers and their mathematical
+sum fit the signed 32-bit range, the emitted addition and the IR observe the
+same integer.
+
+The Lean model represents finite binary64 integers by their normalized
+53-bit significand and exponent, with zero observed as an integer. It proves
+that signed 32-bit integers fit that representation. In round-to-nearest
+addition, an exactly representable sum has distance zero. The proof compares
+that integer result with the IR's primitive addition rule. JavaScript's
+runtime arithmetic is governed by
+[ECMAScript Number addition](https://tc39.es/ecma262/2026/multipage/ecmascript-data-types-and-values.html#sec-numeric-types-number-add).
+
+The target regression checks the emitted expression and exercises it at both
+signed 32-bit endpoints. The proof covers integer observations under the stated
+bounds. Overflow remains target-owned, and other target expressions are
+covered by their conformance tests.
+
 ## In Lean
 
 What each value is comes from an evaluator in Lean, with whole numbers (`Int`), so
