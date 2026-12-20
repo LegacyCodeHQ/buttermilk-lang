@@ -20,6 +20,7 @@ import ButtermilkTest.IR
 import ButtermilkTest.IntAddition
 import ButtermilkTest.LongBranch
 import ButtermilkTest.LeaseMatch
+import ButtermilkTest.TypeScriptLeaseMatch
 import ButtermilkTest.TypeScriptIntAddition
 import ButtermilkTest.Command
 import ButtermilkTest.Names

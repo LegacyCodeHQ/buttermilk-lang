@@ -205,6 +205,19 @@ signed 32-bit endpoints. The proof covers integer observations under the stated
 bounds. Overflow remains target-owned, and other target expressions are
 covered by their conformance tests.
 
+## Checking the emitted lease match
+
+For the lease match example, the target gate compares the emitted TypeScript
+module with a reference rendering of a small match model defined in Lean.
+The same model supplies the arm labels, field reads, and return tags for
+the IR proof. The source fixture is checked against that IR shape.
+
+For any valid lease value, the model and IR give the same return tag and
+ordered sequence of calls. The empty arm makes no calls. The held arm sends
+the ID followed by the expiry from the matched value. This check covers one
+emitted module and assumes ordinary tagged objects and a print operation
+that returns normally. Other TypeScript output is exercised by conformance.
+
 ## In Lean
 
 What each value is comes from an evaluator in Lean, with whole numbers (`Int`), so

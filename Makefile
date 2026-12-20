@@ -41,7 +41,7 @@ conformance:
 # call, and it must record the calls the Lean evaluator running `main` records
 # (`buttermilk-reference`).
 typescript:
-	cd lean && lake build buttermilk buttermilk-reference
+	cd lean && lake build buttermilk buttermilk-reference buttermilk-ts-lease-check
 	npm run typescript:check
 
 # Writes every conformance example as Go; `go vet` checks it
