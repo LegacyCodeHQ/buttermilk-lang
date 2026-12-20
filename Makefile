@@ -41,14 +41,14 @@ conformance:
 # call, and it must record the calls the Lean evaluator running `main` records
 # (`buttermilk-reference`).
 typescript:
-	cd lean && lake build buttermilk buttermilk-reference buttermilk-ts-lease-check
+	cd lean && lake build buttermilk buttermilk-reference buttermilk-lease-match-check
 	npm run typescript:check
 
 # Writes every conformance example as Go; `go vet` checks it
 # with the check's own implementation of each contract, which records each call, and
 # it must record the calls `buttermilk-reference` records.
 go:
-	cd lean && lake build buttermilk buttermilk-reference
+	cd lean && lake build buttermilk buttermilk-reference buttermilk-lease-match-check
 	targets/go/check.sh lean/.lake/build/bin/buttermilk lean/.lake/build/bin/buttermilk-reference
 
 # Writes every conformance example as Java; `javac -Xlint:all

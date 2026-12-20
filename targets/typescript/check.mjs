@@ -11,7 +11,7 @@
 //
 // The Lean evaluator is the language, so a difference is the transpiler's to fix.
 //
-// Usage: node check.mjs <path to buttermilk> <path to buttermilk-reference> [path to buttermilk-ts-lease-check]
+// Usage: node check.mjs <path to buttermilk> <path to buttermilk-reference> [path to buttermilk-lease-match-check]
 
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
@@ -27,9 +27,9 @@ const conformance = join(here, "..", "conformance");
 const require = createRequire(import.meta.url);
 const typescript = join(require.resolve("typescript/package.json"), "..");
 const tsc = join(typescript, require("typescript/package.json").bin.tsc);
-const [buttermilk, reference, leaseCheck = join(here, "../../lean/.lake/build/bin/buttermilk-ts-lease-check")] = process.argv.slice(2);
+const [buttermilk, reference, leaseCheck = join(here, "../../lean/.lake/build/bin/buttermilk-lease-match-check")] = process.argv.slice(2);
 if (!buttermilk || !reference) {
-  console.error("usage: node check.mjs <path to buttermilk> <path to buttermilk-reference> [path to buttermilk-ts-lease-check]");
+  console.error("usage: node check.mjs <path to buttermilk> <path to buttermilk-reference> [path to buttermilk-lease-match-check]");
   process.exit(2);
 }
 
@@ -64,7 +64,7 @@ try {
     writeFileSync(irPath, ir);
     await run(process.execPath, [join(here, "buttermilk-ts.ts"), irPath, dir]);
     if (example === join("examples", "lease_match.bm")) {
-      const checked = await outcome(leaseCheck, [join(dir, "generated", "lease_match.ts")]);
+      const checked = await outcome(leaseCheck, ["typescript", join(dir, "generated")]);
       if (checked.code !== 0) {
         console.error(`✗ ${example}: emitted TypeScript differs from the Lean match model`);
         failed++;

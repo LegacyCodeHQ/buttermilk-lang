@@ -32,6 +32,10 @@ for path in "$conformance"/{examples,Reporter}/*.bm; do
   mkdir -p "$dir"
   "$buttermilk" ir "$path" > "$dir/program.json"
   "$out/buttermilk-go" "$dir/program.json" "$dir"
+  if [ "$example" = examples/lease_match.bm ] &&
+      ! "$(dirname "$buttermilk")/buttermilk-lease-match-check" go "$dir/generated"; then
+    failed=1
+  fi
   (cd "$dir" && go vet ./... && go build -o program ./tests)
 
   rcode=0; "$reference" "$path" > "$dir/expected.txt" || rcode=$?

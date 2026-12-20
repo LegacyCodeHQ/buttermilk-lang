@@ -34,7 +34,7 @@ import Buttermilk.IntAddition
 import Buttermilk.LongRepresentation
 import Buttermilk.LongBranch
 import Buttermilk.LeaseMatch
-import Buttermilk.TypeScriptLeaseMatch
+import Buttermilk.LeaseMatchEmission
 import Buttermilk.TypeScriptIntAddition
 import Buttermilk.RunPrefix
 import Buttermilk.MatchLower

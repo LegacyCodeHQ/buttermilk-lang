@@ -1,8 +1,8 @@
 import Buttermilk.MatchLower
-import Buttermilk.TypeScriptLeaseMatch
+import Buttermilk.LeaseMatchEmission
 import ButtermilkText.Parse
 
-open Buttermilk Buttermilk.TypeScriptLeaseMatch
+open Buttermilk Buttermilk.LeaseMatchEmission
 
 private def source := include_str "../../targets/conformance/examples/lease_match.bm"
 

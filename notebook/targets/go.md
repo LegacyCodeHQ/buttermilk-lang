@@ -117,3 +117,15 @@ Go emits `a + b` on a type backed by `int32`. The operation uses signed 32-bit a
 The Lean proof connects this arithmetic to primitive `int` addition in the IR
 when both operands and their sum fit in signed 32 bits. The shared conformance
 example exercises both signed limits and cancellation in emitted programs.
+
+## Checking the emitted lease match
+
+The target gate compares the generated lease module with a reference rendering
+of its type switch in Lean. The same arm model is used for TypeScript and the
+IR proof. Go matches the concrete choice type, reads fields from that case's
+bound value, and records the calls in the model's order.
+
+The proof observes Go's signed words as integers. It assumes a lease built
+from the declared choices and a print operation that returns normally. The
+conformance runner also executes the emitted code and checks its return and
+calls.

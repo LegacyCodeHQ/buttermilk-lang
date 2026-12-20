@@ -28,10 +28,10 @@ root = "Main"
 name = "buttermilk-reference"
 root = "Reference"
 
-# Checks the emitted TypeScript lease match against its Lean reference rendering.
+# Checks the emitted lease match against its Lean reference rendering.
 [[lean_exe]]
-name = "buttermilk-ts-lease-check"
-root = "TypeScriptLeaseCheck"
+name = "buttermilk-lease-match-check"
+root = "LeaseMatchCheck"
 
 # Prints a file's CST as nested node kinds, for comparing the tree-sitter grammar.
 [[lean_exe]]
