@@ -518,6 +518,16 @@ nested record or a list of any length because the verifier checks where
 the value came from. It does not enumerate the contents. Copying a
 different field of the same type fails this check.
 
+### Preserving a field through nested returns
+
+**Status** Decided. Check both sides of an `if` and every arm of a
+`match`, including nested returns. Local calculations before a decision
+or inside an arm may compute the next step without hiding the input.
+Each path may return the original record or construct a record that
+copies the promised field. One unverified arm prevents acceptance.
+Report the path to the first such arm. This identifies the missing proof,
+even when the verifier cannot produce a concrete failing input.
+
 ### Preserving a field through a conditional return
 
 A field-preservation guarantee must hold on both paths of a returned

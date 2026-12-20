@@ -246,6 +246,35 @@ def backContract (policy repos : String) :=
 #guard ids (backContract "(mode = first, fallback = last)" "c.paths") == ["K5"]
 #guard ids (backContract "c.policy" "[]") == ["K5"]
 
+-- Each branch may construct its own record or keep the original.
+def nestedBack (paths : String) :=
+  (backContract "c.policy" "c.paths").replace
+    ("let previous: Step = match current { first => first last => first } " ++
+      "return (step = previous, policy = c.policy, paths = c.paths)")
+    ("return match current { first => c last => { let mode: Step = c.policy.mode " ++
+      "match mode { first => c last => (step = first, policy = c.policy, paths = " ++ paths ++ ") } } }")
+
+-- Three decisions in a program with only two functions.
+#guard ids ((nestedBack "c.paths").replace "return match current"
+  "return match current { first => c last => match current" |>.replace
+    "} } } } entry" "} } } } } entry") == []
+
+#guard ids (nestedBack "c.paths") == []
+#guard ids (nestedBack "[]") == ["K5"]
+
+def conditionalCopy (currency : String) :=
+  (tipContract "money.currency").replace "op Cents: +" "op Cents: +, <="
+    |>.replace "return (amount = money.amount + tip, currency = money.currency)"
+      ("let total: Cents = money.amount + tip return if total <= 0 " ++
+        "{ (amount = total, currency = money.currency) } else { (amount = total, currency = " ++ currency ++ ") }")
+
+#guard ids (conditionalCopy "money.currency") == []
+#guard ids (conditionalCopy "\"USD\"") == ["K5"]
+
+#guard (errors (nestedBack "[]")).any (·.message.endsWith "on path current = last → mode = last")
+#guard (errors (conditionalCopy "\"USD\"")).any (·.message.endsWith "on path else")
+#guard ids ((nestedBack "c.paths").replace "first => c last => {" "first => (step = last, policy = c.policy, paths = []) last => {") == ["K5"]
+
 #guard ids (tipContract "money.currency") == []
 #guard ids (tipContract "\"USD\"") == ["K5"]
 #guard ids (tipContract "money.currency" "ensures result.currency == money.amount") == ["K2"]
@@ -517,7 +546,7 @@ def changedCurrency := "(amount = invoice.amount, currency = invoice.alternate, 
 #guard ids (conditionalCheckout changedCurrency "invoice.addServiceTip(tip)") == ["K5"]
 #guard ids (conditionalCheckout "invoice" changedCurrency) == ["K5"]
 #guard (errors (conditionalCheckout "invoice" changedCurrency)).map (·.message) ==
-  ["cannot prove `result.currency == invoice.currency` for `Money.checkout`"]
+  ["cannot prove `result.currency == invoice.currency` for `Money.checkout` on path else"]
 
 def conditionalAmountCheckout (program : String) :=
   program.replace "requires invoice.amount + tip <= 2147483647 ensures result.currency"

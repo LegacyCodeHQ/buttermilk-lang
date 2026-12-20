@@ -112,19 +112,43 @@ private def forwardedFieldCopies (file : File) (check : CopySearch) (f : FnDecl)
       | none => false
   | _ => false
 
+/-- Resolve a returned alias, or inspect the final expression in its local scope. -/
+private def copyReturn (file : File) (f : FnDecl) (root : Name) : Option Value :=
+  match returnedInitializer file f.result.text f.steps f.returnValue with
+  | some v => some v
+  | none => if f.steps.all (keepsInput root.text) then some f.returnValue else none
+
+private theorem copyReturn_sound {file : File} {f : FnDecl} {root : Name} {v : Value}
+    {withMatch : Bool} {env : Env} {original r : Result}
+    (found : copyReturn file f root = some v)
+    (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r)
+    (bound : env.lookup root.text = some original) :
+    ∃ scope : Env, SourceEvaluates file withMatch scope v f.result.text r ∧
+      scope.lookup root.text = some original := by
+  unfold copyReturn at found
+  split at found
+  · cases found
+    exact ⟨_, returnedInitializer_sound (by assumption) ev, bound⟩
+  · split at found <;> try contradiction
+    cases found
+    exact afterLocals (by assumption) ev bound
+
 /-- Returning the original record preserves any field of that record. -/
 def returnsInput (file : File) (f : FnDecl) (out root input : Name) : Bool :=
-  match returnedInitializer file f.result.text f.steps f.returnValue with
+  match copyReturn file f root with
   | some (.path name []) =>
     out.text == input.text && name.text == root.text &&
       (choiceOf? file f.result.text name.text).isNone
   | _ => false
 
 private def branchCopies (file : File) (check : CopySearch) (f : FnDecl) (out root input : Name) : Bool :=
-  match returnedInitializer file f.result.text f.steps f.returnValue with
+  match copyReturn file f root with
   | some (.ifValue _ _ _ _ yes no _) =>
     check { f with steps := yes.steps.getD [], returnValue := yes.result } out root input &&
       check { f with steps := no.steps.getD [], returnValue := no.result } out root input
+  | some (.matchValue _ arms _) =>
+    arms.all fun arm =>
+      check { f with steps := arm.steps.getD [], returnValue := arm.result } out root input
   | _ => false
 
 private def checkedFieldCopies (file : File) : Nat → CopySearch
@@ -155,8 +179,8 @@ theorem returnsInput_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : 
   rename_i name origin
   simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at passed
   obtain ⟨⟨sameField, sameName⟩, noTag⟩ := passed
-  have actual := evaluatedBoundName noTag (by simpa [sameName] using bound)
-    (returnedInitializer_sound origin ev)
+  obtain ⟨_, evaluated, stillBound⟩ := copyReturn_sound origin ev bound
+  have actual := evaluatedBoundName noTag (by simpa [sameName] using stillBound) evaluated
   cases actual
   obtain ⟨v, projected⟩ := present
   refine ⟨v, ?_, projected⟩
@@ -172,14 +196,19 @@ private theorem branchCopies_sound {file : File} {f : FnDecl} {withMatch : Bool}
     ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
   unfold branchCopies at passed
   split at passed <;> try contradiction
-  have evaluated := returnedInitializer_sound (by assumption) ev
-  simp only [Bool.and_eq_true] at passed
-  cases evaluated with
-  | ifValue _ _ _ branch =>
-    dsimp only at branch
-    split at branch
-    · exact sound passed.1 branch bound present
-    · exact sound passed.2 branch bound present
+  · obtain ⟨_, evaluated, stillBound⟩ := copyReturn_sound (by assumption) ev bound
+    simp only [Bool.and_eq_true] at passed
+    cases evaluated with
+    | ifValue _ _ _ branch =>
+      dsimp only at branch
+      split at branch
+      · exact sound passed.1 branch stillBound present
+      · exact sound passed.2 branch stillBound present
+  · obtain ⟨_, evaluated, stillBound⟩ := copyReturn_sound (by assumption) ev bound
+    cases evaluated with
+    | matchLocal _ _ found branch | matchGlobal _ _ _ _ found branch =>
+      exact sound (List.all_eq_true.mp passed _ (List.mem_of_find?_eq_some found))
+        branch stillBound present
 
 private theorem forwardedFieldCopies_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : Env}
     {out input root : Name} {original r : Result}
@@ -226,13 +255,64 @@ private theorem checkedFieldCopies_sound (file : File) (fuel : Nat) :
     · exact forwardedFieldCopies_sound ih forwarded ev bound present
     · exact branchCopies_sound ih conditional ev bound present
 
+-- A branch consumes one search step just like a call. Count decisions in
+-- returned expressions and local initializers so nesting is independent
+-- of the number of functions in the file.
+mutual
+private def decisions : Value → Nat
+  | .ifValue _ _ _ _ yes no _ =>
+    1 + optionalDecisions yes.steps + decisions yes.result +
+      optionalDecisions no.steps + decisions no.result
+  | .matchValue _ arms _ => 1 + armDecisions arms
+  | _ => 0
+
+private def armDecisions : List (MatchArm Value) → Nat
+  | [] => 0
+  | arm :: rest =>
+    optionalDecisions arm.steps + decisions arm.result + armDecisions rest
+
+private def optionalDecisions : Option (List Step) → Nat
+  | none => 0
+  | some steps => localDecisions steps
+
+private def localDecisions : List Step → Nat
+  | [] => 0
+  | .bind _ _ v :: rest => decisions v + localDecisions rest
+  | _ :: rest => localDecisions rest
+end
+
+private def copyBudget (file : File) : Nat :=
+  file.fns.foldl (fun n f => n + 1 + localDecisions f.steps + decisions f.returnValue) 0
+
+-- Only run on a failed check. A path locates an unproved obligation,
+-- not necessarily a reachable counterexample.
+private def failingPath (file : File) : Nat → FnDecl → Name → Name → Name → List String
+  | 0, _, _, _, _ => []
+  | fuel + 1, f, out, root, input =>
+    let descend := fun (label : String) (steps : Option (List Step)) (v : Value) =>
+      let child := { f with steps := steps.getD [], returnValue := v }
+      if checkedFieldCopies file fuel child out root input then none
+      else some (label :: failingPath file fuel child out root input)
+    match copyReturn file f root with
+    | some (.ifValue _ _ _ _ yes no _) =>
+      (descend "then" yes.steps yes.result <|> descend "else" no.steps no.result).getD []
+    | some (.matchValue subject arms _) =>
+      (arms.findSome? fun arm =>
+        descend s!"{subject.text} = {arm.tag.text}" arm.steps arm.result).getD []
+    | _ => []
+
+private def failureLocation (file : File) (f : FnDecl) (c : Predicate) (out input : Name) : String :=
+  match c.parameter.map (fun root => failingPath file (copyBudget file) f out root input) with
+  | some (first :: rest) => " on path " ++ String.intercalate " → " (first :: rest)
+  | _ => ""
+
 def fieldPostCheck (file : File) (f : FnDecl) (c : Predicate) (out input : Name) : Check :=
   let outcome :=
-    if c.parameter.any (fun p => checkedFieldCopies file file.fns.length f out p input) then
+    if c.parameter.any (fun p => checkedFieldCopies file (copyBudget file) f out p input) then
       Outcome.proved { lo := none, hi := none }
     else Outcome.failed {
       id := .K5, position := c.subject.position, found := .text c.subject.text
-      message := s!"cannot prove `{describe c}` for `{f.name.text}`"
+      message := s!"cannot prove `{describe c}` for `{f.name.text}`{failureLocation file f c out input}"
       fix := "preserve the named input field on every return path" }
   ⟨.ensures, f.name.text, c, c.subject.position, outcome⟩
 
@@ -245,6 +325,6 @@ theorem fieldPostCheck_sound {file : File} {f : FnDecl} {c : Predicate} {out inp
     ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
   simp only [fieldPostCheck, Check.error?, param, Option.any] at ok
   split at ok <;> try contradiction
-  exact checkedFieldCopies_sound file file.fns.length (by assumption) ev bound present
+  exact checkedFieldCopies_sound file (copyBudget file) (by assumption) ev bound present
 
 end Buttermilk.Verification
