@@ -1,5 +1,5 @@
 name = "buttermilk"
-defaultTargets = ["Buttermilk", "ButtermilkText"]
+defaultTargets = ["Buttermilk", "ButtermilkText", "buttermilk-model"]
 testDriver = "ButtermilkTest"
 
 # The specification: definitions, the checker, and theorems about them.
@@ -37,3 +37,7 @@ root = "LeaseMatchCheck"
 [[lean_exe]]
 name = "buttermilk-shape"
 root = "Shape"
+
+[[lean_exe]]
+name = "buttermilk-model"
+root = "Model"

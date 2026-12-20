@@ -1,5 +1,6 @@
 import ButtermilkTest.Rebuild
 import ButtermilkTest.TransitionSystem
+import ButtermilkTest.ModelCheck
 import ButtermilkTest.Promises
 import ButtermilkTest.Snapshots
 import ButtermilkTest.Division

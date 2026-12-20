@@ -1,5 +1,6 @@
 import Buttermilk.Rebuild
 import Buttermilk.TransitionSystem
+import Buttermilk.ModelCheck
 import Buttermilk.Division
 import Buttermilk.DivisionCheck
 import Buttermilk.Conversion
