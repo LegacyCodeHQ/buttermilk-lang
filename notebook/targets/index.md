@@ -71,6 +71,17 @@ both signed 64-bit fields keep their values, and relates that observation to
 arm selection and field reads in the IR. The conformance example exercises
 both tags and observes each field separately in emitted code.
 
+## Reporter's live lease rule
+
+`liveLease` returns the current held lease exactly when the guard names the
+same repository, revision, and lease ID, and the current time is strictly
+before expiry. It returns `noLease` when the lease is absent or any of those
+checks fails. The lease stops being live at the expiry timestamp itself.
+
+The application proof checks the IR obtained from Reporter's actual Buttermilk
+source against this rule. Conformance tests exercise the generated entry point
+that uses the guard, including mismatched values and the expiry boundary.
+
 ## Generated and agent code
 
 A target writes a program into two folders, each owned by one writer:

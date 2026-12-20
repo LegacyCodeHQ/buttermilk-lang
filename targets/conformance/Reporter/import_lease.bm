@@ -133,3 +133,27 @@ test rejectsLeaseIdOverflow {
 test rejectsUnrepresentableDeadline {
   claimLease((repositoryId = "42", lastLeaseId = 1, revision = 2, lease = noLease), (value = 9007199254740991))
 }
+
+test rejectsMissingLease {
+  renewForPage((repositoryId = "42", lastLeaseId = 1, revision = 2, lease = noLease), (repositoryId = "42", leaseId = 1, revision = 2), (value = 240))
+}
+
+test rejectsDifferentRepository {
+  renewForPage((repositoryId = "42", lastLeaseId = 1, revision = 2, lease = held(id = 1, expiresAt = (value = 300))), (repositoryId = "43", leaseId = 1, revision = 2), (value = 240))
+}
+
+test rejectsFutureRevision {
+  renewForPage((repositoryId = "42", lastLeaseId = 1, revision = 2, lease = held(id = 1, expiresAt = (value = 300))), (repositoryId = "42", leaseId = 1, revision = 3), (value = 240))
+}
+
+test rejectsOlderLeaseId {
+  renewForPage((repositoryId = "42", lastLeaseId = 2, revision = 2, lease = held(id = 2, expiresAt = (value = 300))), (repositoryId = "42", leaseId = 1, revision = 2), (value = 240))
+}
+
+test rejectsNewerLeaseId {
+  renewForPage((repositoryId = "42", lastLeaseId = 1, revision = 2, lease = held(id = 1, expiresAt = (value = 300))), (repositoryId = "42", leaseId = 2, revision = 2), (value = 240))
+}
+
+test rejectsWriteAtExpiry {
+  renewForPage((repositoryId = "42", lastLeaseId = 1, revision = 2, lease = held(id = 1, expiresAt = (value = 300))), (repositoryId = "42", leaseId = 1, revision = 2), (value = 300))
+}

@@ -32,6 +32,7 @@ import ButtermilkTest.Match
 import ButtermilkTest.Conditional
 import ButtermilkTest.BranchBounds
 import ButtermilkTest.ReporterPlan
+import ButtermilkTest.ReporterLiveLease
 import ButtermilkTest.ReporterRetry
 import ButtermilkTest.ReporterBackfillPages
 import ButtermilkTest.ReporterDeduplication

@@ -47,10 +47,10 @@
   [Branch selection](../notebook/targets/index.md#branch-selection-for-a-long-comparison) ·
   [Lease match](../notebook/targets/index.md#matching-a-lease-and-reading-its-fields)
 - [ ] **Application-wide proof coverage is limited.** Supported contracts
-  cover rules such as retry-deadline arithmetic. Reporter’s stale-lease and
-  publication invariants still rely on its separate Lean model and
-  integration evidence. Use those transitions as cases for extending proof
-  coverage across records, collections, and platform calls.
+  cover rules such as retry-deadline arithmetic. The `liveLease` proof
+  covers the local write guard. Reporter’s lease takeover and publication
+  invariants still rely on its separate Lean model and integration evidence.
+  [Live lease rule](../notebook/targets/index.md#reporters-live-lease-rule) ·
   [Verification](../notebook/reference/verification.md)
 - [ ] **Platform promise tests sample behavior.** They use sample arguments
   and try sequences with up to two earlier calls. Longer call histories,
