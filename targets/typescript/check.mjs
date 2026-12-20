@@ -19,7 +19,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { checkSimpleMatches } from "./match-check.mjs";
+import { checkMatches } from "./match-check.mjs";
 
 const run = promisify(execFile);
 const here = new URL(".", import.meta.url).pathname;
@@ -54,6 +54,7 @@ let checkedMatches = 0;
 const requiredMatches = new Map([
   [join("examples", "lease_match.bm"), "readLease"],
   [join("examples", "delivery_match.bm"), "deliveryText"],
+  [join("Reporter", "import_lease.bm"), "liveLease"],
 ]);
 
 try {
@@ -70,7 +71,7 @@ try {
     writeFileSync(irPath, ir);
     await run(process.execPath, [join(here, "buttermilk-ts.ts"), irPath, dir]);
     try {
-      const checked = checkSimpleMatches(JSON.parse(ir), (file) => readFileSync(join(dir, "generated", file), "utf8"));
+      const checked = checkMatches(JSON.parse(ir), (file) => readFileSync(join(dir, "generated", file), "utf8"));
       const required = requiredMatches.get(example);
       if (required && !checked.includes(required)) throw new Error(`required match ${required} was outside checker coverage`);
       checkedMatches += checked.length;

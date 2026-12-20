@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stripTypeScriptTypes } from "node:module";
 import { agentFiles, implFile, testRunner, typescript } from "./buttermilk-ts.ts";
-import { checkSimpleMatches } from "./match-check.mjs";
+import { checkMatches } from "./match-check.mjs";
 
 const at = { line: 1, column: 1 };
 const meters = { name: "Meters", builtin: false, at, stored: "int" };
@@ -89,19 +89,66 @@ test("validates an emitted match against its IR and rejects changed field reads"
     }],
   });
   const emitted = typescript(ir);
-  assert.deepEqual(checkSimpleMatches(ir, () => emitted), ["deliveryText"]);
+  assert.deepEqual(checkMatches(ir, () => emitted), ["deliveryText"]);
   const changedBinding = emitted.replace("= request.delivery;", "= fallback;");
-  assert.throws(() => checkSimpleMatches(ir, () => changedBinding), /binding initializer differs from IR/);
+  assert.throws(() => checkMatches(ir, () => changedBinding), /binding initializer differs from IR/);
   const changedSubject = emitted.replace("(delivery) as Delivery", "(fallback) as Delivery");
   const changedReturn = emitted.replace("return _subject_message.note;", "return _subject_message.label;");
   const reorderedCalls = emitted.replace(
     "Console.print(_subject_message.note);\n        Console.print(_subject_message.label);",
     "Console.print(_subject_message.label);\n        Console.print(_subject_message.note);",
   );
-  assert.throws(() => checkSimpleMatches(ir, () => changedSubject), /wrong match subject/);
+  assert.throws(() => checkMatches(ir, () => changedSubject), /wrong match subject/);
   for (const changed of [changedReturn, reorderedCalls]) {
-    assert.throws(() => checkSimpleMatches(ir, () => changed), /differs from IR/);
+    assert.throws(() => checkMatches(ir, () => changed), /differs from IR/);
   }
+});
+
+test("validates guard operands and branch results inside a match arm", () => {
+  const lease = ref("lease", "param", "Lease");
+  const revision = ref("revision", "param", "Meters");
+  const current = { part: "id", of: lease, type: "Meters" };
+  const rejected = { tag: "reject", parts: [], type: "Decision" };
+  const approved = { tag: "approve", parts: [], type: "Decision" };
+  const ir = program({
+    types: [
+      meters,
+      { name: "Lease", builtin: false, at, choices: [
+        { tag: "absent", parts: [] }, { tag: "held", parts: [{ name: "id", type: "Meters" }] },
+      ] },
+      { name: "Decision", builtin: false, at, choices: [
+        { tag: "reject", parts: [] }, { tag: "approve", parts: [] },
+      ] },
+    ],
+    operations: [],
+    functions: [{
+      name: "decide", entry: true, at,
+      params: [{ name: "lease", type: "Lease" }, { name: "revision", type: "Meters" }],
+      result: "Decision", needs: [],
+      steps: [{ let: "decision", type: "Decision", at, match: lease, arms: [
+        { tag: "absent", steps: [], result: rejected },
+        { tag: "held", steps: [{
+          let: "guarded", type: "Decision", at,
+          match: { compare: "<", left: revision, right: current, type: "BmCondition_" },
+          arms: [
+            { tag: "holds", steps: [], result: rejected },
+            { tag: "fails", steps: [], result: approved },
+          ],
+        }], result: ref("guarded", "local", "Decision") },
+      ] }], returnValue: ref("decision", "local", "Decision"),
+    }],
+  });
+  const emitted = typescript(ir);
+  assert.deepEqual(checkMatches(ir, () => emitted), ["decide"]);
+
+  const swapOperands = emitted.replace("(revision) < (_subject_decision.id)", "(_subject_decision.id) < (revision)");
+  const wrongBinding = emitted.replace("(_subject_decision.id)", "(lease.id)");
+  const wrongBranch = emitted.replace('return { $tag: "approve" };', 'return { $tag: "reject" };');
+  const wrongConditionTag = emitted.replace('? { $tag: "holds" }', '? { $tag: "fails" }');
+  assert.throws(() => checkMatches(ir, () => swapOperands), /left comparison operand differs from IR/);
+  assert.throws(() => checkMatches(ir, () => wrongBinding), /right comparison operand differs from IR/);
+  assert.throws(() => checkMatches(ir, () => wrongBranch), /returned value differs from IR/);
+  assert.throws(() => checkMatches(ir, () => wrongConditionTag), /true comparison must select holds/);
 });
 
 test("a whole program: its type, operation, values and main", () => {

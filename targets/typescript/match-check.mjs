@@ -16,6 +16,30 @@ function describeValue(expr, bindings) {
   if (expr.tag && expr.parts?.length === 0) return { tag: expr.tag };
 }
 
+const comparisonTokens = new Map([
+  ["==", SyntaxKind.EqualsEqualsEqualsToken],
+  ["!=", SyntaxKind.ExclamationEqualsEqualsToken],
+  ["<", SyntaxKind.LessThanToken],
+  ["<=", SyntaxKind.LessThanEqualsToken],
+  [">", SyntaxKind.GreaterThanToken],
+  [">=", SyntaxKind.GreaterThanEqualsToken],
+]);
+
+function describeSubject(program, subject, bindings) {
+  if ("compare" in subject) {
+    const operator = comparisonTokens.get(subject.compare);
+    const left = describeValue(subject.left, bindings);
+    const right = describeValue(subject.right, bindings);
+    if (operator && left && right) {
+      return { predicate: { operator, left, right }, tags: ["holds", "fails"] };
+    }
+  } else {
+    const value = describeValue(subject, bindings);
+    const choices = program.types.find((type) => type.name === subject.type)?.choices;
+    if (value?.ref && choices) return { value, tags: choices.map(({ tag }) => tag) };
+  }
+}
+
 function describeCall(program, fn, call, bindings) {
   const contract = fn.needs.indexOf(call.contract);
   const operation = program.contracts.find((candidate) => candidate.name === call.contract)
@@ -26,7 +50,7 @@ function describeCall(program, fn, call, bindings) {
   return { contract, operation: call.operation, arguments: arguments_ };
 }
 
-function describeBlock(program, fn, steps, result, outer, allowMatch) {
+function describeBlock(program, fn, steps, result, outer) {
   const bindings = new Set(outer);
   const body = [];
   for (const step of steps) {
@@ -37,15 +61,12 @@ function describeBlock(program, fn, steps, result, outer, allowMatch) {
       body.push({ binding, value });
       bindings.add(binding);
     } else if ("match" in step) {
-      if (!allowMatch || bindings.has(binding)) return;
-      const subject = describeValue(step.match, bindings);
-      if (!subject?.ref) return;
-      const choices = program.types.find((type) => type.name === step.match.type)?.choices;
-      if (!choices || choices.length !== step.arms.length) return;
+      const subject = describeSubject(program, step.match, bindings);
+      if (!subject || bindings.has(binding) || subject.tags.length !== step.arms.length) return;
       const arms = new Map();
       for (const arm of step.arms) {
-        if (arms.has(arm.tag) || !choices.some(({ tag }) => tag === arm.tag)) return;
-        const branch = describeBlock(program, fn, arm.steps, arm.result, bindings, false);
+        if (arms.has(arm.tag) || !subject.tags.includes(arm.tag)) return;
+        const branch = describeBlock(program, fn, arm.steps, arm.result, bindings);
         if (!branch) return;
         arms.set(arm.tag, branch);
       }
@@ -67,7 +88,7 @@ function describeMatch(program, fn) {
   if (!last?.match || fn.returnValue.kind !== "local" ||
       fn.returnValue.ref !== last.let || fn.returnValue.type !== last.type) return;
   const parameters = fn.params.map(({ name }) => `param:${name}`);
-  const block = describeBlock(program, fn, fn.steps, fn.returnValue, parameters, true);
+  const block = describeBlock(program, fn, fn.steps, fn.returnValue, parameters);
   if (!block) return;
   const file = fn.file ? fn.file.replaceAll(".", "_") : "builtin";
   return { name: fn.name, file: program.files?.length ? `${file}.ts` : "index.ts",
@@ -130,6 +151,17 @@ function readCall(statement, bindings, contracts) {
     arguments: [...call.arguments].map((argument) => readValue(argument, bindings)) };
 }
 
+function checkPredicate(value, expected, bindings) {
+  assert.ok(ast.isConditionalExpression(value), "expected a comparison that produces a condition tag");
+  const comparison = runtimeExpression(value.condition);
+  assert.ok(comparison && ast.isBinaryExpression(comparison), "expected a binary comparison");
+  assert.equal(comparison.operatorToken.kind, expected.operator, "comparison operator differs from IR");
+  assert.deepEqual(readValue(comparison.left, bindings), expected.left, "left comparison operand differs from IR");
+  assert.deepEqual(readValue(comparison.right, bindings), expected.right, "right comparison operand differs from IR");
+  assert.equal(readTag(runtimeExpression(value.whenTrue)), "holds", "true comparison must select holds");
+  assert.equal(readTag(runtimeExpression(value.whenFalse)), "fails", "false comparison must select fails");
+}
+
 function checkSwitch(value, expected, scope) {
   assert.ok(ast.isCallExpression(value) && !value.questionDotToken &&
     value.arguments.length === 0, "expected a zero-argument match IIFE");
@@ -141,7 +173,11 @@ function checkSwitch(value, expected, scope) {
   assert.equal(body.length, 3, "expected a subject, a switch, and an unmatched-tag throw");
   const subject = constant(body[0]);
   assert.ok(!scope.used.has(subject.name), "match subject shadows a binding");
-  assert.deepEqual(readValue(subject.value, scope.bindings), expected.subject, "wrong match subject");
+  if (expected.subject.predicate) {
+    checkPredicate(subject.value, expected.subject.predicate, scope.bindings);
+  } else {
+    assert.deepEqual(readValue(subject.value, scope.bindings), expected.subject.value, "wrong match subject");
+  }
   const dispatch = body[1];
   const discriminant = ast.isSwitchStatement(dispatch) && runtimeExpression(dispatch.expression);
   assert.ok(discriminant && ast.isPropertyAccessExpression(discriminant) && !discriminant.questionDotToken &&
@@ -151,10 +187,13 @@ function checkSwitch(value, expected, scope) {
   assert.equal(dispatch.caseBlock.clauses.length, expected.arms.size, "case count differs from IR");
 
   const bindings = new Map(scope.bindings);
-  for (const [name, ref] of bindings) {
-    if (ref === expected.subject.ref) bindings.delete(name);
+  if (expected.subject.value) {
+    const alias = expected.subject.value.ref;
+    for (const [name, ref] of bindings) {
+      if (ref === alias) bindings.delete(name);
+    }
+    bindings.set(subject.name, alias);
   }
-  bindings.set(subject.name, expected.subject.ref);
   const used = new Set(scope.used).add(subject.name);
   const seen = new Set();
   for (const clause of dispatch.caseBlock.clauses) {
@@ -211,7 +250,7 @@ function checkFunction(fn, expected) {
 
 // Parse the generated modules instead of relying on the emitter's whitespace
 // or temporary identifiers. TypeScript's API is already part of the target gate.
-export function checkSimpleMatches(program, readGenerated) {
+export function checkMatches(program, readGenerated) {
   const matches = program.functions.map((fn) => describeMatch(program, fn)).filter(Boolean);
   if (matches.length === 0) return [];
   const paths = [...new Set(matches.map(({ file }) => file))];

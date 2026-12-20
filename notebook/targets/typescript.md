@@ -233,6 +233,14 @@ The conformance suite also runs the generated programs. The lease fixture
 retains its Lean proof and reference rendering. The delivery fixture binds
 its choice from a record before matching and returns a field from each arm.
 
+The checker recurses into match arms, including the selections introduced
+by lowering `if` and `else if`. It checks the comparison operator and each
+operand in its original position. It checks that the result becomes the
+`holds` or `fails` tag and that each case contains the corresponding
+body. The Reporter `liveLease` function is required coverage. It matches
+a local lease, follows fields through the outer match binding, and then
+runs the revision, lease ID, and expiry guards in their original order.
+
 ## In Lean
 
 What each value is comes from an evaluator in Lean, with whole numbers (`Int`), so
