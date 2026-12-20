@@ -1,0 +1,370 @@
+import Buttermilk.MatchRun
+import Buttermilk.VerificationCheck
+
+/-! Entry point contracts refer to a source run's ordered platform calls.
+The checker follows known input tags through projections and checks every
+remaining arm. A post-command observation needs the platform's promise. -/
+namespace Buttermilk.Verification.Effects
+
+open Source
+
+structure Fact where
+  root : String
+  path : List String
+  tag : String
+
+private def factsFor (file : File) (f : FnDecl) (head : Name) (parts : List Name)
+    (v : Value) : Option (List Fact) := do
+  let p ← f.params.find? (·.name.text == head.text)
+  let ty ← followParts file p.type.text parts
+  let path := parts.map (·.text)
+  match v with
+  | .path tag [] =>
+    let _ ← choiceOf? file ty tag.text
+    return [⟨head.text, path, tag.text⟩]
+  | .tag tag [(field, .path inner [])] =>
+    let choice ← choiceOf? file ty tag.text
+    let part ← choice.parts.find? (·.name.text == field.text)
+    let _ ← choiceOf? file part.type.text inner.text
+    return [⟨head.text, path, tag.text⟩, ⟨head.text, path ++ [field.text], inner.text⟩]
+  | _ => none
+
+private def guards (file : File) (f : FnDecl) : Condition → Option (List Fact)
+  | .compare (.path head parts) .eq rhs => factsFor file f head parts rhs
+  | .both a b => do
+    let left ← guards file f a
+    let right ← guards file f b
+    guard (!left.any fun l => right.any fun r => l.root == r.root)
+    return left ++ right
+  | _ => none
+
+abbrev Known := String → List String → Option String
+
+def known (facts : List Fact) : Known := fun root path =>
+  (facts.find? fun fact => fact.root == root && fact.path == path).map (·.tag)
+
+/-- A guard selects a run by the tags found in its input values. -/
+def Matches (k : Known) (env : Source.Env) : Prop :=
+  ∀ (name : String) (path : List Name) (tag : String),
+    k name (path.map (·.text)) = some tag →
+    ∃ r fields, env.lookup name = some r ∧ r.project path = some (.tag tag fields)
+
+private def extend (k : Known) (name : String) (v : Option Value) : Known := fun root path =>
+  if root == name then
+    match v with
+    | some (.path head parts) => k head.text (parts.map (·.text) ++ path)
+    | _ => none
+  else k root path
+
+private theorem project_append {r a : Result} {parts : List Name} (tail : List Name)
+    (h : r.project parts = some a) : r.project (parts ++ tail) = a.project tail := by
+  induction parts generalizing r with
+  | nil => simp [Result.project] at h; subst r; rfl
+  | cons p ps ih =>
+    cases r <;> simp only [List.cons_append, Result.project] at h ⊢ <;> try contradiction
+    all_goals
+      repeat' split at h <;> simp_all only [↓reduceIte] <;> try contradiction
+      all_goals first | rfl | apply ih; assumption
+
+private theorem readKnown {file : File} {answers : List Answer} {env : Source.Env} {depth : Nat}
+    {v : Result} {head : Name} {k : Known} (ok : Matches k env)
+    (read : ReadName file answers depth env head v) {tag : String} (parts : List Name)
+    (fact : k head.text (parts.map (·.text)) = some tag) :
+    ∃ fields, v.project parts = some (.tag tag fields) := by
+  obtain ⟨r, fields, lookup, h⟩ := ok _ _ _ fact
+  cases read with
+  | «local» found => rw [found] at lookup; cases lookup; exact ⟨_, h⟩
+  | «global» missing _ _ => rw [missing] at lookup; contradiction
+
+private theorem extend_sound {file : File} {answers : List Answer} {env : Source.Env} {depth : Nat}
+    {v : Result} {name : String} {k : Known} {value : Option Value}
+    (ok : Matches k env)
+    (bound : ∀ head parts, value = some (.path head parts) →
+      ∃ r, ReadName file answers depth env head r ∧ r.project parts = some v) :
+    Matches (extend k name value) ((name,v) :: env) := by
+  intro root path tag fact
+  unfold extend at fact
+  split at fact
+  · rename_i same
+    split at fact <;> try contradiction
+    rename_i head parts
+    obtain ⟨r, read, proj⟩ := bound head parts rfl
+    obtain ⟨fields, h⟩ := readKnown ok read (tag := tag) (parts ++ path) (by simpa using fact)
+    exact ⟨v, fields, by simp [List.lookup_cons, same], by rwa [project_append path proj] at h⟩
+  · obtain ⟨r, fields, h, proj⟩ := ok _ _ _ fact
+    exact ⟨r, fields, by simp [List.lookup_cons, *], proj⟩
+
+private def pathOnly : Value → Bool
+  | .path .. => true
+  | _ => false
+
+-- Pure helper bodies emit no calls in RunValue.call. Arguments are
+-- evaluated separately, so they must be checked as well.
+private def quiet : Value → Bool
+  | .path .. | .number .. | .text .. => true
+  | .call _ args => args.all pathOnly
+  | .tag _ fs | .parts fs _ => fs.all (fun f => pathOnly f.2)
+  | _ => false
+
+private theorem pathQuiet {file answers depth env v ty calls r}
+    (h : pathOnly v = true) (run : RunValue file answers depth env v ty calls r) :
+    calls = [] := by
+  cases run <;> first | rfl | contradiction
+
+private theorem argsQuiet {file answers depth env vs ts calls rs}
+    (h : vs.all pathOnly = true) (run : RunArgs file answers depth env vs ts calls rs) :
+    calls = [] := by
+  cases run with
+  | nil => rfl
+  | cons head tail =>
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    rw [pathQuiet h.1 head, argsQuiet h.2 tail]; rfl
+termination_by vs.length
+
+private theorem fieldsQuiet {file answers depth env fs ts calls rs}
+    (h : fs.all (fun f : Name × Value => pathOnly f.2) = true)
+    (run : RunFields file answers depth env fs ts calls rs) : calls = [] := by
+  cases run with
+  | nil => rfl
+  | cons head tail =>
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    rw [pathQuiet h.1 head, fieldsQuiet h.2 tail]; rfl
+termination_by fs.length
+
+private theorem quiet_sound {file answers depth env v ty calls r}
+    (h : quiet v = true) (run : RunValue file answers depth env v ty calls r) :
+    calls = [] := by
+  cases run with
+  | call _ args _ => exact argsQuiet h args
+  | parts fields | tag fields => exact fieldsQuiet h fields
+  | _ => first | rfl | contradiction
+
+structure Counter where
+  platform : String
+  operation : Option String
+  expected : Nat
+
+def Counter.hit (c : Counter) (p op : String) : Nat :=
+  if c.platform == p && c.operation.all (· == op) then 1 else 0
+
+def Counter.count (c : Counter) : List Call → Nat
+  | [] => 0
+  | x :: xs => c.hit x.contract x.operation + c.count xs
+
+structure Observation where
+  comparison : Comparison
+  tag : String
+
+private def declared (file : File) (ty platform command query : String) (obs : Observation) : Bool :=
+  match file.contractNamed? platform with
+  | none => false
+  | some c =>
+    match c.opNamed? command, c.opNamed? query with
+    | some cmd, some ask =>
+      cmd.params.isEmpty && cmd.result.text == "unit" && ask.params.isEmpty &&
+      ask.result.text == ty && cmd.promises.any fun promise =>
+        match promise.holds with
+        | .compare (.call name []) cmp (.path tag []) =>
+          name.text == query && decide (cmp = obs.comparison) && tag.text == obs.tag
+        | _ => false
+    | _, _ => false
+
+def Observation.holds (obs : Observation) (r : Result) : Prop :=
+  match obs.comparison with
+  | .eq => r = .tag obs.tag []
+  | .ne => r ≠ .tag obs.tag []
+  | _ => False
+
+/-- The platform assumption is about the observed answer immediately after
+the declared command. It does not constrain earlier or unrelated queries. -/
+def Honors (file : File) (answers : List Answer) (calls : List Call) : Prop :=
+  ∀ (ty platform cmd query : String) (obs : Observation) (answer : Result),
+    declared file ty platform cmd query obs = true →
+    calls = [⟨platform, cmd, []⟩, ⟨platform, query, []⟩] →
+    answers.find? (·.call == ⟨platform, query, []⟩) = some ⟨⟨platform, query, []⟩, answer⟩ →
+    obs.holds answer
+
+private def observes (file : File) (ty : String) (obs : Observation) : List Step → Value → Bool
+  | [.call p cmd [], .ask name t q query []], .path returned [] =>
+    p.text == q.text && name.text == returned.text && t.text == ty &&
+    (choiceOf? file ty returned.text).isNone &&
+    declared file ty p.text cmd.text query.text obs
+  | _, _ => false
+
+private theorem observes_sound {file answers depth env steps v ty calls r obs}
+    (ok : observes file ty obs steps v = true)
+    (run : RunBody file answers depth env steps v ty calls r)
+    (honors : Honors file answers calls) : obs.holds r := by
+  unfold observes at ok
+  split at ok <;> try contradiction
+  simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at ok
+  obtain ⟨⟨⟨⟨platform, name⟩, _⟩, noTag⟩, promised⟩ := ok
+  cases run with
+  | call args tail =>
+    cases args
+    cases tail with
+    | ask _ args answer tail =>
+      cases args
+      cases tail with
+      | ret value =>
+        cases value with
+        | tagAlone tag => rw [noTag] at tag; contradiction
+        | path _ read projection =>
+          cases read with
+          | «local» found =>
+            simp [name] at found
+            simp [Result.project] at projection
+            subst_vars
+            rw [← platform] at answer
+            exact honors _ _ _ _ _ _ promised (by simp [platform]) answer
+          | «global» missing _ _ => simp [name] at missing
+
+inductive Goal where
+  | count (counter : Counter) (seen : Nat)
+  | observe (obs : Observation)
+
+def Goal.holds (g : Goal) (file : File) (answers : List Answer) (calls : List Call) (r : Result) : Prop :=
+  match g with
+  | .count c seen => seen + c.count calls = c.expected
+  | .observe obs => Honors file answers calls → obs.holds r
+
+private def compatible (k : Known) (subject tag : Name) : Bool :=
+  (k subject.text []).all (· == tag.text)
+
+private def check (file : File) (ty : String) : Nat → Goal → Known → List Step → Value → Bool
+  | 0, _, _, _, _ => false
+  | fuel + 1, goal, k, [], .matchValue subject arms _ =>
+    arms.all fun arm => !compatible k subject arm.tag ||
+      check file ty fuel goal k (arm.steps.getD []) arm.result
+  | _ + 1, .count c seen, _, [], v => quiet v && seen == c.expected
+  | fuel + 1, goal, k, .bind name t value :: steps, ret =>
+    quiet value && (match value with
+      | .path head [] => (choiceOf? file t.text head.text).isNone
+      | _ => true) &&
+      check file ty fuel goal (extend k name.text (some value)) steps ret
+  | fuel + 1, .count c seen, k, .call p op _ :: steps, ret =>
+    check file ty fuel (.count c (seen + c.hit p.text op.text)) k steps ret
+  | fuel + 1, .count c seen, k, .ask name _ p op _ :: steps, ret =>
+    check file ty fuel (.count c (seen + c.hit p.text op.text)) (extend k name.text none) steps ret
+  | _ + 1, .observe obs, _, steps, ret => observes file ty obs steps ret
+
+private theorem compatible_sound {file answers depth env subject tag fields k}
+    {arms : List (MatchArm Value)} {arm : MatchArm Value}
+    (ok : Matches k env)
+    (read : ReadName file answers depth env subject (.tag tag fields))
+    (selected : arms.find? (fun a => a.tag.text == tag) = some arm) :
+    compatible k subject arm.tag = true := by
+  unfold compatible
+  cases e : k subject.text [] with
+  | none => rfl
+  | some t =>
+    obtain ⟨_, h⟩ := readKnown ok read (tag := t) [] e
+    simp [Result.project] at h
+    have found := List.find?_some selected
+    have eq : arm.tag.text = tag := by simpa using found
+    simp [eq, h.1]
+
+private theorem check_sound {file answers depth env steps v ty calls r k goal fuel}
+    (ok : check file ty fuel goal k steps v = true) (matchesEnv : Matches k env)
+    (run : RunBody file answers depth env steps v ty calls r) :
+    goal.holds file answers calls r := by
+  induction fuel generalizing env steps v calls r k goal with
+  | zero => contradiction
+  | succ fuel ih =>
+    cases run with
+    | ret value =>
+      unfold check at ok
+      split at ok <;> try contradiction
+      · rename_i sameFuel _
+        injection sameFuel
+        subst_vars
+        cases value with
+        | matchValue read selected branch =>
+          have passed := List.all_eq_true.mp ok _ (List.mem_of_find?_eq_some selected)
+          simp only [compatible_sound matchesEnv read selected, Bool.not_true, Bool.false_or] at passed
+          exact ih passed matchesEnv branch
+      · simp only [Bool.and_eq_true, beq_iff_eq] at ok
+        rw [quiet_sound ok.1 value]
+        simp [Goal.holds, Counter.count, ok.2]
+    | bind _ value tail =>
+      simp only [check, Bool.and_eq_true] at ok
+      rw [quiet_sound ok.1.1 value, List.nil_append]
+      refine ih ok.2 (extend_sound (file := file) (answers := answers) (depth := depth) matchesEnv ?_) tail
+      intro head parts eq
+      cases eq
+      cases value with
+      | tagAlone tag => simp [tag] at ok
+      | path _ read proj => exact ⟨_, read, proj⟩
+    | call args tail =>
+      cases goal with
+      | count c seen =>
+        simp only [check] at ok
+        have recStep := ih ok matchesEnv tail
+        simpa only [Goal.holds, Counter.count, Nat.add_assoc] using recStep
+      | observe obs =>
+        exact observes_sound (by simpa only [check] using ok) (.call args tail)
+    | ask valid args answer tail =>
+      cases goal with
+      | count c seen =>
+        simp only [check] at ok
+        have recStep := ih ok (extend_sound (file := file) (answers := answers) (depth := depth)
+          matchesEnv (by intros; contradiction)) tail
+        simpa only [Goal.holds, Counter.count, Nat.add_assoc] using recStep
+      | observe obs => contradiction
+
+private def countGoal (file : File) (f : FnDecl) (platform : Name) (parts : List Name)
+    (digits : String) : Option Goal := do
+  guard (f.needs.any (·.text == platform.text))
+  let contract ← file.contractNamed? platform.text
+  let n ← digits.toNat?
+  match parts with
+  | [] => return .count ⟨platform.text, none, n⟩ 0
+  | [op] =>
+    let _ ← contract.opNamed? op.text
+    return .count ⟨platform.text, some op.text, n⟩ 0
+  | _ => none
+
+private def goalFor (file : File) (f : FnDecl) : Condition → Option Goal
+  | .compare (.call name [.path p parts]) .eq (.number digits _) =>
+    if name.text == "calls" then countGoal file f p parts digits else none
+  | .compare (.path result []) cmp (.path tag []) => do
+    guard (result.text == "result" && (decide (cmp = .eq) || decide (cmp = .ne)))
+    guard (!f.params.any (·.name.text == tag.text))
+    let choice ← choiceOf? file f.result.text tag.text
+    guard choice.parts.isEmpty
+    return .observe ⟨cmp, tag.text⟩
+  | _ => none
+
+def contract (file : File) (f : FnDecl) (c : Claim) : Option (List Fact × Goal) := do
+  let facts ← match c.given with
+    | some condition => guards file f condition
+    | none => some []
+  return (facts, ← goalFor file f c.holds)
+
+/-- Each step or decision consumes fuel. Exhaustion never establishes a claim. -/
+def outcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
+  match contract file f c with
+  | none => .failed {
+    id := .K2, position := c.keyword, found := .text "ensures"
+    message := s!"invalid platform guarantee for `{f.name.text}`"
+    fix := "name a needed platform or operation and a valid input choice, or compare the returned status with a choice" }
+  | some (facts, goal) =>
+    if check file f.result.text 256 goal (known facts) f.steps f.returnValue then
+      .proved { lo := none, hi := none }
+    else .failed {
+      id := .K5, position := c.keyword, found := .text "ensures"
+      message := s!"cannot prove this platform guarantee of `{f.name.text}`"
+      fix := "check each matching path's call count or return the query immediately after the command that promises it" }
+
+theorem outcome_sound {file : File} {f : FnDecl} {c : Claim} {facts goal}
+    (accepted : (outcome file f c).error? = none)
+    (parsed : contract file f c = some (facts, goal))
+    {answers depth env calls r} (guarded : Matches (known facts) env)
+    (run : RunBody file answers depth env f.steps f.returnValue f.result.text calls r) :
+    goal.holds file answers calls r := by
+  simp only [outcome, parsed] at accepted
+  split at accepted
+  · exact check_sound (by assumption) guarded run
+  · contradiction
+
+end Buttermilk.Verification.Effects

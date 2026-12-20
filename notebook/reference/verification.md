@@ -725,6 +725,29 @@ original record. For `atLeastOne`, the test `square.side <= 0` establishes
 More general conditional and match returns, and a result field through a
 `let` bound to a record, remain future slices.
 
+### Entry point guarantees about calls
+
+**Status** Decided. For each completed source execution, count calls of
+a named platform or operation in the ordered trace. For example,
+`ensures calls(Git) == 0 when action == cancelDialog` excludes every
+Git operation. `ensures calls(Git.inspect) == 1` counts only inspections.
+The verifier checks all compatible arms of a match, including nested
+matches. A choice name in a guard selects a tag regardless of payload.
+A guard may also name one tagged part, as in
+`configuration.onboarding == onboardingAt(step = repositoryStep)`.
+Conjoin guards on distinct parameters with `and`. A missing projection
+does not satisfy a guard. Pure path reads and pure helper calls with
+path arguments contribute no calls. The check visits up to 256 steps and
+decisions per path, including the return. It rejects longer paths, loops,
+and unsupported expressions.
+
+An entry point may also return the answer to a query immediately after
+a command on the same platform. For parameterless operations, reuse an
+explicit promise comparing that query with a nullary choice by equality
+or inequality. The returned status is guaranteed only on traces where
+the platform honors that promise. No assumption string establishes a
+guarantee. Keep the generated tests of the implementation.
+
 ### Guarantees for a tagged result
 
 **Status** Decided. In a guarantee such as

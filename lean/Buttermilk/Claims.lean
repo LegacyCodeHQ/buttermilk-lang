@@ -1,6 +1,7 @@
 import Buttermilk.Determinism
 import Buttermilk.VerificationCheck
 import Buttermilk.TaggedClaim
+import Buttermilk.Effects
 
 /-!
 # Guarantees written as expressions
@@ -484,9 +485,13 @@ def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
       message := s!"cannot prove the payload guarantee for `{q.tag.text}` in `{f.name.text}`"
       fix := "return the selected tag and copy the parameter or literal choice on every matching path" }
 
+/-- Entry points specify their observable runs. Pure helpers specify values. -/
+def checkedClaim (file : File) (f : FnDecl) (c : Claim) : Outcome :=
+  if f.entry then Effects.outcome file f c else claimOutcome file f c
+
 /-- The errors of every claim of every function. -/
 def claimErrors (file : File) : List Error :=
-  file.fns.flatMap fun f => f.claims.filterMap fun c => (claimOutcome file f c).error?
+  file.fns.flatMap fun f => f.claims.filterMap fun c => (checkedClaim file f c).error?
 
 /-- A checked claim holds for every result the function can give on arguments of
 its parameters' shapes that meet its requirements. -/

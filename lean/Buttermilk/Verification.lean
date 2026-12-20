@@ -36,26 +36,44 @@ private theorem contractErrorsOfVerified {file : File} (ok : verify file = []) :
   (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp
     (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).1).1).1).1
 
-/-- A verified file's guarantees written as expressions hold: for every argument of
-each parameter's shape that meets the requirements, on every result the function
-gives. -/
-theorem verified_claim {file : File} (hv : Valid file) (ok : verify file = []) {f : FnDecl}
-    (mem : f ∈ file.fns) {c : Claim} (hc : c ∈ f.claims) {args : List Result}
-    (shapes : ShapeArgs file args f.params) (meets : requirementsHold f args = true) {r : Result}
-    (he : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
-    claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
+private theorem acceptedClaim {file : File} (ok : verify file = []) {f : FnDecl}
+    (mem : f ∈ file.fns) {c : Claim} (hc : c ∈ f.claims) :
+    (checkedClaim file f c).error? = none := by
   have clean : claimErrors file = [] :=
     (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp
       (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).1).1).2
   have perClaim := List.flatMap_eq_nil_iff.mp clean f mem
-  have this : (claimOutcome file f c).error? = none := by
-    cases e : (claimOutcome file f c).error? with
-    | none => rfl
-    | some err =>
-      have member : err ∈ f.claims.filterMap (fun c => (claimOutcome file f c).error?) :=
-        List.mem_filterMap.mpr ⟨c, hc, e⟩
-      rw [perClaim] at member
-      cases member
+  cases e : (checkedClaim file f c).error? with
+  | none => rfl
+  | some err =>
+    have member : err ∈ f.claims.filterMap (fun c => (checkedClaim file f c).error?) :=
+      List.mem_filterMap.mpr ⟨c, hc, e⟩
+    rw [perClaim] at member
+    cases member
+
+/-- A verified entry point satisfies its effect guarantees for each completed
+source execution selected by the input guard. Only a promised observation
+depends on the platform honoring its promise. -/
+theorem verified_effect {file : File} (ok : verify file = []) {f : FnDecl}
+    (mem : f ∈ file.fns) (entry : f.entry = true) {c : Claim} (hc : c ∈ f.claims)
+    {facts goal} (parsed : Effects.contract file f c = some (facts, goal))
+    {answers depth env calls r} (guarded : Effects.Matches (Effects.known facts) env)
+    (run : Source.RunBody file answers depth env f.steps f.returnValue f.result.text calls r) :
+    goal.holds file answers calls r := by
+  have checked := acceptedClaim ok mem hc
+  simp only [checkedClaim, entry, ↓reduceIte] at checked
+  exact Effects.outcome_sound checked parsed guarded run
+
+/-- A verified pure function's guarantees written as expressions hold: for every argument of
+each parameter's shape that meets the requirements, on every result the function
+gives. -/
+theorem verified_claim {file : File} (hv : Valid file) (ok : verify file = []) {f : FnDecl}
+    (mem : f ∈ file.fns) (pureFn : f.entry = false) {c : Claim} (hc : c ∈ f.claims) {args : List Result}
+    (shapes : ShapeArgs file args f.params) (meets : requirementsHold f args = true) {r : Result}
+    (he : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
+    claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
+  have this := acceptedClaim ok mem hc
+  simp only [checkedClaim, pureFn, Bool.false_eq_true, ↓reduceIte] at this
   exact claimOutcome_sound hv this shapes meets he
 
 /-- Every accepted obligation holds in all environments its bindings describe. -/
