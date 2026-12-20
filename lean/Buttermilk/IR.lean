@@ -1897,6 +1897,29 @@ termination_by structural _ _ _ _ h _ => h
 
 end
 
+/-- A select evaluates the arm found for the subject's tag, then continues
+with that arm's value bound to the select result. -/
+theorem evalSelectIR_iff {p : Program} {env : List (String × Result)}
+    {name type tag : String} {at_ : At} {subject returnValue : Expr}
+    {fields : List (String × Result)} {arms : List (String × (List Step × Expr))}
+    {arm : String × (List Step × Expr)} {steps : List Step} {result : Result}
+    (subjectValue : EvalIR p env subject (.tag tag fields))
+    (found : arms.find? (·.1 == tag) = some arm) :
+    EvalBodyIR p env (.select name type at_ subject arms :: steps) returnValue result ↔
+      ∃ value, EvalBodyIR p env arm.2.1 arm.2.2 value ∧
+        EvalBodyIR p ((name, value) :: env) steps returnValue result := by
+  constructor
+  · intro outcome
+    cases outcome with
+    | select evaluated found' chosen continued =>
+      have same := evalIR_det subjectValue evaluated
+      injection same with sameTag
+      rw [← sameTag, found] at found'
+      cases found'
+      exact ⟨_, chosen, continued⟩
+  · rintro ⟨_, chosen, continued⟩
+    exact .select subjectValue found chosen continued
+
 /-- IR values given to a call are one thing each. -/
 theorem evalAllIR_det {p : Program} {env : List (String × Result)} :
     ∀ {es : List Expr} {rs rs' : List Result}, EvalAllIR p env es rs → EvalAllIR p env es rs' → rs = rs'

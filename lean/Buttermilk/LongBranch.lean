@@ -1,4 +1,5 @@
 import Buttermilk.IR
+import Buttermilk.LongRepresentation
 
 /-!
 # Branch selection after a long comparison
@@ -9,18 +10,6 @@ comparison tag selects one IR arm, whose result is passed to the continuation.
 -/
 
 namespace Buttermilk
-
-/-- The signed input range of a Buttermilk `long`. -/
-def InSignedLong (value : Int) : Prop :=
-  longMin ≤ value ∧ value ≤ longMax
-
-instance (value : Int) : Decidable (InSignedLong value) :=
-  inferInstanceAs (Decidable (longMin ≤ value ∧ value ≤ longMax))
-
-private theorem int64_represents_long {value : Int} (fits : InSignedLong value) :
-    (Int64.ofInt value).toInt = value := by
-  unfold InSignedLong longMin longMax at fits
-  apply Int64.toInt_ofInt_of_le <;> omega
 
 /-- Go and Java's signed-word less-than agrees with TypeScript's bigint
 less-than on signed 64-bit inputs. -/
@@ -49,16 +38,6 @@ theorem long_less_branch_preserved {p : IR.Program} {env : List (String × Resul
       (IR.EvalIR.comparison (operator := .less) leftValue rightValue)
   have found : [("holds", yes), ("fails", no)].find? (·.1 == arm.1) = some arm := by
     cases test <;> rfl
-  constructor
-  · intro outcome
-    cases outcome with
-    | select evaluated found' chosen continued =>
-      have same := IR.evalIR_det subject evaluated
-      injection same with sameTag
-      rw [← sameTag, found] at found'
-      cases found'
-      exact ⟨_, chosen, continued⟩
-  · rintro ⟨_, chosen, continued⟩
-    exact .select subject found chosen continued
+  exact IR.evalSelectIR_iff subject found
 
 end Buttermilk

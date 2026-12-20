@@ -31,7 +31,9 @@ import Buttermilk.Verification
 import Buttermilk.Determinism
 import Buttermilk.IR
 import Buttermilk.IntAddition
+import Buttermilk.LongRepresentation
 import Buttermilk.LongBranch
+import Buttermilk.LeaseMatch
 import Buttermilk.TypeScriptIntAddition
 import Buttermilk.RunPrefix
 import Buttermilk.MatchLower

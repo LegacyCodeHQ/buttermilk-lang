@@ -58,6 +58,19 @@ for `long` less-than. The conformance example runs the emitted code and checks
 the return and the selected branch's platform call. It includes adjacent
 revisions above the TypeScript `number` safe integer range.
 
+## Matching a lease and reading its fields
+
+Reporter matches a lease with the two choices `noLease` and `held`. The
+`held` arm reads the ID and expiry from the same value it matched in `import_lease.bm`.
+
+TypeScript switches on the tagged object's discriminator. Go switches on
+the concrete type in the choice interface. Java switches on the record type.
+Each case reads the named fields of the matched value. The Lean model observes
+the corresponding tag and two values from these representations, proves that
+both signed 64-bit fields keep their values, and relates that observation to
+arm selection and field reads in the IR. The conformance example exercises
+both tags and observes each field separately in emitted code.
+
 ## Generated and agent code
 
 A target writes a program into two folders, each owned by one writer:

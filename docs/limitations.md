@@ -38,12 +38,14 @@
   2026-12-20, Lean proofs connected primitive `int` addition in the IR
   to the arithmetic used by TypeScript, Go, and Java when both operands and
   the sum fit in signed 32 bits. Lean also connects a signed `long` less-than
-  comparison to the branch selected by the IR. Conformance tests exercise
-  both operations in emitted code.
+  comparison to the branch selected by the IR. A lease match proof covers
+  both choices and the ID and expiry read from a held lease. Conformance
+  tests exercise these cases in emitted code.
   [TypeScript](../notebook/targets/typescript.md#exact-integer-addition) ·
   [Go](../notebook/targets/go.md#exact-integer-addition) ·
   [Java](../notebook/targets/java.md#exact-integer-addition) ·
-  [Branch selection](../notebook/targets/index.md#branch-selection-for-a-long-comparison)
+  [Branch selection](../notebook/targets/index.md#branch-selection-for-a-long-comparison) ·
+  [Lease match](../notebook/targets/index.md#matching-a-lease-and-reading-its-fields)
 - [ ] **Application-wide proof coverage is limited.** Supported contracts
   cover rules such as retry-deadline arithmetic. Reporter’s stale-lease and
   publication invariants still rely on its separate Lean model and

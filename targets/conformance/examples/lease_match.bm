@@ -1,0 +1,31 @@
+type LeaseId: long
+type UnixSeconds: long
+type Lease: noLease | held(id: LeaseId, expiresAt: UnixSeconds)
+type LeaseView: missing | active
+
+platform Console {
+  fn print(value: any): unit
+}
+
+entry fn readLease(lease: Lease): LeaseView needs { Console } {
+  return match lease {
+    noLease => missing
+    held => {
+      Console.print(lease.id)
+      Console.print(lease.expiresAt)
+      active
+    }
+  }
+}
+
+test readsMissingLease {
+  readLease(noLease)
+}
+
+test readsHeldLease {
+  readLease(held(id = 9007199254740993, expiresAt = 1700000000))
+}
+
+test readsLeaseAtSignedLimits {
+  readLease(held(id = 9223372036854775807, expiresAt = -9223372036854775808))
+}
