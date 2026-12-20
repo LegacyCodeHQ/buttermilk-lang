@@ -1,0 +1,17 @@
+type Message: string
+type Delivery: immediate(text: Message) | scheduled(note: Message)
+
+entry fn deliveryText(delivery: Delivery): Message {
+  return match delivery {
+    immediate => delivery.text
+    scheduled => delivery.note
+  }
+}
+
+test readsImmediateMessage {
+  deliveryText(immediate(text = "deliver now"))
+}
+
+test readsScheduledMessage {
+  deliveryText(scheduled(note = "deliver later"))
+}

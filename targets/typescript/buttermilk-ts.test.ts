@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stripTypeScriptTypes } from "node:module";
 import { agentFiles, implFile, testRunner, typescript } from "./buttermilk-ts.ts";
+import { checkSimpleMatches } from "./match-check.mjs";
 
 const at = { line: 1, column: 1 };
 const meters = { name: "Meters", builtin: false, at, stored: "int" };
@@ -59,6 +60,42 @@ test("a match step runs only the selected arm and binds its result", async () =>
   assert.deepEqual(calls, []);
   assert.equal(generated.message(recorder, { $tag: "enabled", text: "ready" }), "ready");
   assert.deepEqual(calls, ["ready"]);
+});
+
+test("validates an emitted match against its IR and rejects changed field reads", () => {
+  const delivery = ref("delivery", "param", "Delivery");
+  const field = (part: string) => ({ part, of: delivery, type: "Message" });
+  const ir = program({
+    types: [
+      { name: "Message", builtin: false, at, stored: "string" },
+      { name: "Delivery", builtin: false, at, choices: [
+        { tag: "immediate", parts: [{ name: "text", type: "Message" }] },
+        { tag: "scheduled", parts: [{ name: "note", type: "Message" }, { name: "label", type: "Message" }] },
+      ] },
+    ],
+    operations: [],
+    functions: [{
+      name: "deliveryText", entry: true, at,
+      params: [{ name: "delivery", type: "Delivery" }, { name: "fallback", type: "Delivery" }],
+      result: "Message", needs: ["Console"],
+      steps: [{ let: "message", type: "Message", at, match: delivery, arms: [
+        { tag: "immediate", steps: [], result: field("text") },
+        { tag: "scheduled", steps: [print(field("note")), print(field("label"))], result: field("note") },
+      ] }], returnValue: ref("message", "local", "Message"),
+    }],
+  });
+  const emitted = typescript(ir);
+  assert.deepEqual(checkSimpleMatches(ir, () => emitted), ["deliveryText"]);
+  const changedSubject = emitted.replace("(delivery) as Delivery", "(fallback) as Delivery");
+  const changedReturn = emitted.replace("return _subject_message.note;", "return _subject_message.label;");
+  const reorderedCalls = emitted.replace(
+    "Console.print(_subject_message.note);\n        Console.print(_subject_message.label);",
+    "Console.print(_subject_message.label);\n        Console.print(_subject_message.note);",
+  );
+  assert.throws(() => checkSimpleMatches(ir, () => changedSubject), /wrong match subject/);
+  for (const changed of [changedReturn, reorderedCalls]) {
+    assert.throws(() => checkSimpleMatches(ir, () => changed), /differ from IR/);
+  }
 });
 
 test("a whole program: its type, operation, values and main", () => {

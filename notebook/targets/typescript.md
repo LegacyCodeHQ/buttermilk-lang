@@ -218,6 +218,23 @@ the ID followed by the expiry from the matched value. This check covers one
 emitted module and assumes ordinary tagged objects and a print operation
 that returns normally. Other TypeScript output is exercised by conformance.
 
+## Checking simple emitted matches
+
+The TypeScript gate derives a match's expected behavior from its IR and
+compares it with the parsed generated function. This check applies to
+standalone functions whose only step matches a choice parameter and whose
+return is the result of that match. An arm may make void platform calls
+with direct fields of the matched value. It returns a direct field or a
+tag with no fields.
+
+The check compares parameter positions, the selected subject, each case
+label, the order and arguments of calls, and each returned value. It uses
+the generated code's local bindings and ignores type annotations and
+formatting. The conformance suite separately runs the generated programs.
+The lease fixture continues to have its reference rendering and Lean
+proof. A delivery fixture exercises the reusable check with another choice
+and returns fields from both arms.
+
 ## In Lean
 
 What each value is comes from an evaluator in Lean, with whole numbers (`Int`), so

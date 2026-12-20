@@ -41,13 +41,15 @@
   comparison to the branch selected by the IR. A lease match proof covers
   both choices and the ID and expiry read from a held lease. The TypeScript,
   Go, and Java gates check the emitted lease fixture against Lean reference
-  renderings of the match model. Conformance tests exercise the emitted code.
+  renderings of the match model. TypeScript also checks simple matches in
+  other functions against their IR. Conformance tests run the emitted code.
   [TypeScript](../notebook/targets/typescript.md#exact-integer-addition) ·
   [Go](../notebook/targets/go.md#exact-integer-addition) ·
   [Java](../notebook/targets/java.md#exact-integer-addition) ·
   [Branch selection](../notebook/targets/index.md#branch-selection-for-a-long-comparison) ·
   [Lease match](../notebook/targets/index.md#matching-a-lease-and-reading-its-fields) ·
   [Emitted TypeScript lease match](../notebook/targets/typescript.md#checking-the-emitted-lease-match) ·
+  [Checking simple TypeScript matches](../notebook/targets/typescript.md#checking-simple-emitted-matches) ·
   [Emitted Go lease match](../notebook/targets/go.md#checking-the-emitted-lease-match) ·
   [Emitted Java lease match](../notebook/targets/java.md#checking-the-emitted-lease-match)
 - [ ] **Application-wide proof coverage is limited.** Supported contracts

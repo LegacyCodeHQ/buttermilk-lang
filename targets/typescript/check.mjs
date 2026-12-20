@@ -19,6 +19,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { checkSimpleMatches } from "./match-check.mjs";
 
 const run = promisify(execFile);
 const here = new URL(".", import.meta.url).pathname;
@@ -49,6 +50,11 @@ const examples = ["examples", "Reporter"].flatMap((folder) =>
     .map((file) => join(folder, file)));
 const out = mkdtempSync(join(tmpdir(), "buttermilk-ts-"));
 let failed = 0;
+let checkedMatches = 0;
+const requiredMatches = new Map([
+  [join("examples", "lease_match.bm"), "readLease"],
+  [join("examples", "delivery_match.bm"), "deliveryText"],
+]);
 
 try {
   const programs = [];
@@ -63,6 +69,15 @@ try {
     const irPath = join(dir, "program.json");
     writeFileSync(irPath, ir);
     await run(process.execPath, [join(here, "buttermilk-ts.ts"), irPath, dir]);
+    try {
+      const checked = checkSimpleMatches(JSON.parse(ir), (file) => readFileSync(join(dir, "generated", file), "utf8"));
+      const required = requiredMatches.get(example);
+      if (required && !checked.includes(required)) throw new Error(`required match ${required} was outside checker coverage`);
+      checkedMatches += checked.length;
+    } catch (error) {
+      console.error(`✗ ${example}: ${error.message}`);
+      failed++;
+    }
     if (example === join("examples", "lease_match.bm")) {
       const checked = await outcome(leaseCheck, ["typescript", join(dir, "generated")]);
       if (checked.code !== 0) {
@@ -77,6 +92,13 @@ try {
     programs.push({ example, path, dir, name, program: join(dir, "tests", "run.ts"), promised,
       builds: [files(["generated"]).concat(join(dir, "tests", "run.ts")), files(["generated", "agent"]),
         ...(promised ? [files(["generated", "agent"]).concat(promises)] : [])] });
+  }
+
+  for (const example of requiredMatches.keys()) {
+    if (!examples.includes(example)) {
+      console.error(`✗ ${example}: missing required match fixture`);
+      failed++;
+    }
   }
 
   // Every program, with its implementations, type-checks with the strictest settings,
@@ -134,4 +156,5 @@ try {
 }
 
 if (failed > 0) process.exit(1);
+console.log(`checked ${checkedMatches} emitted TypeScript matches against their IR`);
 console.log(`tsc accepts every program; on ${examples.length} examples, each records the calls buttermilk-reference records`);
