@@ -259,6 +259,76 @@ theorem resultFieldBody_sound {file : File} {ty : String} {field : Name} {ret : 
   | _, _, _, .call .. :: _, _, _, known, _ => by simp [resultFieldBody] at known
   | _, _, _, .ask .. :: _, _, _, known, _ => by simp [resultFieldBody] at known
 
+/-- A literal comparison with the returned input can give a one-sided bound. -/
+private def conditionalFieldEvidence (file : File) (f : FnDecl) (field : Name) : Option Evidence := do
+  let [param] := f.params | none
+  let some (.ifValue cmp (.path root [part]) (.number digits _) operandType yes no _) :=
+    returnedInitializer file f.result.text f.steps f.returnValue | none
+  if cmp.op == .lessEqual && root.text == param.name.text && part.text == field.text &&
+      followParts file param.type.text [part] == some operandType && intBacked file operandType &&
+      returnsInput file { f with steps := no.steps.getD [], returnValue := no.result } field root part then do
+    let .known b := resultFieldBody file f.result.text field yes.result
+      (paramFields file f) (contractScope file f) (yes.steps.getD []) | none
+    some { lo := some (min b.lo (digits.toInt! + 1)), hi := none }
+  else none
+
+private theorem integerShape {file : File} {ty : String} {r : Result}
+    (numeric : intBacked file ty = true) (shape : HasShape file r ty) : ∃ x, r = .number x := by
+  unfold intBacked at numeric
+  split at numeric <;> try contradiction
+  rename_i decl rep found stored
+  cases shape <;> simp_all [File.rangeItem?]
+
+private theorem conditionalFieldEvidence_sound {file : File} {f : FnDecl} {field : Name}
+    {e : Evidence} {args : List Result} {r : Result} {withMatch : Bool}
+    (known : conditionalFieldEvidence file f field = some e)
+    (listOK : ListOK file) (shapes : ShapeArgs file args f.params)
+    (hargs : ArgsAdmitted file f f.params args)
+    (hfields : FieldArgsAdmitted file f (bindParams f.params args))
+    (ev : SourceEvaluatesBody file withMatch (bindParams f.params args)
+      f.steps f.returnValue f.result.text r) :
+    ∃ x, r.project [field] = some (.number x) ∧ e.contains x := by
+  unfold conditionalFieldEvidence at known
+  split at known <;> try contradiction
+  rename_i p params
+  split at known <;> try contradiction
+  rename_i cmp root part digits numberPos operandType yes no ifPos origin
+  split at known <;> try contradiction
+  rename_i accepted
+  simp only [Bool.and_eq_true, beq_iff_eq] at accepted
+  obtain ⟨⟨⟨⟨⟨comparison, rootName⟩, partName⟩, fieldType⟩, numeric⟩, preserved⟩ := accepted
+  split at known <;> try contradiction
+  rename_i b estimated
+  cases known
+  have evaluated := returnedInitializer_sound origin ev
+  cases evaluated with
+  | ifValue _ left right branch =>
+    dsimp only at branch
+    split at branch
+    · obtain ⟨x, projected, lo, _⟩ :=
+        resultFieldBody_sound (contractScope_sound hargs) (paramFields_sound hfields) estimated branch
+      exact ⟨x, projected, by simp [Evidence.contains]; omega⟩
+    · rename_i test
+      rw [params] at shapes
+      cases shapes with
+      | @cons original _ _ _ originalShape rest =>
+        cases rest
+        obtain ⟨operand, projected, operandShape⟩ :=
+          project_shape file listOK [part] _ p.type.text operandType originalShape fieldType
+        obtain ⟨x, rfl⟩ := integerShape numeric operandShape
+        have bound : (bindParams f.params [original]).lookup root.text = some original := by
+          simp [params, rootName, bindParams]
+        have actual := matchesField_sound (field := part) (by simp [matchesPath]) left bound projected
+        cases actual
+        cases right
+        have bigger : digits.toInt! < x := by
+          simp [comparison, Op.test] at test
+          omega
+        obtain ⟨v, output, same⟩ := returnsInput_sound preserved branch bound ⟨_, projected⟩
+        rw [projected] at same
+        cases same
+        exact ⟨x, output, by simp [Evidence.contains]; omega⟩
+
 /-- Check a guarantee of a function with field ranges against every admitted input. -/
 def rangeOutcome (file : File) (f : FnDecl) (c : Predicate) : Outcome :=
   let bad := fun (why : String) => Outcome.failed {
@@ -269,7 +339,11 @@ def rangeOutcome (file : File) (f : FnDecl) (c : Predicate) : Outcome :=
     | some field => resultFieldBody file f.result.text field f.returnValue (paramFields file f) (contractScope file f) f.steps
     | none => estimateCallBodyIn file f.result.text f.returnValue (paramFields file f) (contractScope file f) f.steps
   match estimate with
-  | .unknown => bad "the return expression has no proven bound"
+  | .unknown =>
+    match c.field.bind (conditionalFieldEvidence file f) with
+    | some e =>
+      if e.proves c then .proved e else bad "a return path admits a value outside the guarantee"
+    | none => bad "the return expression has no proven bound"
   | .overflow op rep => .failed {
       id := .K6, position := op.position, found := .text op.op.symbol
       message := s!"`{op.op.symbol}` in `{f.name.text}` may exceed the range of `{rep}`"
@@ -285,20 +359,29 @@ def rangeCheck (file : File) (f : FnDecl) (c : Predicate) : Check :=
 given arguments that meet the function's requirements. -/
 theorem rangeCheck_field_sound {withMatch : Bool} {file : File} {f : FnDecl} {c : Predicate} {field : Name}
     (ok : (rangeCheck file f c).error? = none) (hc : c.field = some field)
-    {args : List Result} (hargs : ArgsAdmitted file f f.params args)
+    (listOK : ListOK file) {args : List Result} (shapes : ShapeArgs file args f.params)
+    (hargs : ArgsAdmitted file f f.params args)
     (hfields : FieldArgsAdmitted file f (bindParams f.params args)) {r : Result}
     (he : SourceEvaluatesBody file withMatch (bindParams f.params args) f.steps f.returnValue f.result.text r) :
     ∃ x, r.project [field] = some (.number x) ∧ Holds c x := by
   change (rangeOutcome file f c).error? = none at ok
   unfold rangeOutcome at ok
-  simp only [hc] at ok
-  split at ok <;> try contradiction
-  rename_i b known
-  split at ok <;> try contradiction
-  rename_i proves
-  obtain ⟨x, projected, lo, hi⟩ :=
-    resultFieldBody_sound (contractScope_sound hargs) (paramFields_sound hfields) known he
-  exact ⟨x, projected, Evidence.proves_sound proves (Bounds.evidence_contains lo hi)⟩
+  simp only [hc, Option.bind] at ok
+  split at ok
+  · split at ok <;> try contradiction
+    rename_i e known
+    split at ok <;> try contradiction
+    rename_i proves
+    obtain ⟨x, projected, contains⟩ :=
+      conditionalFieldEvidence_sound known listOK shapes hargs hfields he
+    exact ⟨x, projected, Evidence.proves_sound proves contains⟩
+  · contradiction
+  · rename_i b known
+    split at ok <;> try contradiction
+    rename_i proves
+    obtain ⟨x, projected, lo, hi⟩ :=
+      resultFieldBody_sound (contractScope_sound hargs) (paramFields_sound hfields) known he
+    exact ⟨x, projected, Evidence.proves_sound proves (Bounds.evidence_contains lo hi)⟩
 
 /-- A checked guarantee on an integer result holds for every result of the body,
 given arguments that meet the function's requirements. -/
@@ -310,7 +393,7 @@ theorem rangeCheck_result_sound {withMatch : Bool} {file : File} {f : FnDecl} {c
     ∃ x, r = .number x ∧ Holds c x := by
   change (rangeOutcome file f c).error? = none at ok
   unfold rangeOutcome at ok
-  simp only [hc] at ok
+  simp only [hc, Option.bind] at ok
   split at ok <;> try contradiction
   rename_i b known
   split at ok <;> try contradiction

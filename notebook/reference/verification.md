@@ -684,10 +684,13 @@ In Lean, a scope can carry field ranges beside its names (`FieldScope`, with
 `verified_field_calls`, `verified_range_field_return` and
 `verified_range_return` state the guarantees.
 
-Not built yet:
+A conditional can prove a lower bound on a returned field when its first
+branch returns a field with a known range and its other branch returns the
+original record. For `atLeastOne`, the test `square.side <= 0` establishes
+`square.side >= 1` on the other path. Both paths must meet the guarantee.
 
-- **A field of the result through `if` or `match`**, or through a `let` bound to
-  a record.
+More general conditional and match returns, and a result field through a
+`let` bound to a record, remain future slices.
 
 ### Contracts as expressions
 

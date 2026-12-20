@@ -133,4 +133,14 @@ def order (range : String) (pre : String := "requires square.side >= 0 ") :=
 #guard (ids (square ++ "fn grown(square: Square): Square requires square.side >= 3000000000 { return square } " ++
   "entry fn build(): Square { return grown((side = 1)) }")).head? == some "K3"
 
+def atLeastOne (side : String) :=
+  "type Meters: int op Meters: <= type Square: (side: Meters) " ++
+  "fn (square: Square) atLeastOne(): Square ensures result.side >= 1 { " ++
+  "return if square.side <= 0 { (side = " ++ side ++ ") } else { square } } " ++
+  "entry fn run(square: Square): Meters { let result: Square = square.atLeastOne() return result.side }"
+
+#guard ids (atLeastOne "1") == []
+#guard (errors (atLeastOne "0")).map (·.message) ==
+  ["cannot prove `result.side >= 1` for `Square.atLeastOne`: a return path admits a value outside the guarantee"]
+
 end ButtermilkTest.FieldRanges

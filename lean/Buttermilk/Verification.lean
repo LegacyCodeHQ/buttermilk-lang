@@ -87,14 +87,14 @@ private theorem rangeCheckPassed {file : File} (ok : verify file = []) {f : FnDe
 
 /-- A verified guarantee on a field of the result holds for every result, given
 arguments that meet the function's requirements, on its parameters and their fields. -/
-theorem verified_range_field_return {withMatch : Bool} {file : File} (ok : verify file = [])
+theorem verified_range_field_return {withMatch : Bool} {file : File} (ok : verify file = []) (valid : Valid file)
     {f : FnDecl} (mem : f ∈ file.fns) (ranges : usesFieldRanges file f = true)
     {c : Predicate} (hc : c ∈ f.post) {field : Name} (onField : c.field = some field)
-    {args : List Result} (hargs : ArgsAdmitted file f f.params args)
+    {args : List Result} (shapes : ShapeArgs file args f.params) (hargs : ArgsAdmitted file f f.params args)
     (hfields : FieldArgsAdmitted file f (bindParams f.params args)) {r : Result}
     (he : SourceEvaluatesBody file withMatch (bindParams f.params args) f.steps f.returnValue f.result.text r) :
     ∃ x, r.project [field] = some (.number x) ∧ Holds c x :=
-  rangeCheck_field_sound (rangeCheckPassed ok mem ranges hc) onField hargs hfields he
+  rangeCheck_field_sound (rangeCheckPassed ok mem ranges hc) onField (valid_listOK file valid) shapes hargs hfields he
 
 /-- A verified guarantee on the integer result of a function with field ranges holds
 for every result, given arguments that meet its requirements. -/
