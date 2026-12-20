@@ -1,0 +1,18 @@
+type Counter: int
+op Counter: +
+
+entry fn add(left: Counter, right: Counter): Counter {
+  return left + right
+}
+
+test reachesMaximum {
+  add(2147483646, 1)
+}
+
+test reachesMinimum {
+  add(-2147483647, -1)
+}
+
+test cancelsToZero {
+  add(2147483647, -2147483647)
+}

@@ -121,6 +121,15 @@ An `int` addition uses Java's `int` addition. It wraps at the signed 32-bit
 boundary, so `2147483647 + 1` gives `-2147483648`.
 [Integer overflow](../primitives/integers#overflow)
 
+## Exact integer addition
+
+Java emits `value + right.value()` on two `int` fields. The operation uses signed 32-bit arithmetic.
+[Java Language Specification §15.18.2](https://docs.oracle.com/en/java/javase/21/docs/specs/jls/jls-15.html#jls-15.18.2)
+
+The Lean proof connects this arithmetic to primitive `int` addition in the IR
+when both operands and their sum fit in signed 32 bits. The shared conformance
+example exercises both signed limits and cancellation in emitted programs.
+
 ## Not decided yet
 
 - Package names: they come from the folders, `generated` and `agent`, until

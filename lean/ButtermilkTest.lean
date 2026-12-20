@@ -17,6 +17,7 @@ import ButtermilkTest.Operations
 import ButtermilkTest.Eval
 import ButtermilkTest.Main
 import ButtermilkTest.IR
+import ButtermilkTest.IntAddition
 import ButtermilkTest.TypeScriptIntAddition
 import ButtermilkTest.Command
 import ButtermilkTest.Names

@@ -108,3 +108,12 @@ running it: `make go`, part of `make check`, for every example in
 An `int` addition uses Go's `int32` addition. It wraps at the signed 32-bit
 boundary, so `2147483647 + 1` gives `-2147483648`.
 [Integer overflow](../primitives/integers#overflow)
+
+## Exact integer addition
+
+Go emits `a + b` on a type backed by `int32`. The operation uses signed 32-bit arithmetic.
+[Go specification](https://go.dev/ref/spec#Integer_overflow)
+
+The Lean proof connects this arithmetic to primitive `int` addition in the IR
+when both operands and their sum fit in signed 32 bits. The shared conformance
+example exercises both signed limits and cancellation in emitted programs.

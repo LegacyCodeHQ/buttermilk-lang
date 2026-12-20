@@ -1,4 +1,4 @@
-import Buttermilk.IR
+import Buttermilk.IntAddition
 
 /-!
 # TypeScript primitive integer addition
@@ -9,13 +9,6 @@ the sum to binary64 preserves its integer value, so the target agrees with IR.
 -/
 
 namespace Buttermilk.TypeScriptIntAddition
-
-/-- The portable `int` range. -/
-def InSignedInt (value : Int) : Prop :=
-  intMin ≤ value ∧ value ≤ intMax
-
-instance (value : Int) : Decidable (InSignedInt value) :=
-  inferInstanceAs (Decidable (intMin ≤ value ∧ value ≤ intMax))
 
 /-- An integer representable as a binary64 number. For a nonzero integer, its
 magnitude is a normalized significand times two to the unbiased exponent minus
@@ -81,14 +74,7 @@ theorem primitive_add_preserved {p : IR.Program} {env : List (String × Result)}
     (rightValue : IR.EvalIR p env right (.number b)) :
     IR.EvalIR p env (.call type .plus .primitive left right) (.number result) ↔
       NumberAdds a b result := by
-  have evaluated := IR.EvalIR.primitive (type := type) (op := .plus) leftValue rightValue rfl
-  rw [narrow] at evaluated
-  change IR.EvalIR p env (.call type .plus .primitive left right) (.number (a + b)) at evaluated
   rw [number_adds_iff leftFits rightFits sumFits]
-  constructor
-  · intro outcome
-    exact Result.number.inj (IR.evalIR_det outcome evaluated)
-  · rintro rfl
-    exact evaluated
+  exact IR.primitive_narrow_add_iff narrow leftValue rightValue
 
 end Buttermilk.TypeScriptIntAddition
