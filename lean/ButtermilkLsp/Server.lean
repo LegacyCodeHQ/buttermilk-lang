@@ -83,6 +83,25 @@ def verifierChecks (text : String) (sources : List (String × String) := []) :
     -- Imported declarations keep no positions (line 0): their checks are their file's.
     if (check file).isEmpty then (Verification.checks file).filter (·.position.line != 0) else []
 
+/-- The relational requirements checked at each call in this file, each with
+whether it holds, when the text reads and type-checks: `amount <= balance` at
+`withdraw(5, 3)`. -/
+def relationChecks (text : String) (sources : List (String × String) := []) :
+    List (Verification.Relations.CallSite × Bool) :=
+  match readProgram text sources with
+  | .error _ => []
+  | .ok p =>
+    let file := p.combined p.main
+    if (check file).isEmpty then
+      (Verification.Relations.sites file).filter (·.lhs.position.line != 0) |>.map fun o =>
+        (o, Verification.Relations.passes file o)
+    else []
+
+/-- A relational requirement as its error words it: `amount <= balance`, or
+`start <= now.minute`. -/
+def relationText (o : Verification.Relations.CallSite) : String :=
+  Verification.describe { o.rule with field := none } ++ ((o.rule.field.map ("." ++ ·.text)).getD "")
+
 /-- The guarantees written as expressions (claims) the verifier proved, by function
 name and where their `ensures` is: it ran the function on every input its
 requirements accept. Only once the file checks, as for `verifierChecks`. -/
@@ -112,6 +131,13 @@ def clauseEnd (c : Predicate) : Position :=
 /-- The range a clause covers, from its subject to its bound: `stock > 0`. -/
 def clauseRange (text : String) (c : Predicate) : Json :=
   Json.mkObj [("start", lspPosition text c.subject.position), ("end", lspPosition text (clauseEnd c))]
+
+/-- The range a relational requirement covers, from its subject to the parameter
+or the parameter's field it compares with: `start <= now.minute`. -/
+def relationRange (text : String) (o : Verification.Relations.CallSite) : Json :=
+  let last := (o.rule.field.orElse fun _ => o.rule.parameter).getD o.rule.subject
+  Json.mkObj [("start", lspPosition text o.rule.subject.position),
+    ("end", lspPosition text { last.position with column := last.position.column + last.text.length })]
 
 /-- The clause a failed call check broke, for an error at that call: where it is
 written, when it is in this file. -/
@@ -201,12 +227,17 @@ def documentErrors (uri text : String) (sources : List (String × String) := [])
 /-- The document's errors as the protocol's diagnostics. -/
 def diagnostics (uri text : String) (sources : List (String × String) := []) : Json :=
   let checks := verifierChecks text sources
+  let relations := relationChecks text sources
+  let link := fun (range : Json) (message : String) => [("relatedInformation", Json.arr #[Json.mkObj [
+    ("location", Json.mkObj [("uri", toJson uri), ("range", range)]), ("message", toJson message)]])]
   Json.arr ((documentErrors uri text sources).map fun (e, length) =>
     let related := match brokenClause? checks e with
-      | some c => [("relatedInformation", Json.arr #[Json.mkObj [
-          ("location", Json.mkObj [("uri", toJson uri), ("range", clauseRange text c.clause)]),
-          ("message", toJson s!"`{c.function}` requires `{Verification.describe c.clause}`")]])]
-      | none => []
+      | some c => link (clauseRange text c.clause) s!"`{c.function}` requires `{Verification.describe c.clause}`"
+      | none =>
+        match relations.find? fun (o, holds) =>
+            !holds && e.id == .K4 && e.position == o.lhs.position && o.rule.position.line != 0 with
+        | some (o, _) => link (relationRange text o) s!"`{o.fn}` requires `{relationText o}`"
+        | none => []
     Json.mkObj ([("range", lspRange text e.position length), ("severity", toJson 1),
       ("code", toJson e.id.code), ("source", toJson "buttermilk"),
       ("message", toJson s!"{e.message}\nwrite: {e.fix}")] ++ related)).toArray
@@ -391,6 +422,10 @@ def requiredValue (c : Predicate) : String :=
 def guaranteedValue (c : Predicate) : String :=
   if let some f := c.field then s!"`{c.subject.text}.{f.text}`" else "its result"
 
+/-- Why a relational requirement holds at a call, in words. -/
+def relationDetail : String :=
+  "it holds for every value the arguments can take, or the caller requires it too"
+
 /-- A mark at the end of a proved claim's line. -/
 def claimHint (text : String) (claim : String × Position) : Json :=
   let (name, at_) := claim
@@ -416,6 +451,17 @@ def provedHint (text : String) (c : Verification.Check) : Option Json := do
         s!"✓ {clause}", s!"`{c.function}` requires `{clause}`: {requiredValue c.clause} is {evidenceText e}")
   return Json.mkObj [("position", lspPosition text at_), ("label", toJson label),
     ("tooltip", toJson tooltip), ("paddingLeft", toJson true)]
+
+/-- A mark at the end of the line of a call whose relational requirement holds. -/
+def relationHint (text : String) (check : Verification.Relations.CallSite × Bool) : Option Json :=
+  let (o, holds) := check
+  if !holds then none else
+  let line := o.lhs.position.line
+  some (Json.mkObj [
+    ("position", lspPosition text ⟨line, ((lines text)[line - 1]?.getD "").length + 1⟩),
+    ("label", toJson s!"✓ {relationText o}"),
+    ("tooltip", toJson s!"`{o.fn}` requires `{relationText o}`: {relationDetail}"),
+    ("paddingLeft", toJson true)])
 
 /-- Where each top-level declaration starts: a declaring keyword outside braces,
 `entry fn` at its `entry`. -/
@@ -469,11 +515,15 @@ def factsAt (text : String) (sources : List (String × String)) (cursor : Positi
       let checks := (Verification.checks file).filter fun c =>
         c.position.line != 0 && (match c.kind with
           | .ensures => c.clause.position.line | .requiresAtCall => c.position.line) == cursor.line
+      let relations := if (check file).isEmpty then
+          (Verification.Relations.sites file).filter (·.lhs.position.line == cursor.line) |>.map fun o =>
+            (o, Verification.Relations.passes file o)
+        else []
       Json.mkObj [
         ("line", toJson (at_.line - 1)),
         ("facts", Json.arr (known.reverse.map fun (n, b) =>
           Json.mkObj [("name", toJson n), ("range", toJson (boundsText b))]).toArray),
-        ("checks", Json.arr (checks.map fun c =>
+        ("checks", Json.arr ((checks.map fun (c : Verification.Check) =>
           let clause := Verification.describe c.clause
           let (what, subject) := match c.kind with
             | .ensures => (s!"`{c.function}` guarantees `{clause}`", guaranteedValue c.clause)
@@ -482,7 +532,10 @@ def factsAt (text : String) (sources : List (String × String)) (cursor : Positi
           | .proved e => Json.mkObj [("check", toJson what), ("proved", toJson true),
               ("detail", toJson (if c.clause.fields.isSome && c.clause.addend.isNone then "the result field is copied from the input" else s!"{subject} is {evidenceText e}"))]
           | .failed err => Json.mkObj [("check", toJson what), ("proved", toJson false),
-              ("detail", toJson err.message)]).toArray)]
+              ("detail", toJson err.message)]) ++
+          relations.map fun (p : Verification.Relations.CallSite × Bool) => let (o, holds) := p
+            Json.mkObj [("check", toJson s!"`{o.fn}` requires `{relationText o}`"), ("proved", toJson holds),
+              ("detail", toJson (if holds then relationDetail else s!"cannot establish `{relationText o}` for `{o.fn}`"))]).toArray)]
 
 /-- The answer to a request, given the open documents. -/
 def answer (docs : Documents) (method : String) (params : Json) : IO Json := do
@@ -540,6 +593,7 @@ def answer (docs : Documents) (method : String) (params : Json) : IO Json := do
   | "textDocument/inlayHint" =>
     let sources ← sourcesFor (← docs.get) uri text
     let proved := (verifierChecks text sources).filterMap (provedHint text) ++
+      (relationChecks text sources).filterMap (relationHint text) ++
       (provedClaims text sources).map (claimHint text)
     return match parseProgram text with
       | .ok file => Json.arr ((file.inlayHints.map (inlayHint text)) ++ proved).toArray

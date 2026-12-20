@@ -455,6 +455,42 @@ test("a guarantee written as an expression is marked when the verifier proves it
   assert.match(claim.tooltip, /`slotStart` guarantees this for every input its requirements accept/);
 });
 
+test("a relational requirement: marked where it holds, linked to its clause where it does not", async () => {
+  const program = (args) => [
+    "type Money: int in 0..<10",
+    "fn withdraw(balance: Money, amount: Money): Money",
+    "  unwraps Money",
+    "  requires amount <= balance",
+    "{",
+    "  return Money(balance - amount)",
+    "}",
+    `entry fn run(): Money { return withdraw(${args}) }`,
+  ].join("\n");
+  const open = async (uri, text) => {
+    const sent = lsp.nextNotification();
+    lsp.notify("textDocument/didOpen", { textDocument: { uri, languageId: "buttermilk", version: 1, text } });
+    return (await sent).params.diagnostics;
+  };
+  assert.deepEqual(await open("file:///holds.bm", program("5, 3")), []);
+  const hints = await lsp.request("textDocument/inlayHint", {
+    textDocument: { uri: "file:///holds.bm" },
+    range: { start: { line: 0, character: 0 }, end: { line: 9, character: 0 } },
+  });
+  const mark = hints.result.find((h) => h.label === "✓ amount <= balance");
+  assert.equal(mark.position.line, 7);
+  assert.match(mark.tooltip, /^`withdraw` requires `amount <= balance`: it holds/);
+  const facts = await lsp.request("buttermilk/facts", {
+    textDocument: { uri: "file:///holds.bm" }, position: { line: 7, character: 0 },
+  });
+  assert.deepEqual(facts.result.checks.map((c) => [c.check, c.proved]),
+    [["`withdraw` requires `amount <= balance`", true]]);
+  const [broken] = await open("file:///breaks.bm", program("3, 5"));
+  assert.equal(broken.code, "K4");
+  const [related] = broken.relatedInformation;
+  assert.deepEqual(where(related.location.range), [3, 11, 28]);
+  assert.equal(related.message, "`withdraw` requires `amount <= balance`");
+});
+
 test("facts at the cursor: the ranges known after its line, and the checks on it", async () => {
   const facts = (line) => lsp.request("buttermilk/facts", {
     textDocument: { uri: "file:///proved.bm" }, position: { line, character: 0 },

@@ -92,6 +92,7 @@ range that proved it:
 | ----------------------------------------- | ----------------------------------------- |
 | After a return guarantee, `ensures result >= 0` | `✓ proved`; tooltip: the result's range |
 | At the end of a line whose call meets its requirement, `removeOne(5)` | `✓ x > 0`; tooltip: the argument's range |
+| At the end of a line whose call meets a requirement between parameters, `withdraw(5, 3)` | `✓ amount <= balance`; tooltip: it holds for every value the arguments can take, or the caller requires it too |
 | At the end of a guarantee written as an expression, `ensures result == minute / 15 * 15` | `✓ proved`; tooltip: the verifier ran the function on every input its requirements accept |
 
 A check that fails has an error instead, and a file that does not type-check has no
