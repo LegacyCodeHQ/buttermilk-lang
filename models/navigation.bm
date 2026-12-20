@@ -1,0 +1,26 @@
+type Screen: start | middle | done | hidden
+
+let initial: Screen = start
+
+entry fn advance(s: Screen): Screen {
+  return match s {
+    start => middle
+    middle => done
+    done => done
+    hidden => hidden
+  }
+}
+
+entry fn reset(s: Screen): Screen {
+  let current: Screen = identity(s)
+  return match current {
+    start => initial
+    middle => initial
+    done => initial
+    hidden => initial
+  }
+}
+
+fn identity(s: Screen): Screen {
+  return s
+}

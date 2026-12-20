@@ -1,0 +1,8 @@
+# Pure navigation
+navigation.bm
+initial
+2
+
+goal=$:done
+only=$:done:advance
+deadlock

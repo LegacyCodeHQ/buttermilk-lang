@@ -10,6 +10,10 @@ help:
 lean:
 	cd lean && lake build && lake test
 
+.PHONY: model-check
+model-check: lean
+	bash scripts/check-models.sh
+
 notebook:
 	npm run notebook:build
 
@@ -83,7 +87,7 @@ format:
 	cd lean && lake build buttermilk
 	node scripts/check-format.mjs lean/.lake/build/bin/buttermilk
 
-check: notebook lean tree-sitter conformance format typescript go java rust editors
+check: notebook lean model-check tree-sitter conformance format typescript go java rust editors
 
 # Runs `make check` before every commit.
 setup-hooks:

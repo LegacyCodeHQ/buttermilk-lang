@@ -117,3 +117,25 @@ at most one step longer. These conditions imply that every reported
 route works and every bounded reachable state appears. This claim is
 relative to the supplied successor relation. It does not prove that the
 configured inputs exhaust the environment.
+
+## Saving checks
+
+Decided. Run `buttermilk-model --config path/to/navigation.model`.
+Write one argument per line, starting with the program file, initial
+value and depth. Paths are relative to the configuration file. Blank
+lines and lines starting with a hash are ignored. Arguments are literal,
+so a dollar sign needs no escaping. No shell commands are evaluated.
+A saved regression must include a check and must close its search.
+Failures, incomplete runs and unreadable configurations all fail the build.
+
+```text
+navigation.bm
+initial
+2
+goal=$:done
+deadlock
+```
+
+The repository runs saved examples in `models/` through `make model-check`
+as part of the same full check locally and in CI. Application repositories
+own their configurations and invoke the same command in their own checks.
