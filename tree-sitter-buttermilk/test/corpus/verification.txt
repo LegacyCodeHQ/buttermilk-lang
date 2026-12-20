@@ -17,14 +17,28 @@ fn removeOne(stock: Stock): Stock
   (fn_decl
     name: (name)
     params: (params
-      (param name: (name) type: (name)))
+      (param
+        name: (name)
+        type: (name)))
     result: (name)
-    (precondition subject: (name) bound: (number))
-    (precondition subject: (name) bound: (number))
-    (postcondition subject: (name) bound: (negative (number)))
-    (postcondition subject: (name) bound: (number))
+    (precondition
+      subject: (name)
+      bound: (number))
+    (precondition
+      subject: (name)
+      bound: (number))
+    (postcondition
+      subject: (name)
+      bound: (negative
+        (number)))
+    (postcondition
+      subject: (name)
+      bound: (number))
     body: (body
-      (return_step value: (binary left: (name) right: (number))))))
+      (return_step
+        value: (binary
+          left: (name)
+          right: (number))))))
 
 ================================================================================
 A requirement cannot follow a guarantee
@@ -35,6 +49,8 @@ fn f(x: N): N ensures result > 0 requires x > 1 { return x }
 
 --------------------------------------------------------------------------------
 
+
+
 ================================================================================
 The bound must be an integer literal
 :error
@@ -44,6 +60,8 @@ fn f(x: N): N requires x > y { return x }
 
 --------------------------------------------------------------------------------
 
+
+
 ================================================================================
 Clause keywords cannot be names
 :error
@@ -52,6 +70,8 @@ Clause keywords cannot be names
 let ensures: N = 2
 
 --------------------------------------------------------------------------------
+
+
 
 ================================================================================
 A guarantee compares the result with the input
@@ -69,11 +89,16 @@ fn quarterStart(minute: Minute): Minute
   (fn_decl
     name: (name)
     params: (params
-      (param name: (name) type: (name)))
+      (param
+        name: (name)
+        type: (name)))
     result: (name)
-    (postcondition subject: (name) bound: (name))
+    (postcondition
+      subject: (name)
+      bound: (name))
     body: (body
-      (return_step value: (name)))))
+      (return_step
+        value: (name)))))
 
 ================================================================================
 Field ranges in requirements and guarantees
@@ -94,19 +119,49 @@ fn (square: Square) grow(tip: Side): Square
 
 (file
   (fn_decl
-    receiver: (receiver (param name: (name) type: (name)))
+    receiver: (receiver
+      (param
+        name: (name)
+        type: (name)))
     name: (name)
     params: (params
-      (param name: (name) type: (name)))
+      (param
+        name: (name)
+        type: (name)))
     result: (name)
-    (precondition subject: (name) input_field: (name) bound: (number))
-    (precondition subject: (name) input_field: (name) (number) bound: (number))
-    (precondition subject: (name) input_field: (name) addend: (name) bound: (number))
-    (postcondition subject: (name) result_field: (name) bound: (number))
-    (postcondition subject: (name) result_field: (name) (number) bound: (negative (number)))
-    (postcondition subject: (name) result_field: (name) bound: (name) input_field: (name) addend: (number))
+    (precondition
+      subject: (name)
+      input_field: (name)
+      bound: (number))
+    (precondition
+      subject: (name)
+      input_field: (name)
+      (number)
+      bound: (number))
+    (precondition
+      subject: (name)
+      input_field: (name)
+      addend: (name)
+      bound: (number))
+    (postcondition
+      subject: (name)
+      result_field: (name)
+      bound: (number))
+    (postcondition
+      subject: (name)
+      result_field: (name)
+      (number)
+      bound: (negative
+        (number)))
+    (postcondition
+      subject: (name)
+      result_field: (name)
+      bound: (name)
+      input_field: (name)
+      addend: (number))
     body: (body
-      (return_step value: (name)))))
+      (return_step
+        value: (name)))))
 
 ================================================================================
 A guarantee compares two expressions
@@ -125,19 +180,30 @@ fn slotStart(rate: Rate, minute: Minute): Minute
   (fn_decl
     name: (name)
     params: (params
-      (param name: (name) type: (name))
-      (param name: (name) type: (name)))
+      (param
+        name: (name)
+        type: (name))
+      (param
+        name: (name)
+        type: (name)))
     result: (name)
-    (postcondition subject: (name) bound: (name))
+    (postcondition
+      subject: (name)
+      bound: (name))
     (postcondition
       left: (name)
       right: (binary
         left: (binary
           left: (name)
-          right: (call function: (name) argument: (name)))
-        right: (call function: (name) argument: (name))))
+          right: (call
+            function: (name)
+            argument: (name)))
+        right: (call
+          function: (name)
+          argument: (name))))
     body: (body
-      (return_step value: (name)))))
+      (return_step
+        value: (name)))))
 
 ================================================================================
 A guarantee holds when a condition does
@@ -155,8 +221,12 @@ fn step(shown: Shown, attempt: Attempt): Step
   (fn_decl
     name: (name)
     params: (params
-      (param name: (name) type: (name))
-      (param name: (name) type: (name)))
+      (param
+        name: (name)
+        type: (name))
+      (param
+        name: (name)
+        type: (name)))
     result: (name)
     (postcondition
       left: (name)
@@ -168,7 +238,8 @@ fn step(shown: Shown, attempt: Attempt): Step
       left: (name)
       right: (name))
     body: (body
-      (return_step value: (name)))))
+      (return_step
+        value: (name)))))
 
 ================================================================================
 An operation promises and assumes
@@ -190,18 +261,69 @@ platform Notifications {
       (op_sig
         name: (name)
         params: (params
-          (param name: (name) type: (name)))
+          (param
+            name: (name)
+            type: (name)))
         result: (name))
       (op_sig
         name: (name)
         params: (params
-          (param name: (name) type: (name))
-          (param name: (name) type: (name)))
+          (param
+            name: (name)
+            type: (name))
+          (param
+            name: (name)
+            type: (name)))
         result: (name)
         (promise
-          left: (call function: (name) argument: (name))
+          left: (call
+            function: (name)
+            argument: (name))
           right: (tag_value
             tag: (name)
             fields: (fields
-              (field name: (name) value: (name)))))
-        (assumption text: (text))))))
+              (field
+                name: (name)
+                value: (name)))))
+        (assumption
+          text: (text))))))
+
+================================================================================
+A function unwraps types and converts its result
+================================================================================
+
+fn slotStart(minute: Minute, length: SlotLength): Minute
+  unwraps Minute, SlotLength
+  ensures result <= minute
+{
+  return Minute(minute / length * length)
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (fn_decl
+    (name)
+    (params
+      (param
+        (name)
+        (name))
+      (param
+        (name)
+        (name)))
+    (name)
+    (unwraps
+      (name)
+      (name))
+    (postcondition
+      (name)
+      (name))
+    (body
+      (return_step
+        (call
+          (name)
+          (binary
+            (binary
+              (name)
+              (name))
+            (name)))))))

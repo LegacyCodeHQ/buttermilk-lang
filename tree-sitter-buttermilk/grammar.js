@@ -38,7 +38,7 @@ export default grammar({
 
   // No name may be a keyword, wherever it is.
   reserved: {
-    global: () => ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "import", "requires", "ensures", "match", "if", "else", "for", "with", "when", "and", "or"],
+    global: () => ["type", "let", "op", "fn", "needs", "return", "entry", "platform", "in", "out", "test", "returns", "import", "requires", "ensures", "match", "if", "else", "for", "with", "when", "and", "or", "promises", "assumes", "unwraps"],
   },
 
   rules: {
@@ -127,7 +127,7 @@ export default grammar({
       ),
 
     // decl = [ "entry" ] "fn" name "(" [ param { "," param } ] ")" ":" name [ needs ]
-    //        [ "requires" predicate ] [ "ensures" predicate ]
+    //        [ "unwraps" name { "," name } ] [ "requires" predicate ] [ "ensures" predicate ]
     //        "{" { step } "return" value "}"
     fn_decl: ($) =>
       seq(
@@ -139,6 +139,7 @@ export default grammar({
         ":",
         field("result", $.name),
         optional(field("needs", $.needs)),
+        optional(field("unwraps", $.unwraps)),
         repeat($.precondition),
         repeat($.postcondition),
         field("body", $.body),
@@ -226,6 +227,11 @@ export default grammar({
 
     // param = name ":" name
     param: ($) => seq(field("name", $.name), ":", field("type", $.name)),
+
+    // The types whose stored numbers a function computes with; a conversion such
+    // as `Minute(minute / length * length)` gives the result a type again. Lean
+    // reads a conversion as a call, and so does the grammar.
+    unwraps: ($) => seq("unwraps", commaSep1(field("type", $.name))),
 
     // needs = "needs" "{" name { "," name } "}"
     needs: ($) => seq("needs", "{", commaSep1($.name), "}"),

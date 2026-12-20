@@ -58,6 +58,8 @@ type type: u8
 
 --------------------------------------------------------------------------------
 
+
+
 ================================================================================
 A type without what it is stored as
 :error
@@ -66,6 +68,8 @@ A type without what it is stored as
 type Meters:
 
 --------------------------------------------------------------------------------
+
+
 
 ================================================================================
 Type with parts
@@ -111,6 +115,8 @@ type Nothing: ()
 
 --------------------------------------------------------------------------------
 
+
+
 ================================================================================
 No comma after the last part
 :error
@@ -119,6 +125,8 @@ No comma after the last part
 type Point: (x: Meters, y: Meters,)
 
 --------------------------------------------------------------------------------
+
+
 
 ================================================================================
 Type with choices
@@ -211,6 +219,8 @@ type Light: on | type
 
 --------------------------------------------------------------------------------
 
+
+
 ================================================================================
 No bar after the last choice
 :error
@@ -219,6 +229,8 @@ No bar after the last choice
 type Light: on | off |
 
 --------------------------------------------------------------------------------
+
+
 
 ================================================================================
 A platform's types, in, out and in out, among its operations
@@ -277,6 +289,8 @@ platform Http {
 
 --------------------------------------------------------------------------------
 
+
+
 ================================================================================
 out comes after in, not before
 :error
@@ -288,6 +302,8 @@ platform Http {
 
 --------------------------------------------------------------------------------
 
+
+
 ================================================================================
 A platform's type is inside its block
 :error
@@ -296,6 +312,8 @@ A platform's type is inside its block
 platform in type Request: (body: Body)
 
 --------------------------------------------------------------------------------
+
+
 
 ================================================================================
 contract is gone: a platform holds operations
@@ -314,6 +332,8 @@ platform out in type Request: (body: Body)
 
 --------------------------------------------------------------------------------
 
+
+
 ================================================================================
 in and out are keywords
 :error
@@ -322,6 +342,8 @@ in and out are keywords
 let in: Body = out
 
 --------------------------------------------------------------------------------
+
+
 
 ================================================================================
 List types, zero or more and one or more, and the operations granted to them
@@ -353,6 +375,8 @@ A list type takes one type
 type Names: list<Name, Text>
 
 --------------------------------------------------------------------------------
+
+
 
 ================================================================================
 first and count are names outside an op line
@@ -410,15 +434,35 @@ platform Clock {
   (type_decl
     name: (name)
     body: (name)
-    limits: (limits from: (number) until: (number)))
+    limits: (limits
+      from: (number)
+      until: (number)))
   (type_decl
     name: (name)
     body: (name)
-    limits: (limits from: (negative (number)) until: (number)))
+    limits: (limits
+      from: (negative
+        (number))
+      until: (number)))
   (platform_decl
     name: (name)
     body: (platform_body
-      (platform_type name: (name) body: (parts (part name: (name) type: (name))))
-      (platform_type name: (name) body: (name)
-        limits: (limits from: (negative (number)) until: (number)))
-      (platform_type name: (name) body: (parts (part name: (name) type: (name)))))))
+      (platform_type
+        name: (name)
+        body: (parts
+          (part
+            name: (name)
+            type: (name))))
+      (platform_type
+        name: (name)
+        body: (name)
+        limits: (limits
+          from: (negative
+            (number))
+          until: (number)))
+      (platform_type
+        name: (name)
+        body: (parts
+          (part
+            name: (name)
+            type: (name)))))))

@@ -1,7 +1,8 @@
 ; What each piece of a Buttermilk file is, for coloring. The names follow
 ; tree-sitter's common capture names, so editors color them without setup.
 
-["type" "let" "op" "fn" "needs" "return" "entry" "platform" "in" "out" "test" "returns" "import" "requires" "ensures" "match" "if" "else" "for" "with" "when" "and" "or" "promises" "assumes"] @keyword
+["type" "let" "op" "fn" "needs" "return" "entry" "platform" "in" "out" "test" "returns" "import" "requires" "ensures" "match" "if" "else" "for" "with" "when" "and" "or" "promises" "assumes" "unwraps"] @keyword
+(unwraps type: (name) @type)
 (precondition subject: (name) @variable.parameter.reference)
 ((postcondition subject: (name) @keyword) (#eq? @keyword "result"))
 (postcondition bound: (name) @variable.parameter.reference)
@@ -39,6 +40,8 @@
 
 ; Functions, the platforms they need, and the operations they call.
 (fn_decl name: (name) @function)
+; A conversion, `Minute(…)`: a type's name where a call's function goes.
+((call function: (name) @type) (#match? @type "^[A-Z]"))
 (call function: (name) @function)
 (method_call name: (name) @function.method)
 (run_step function: (name) @function)

@@ -9,6 +9,16 @@ let updated: Commits = commits.append(commit)
 ---
 
 (file
-  (type_decl (name) (list_type (name)))
-  (op_decl (name))
-  (value_decl (name) (name) (method_call (name) (name) (name))))
+  (type_decl
+    (name)
+    (list_type
+      (name)))
+  (op_decl
+    (name))
+  (value_decl
+    (name)
+    (name)
+    (method_call
+      (name)
+      (name)
+      (name))))

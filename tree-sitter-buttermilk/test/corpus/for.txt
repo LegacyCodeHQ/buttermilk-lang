@@ -13,7 +13,13 @@ fn countPages(pages: PageRange, initial: PageCount): PageCount {
 (file
   (fn_decl
     (name)
-    (params (param (name) (name)) (param (name) (name)))
+    (params
+      (param
+        (name)
+        (name))
+      (param
+        (name)
+        (name)))
     (name)
     (body
       (return_step
@@ -22,4 +28,7 @@ fn countPages(pages: PageRange, initial: PageCount): PageCount {
           (name)
           (name)
           (name)
-          (match_block (binary (name) (number))))))))
+          (match_block
+            (binary
+              (name)
+              (number))))))))

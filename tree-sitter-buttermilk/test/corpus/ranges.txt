@@ -12,12 +12,33 @@ entry fn span(first: PageIndex, last: PageIndex): PageRange {
 ---
 
 (file
-  (type_decl (name) (range_type (name)))
-  (value_decl (name) (name) (range_value (negative (number)) (number)))
+  (type_decl
+    (name)
+    (range_type
+      (name)))
+  (value_decl
+    (name)
+    (name)
+    (range_value
+      (negative
+        (number))
+      (number)))
   (fn_decl
     (name)
-    (params (param (name) (name)) (param (name) (name)))
+    (params
+      (param
+        (name)
+        (name))
+      (param
+        (name)
+        (name)))
     (name)
     (body
-      (let_step (name) (name) (range_value (name) (name)))
-      (return_step (name)))))
+      (let_step
+        (name)
+        (name)
+        (range_value
+          (name)
+          (name)))
+      (return_step
+        (name)))))
