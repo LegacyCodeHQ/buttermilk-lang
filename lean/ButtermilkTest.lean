@@ -22,6 +22,7 @@ import ButtermilkTest.LongBranch
 import ButtermilkTest.LeaseMatch
 import ButtermilkTest.LeaseMatchEmission
 import ButtermilkTest.TypeScriptIntAddition
+import ButtermilkTest.RustIntAddition
 import ButtermilkTest.Command
 import ButtermilkTest.Names
 import ButtermilkTest.Hints

@@ -159,9 +159,17 @@ Rust emits `Meters(self.0.wrapping_add(right.0))` on two `i32` fields. It uses
 signed 32-bit two's complement arithmetic, which is the exact sum when it fits.
 [`i32::wrapping_add`](https://doc.rust-lang.org/std/primitive.i32.html#method.wrapping_add)
 
+Rust documents `wrapping_add` as addition that wraps around at the boundary of
+the type: the result is the one `i32` that differs from the mathematical sum by
+a multiple of 2³². The Lean proof (`Buttermilk/RustIntAddition.lean`) states
+two things of that model. On every pair of operands, it gives the same result
+as the signed 32-bit word addition the Go and Java proofs use, so the three
+targets wrap alike on overflow (`rust_wrapping_add_iff`). When both operands
+and their sum fit in signed 32 bits, it gives the integer result primitive
+`int` addition computes in the IR (`primitive_rust_add_preserved`).
+
 The shared conformance example exercises both signed limits and cancellation in
-emitted programs. The Lean proof of the other targets' addition is not yet
-stated for this one.
+emitted programs.
 
 ## Not decided yet
 

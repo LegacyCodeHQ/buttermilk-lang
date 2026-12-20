@@ -37,7 +37,8 @@
   proof covers the observations of a valid source test and its IR test. On
   2026-12-20, Lean proofs connected primitive `int` addition in the IR
   to the arithmetic used by TypeScript, Go, and Java when both operands and
-  the sum fit in signed 32 bits. Lean also connects a signed `long` less-than
+  the sum fit in signed 32 bits. Rust's `wrapping_add` was connected the
+  same way, and to Go's and Java's word addition on every input. Lean also connects a signed `long` less-than
   comparison to the branch selected by the IR. A lease match proof covers
   both choices and the ID and expiry read from a held lease. The TypeScript,
   Go, and Java gates check the emitted lease fixture against Lean reference
@@ -47,6 +48,7 @@
   [TypeScript](../notebook/targets/typescript.md#exact-integer-addition) ·
   [Go](../notebook/targets/go.md#exact-integer-addition) ·
   [Java](../notebook/targets/java.md#exact-integer-addition) ·
+  [Rust](../notebook/targets/rust.md#exact-integer-addition) ·
   [Branch selection](../notebook/targets/index.md#branch-selection-for-a-long-comparison) ·
   [Lease match](../notebook/targets/index.md#matching-a-lease-and-reading-its-fields) ·
   [Emitted TypeScript lease match](../notebook/targets/typescript.md#checking-the-emitted-lease-match) ·
