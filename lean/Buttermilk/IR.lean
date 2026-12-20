@@ -315,6 +315,12 @@ def isStored (file : File) (type : String) : Bool :=
   | some { body := .stored _, .. } => true
   | _ => false
 
+/-- What a call of a function gives: its result type, or the type its place expects
+when no function has the name. In a valid file the two agree, except inside a
+conversion, where the place expects the primitive (notebook: reference/conversions). -/
+def callType (file : File) (fn type : String) : String :=
+  ((file.fnNamed? fn).map (·.result.text)).getD type
+
 /-- How a type's operation runs: as the primitive's, or as a defined `op` line
 says. A type with neither, the primitive itself inside a conversion, takes the
 primitive's (notebook: reference/conversions). -/
@@ -359,7 +365,7 @@ def lowerValue (file : File) (kind : String → RefKind) (names : List (String �
     .call type sym.op (opKind file type sym.op)
       (lowerValue file kind names left type) (lowerValue file kind names right type)
   | .call fn arguments, type =>
-    .apply fn.text (lowerArgs file kind names arguments (file.paramTypes fn.text)) type
+    .apply fn.text (lowerArgs file kind names arguments (file.paramTypes fn.text)) (callType file fn.text type)
   | .range start upper position, type =>
     let item := (file.rangeItem? type).getD ""
     .range type (atOf position) (lowerValue file kind names start item) (lowerValue file kind names upper item)

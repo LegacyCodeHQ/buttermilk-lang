@@ -34,7 +34,8 @@ type Expr =
   | { append: Expr; item: Expr; type: string }
   | { compare: "==" | "!=" | "<" | "<=" | ">" | ">="; type: string; left: Expr; right: Expr }
   | { apply: string; arguments: Expr[]; type: string }
-  | { list: Expr[]; type: string };
+  | { list: Expr[]; type: string }
+  | { convert: Expr; type: string };
 type Limits = { from: string; until: string };
 type TypeDecl = { platform?: string; limits?: Limits } & InFile & (
   | { name: string; builtin: boolean; at: At | null; stored: string }
@@ -133,7 +134,26 @@ const tsName = (name: string): string =>
 let impls = new Set<string>();
 
 /** A type's or contract's name: `_` after one named like an implementation. */
-const ty = (name: string): string => (impls.has(name) || name === "BoundaryError" ? `${name}_` : name);
+const ty = (name: string): string =>
+  name === "int" ? "number" : name === "long" ? "bigint"
+    : impls.has(name) || name === "BoundaryError" ? `${name}_` : name;
+
+/** Whether a type is a primitive itself, as inside a conversion (notebook: reference/conversions). */
+const isPrimitive = (name: string): boolean => name === "int" || name === "long";
+
+/**
+ * Arithmetic on a primitive itself, inside a conversion: as an operation of a type
+ * stored as it, `Math.imul` for an `int` product and 64-bit wrapping for a `long`.
+ */
+function primitiveArithmetic(type: string, op: Op, left: string, right: string): string {
+  if (type === "long") return `BigInt.asIntN(64, (${left}) ${op} (${right}))`;
+  if (op === "*") return `Math.imul(${left}, ${right})`;
+  if (op === "/") {
+    return `((a: number, b: number): number => { if (b === 0) throw new RangeError("division by zero"); ` +
+      `return Math.trunc(a / b) | 0; })(${left}, ${right})`;
+  }
+  return `((${left}) ${op} (${right}))`;
+}
 
 /** A contract's implementation, which an agent writes: `ConsoleImpl`. */
 const implName = (contract: string): string => `${ty(contract)}Impl`;
@@ -238,8 +258,15 @@ const object = (members: string[]): string => (members.length === 0 ? "{}" : `{ 
 /** A value as a TypeScript expression. */
 function expr(e: Expr, matched: ReadonlyMap<string, string> = new Map()): string {
   const render = (value: Expr) => expr(value, matched);
-  if ("number" in e) return `${e.number} as ${qual}${ty(e.type)}`;
-  if ("long" in e) return `${BigInt(e.long)}n as ${qual}${ty(e.type)}`;
+  if ("number" in e) return isPrimitive(e.type) ? `${e.number}` : `${e.number} as ${qual}${ty(e.type)}`;
+  if ("long" in e) return isPrimitive(e.type) ? `${BigInt(e.long)}n` : `${BigInt(e.long)}n as ${qual}${ty(e.type)}`;
+  // A named type stored as a number is that number: it is read as the primitive,
+  // then given the conversion's type.
+  if ("convert" in e) {
+    const primitive = longTypes.has(e.type) ? "bigint" : "number";
+    const value = isPrimitive(e.convert.type) ? render(e.convert) : `${render(e.convert)} as ${primitive}`;
+    return `(${value} as ${qual}${ty(e.type)})`;
+  }
   if ("text" in e) return `${JSON.stringify(e.text)} as ${qual}${ty(e.type)}`;
   if ("tag" in e) return object([`$tag: "${e.tag}"`, ...e.parts.map((f) => `${f.name}: ${render(f.value)}`)]);
   if ("parts" in e) return object(e.parts.map((f) => `${f.name}: ${render(f.value)}`));
@@ -269,6 +296,7 @@ function expr(e: Expr, matched: ReadonlyMap<string, string> = new Map()): string
     const operator = e.compare === "==" ? "===" : e.compare === "!=" ? "!==" : e.compare;
     return `((${render(e.left)}) ${operator} (${render(e.right)}) ? { $tag: "holds" } : { $tag: "fails" })`;
   }
+  if (isPrimitive(e.type)) return primitiveArithmetic(e.type, e.call, render(e.left), render(e.right));
   return `${qual}${opName(e.type, e.call)}(${render(e.left)}, ${render(e.right)})`;
 }
 

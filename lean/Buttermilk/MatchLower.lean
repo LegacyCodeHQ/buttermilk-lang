@@ -163,7 +163,7 @@ private def compute (file : File) (kind : String → RefKind) (scope : ValueScop
       .call type op.op (opKind file type op.op) a.value b.value⟩
   | .call name arguments, type => do
     let (steps, arguments) ← computeArgs file kind scope arguments (file.paramTypes name.text)
-    pure ⟨steps, .apply name.text arguments type⟩
+    pure ⟨steps, .apply name.text arguments (callType file name.text type)⟩
   | .list items _, type => do
     let itemType := (file.listItem? type).getD ""
     let (steps, items) ← computeArgs file kind scope items (List.replicate items.length itemType)

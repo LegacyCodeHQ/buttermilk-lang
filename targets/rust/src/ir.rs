@@ -69,6 +69,8 @@ pub struct Expr {
     pub append: Option<Box<Expr>>,
     pub item: Option<Box<Expr>>,
     pub arguments: Vec<Expr>,
+    /// A conversion's value, a number of its type's primitive (notebook: reference/conversions).
+    pub convert: Option<Box<Expr>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -275,6 +277,7 @@ pub fn expr(j: &Json) -> Result<Expr, String> {
         append: boxed(j, "append")?,
         item: boxed(j, "item")?,
         arguments: list(j, "arguments", expr)?,
+        convert: boxed(j, "convert")?,
     })
 }
 

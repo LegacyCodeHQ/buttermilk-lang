@@ -69,6 +69,8 @@ impl<'c, 'p> Body<'c, 'p> {
         match name {
             "any" => format!("&dyn {}Show", self.pkg),
             "unit" => "()".to_string(),
+            "int" => "i32".to_string(),
+            "long" => "i64".to_string(),
             _ => format!("{}{}", self.pkg, self.cx.type_name(name)),
         }
     }
@@ -120,7 +122,15 @@ impl<'c, 'p> Body<'c, 'p> {
             };
         }
         if let Some(n) = e.number.or(e.long) {
+            if is_primitive(&e.ty) {
+                let suffix = if e.ty == "long" { "i64" } else { "i32" };
+                let literal = self.literal(&e.ty, n);
+                return Code::atom(if literal.contains("::") { literal } else { format!("{literal}{suffix}") });
+            }
             return Code::atom(format!("{}({})", self.ty(&e.ty), self.literal(&e.ty, n)));
+        }
+        if let Some(value) = &e.convert {
+            return Code::atom(format!("{}({})", self.ty(&e.ty), self.number(value)));
         }
         if let Some(text) = &e.text {
             return Code::atom(format!("{}(String::from({}))", self.ty(&e.ty), rust_string(text)));
@@ -165,6 +175,21 @@ impl<'c, 'p> Body<'c, 'p> {
             } else {
                 Code::atom(format!("{base}.{field}"))
             };
+        }
+        if let Some(op) = &e.call
+            && is_primitive(&e.ty)
+        {
+            // Arithmetic on the primitive itself, inside a conversion: it wraps, as an
+            // operation of a type stored as it does.
+            let (left, right) = (e.left.as_deref().unwrap_or(e), e.right.as_deref().unwrap_or(e));
+            let method = match op.as_str() {
+                "+" => "wrapping_add",
+                "-" => "wrapping_sub",
+                "*" => "wrapping_mul",
+                _ => "wrapping_div",
+            };
+            let (left, right) = (self.number(left), self.number(right));
+            return Code::atom(format!("{left}.{method}({right})"));
         }
         if let Some(op) = &e.call {
             let (left, right) = (e.left.as_deref().unwrap_or(e), e.right.as_deref().unwrap_or(e));
@@ -228,6 +253,19 @@ impl<'c, 'p> Body<'c, 'p> {
             Some(p) if p.deref => format!("*{}", p.text),
             Some(p) => p.text,
             None => self.value(e).wrapped(),
+        }
+    }
+
+    /// A value as the number it is stored as, where a primitive is expected: a named
+    /// type's `.0`, or the primitive itself, read in place.
+    fn number(&mut self, e: &Expr) -> String {
+        let named = !is_primitive(&e.ty);
+        match self.place(e) {
+            Some(p) if named => format!("{}.0", p.text),
+            Some(p) if p.deref => format!("*{}", p.text),
+            Some(p) => p.text,
+            None if named => format!("{}.0", self.value(e).wrapped()),
+            None => self.value(e).text,
         }
     }
 
@@ -320,7 +358,7 @@ impl<'c, 'p> Body<'c, 'p> {
             return self.matching(s, subject, indent);
         }
         if let Some(value) = &s.value {
-            return self.value(value).text;
+            return if is_primitive(&s.ty) { self.number(value) } else { self.value(value).text };
         }
         let op = self.cx.contract_op(&s.contract, &s.operation);
         let args: Vec<String> = s
@@ -448,6 +486,12 @@ pub fn used_after(name: &str, steps: &[Step], result: &Expr) -> bool {
     steps.iter().any(|s| step_reads(name, s)) || reads(name, result)
 }
 
+/// Whether a type is a primitive itself, `int` or `long`, as inside a conversion
+/// (notebook: reference/conversions).
+fn is_primitive(name: &str) -> bool {
+    name == "int" || name == "long"
+}
+
 fn step_reads(name: &str, s: &Step) -> bool {
     let exprs = [&s.value, &s.subject, &s.over, &s.initial, &s.result];
     exprs.iter().any(|e| e.as_ref().is_some_and(|e| reads(name, e)))
@@ -461,7 +505,7 @@ pub fn reads(name: &str, e: &Expr) -> bool {
     if e.reference.as_deref() == Some(name) && e.kind != "value" {
         return true;
     }
-    let children = [&e.of, &e.left, &e.right, &e.start, &e.end, &e.append, &e.item];
+    let children = [&e.of, &e.left, &e.right, &e.start, &e.end, &e.append, &e.item, &e.convert];
     children.iter().any(|c| c.as_ref().is_some_and(|c| reads(name, c)))
         || e.parts.iter().flatten().any(|f| reads(name, &f.value))
         || e.list.iter().flatten().any(|i| reads(name, i))
@@ -478,7 +522,7 @@ fn arm_reads(kind: &str, name: &str, part: &str, arm: &crate::ir::Arm) -> bool {
         {
             return true;
         }
-        let children = [&e.of, &e.left, &e.right, &e.start, &e.end, &e.append, &e.item];
+        let children = [&e.of, &e.left, &e.right, &e.start, &e.end, &e.append, &e.item, &e.convert];
         children.iter().any(|c| c.as_ref().is_some_and(|c| expr(kind, name, part, c)))
             || e.parts.iter().flatten().any(|f| expr(kind, name, part, &f.value))
             || e.list.iter().flatten().any(|i| expr(kind, name, part, i))

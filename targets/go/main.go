@@ -93,6 +93,7 @@ type expr struct {
 	Append  *expr   `json:"append"`
 	Item    *expr   `json:"item"`
 	Args    []expr  `json:"arguments"`
+	Convert *expr   `json:"convert"`
 }
 
 type operation struct {
@@ -692,6 +693,12 @@ func (w writer) goName(name string) string {
 // typ is a type's or contract's name in Go: `_` after one named like an
 // implementation, ConsoleImpl, until it is free.
 func (w writer) typ(name string) string {
+	switch name {
+	case "int":
+		return "int32"
+	case "long":
+		return "int64"
+	}
 	for w.impls[name] {
 		name += "_"
 	}
@@ -836,6 +843,16 @@ func (w writer) expr(e expr) string {
 		test := w.expr(*e.Left) + " " + *e.Compare + " " + w.expr(*e.Right)
 		return "func() " + typeName + " { if " + test + " { return " + w.choiceStruct(e.Type, "holds") +
 			"{} }; return " + w.choiceStruct(e.Type, "fails") + "{} }()"
+	case e.Convert != nil:
+		primitive := "int"
+		if t, ok := w.types[e.Type]; ok && t.Stored != nil && *t.Stored == "long" {
+			primitive = "long"
+		}
+		return w.pkg + w.typ(e.Type) + "(" + w.number(*e.Convert, primitive) + ")"
+	case isPrimitive(e.Type):
+		// Arithmetic on the primitive itself, inside a conversion: Go's int32 and
+		// int64 wrap and truncate as Buttermilk's int and long do.
+		return "(" + w.number(*e.Left, e.Type) + " " + *e.Call + " " + w.number(*e.Right, e.Type) + ")"
 	default:
 		left := w.expr(*e.Left)
 		if e.Left.Number != nil || e.Left.Long != nil {
@@ -843,6 +860,19 @@ func (w writer) expr(e expr) string {
 		}
 		return left + "." + method(*e.Call) + "(" + w.expr(*e.Right) + ")"
 	}
+}
+
+// isPrimitive is whether a type is a primitive itself, `int` or `long`, as values
+// inside a conversion are (notebook: reference/conversions).
+func isPrimitive(name string) bool { return name == "int" || name == "long" }
+
+// number is a value as the primitive it is stored as: a value of a named type is
+// unwrapped where the primitive is expected.
+func (w writer) number(e expr, primitive string) string {
+	if isPrimitive(e.Type) {
+		return w.expr(e)
+	}
+	return w.typ(primitive) + "(" + w.expr(e) + ")"
 }
 
 func (w writer) structOf(parts []partType) string {
@@ -1303,7 +1333,11 @@ func (w writer) stepLines(s step, indent string) []string {
 		return append(lines, indent+"\t}", indent+"\tpanic(\"No arm for the matched tag\")", indent+"}()")
 	}
 	if s.Value != nil {
-		return []string{indent + "var " + w.goName(*s.Let) + " " + w.typ(s.Type) + " = " + w.expr(*s.Value)}
+		value := w.expr(*s.Value)
+		if isPrimitive(s.Type) {
+			value = w.number(*s.Value, s.Type)
+		}
+		return []string{indent + "var " + w.goName(*s.Let) + " " + w.typ(s.Type) + " = " + value}
 	}
 	args := make([]string, len(s.Arguments))
 	for i, argument := range s.Arguments {

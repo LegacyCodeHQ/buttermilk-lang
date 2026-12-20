@@ -1,0 +1,108 @@
+type Minute: int in 0..<60
+type SlotLength: int in 10..<61
+type PushesPerHour: one | four | six
+type Count: int
+type Ticks: long
+type Clock: (minute: Minute)
+
+fn slotLength(pushesPerHour: PushesPerHour): SlotLength {
+  return match pushesPerHour {
+    one => 60
+    four => 15
+    six => 10
+  }
+}
+
+fn slotStart(pushesPerHour: PushesPerHour, minute: Minute): Minute
+  unwraps Minute, SlotLength
+  ensures result <= minute
+{
+  let length: SlotLength = slotLength(pushesPerHour)
+  return Minute(minute / length * length)
+}
+
+fn total(count: Count, minute: Minute): Count
+  unwraps Count, Minute
+{
+  return Count(count * 60 + minute)
+}
+
+fn squared(count: Count): Count
+  unwraps Count
+{
+  return Count(count * count)
+}
+
+fn millis(ticks: Ticks): Ticks
+  unwraps Ticks
+{
+  return Ticks(ticks * 1000 - 1)
+}
+
+fn nextSlot(clock: Clock): Count
+  unwraps Count, Minute, SlotLength
+{
+  return Count(clock.minute + slotLength(four))
+}
+
+fn asCount(minute: Minute): Count
+  unwraps Count, Minute
+{
+  return Count(minute)
+}
+
+entry fn start(pushesPerHour: PushesPerHour, minute: Minute): Minute {
+  return slotStart(pushesPerHour, minute)
+}
+
+entry fn minutes(count: Count, minute: Minute): Count {
+  return total(count, minute)
+}
+
+entry fn square(count: Count): Count {
+  return squared(count)
+}
+
+entry fn wide(ticks: Ticks): Ticks {
+  return millis(ticks)
+}
+
+entry fn next(clock: Clock): Count {
+  return nextSlot(clock)
+}
+
+entry fn count(minute: Minute): Count {
+  return asCount(minute)
+}
+
+test quarter {
+  start(four, 37)
+}
+
+test wholeHour {
+  start(one, 59)
+}
+
+test firstTenth {
+  start(six, 0)
+}
+
+test hoursAndMinutes {
+  minutes(3, 25)
+}
+
+test wrapsAProduct {
+  square(65536)
+}
+
+test wideMillis {
+  wide(9007199254740993)
+}
+
+test readsAPart {
+  next((minute = 50))
+}
+
+test unwrapsAName {
+  count(59)
+}

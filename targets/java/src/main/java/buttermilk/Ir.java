@@ -111,7 +111,7 @@ final class Ir {
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Field(String name, Expr value) {}
 
-  /** A value: exactly one of number, text, tag (with parts), parts, ref, part, call or apply. */
+  /** A value: exactly one of number, text, tag (with parts), parts, ref, part, call, apply or convert. */
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Expr(
       String type,
@@ -136,7 +136,8 @@ final class Ir {
       List<Expr> arguments,
       List<Expr> list,
       Expr append,
-      Expr item) {}
+      Expr item,
+      Expr convert) {}
 
   /** Primitive, or defined with a left and right parameter and a body. */
   @JsonIgnoreProperties(ignoreUnknown = true)

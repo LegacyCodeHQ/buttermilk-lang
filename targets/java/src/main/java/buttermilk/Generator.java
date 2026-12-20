@@ -339,7 +339,12 @@ final class Generator {
   }
 
   private String javaType(String typ) {
-    return typ.equals("int") ? "int" : typeName(typ);
+    return isPrimitive(typ) ? typ : typeName(typ);
+  }
+
+  /** Whether a type is a primitive itself, `int` or `long`, as inside a conversion (notebook: reference/conversions). */
+  private static boolean isPrimitive(String typ) {
+    return typ.equals("int") || typ.equals("long");
   }
 
   private static String method(String op) {
@@ -375,8 +380,9 @@ final class Generator {
     return String.join(", ", args);
   }
 
+  /** A number as the primitive it is stored as: a value of a named type is unwrapped where the primitive is expected. */
   private String integerOperand(Expr operand, String rendered) {
-    return operand.type().equals("int") ? rendered : rendered + ".value()";
+    return isPrimitive(operand.type()) ? rendered : rendered + ".value()";
   }
 
   private String expr(Expr e, Place place) {
@@ -384,7 +390,10 @@ final class Generator {
       return e.type().equals("int") ? e.number().toString() : "new " + pkg + typeName(e.type()) + "(" + e.number() + ")";
     }
     if (e.longValue() != null) {
-      return "new " + pkg + typeName(e.type()) + "(" + e.longValue() + "L)";
+      return e.type().equals("long") ? e.longValue() + "L" : "new " + pkg + typeName(e.type()) + "(" + e.longValue() + "L)";
+    }
+    if (e.convert() != null) {
+      return "new " + pkg + typeName(e.type()) + "(" + integerOperand(e.convert(), expr(e.convert(), place)) + ")";
     }
     if (e.text() != null) {
       return "new " + pkg + typeName(e.type()) + "(" + javaString(e.text()) + ")";
@@ -458,8 +467,9 @@ final class Generator {
     }
     String left = expr(e.left(), place);
     String right = expr(e.right(), place);
-    if (e.type().equals("int")) {
-      return "(" + left + " " + e.call() + " " + right + ")";
+    if (isPrimitive(e.type())) {
+      // Java's int and long wrap and truncate as Buttermilk's do.
+      return "(" + integerOperand(e.left(), left) + " " + e.call() + " " + integerOperand(e.right(), right) + ")";
     }
     return left + "." + method(e.call()) + "(" + right + ")";
   }
@@ -1070,8 +1080,9 @@ final class Generator {
       } else if (step.match() != null) {
         appendMatch(out, step, indent, place);
       } else if (step.value() != null) {
+        String value = expr(step.value(), place);
         out.append(indent).append("final ").append(javaType(step.type())).append(" ").append(name(step.let()))
-            .append(" = ").append(expr(step.value(), place)).append(";\n");
+            .append(" = ").append(isPrimitive(step.type()) ? integerOperand(step.value(), value) : value).append(";\n");
       } else {
         List<String> args = new ArrayList<>();
         for (Expr argument : step.arguments()) {

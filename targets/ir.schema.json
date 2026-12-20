@@ -758,6 +758,23 @@
           }
         },
         {
+          "description": "A conversion: a number of the type's primitive, given the named type. Inside it, a value of a named type is read as the number it is stored as, and each operation and temporary has the primitive, int or long, as its type (notebook: reference/conversions).",
+          "type": "object",
+          "required": [
+            "convert",
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "convert": {
+              "$ref": "#/$defs/expr"
+            },
+            "type": {
+              "$ref": "#/$defs/name"
+            }
+          }
+        },
+        {
           "type": "object",
           "required": [
             "list",

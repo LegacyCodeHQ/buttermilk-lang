@@ -125,7 +125,9 @@ holds on all 120 inputs.
 A conversion is `{"convert": value, "type": "Minute"}`. Its value has the
 primitive as its type, `"int"` or `"long"`, as does each operation inside it
 and each `let` the lowering adds to hold an operand. A name keeps its own type:
-`minute` is `{"ref": "minute", "type": "Minute"}` wherever it is read.
+`minute` is `{"ref": "minute", "type": "Minute"}` wherever it is read, and a
+call keeps its function's result type: `slotLength(four)` is `SlotLength`
+inside a conversion too.
 
 So a generator unwraps by comparing types: where an `int` or `long` is expected
 (a `let` of that type, an operand of an operation on it, or the value of a
@@ -179,4 +181,8 @@ check it either.
 
 - The Lean specification: reading, checking, K8, evaluation, lowering and the
   IR, with the tests in `lean/ButtermilkTest/Conversions.lean`.
-- Not yet: the generators and the tree-sitter grammar, which follow.
+- The TypeScript, Go, Java and Rust generators, checked on
+  `targets/conformance/examples/conversions.bm` against the Lean reference:
+  slot starts, a part and a call read inside a conversion, a wrapping `int`
+  product, and a `long` past TypeScript's safe integers.
+- Not yet: the tree-sitter grammar, which follows.
