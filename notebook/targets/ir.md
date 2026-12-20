@@ -146,3 +146,13 @@ before the selected branch and keeps each branch's local bindings within it.
 - How the version goes up after `0.0.0`. Until Buttermilk is released publicly it
   stays `0.0.0`: the IR's shape changes with the language, and the examples, the
   schema and every target change with it, in one repository.
+
+## Rebuilding records
+
+Decided. Constructing a record retains exactly the names, order and results
+of the lowered field expressions. Given correctness for the field expressions,
+the surrounding constructor preserves and reflects their results. This is
+also how Buttermilk updates a record. Rebuilding it with one replacement
+changes that field and preserves every other lookup, including missing
+fields. The original fields must have distinct names. The claim concerns
+the Lean IR evaluator and does not cover generated target code.

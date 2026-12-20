@@ -1,3 +1,4 @@
+import ButtermilkTest.Rebuild
 import ButtermilkTest.TransitionSystem
 import ButtermilkTest.Promises
 import ButtermilkTest.Snapshots

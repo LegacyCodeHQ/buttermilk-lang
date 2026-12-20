@@ -1,3 +1,4 @@
+import Buttermilk.Rebuild
 import Buttermilk.TransitionSystem
 import Buttermilk.Division
 import Buttermilk.DivisionCheck
