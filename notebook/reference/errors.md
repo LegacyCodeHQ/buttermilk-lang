@@ -65,7 +65,8 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 | `K`    | Verification     | [Verification](./verification#rules) |
 | `F`    | Functions        | [Functions](./functions#rules)     |
 | `B`    | The boundary: platform types, `any` and `unit` | [Platform types](./platform-types#rules), [Contracts](./contracts#rules) |
-| `U`    | Unused           | [Unused](./effects#unused)         |
+| `U`    | Unused           | [Unused](./effects#unused), [Conversions](./conversions#rules) |
+| `W`    | Unwrapping and conversions | [Conversions](./conversions#rules) |
 | `X`    | Tests            | [Tests](./tests#errors)            |
 
 ### Reading errors

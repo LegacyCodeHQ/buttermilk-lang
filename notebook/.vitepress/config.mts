@@ -85,6 +85,7 @@ export default defineConfig({
           page("Types", "/reference/types"),
           page("Values", "/reference/values"),
           page("Operations", "/reference/operations"),
+          page("Conversions", "/reference/conversions"),
           page("Dependencies and effects", "/reference/effects"),
           page("Contracts", "/reference/contracts"),
           page("Functions", "/reference/functions"),

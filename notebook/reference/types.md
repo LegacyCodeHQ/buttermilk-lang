@@ -152,7 +152,9 @@ primitive.
 - **A literal** of the type is inside the range: `let m: Minute = 60` is V5.
 - **No `+` or `-`**: either could leave the range, so a type with a range
   declares neither (O2). It may declare the comparisons `<`, `<=`, `>` and
-  `>=`. Arithmetic with a proof that the result stays in range is deferred.
+  `>=`. To compute with one, a function unwraps it and converts the result
+  back, which the verifier proves stays in range
+  ([Conversions](./conversions)).
 - **In the IR**, the type carries `"limits": {"from": "0", "until": "60"}`,
   each endpoint as decimal text, so a generator can check a value that the
   platform hands in.
@@ -210,7 +212,7 @@ The parser reads any run of characters other than whitespace and the punctuation
 ### Keywords
 
 `type`, `let`, `op`, `fn`, `needs`, `return`, `entry`, `platform`, `in`, `out`, `test`,
-`returns`, `requires` and `ensures` are keywords. No name may be one (P11).
+`returns`, `requires`, `ensures` and `unwraps` are keywords. No name may be one (P11).
 Only [a postcondition](./verification) gives `result` its special meaning.
 
 ## Primitives

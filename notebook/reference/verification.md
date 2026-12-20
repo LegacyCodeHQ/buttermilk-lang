@@ -39,6 +39,7 @@ guarantee at one, even if every call in the file passes five.
 | K5 | For every permitted input, the function must establish its postcondition. A result the verifier cannot bound fails this check. |
 | K6 | Each addition or subtraction used to prove a postcondition must stay in range, including intermediate results. |
 | K7 | A guarantee `result == C when …` must not name a value `C` the function's own body returns in a `match` arm or `if` branch: it would restate the body. See [Contracts as expressions](#contracts-as-expressions). |
+| K8 | A conversion into a type with a range must land in it for every permitted input. See [Conversions](./conversions). |
 
 `requires` and `ensures` are reserved. Only the subject of `ensures` gives
 `result` its special meaning. Comparisons belong to the verifier. They need

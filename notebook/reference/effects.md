@@ -198,6 +198,7 @@ A parameter that the result never uses is named `_`, as in Rust, Go and Kotlin:
 | U8 | A contract is needed | Use it, or remove it |
 | U9 | An operation of a contract is called | Use it, or remove it |
 | U13 | A program has an entry point | Mark a function the platform calls `entry` |
+| U15 | A type a function `unwraps` is converted to or unwrapped in its body ([Conversions](./conversions)) | Remove it from `unwraps` |
 
 ```
 error[U4]: value `a` is never used
