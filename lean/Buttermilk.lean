@@ -1,6 +1,7 @@
 import Buttermilk.Dispatch
 import Buttermilk.Rebuild
 import Buttermilk.TransitionSystem
+import Buttermilk.Certificate
 import Buttermilk.ModelCheck
 import Buttermilk.Division
 import Buttermilk.DivisionCheck

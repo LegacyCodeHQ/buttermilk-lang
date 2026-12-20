@@ -1,5 +1,5 @@
 import Buttermilk.MatchLower
-import Buttermilk.TransitionSystem
+import Buttermilk.Certificate
 
 namespace Buttermilk.ModelCheck
 
@@ -130,6 +130,23 @@ private def witness (actions : List Action) (start : Result) (v : Visit) :
   if v.path.isEmpty then return v.trace
   return String.intercalate "\n" (v.trace :: (← replay actions start v.path (some v.state)))
 
+/-- Recompute successors independently of the search queue, including
+edges beyond the bound. The graph cannot certify its own missing edges. -/
+private def auditRoutes (start : Result) (actions : List Action) (depth : Nat)
+    (g : Graph) : Check Unit := do
+  let mut table := []
+  for v in g.visits do
+    let mut outgoing := []
+    for a in actions do
+      if ← a.enabled v.state then
+        let (dest, _) ← a.perform v.state
+        outgoing := (a.name, dest) :: outgoing
+        if g.closed && !g.visits.any (·.state == dest) then throw "open graph marked closed"
+    table := (v.state, outgoing) :: table
+  let next := fun s => (table.lookup s).getD []
+  unless certifyRoutes next start depth (g.visits.map fun v => (v.state, v.path)) do
+    throw "invalid or incomplete bounded routes"
+
 /-- Queue complete values once. Still record every edge into an old state. -/
 private def search (start : Result) (actions : List Action)
     (depth : Nat) : Check Graph := do
@@ -235,6 +252,7 @@ def run (file : File) (initial : String) (depth : Nat) (args : List String) :
       (file.fnNamed? f.name).any (fun d => d.pre.isEmpty && d.relations.isEmpty)
   let actions ← configure file p seed.type functions args
   let g ← search start actions depth
+  auditRoutes start actions depth g
   let summary := s!"{g.visits.length} states, {g.edges.length} edges via " ++
     String.intercalate ", " (actions.map (·.name))
   let mut lines := summary :: g.visits.map Visit.trace

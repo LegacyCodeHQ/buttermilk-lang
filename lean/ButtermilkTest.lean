@@ -1,6 +1,7 @@
 import ButtermilkTest.Dispatch
 import ButtermilkTest.Rebuild
 import ButtermilkTest.TransitionSystem
+import ButtermilkTest.Certificate
 import ButtermilkTest.ModelCheck
 import ButtermilkTest.Promises
 import ButtermilkTest.Snapshots

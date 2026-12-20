@@ -106,3 +106,14 @@ probe=refreshReadsDenied:permission:denied deadlock \
 pair=failedAddKeepsDialogOpen:successfulAddFinishesSetup:policy \
 replay=advanceOnboarding,advanceOnboarding,advanceOnboarding,failedAddKeepsDialogOpen,successfulAddFinishesSetup
 ```
+
+## Certifying a search report
+
+Decided. Before reporting a graph, check each recorded route against
+its labeled transitions from the initial state. Each route must fit the
+bound. The initial state needs a zero-length route. From a route shorter
+than the bound, each outgoing edge must have a destination with a route
+at most one step longer. These conditions imply that every reported
+route works and every bounded reachable state appears. This claim is
+relative to the supplied successor relation. It does not prove that the
+configured inputs exhaust the environment.
