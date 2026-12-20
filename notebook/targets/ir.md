@@ -156,3 +156,13 @@ also how Buttermilk updates a record. Rebuilding it with one replacement
 changes that field and preserves every other lookup, including missing
 fields. The original fields must have distinct names. The claim concerns
 the Lean IR evaluator and does not cover generated target code.
+
+## Calls and effectful choices
+
+Decided. Given the resolved function and evaluated arguments, a lowered
+call returns exactly what the function body returns with those bindings.
+For an effectful match, only the selected arm can contribute calls before
+the continuation. A conditional selects that arm by comparing the two
+evaluated operands. In either case the trace is the arm's calls followed
+by the continuation's calls. These claims concern the Lean IR relations,
+including failed lookups, and make no claim about native target code.
