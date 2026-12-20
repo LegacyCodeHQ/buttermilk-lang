@@ -199,3 +199,35 @@ variables. Literal text is unsupported. A final
 for just that argument. An `["answer", "Service", "read", [], "$reply"]`
 row within the equation requires exactly one such call. Unsupported
 expressions, missing fields, unexpected calls and mismatches fail closed.
+
+## Searching and extending arbitrary lists
+
+Decided. Check a membership function by proving its initial value, collection,
+iteration and return value against the lowered function. On equal text keys
+an iteration must return the hit tag. On unequal keys it must retain the
+accumulator, including a previous hit. Induction then covers empty lists,
+duplicates, and keys in any position. For a record list the item template
+marks the compared field with `$key`. Other fields remain arbitrary.
+
+Appending an item gives the entire old list in order followed by that item.
+Its key is therefore present. If the earlier search missed and the original
+keys were distinct, the extended keys remain distinct. Multiple exact helper
+premises let an equation describe one combination of search results. The
+append premise binds the exact list, item and extended result. Unsupported
+loop forms fail closed.
+
+Use `["membership","contains","$key","present","absent"]` for a list
+of text keys. For a record list use an ordered template such as
+`["","id","$key","name","$name"]`. The checker requires every field
+and distinct variables, so the pattern cannot filter the input list.
+A `given` premise selects one of the two proved results at a call site.
+Each equation is conditional on its premises. Cover both outcomes
+and all relevant alternatives when specifying the caller.
+
+Within an equation, `["append","$before","@item","$after"]` gives
+the fresh variable `$after` the meaning of the old list followed by that
+one item. Use independent names for the result and inputs. Numeric
+templates denote integers. A nonempty list literal starts with
+`"#list"` followed by its items. In Lean, `Membership.afterAppend`
+connects a certified miss to a hit on the extended list, and to
+preservation of distinct keys for the same item pattern.

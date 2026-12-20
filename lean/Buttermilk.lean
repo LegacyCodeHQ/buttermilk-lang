@@ -4,6 +4,7 @@ import Buttermilk.TransitionSystem
 import Buttermilk.Certificate
 import Buttermilk.ModelCheck
 import Buttermilk.Symbolic
+import Buttermilk.Membership
 import Buttermilk.Division
 import Buttermilk.DivisionCheck
 import Buttermilk.Conversion

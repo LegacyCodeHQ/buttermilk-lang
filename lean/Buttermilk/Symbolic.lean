@@ -12,13 +12,20 @@ def inst (σ : Sub) : Result → Result
   | .text key => σ key
   | .parts fs => .parts (instEnv σ fs)
   | .tag tag fs => .tag tag (instEnv σ fs)
-  | .list xs => .list xs
+  | .list xs => .list (instList σ xs)
   | .number n => .number n
+
+def instList (σ : Sub) : List Result → List Result
+  | [] => []
+  | v :: rest => inst σ v :: instList σ rest
 
 def instEnv (σ : Sub) : Env → Env
   | [] => []
   | (k, v) :: rest => (k, inst σ v) :: instEnv σ rest
 end
+
+private theorem instList_map (σ : Sub) (xs : List Result) : instList σ xs = xs.map (inst σ) := by
+  induction xs <;> simp [instList, *]
 
 private theorem lookup {env : Env} {k : String} {r : Result}
     (h : env.lookup k = some r) (σ : Sub) : (instEnv σ env).lookup k = some (inst σ r) := by
@@ -40,7 +47,9 @@ private theorem bindInst (σ : Sub) (params : List (String × String)) (vs : Lis
     cases vs <;> simp [bindNames, instEnv, ih]
 
 structure Context where
-  given : Option (String × List Result × Result) := none
+  given : List ((String × List Result) × Result) := []
+  comparison : Option Bool := none
+  append : Option (Result × Result × Result) := none
   answer : Option (Call × Result) := none
 
 def substCall (σ : Sub) (c : Call) : Call :=
@@ -50,9 +59,13 @@ def answers (c : Context) (σ : Sub) : List Answer :=
   c.answer.toList.map fun (key, v) => ⟨substCall σ key, inst σ v⟩
 
 def Premise (p : Program) (c : Context) (σ : Sub) : Prop :=
-  ∀ (f : IR.Function) args v, c.given = some (f.name, args, v) →
+  (∀ (f : IR.Function) args v, c.given.lookup (f.name, args) = some v →
     p.functions.find? (·.name == f.name) = some f →
-    EvalBodyIR p (bindNames f.params (args.map (inst σ))) f.steps f.returnValue (inst σ v)
+    EvalBodyIR p (bindNames f.params (args.map (inst σ))) f.steps f.returnValue (inst σ v)) ∧
+  (∀ b, c.comparison = some b →
+    Op.test .equal (σ "$key") (σ "#needle") = b) ∧
+  (∀ xs x out, c.append = some (xs, x, out) →
+    ∃ items, inst σ xs = .list items ∧ inst σ out = .list (appendItem items (inst σ x)))
 
 abbrev Proven (p : Program) (c : Context) {α : Type} (P : Sub → α → Prop) :=
   Except String { v : α // ∀ σ, Premise p c σ → P σ v }
@@ -93,7 +106,35 @@ def expr : (fuel : Nat) → (env : Env) → (e : Expr) →
   | fuel + 1, env, .tag _ t fs => do
     let v ← fields fuel env fs
     return ⟨.tag t v.val, fun σ h => by exact .tag (v.property σ h)⟩
-  | _ + 1, _, .list _ [] => return ⟨.list [], fun σ _ => by exact .list .nil⟩
+  | _ + 1, _, .number n _ => return ⟨.number n, fun _ _ => .number⟩
+  | fuel + 1, env, .list _ es => do
+    let vs ← args fuel env es
+    return ⟨.list vs.val, fun σ h => by dsimp only; rw [inst, instList_map]; exact .list (vs.property σ h)⟩
+  | fuel + 1, env, .comparison .equal left right => do
+    let x ← expr fuel env left
+    let y ← expr fuel env right
+    match hc : c.comparison with
+    | none => throw "unsupported comparison"
+    | some b =>
+      if same : x.val = .text "$key" ∧ y.val = .text "#needle" then
+        return ⟨.tag (if b then "holds" else "fails") [], fun σ h => by
+          have ev := EvalIR.comparison (operator := .equal) (x.property σ h) (y.property σ h)
+          rw [same.1, same.2, conditionTag, inst, inst, h.2.1 b hc] at ev
+          exact ev⟩
+      throw "wrong comparison operands"
+  | fuel + 1, env, .listAppend _ receiver item => do
+    let xs ← expr fuel env receiver
+    let x ← expr fuel env item
+    if let some (_, _, out) := c.append then
+      if eq : c.append = some (xs.val, x.val, out) then
+        return ⟨out, fun σ h => by
+          obtain ⟨items, before, after⟩ := h.2.2 _ _ _ eq
+          have list := xs.property σ h
+          dsimp only at list ⊢
+          rw [before] at list
+          rw [after]
+          exact .listAppend list (x.property σ h)⟩
+    throw "unexpected append"
   | fuel + 1, env, .part base name _ => do
     let v ← expr fuel env base
     match hv : v.val with
@@ -117,11 +158,12 @@ def expr : (fuel : Nat) → (env : Env) → (e : Expr) →
     match hf : p.functions.find? (·.name == fn) with
     | none => throw s!"unknown function {fn}"
     | some f =>
-      if let some (_, _, r) := c.given then
-        if hg : c.given = some (f.name, vs.val, r) then
+      match hg : c.given.lookup (f.name, vs.val) with
+      | some r =>
           return ⟨r, fun σ h => by
             have eq : f.name = fn := by simpa using List.find?_some hf
-            exact .apply hf (vs.property σ h) (h f _ _ hg (by simpa [eq] using hf))⟩
+            exact .apply hf (vs.property σ h) (h.1 f _ _ hg (by simpa [eq] using hf))⟩
+      | none => pure ()
       let v ← body fuel (bindNames f.params vs.val) f.steps f.returnValue
       if empty : v.val.1 = [] then
         return ⟨v.val.2, fun σ h => by
