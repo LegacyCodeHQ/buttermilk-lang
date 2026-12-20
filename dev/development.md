@@ -65,6 +65,7 @@ together by `npm install` at the root. Problems left open on purpose are listed 
 | `targets/typescript/`     | `buttermilk-typescript` | `buttermilk-ts`, the TypeScript target, and the check that what it writes type-checks and runs as the Lean reference says |
 | `targets/go/`             | Go module              | `buttermilk-go`, the Go target, and the check that what it writes passes `go vet` and runs as the Lean reference says (`check.sh`) |
 | `targets/java/`           | Gradle project         | `buttermilk-java`, the Java target, and the check that what it writes passes `javac -Xlint:all -Werror` and runs as the Lean reference says (`check.sh`). Needs Java 21 |
+| `targets/rust/`           | Cargo crate            | `buttermilk-rust`, the Rust target, and the check that what it writes passes `cargo build` and `cargo clippy` with warnings as errors and runs as the Lean reference says (`check.sh`). Needs Rust 1.88 |
 
 From the root, `npm run <script> -w <project>` runs one project's script, and
 `make` runs them together:
@@ -80,6 +81,7 @@ From the root, `npm run <script> -w <project>` runs one project's script, and
 | `make typescript`  | `buttermilk-ts`'s tests, then every example through it with the recording implementations in `targets/typescript/check/`, against the reference |
 | `make go`          | `buttermilk-go`'s tests, then every example through it with the recording implementations in `targets/go/testdata/`, against the reference |
 | `make java`        | `buttermilk-java`'s tests, then every example through it with the recording implementations in `targets/java/check/`, against the reference |
+| `make rust`        | `buttermilk-rust`'s tests, then every example through it with the recording implementations it writes in `tests/`, against the reference |
 | `make editors`     | The extension's tests; `npm run vscode:package` builds `editors/vscode/dist/buttermilk.vsix` |
 | `make check`       | All of them                                                 |
 
