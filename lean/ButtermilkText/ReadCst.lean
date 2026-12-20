@@ -62,6 +62,7 @@ def valueShape : Value → Shape
   | .path _ parts => if parts.isEmpty then .token else .node .path (.token :: parts.flatMap fun _ => [.token, .token])
   | .binary _ left right => .node .binary [valueShape left, .token, valueShape right]
   | .call _ arguments => .node .call ([.token, .token] ++ sepBy (argShapes arguments) ++ [.token])
+  | .convert _ value => .node .call [.token, .token, valueShape value, .token]
   | .range left right _ => .node .rangeValue [valueShape left, .token, .token, .token, valueShape right]
   | .list items _ => .node .listValue ([.token] ++ sepBy (argShapes items) ++ [.token])
   | .listAppend target item _ _ =>
@@ -199,6 +200,7 @@ def declShape : Decl → Shape
         | _, _ => [.token, .token, paramsShape m.params, .token, .token]) ++
       (if m.needs.isEmpty then []
        else [.node .needs ([.token, .token] ++ sepBy (m.needs.map fun _ => .token) ++ [.token])]) ++
+      (if m.unwraps.isEmpty then [] else [.node .unwraps (.token :: sepBy (m.unwraps.map fun _ => .token))]) ++
       m.pre.flatMap (fun c => clauseShape .precondition (some c)) ++
       m.post.flatMap (fun c => clauseShape .postcondition (some c)) ++
       m.claims.map claimShape ++

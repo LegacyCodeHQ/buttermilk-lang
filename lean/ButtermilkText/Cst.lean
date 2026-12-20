@@ -42,6 +42,8 @@ inductive NodeKind where
   | postcondition
   /-- What a function needs, `needs { Console }`. -/
   | needs
+  /-- The types a function unwraps, `unwraps Minute, SlotLength`. -/
+  | unwraps
   /-- A function's body, `{ … }`. -/
   | body
   /-- A value a function declares, `let total: Meters = a + 1`. -/

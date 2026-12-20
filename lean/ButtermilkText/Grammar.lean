@@ -15,7 +15,8 @@ decl   = "type" name ":" body
        | "let" name ":" name "=" value
        | "op" name ":" opSym { "," opSym }                       -- short form
        | "op" name ":" opSym "(" name "," name ")" "=" value     -- defined form
-       | [ "entry" ] "fn" name "(" [ param { "," param } ] ")" ":" name [ needs ] [ "requires" predicate ] [ "ensures" predicate ]
+       | [ "entry" ] "fn" name "(" [ param { "," param } ] ")" ":" name [ needs ] [ "unwraps" name { "," name } ]
+         [ "requires" predicate ] [ "ensures" predicate ]
          "{" { step } "return" value "}"
        | "test" name "{" { line } "}"
 line   = "let" name ":" name "=" value
@@ -38,6 +39,7 @@ term   = [ "-" ] number                        -- a number, negative after "-"
        | text                                  -- text: "hello"
        | name "(" field { "," field } ")"      -- a tag with parts
        | name "(" [ value { "," value } ] ")"  -- a call: echo(request.body)
+       | Name "(" value ")"                    -- a conversion: Minute(minute / length * length)
        | name { "." name }                     -- a name, a tag, or a part of one
        | "(" field { "," field } ")"
        | "match" name "{" { arm } "}"
@@ -70,7 +72,8 @@ def isKeyword (text : String) : Bool :=
     text == "return" || text == "entry" || text == "platform" ||
     text == "in" || text == "out" || text == "test" || text == "returns" || text == "import" ||
     text == "requires" || text == "ensures" || text == "match" || text == "if" || text == "else" || text == "for" || text == "with" ||
-    text == "when" || text == "and" || text == "or" || text == "promises" || text == "assumes"
+    text == "when" || text == "and" || text == "or" || text == "promises" || text == "assumes" ||
+    text == "unwraps"
 
 /-- A token's index, recorded as a position until `parseTokens` resolves it. -/
 def indexPos (i : Nat) : Position := ⟨0, i⟩
@@ -330,6 +333,12 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
     | some (.word, text) =>
       if isKeyword text then .error (errorAt ts .P6 "expected a value" "25" i)
       else if isNumber text then .ok (.number text (indexPos i), i + 1)
+      else if isAt ts .openParen (i + 1) && text.front.isUpper then do
+        -- A type's name and one value in parentheses is a conversion, `Minute(…)`.
+        let (arguments, j) ← callArgsAt depth ts.size (i + 2) []
+        match arguments with
+        | [value] => .ok (.convert ⟨text, indexPos i⟩ value, j)
+        | _ => .error (errorAt ts .P21 s!"a conversion takes one value: `{text}(…)`" s!"{text}(minute / length)" (i + 1))
       else if isAt ts .openParen (i + 1) then
         if isAt ts .word (i + 2) && isAt ts .equals (i + 3) then do
           let (fields, j) ← fieldsAt depth ts.size (i + 2) []
@@ -503,6 +512,14 @@ def needsAt : Nat → Nat → List Name → Except Error (List Name × Nat)
     else
       let i ← expectAt ts .closeBrace .P18 "expected `,` or `}` after a need" "needs { Console }" i
       .ok ((need :: acc).reverse, i)
+
+/-- The types a function unwraps, after `unwraps`, each after `,`. `fuel` bounds
+them (notebook: reference/conversions). -/
+def unwrapsAt : Nat → Nat → List Name → Except Error (List Name × Nat)
+  | 0, i, _ => .error (errorAt ts .P2 "expected a type after `unwraps`" "unwraps Minute" i)
+  | fuel + 1, i, acc => do
+    let (type, i) ← nameAt ts .P2 "expected a type after `unwraps`" "unwraps Minute, SlotLength" i
+    if isAt ts .comma i then unwrapsAt fuel (i + 1) (type :: acc) else .ok ((type :: acc).reverse, i)
 
 /-- A call's values, each after `,`, then `)`. `fuel` bounds them. -/
 def argsAt (fix : String) : Nat → Nat → List Value → Except Error (List Value × Nat)
@@ -924,10 +941,15 @@ def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
       let i ← expectAt ts .openBrace .P18 "expected `{` after `needs`" "needs { Console }" (i + 1)
       needsAt ts ts.size i []
     | _ => .ok ([], i)
+  let (unwraps, i) ←
+    if ts[i]? == some (.word, "unwraps") then unwrapsAt ts ts.size (i + 1) [] else .ok ([], i)
   let (pre, i) ← clausesAt ts "requires" ts.size i
   let paramNames := (receiver.map (·.name.text)).toList ++ params.map (·.name.text)
   let (post, i) ← formGuaranteesAt ts paramNames ts.size i
   let (claims, i) ← claimsAt ts ts.size i
+  if ts[i]? == some (.word, "unwraps") then
+    throw (errorAt ts .P39 "write `unwraps` before `requires` and `ensures`"
+      "unwraps Minute requires minute < 59" i)
   if ts[i]? == some (.word, "requires") || ts[i]? == some (.word, "ensures") then
     throw (errorAt ts .P31 "write every `requires` before the `ensures` clauses"
       "requires stock > 0 ensures result >= 0" i)
@@ -939,8 +961,9 @@ def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
   let (steps, returnValue, i) ← stepsAt ts ts.size i []
   match receiver with
   | some recv =>
-    .ok (.fn { entry, name, params := recv :: params, result, needs, pre, post, claims, steps, returnValue, method := true }, i)
-  | none => .ok (.fn { entry, name, params, result, needs, pre, post, claims, steps, returnValue }, i)
+    let f : FnDecl := { entry, name, params := recv :: params, result, needs, pre, post, claims, steps, returnValue }
+    .ok (.fn { f with unwraps, method := true }, i)
+  | none => .ok (.fn { entry, name, params, result, needs, pre, post, claims, steps, returnValue, unwraps }, i)
 
 /-- One declaration, at a keyword. -/
 def declAt (i : Nat) : Except Error (Decl × Nat) :=

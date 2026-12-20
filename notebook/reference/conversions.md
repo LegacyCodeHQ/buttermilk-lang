@@ -24,12 +24,9 @@ A function may say which types it unwraps. Inside a conversion it works with
 their stored numbers, and the conversion puts the result back into a named
 type:
 
-```bm unread
+```bm
 type Minute: int in 0..<60
-op Minute: <=
-
 type SlotLength: int in 10..<61
-
 type PushesPerHour: four | six
 
 fn slotLength(pushesPerHour: PushesPerHour): SlotLength {
@@ -59,13 +56,13 @@ entry fn run(pushesPerHour: PushesPerHour, minute: Minute): Minute {
 - **A conversion** is a type's name and one value in parentheses:
   `Minute(minute / length * length)`. Its value is a number of the type's
   primitive, `int` or `long`, and the conversion gives it the type.
-- **Inside a conversion**, a name, a part or a call whose type the function
-  unwraps is its stored number, and `+`, `-`, `*` and `/` apply with no `op`
-  line. A number literal is a number of the primitive. A conversion inside
+- **Inside a conversion**, a name, a part or a call of a function whose type
+  the function unwraps is its stored number, and `+`, `-`, `*` and `/` apply
+  with no `op` line. A number literal is a number of the primitive. A conversion inside
   another gives its type back, so it is unwrapped again if the function unwraps
   that type.
-- **Nothing else is allowed inside**: text, tags, records, lists, `if`, `match`
-  and `for` stay outside. A plain number exists only inside a conversion: a
+- **Nothing else is allowed inside**: text, tags, records, lists, a call of a
+  type's function, `if`, `match` and `for` stay outside. A plain number exists only inside a conversion: a
   parameter, a `let` and a result always have a named type, so no unwrapped
   value leaves the function.
 - **The arithmetic is the primitive's.** An `int` wraps at 32 bits and a `long`
@@ -80,9 +77,17 @@ entry fn run(pushesPerHour: PushesPerHour, minute: Minute): Minute {
 The check runs the function on every input, as for a guarantee
 ([Proved by every input](./verification#contracts-as-expressions)): `slotStart`
 takes 2 rates and 60 minutes, 120 inputs, and each conversion lands in
-`0..<60`. A function with a parameter of no finite set of values cannot prove a
-conversion into a type with a range yet; it is reported, never assumed. A
-conversion into a type without a range has nothing to prove.
+`0..<60`. A conversion outside its range does not evaluate, so a function that
+finishes on every input it admits has every conversion in range. A function
+with a parameter of no finite set of values, a requirement other than a bound on
+one parameter, or a platform it needs cannot prove a conversion into a type with
+a range yet; it is reported, never assumed. A conversion into a type without a
+range has nothing to prove.
+
+**Guarantees are proved by every input.** Bounds do not follow a conversion, so a
+function that unwraps types has each guarantee proved by running it, clause
+forms such as `ensures result <= minute` included. Above, `result <= minute`
+holds on all 120 inputs.
 
 ## Why this design
 
@@ -118,18 +123,23 @@ conversion into a type without a range has nothing to prove.
 ## In the IR
 
 A conversion is `{"convert": value, "type": "Minute"}`. Its value has the
-primitive as its type, `"int"` or `"long"`, as does each operation inside it.
-A value of a named type read inside it is `{"unwrap": value, "type": "int"}`,
-its own value keeping its named type. A generator writes the stored number for
-`unwrap` and the named type around it for `convert`:
+primitive as its type, `"int"` or `"long"`, as does each operation inside it
+and each `let` the lowering adds to hold an operand. A name keeps its own type:
+`minute` is `{"ref": "minute", "type": "Minute"}` wherever it is read.
 
-| IR | TypeScript | Go | Java | Rust |
-| -- | ---------- | -- | ---- | ---- |
-| `unwrap` of a `Minute` | the value | `int32(minute)` | `minute.value()` | `minute.0` |
+So a generator unwraps by comparing types: where an `int` or `long` is expected
+(a `let` of that type, an operand of an operation on it, or the value of a
+`convert`) and a value of a named type is given, it writes the stored number.
+Around a `convert` it writes the named type:
+
+| Where | TypeScript | Go | Java | Rust |
+| ----- | ---------- | -- | ---- | ---- |
+| A `Minute` where `int` is expected | `minute` | `int32(minute)` | `minute.value()` | `minute.0` |
 | `convert` to `Minute` | `(… as Minute)` | `Minute(…)` | `new Minute(…)` | `Minute(…)` |
 | `*` on `int` | as for a type stored as `int` | | | |
 
-No generator checks the range: K8 proved it.
+No generator checks the range: K8 proved it. The IR's own semantics does not
+check it either.
 
 ## Not decided yet
 
@@ -142,7 +152,31 @@ No generator checks the range: K8 proved it.
 - `if` and `match` inside a conversion.
 - Conversions in contract clauses, where arithmetic is already mathematical.
 
+## In Lean
+
+- **Reading**: `unwraps` is a function clause, and a type's name followed by one
+  value in parentheses is a conversion, `Value.convert`
+  (`ButtermilkText/Grammar.lean`).
+- **Checking**: `conversionErrors` in `Buttermilk/Check.lean` reads what is inside
+  a conversion (W3, W4, W5); `Buttermilk/Conversion.lean` checks each function's
+  `unwraps` against its conversions (W1, W2, W3, U15).
+- **Meaning**: a conversion evaluates its value at the primitive and is that
+  number when the type's range admits it, `SourceEvaluates.convert` and
+  `Source.RunValue.convert`; arithmetic on the primitive itself is
+  `unwrapped`. Evaluation stays deterministic
+  (`evaluates_deterministic` in `Buttermilk/Determinism.lean`).
+- **K8**, in `Buttermilk/ConversionCheck.lean`: a verified file's function that
+  converts into a type with a range finishes on every input it admits, so each
+  conversion it runs is in range:
+
+<<< lean:lean/Buttermilk/Verification.lean#verified-conversions
+
+- **Lowering**: a conversion lowers to IR `convert`, and the lowering keeps a
+  function's result and calls (`lowerSource_function_preserves` in
+  `Buttermilk/MatchLower.lean`, with the conversion cases added).
+
 ## Built so far
 
-Nothing yet: this page is the decision. The Lean specification, the generators
-and the grammar follow it.
+- The Lean specification: reading, checking, K8, evaluation, lowering and the
+  IR, with the tests in `lean/ButtermilkTest/Conversions.lean`.
+- Not yet: the generators and the tree-sitter grammar, which follow.

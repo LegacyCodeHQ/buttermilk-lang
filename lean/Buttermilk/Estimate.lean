@@ -332,6 +332,8 @@ theorem estimateIn_sound {file : File} {s : Scope} {fields : FieldScope} {env : 
     | defined hd _ _ _ => rw [hop.2] at hd; contradiction
     | primitive _ _ ha hc =>
       exact arithmeticBounds_sound hop.1 hb (estimateIn_sound hs hf left hl ha) (estimateIn_sound hs hf right hr hc)
+    | unwrapped _ _ _ _ ha hc =>
+      exact arithmeticBounds_sound hop.1 hb (estimateIn_sound hs hf left hl ha) (estimateIn_sound hs hf right hr hc)
 termination_by sizeOf v
 decreasing_by
   all_goals

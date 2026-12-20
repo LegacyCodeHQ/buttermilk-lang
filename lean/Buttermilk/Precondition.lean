@@ -732,7 +732,7 @@ def facts (file : File) : List (Position × List (String × Bounds)) :=
 /-- Mark the first token of the argument, including when a name resolves to
 a different literal or an expression is outside this slice. -/
 def firstToken : Value → String
-  | .path n _ | .call n _ | .tag n _ => n.text
+  | .path n _ | .call n _ | .tag n _ | .convert n _ => n.text
   | .number text _ => text
   | .binary _ left _ | .range left _ _ | .listAppend left .. | .method left .. => firstToken left
   | .list .. => "["

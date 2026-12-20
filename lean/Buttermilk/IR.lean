@@ -68,6 +68,12 @@ inductive Expr where
   | listAppend (type : String) (items item : Expr)
   /-- A list of this type, its items in order. -/
   | list (type : String) (items : List Expr)
+  /-- A conversion: a number of the type's primitive, given the named `type`. Inside
+  it, a name, part, call or conversion of a named type is read as the number it is
+  stored as, and arithmetic has the primitive as its type (notebook:
+  reference/conversions). The verifier proved it in range (K8), so neither the IR
+  nor a target checks it. -/
+  | convert (type : String) (value : Expr)
   deriving Repr
 
 /-- What a type is stored as. -/
@@ -235,7 +241,7 @@ structure Program where
 
 /-- Whether a type has signed 64-bit storage in the target program. -/
 def Program.isLong (p : Program) (name : String) : Bool :=
-  p.types.any fun t => t.name == name && match t.body with
+  name == "long" || p.types.any fun t => t.name == name && match t.body with
     | .stored "long" => true
     | _ => false
 
@@ -309,6 +315,13 @@ def isStored (file : File) (type : String) : Bool :=
   | some { body := .stored _, .. } => true
   | _ => false
 
+/-- How a type's operation runs: as the primitive's, or as a defined `op` line
+says. A type with neither, the primitive itself inside a conversion, takes the
+primitive's (notebook: reference/conversions). -/
+def opKind (file : File) (type : String) (op : Op) : OpKind :=
+  if isStored file type then .primitive
+  else if (file.definedOp? type op).isSome then .defined else .primitive
+
 /-- Every name in scope a local: a value `main` declares. -/
 def allLocal : String → RefKind := fun _ => .local
 
@@ -343,7 +356,7 @@ def lowerValue (file : File) (kind : String → RefKind) (names : List (String �
     if parts.isEmpty && (choiceOf? file type head.text).isSome then .tag type head.text []
     else lowerName file kind names head parts
   | .binary sym left right, type =>
-    .call type sym.op (if isStored file type then .primitive else .defined)
+    .call type sym.op (opKind file type sym.op)
       (lowerValue file kind names left type) (lowerValue file kind names right type)
   | .call fn arguments, type =>
     .apply fn.text (lowerArgs file kind names arguments (file.paramTypes fn.text)) type
@@ -359,7 +372,7 @@ def lowerValue (file : File) (kind : String → RefKind) (names : List (String �
     .apply (methodKey receiver fn.text)
       (lowerValue file kind names target receiver ::
         lowerArgs file kind names arguments ((file.paramTypes (methodKey receiver fn.text)).drop 1)) type
-  | .matchValue .., type | .ifValue .., type | .forValue .., type => .ref .value "" type
+  | .matchValue .., type | .ifValue .., type | .forValue .., type | .convert .., type => .ref .value "" type
 
 /-- Given parts, each at the type of the part in its place. -/
 def lowerFields (file : File) (kind : String → RefKind) (names : List (String × String)) :
@@ -529,6 +542,7 @@ theorem lower_isLong (source : String) (file : File) (type : String) :
     (lower source file).isLong type = file.isLong type := by
   simp only [Program.isLong, lower, File.isLong, File.allTypes, builtinTypes, List.append_nil, List.map_nil,
     List.any_map]
+  congr 1
   apply List.any_congr <;> try rfl
   intro t
   obtain ⟨name, body⟩ := t
@@ -623,6 +637,8 @@ inductive EvalIR (p : Program) : List (String × Result) → Expr → Result →
       p.functions.find? (·.name == fn) = some g → EvalArgsIR p env arguments rs →
       EvalBodyIR p (bindNames g.params rs) g.steps g.returnValue r →
       EvalIR p env (.apply fn arguments type) r
+  | convert {env : List (String × Result)} {type : String} {value : Expr} {r : Result} :
+      EvalIR p env value r → EvalIR p env (.convert type value) r
 
 /-- IR parts, each evaluated. -/
 inductive EvalFieldsIR (p : Program) : List (String × Result) → List (String × Expr) →
@@ -810,6 +826,7 @@ def evalExpr (p : Program) : Nat → List (String × Result) → Expr → Option
       | some rs => evalBodyIR p fuel (bindNames g.params rs) g.steps g.returnValue
       | none => none
     | none => none
+  | fuel + 1, env, .convert _ value => evalExpr p fuel env value
 termination_by fuel => (fuel, 0, 0, 0)
 
 /-- What IR parts are. -/
@@ -969,6 +986,8 @@ theorem evalExpr_sound (p : Program) : ∀ (fuel : Nat) (env : List (String × R
     simp only [evalExpr, Option.some.injEq] at h; subst h; exact .number
   | _ + 1, _, .text .., r, h => by
     simp only [evalExpr, Option.some.injEq] at h; subst h; exact .text
+  | fuel + 1, env, .convert _ value, r, h => by
+    simp only [evalExpr] at h; exact .convert (evalExpr_sound p fuel env value r h)
   | fuel + 1, env, .parts _ fields, r, h => by
     simp only [evalExpr, Option.map_eq_some_iff] at h
     obtain ⟨rs, hrs, rfl⟩ := h
@@ -1540,14 +1559,14 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
   | _, .binary sym left right, type, _, .primitive (t := t) ht hb hl hr allowed, kind, names, hk, hs => by
     have hstored : isStored file type = true := by
       unfold isStored; rw [ht]; obtain ⟨tn, body⟩ := t; simp only at hb; subst hb; rfl
-    simp only [lowerValue, hstored, ↓reduceIte]
+    simp only [lowerValue, opKind, hstored, ↓reduceIte]
     rw [← lower_isLong source file type]
     exact .primitive (evaluates_lower file hv hl kind names hk hs)
       (evaluates_lower file hv hr kind names hk hs) allowed
   | _, .binary sym left right, type, _, .defined (p := p) (q := q) (body := body) hdef hl hr hbody,
       kind, names, hk, hs => by
     have hstored := definedOp_not_stored file hv type sym.op _ hdef
-    simp only [lowerValue, hstored, Bool.false_eq_true, ↓reduceIte]
+    simp only [lowerValue, opKind, hstored, hdef, Option.isSome_some, Bool.false_eq_true, ↓reduceIte]
     have hd := lower_definedOp (source := source) file type sym.op
     rw [hdef, Option.map_some] at hd
     refine .defined hd (evaluates_lower file hv hl kind names hk hs)
@@ -1792,6 +1811,7 @@ theorem evalIR_det {p : Program} :
     EvalIR p env e r → EvalIR p env e r' → r = r'
   | _, _, _, _, .number, .number => rfl
   | _, _, _, _, .text, .text => rfl
+  | _, _, _, _, .convert h, .convert h' => evalIR_det h h'
   | _, _, _, _, .parts h, .parts h' => by rw [evalFieldsIR_det h h']
   | _, _, _, _, .tag h, .tag h' => by rw [evalFieldsIR_det h h']
   | _, _, _, _, .scoped _ h, .scoped _ h' => by rw [h] at h'; cases h'; rfl

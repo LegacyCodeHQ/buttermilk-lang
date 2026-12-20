@@ -50,6 +50,7 @@ def exprJson (wide : String → Bool) : Expr → Json
   | .number n type =>
     Json.mkObj [(if wide type then ("long", Json.str (toString n)) else ("number", Lean.toJson n)), ("type", type)]
   | .text s type => Json.mkObj [("text", s), ("type", type)]
+  | .convert type value => Json.mkObj [("convert", exprJson wide value), ("type", type)]
   | .parts type fields => Json.mkObj [("parts", fieldsJson wide fields), ("type", type)]
   | .tag type tag fields => Json.mkObj [("tag", tag), ("parts", fieldsJson wide fields), ("type", type)]
   | .ref kind name type => Json.mkObj [("ref", name), ("kind", refKindJson kind), ("type", type)]

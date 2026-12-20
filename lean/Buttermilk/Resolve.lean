@@ -129,9 +129,11 @@ def Predicate.asClaim (c : Predicate) : Claim :=
     form := some c }
 
 /-- Whether the clause forms can prove a function's guarantees: a pure function with
-an integer result and, when it takes one parameter, an integer parameter. -/
+an integer result and, when it takes one parameter, an integer parameter. A function
+that unwraps types has its guarantees proved by every input, since bounds do not
+follow a conversion (notebook: reference/conversions). -/
 def clauseFormsApply (file : File) (f : FnDecl) : Bool :=
-  !f.entry && intBacked file f.result.text &&
+  !f.entry && f.unwraps.isEmpty && intBacked file f.result.text &&
     match f.params with
     | [p] => intBacked file p.type.text
     | _ => true

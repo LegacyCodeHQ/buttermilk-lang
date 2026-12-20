@@ -78,7 +78,7 @@ theorem shift_sound {withMatch : Bool} {file : File} {wide : Bool} {ty : String}
         subst k
         cases he with
         | defined h _ _ _ => rw [primitive] at h; contradiction
-        | primitive _ _ hl hr =>
+        | primitive _ _ hl hr | unwrapped _ _ _ _ hl hr =>
           have hl' := shift_sound left model hk hl
           cases hl'
           cases hr

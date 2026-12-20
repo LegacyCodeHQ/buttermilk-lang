@@ -102,6 +102,8 @@ inductive ErrorId where
   | P37
   /-- `promises` or `assumes` on a function, not a platform's operation. -/
   | P38
+  /-- `unwraps` after `requires` or `ensures`. -/
+  | P39
   /-- A contract needs one integer input and an integer result on a pure function. -/
   | K1
   /-- Wrong subject for a predicate. -/
@@ -117,6 +119,8 @@ inductive ErrorId where
   /-- A conditional guarantee restates the body: `result` equals a value the body
   itself returns. -/
   | K7
+  /-- A conversion into a type with a range is not proved to land in it. -/
+  | K8
   /-- The representation must be a primitive. -/
   | T1
   /-- A type name starts with an uppercase ASCII letter, then has only ASCII letters
@@ -316,6 +320,18 @@ inductive ErrorId where
   | X5
   /-- A call has one answer in a test. -/
   | X6
+  /-- `unwraps` names a declared type stored as `int` or `long`, once. -/
+  | W1
+  /-- A conversion names a type its function unwraps. -/
+  | W2
+  /-- Inside a conversion, a value's type is unwrapped and stored as the conversion's primitive. -/
+  | W3
+  /-- Only numbers, arithmetic, names, parts, calls and conversions are inside a conversion. -/
+  | W4
+  /-- A conversion is in a function body. -/
+  | W5
+  /-- A type `unwraps` names is used. -/
+  | U15
   deriving DecidableEq, Repr
 
 /-- How an ID is written, such as `P3`. -/
@@ -357,6 +373,7 @@ def ErrorId.code : ErrorId → String
   | .P34 => "P34"
   | .P37 => "P37"
   | .P38 => "P38"
+  | .P39 => "P39"
   | .MA0 => "MA0"
   | .MA1 => "MA1"
   | .MA2 => "MA2"
@@ -378,6 +395,7 @@ def ErrorId.code : ErrorId → String
   | .K5 => "K5"
   | .K6 => "K6"
   | .K7 => "K7"
+  | .K8 => "K8"
   | .T1 => "T1"
   | .T3 => "T3"
   | .T4 => "T4"
@@ -465,6 +483,12 @@ def ErrorId.code : ErrorId → String
   | .X4 => "X4"
   | .X5 => "X5"
   | .X6 => "X6"
+  | .W1 => "W1"
+  | .W2 => "W2"
+  | .W3 => "W3"
+  | .W4 => "W4"
+  | .W5 => "W5"
+  | .U15 => "U15"
   | .U10 => "U10"
   | .U11 => "U11"
   | .U12 => "U12"

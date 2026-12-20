@@ -400,6 +400,7 @@ def Value.heads : Value → List Name
   | .matchValue subject _ _ => [subject]
   | .forValue _ collection _ _ initial _ _ => Value.heads collection ++ Value.heads initial
   | .ifValue _ left right _ _ _ _ => Value.heads left ++ Value.heads right
+  | .convert _ value => Value.heads value
 
 /-- The names the given parts' values start paths with. -/
 def Value.fieldHeads : List (Name × Value) → List Name
@@ -499,6 +500,7 @@ def Value.deps (file : File) (params : List String) : Value → String → List 
   | .matchValue subject arms _, type =>
     (if params.contains subject.text then [] else [.value subject.text]) ++
       Value.armDeps file params arms type
+  | .convert target value, _ => Value.deps file params value (file.storedPrimitive target.text)
 termination_by value _ => sizeOf value
 
 /-- What given parts depend on, each at the type of the part in its place. -/
@@ -1018,6 +1020,7 @@ def Value.uses (file : File) (scope : ValueScope) : Value → String → List Us
   | .ifValue op left right operandType yes no _, type =>
     Use.op operandType op.op :: (Value.uses file scope left operandType ++ Value.uses file scope right operandType ++
       Value.branchUses file scope yes type ++ Value.branchUses file scope no type)
+  | .convert target value, _ => Value.uses file scope value (file.storedPrimitive target.text)
 termination_by value _ => (sizeOf value, 0)
 
 /-- A conditional branch uses names in its own block scope. -/

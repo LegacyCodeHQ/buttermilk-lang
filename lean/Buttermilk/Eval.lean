@@ -330,6 +330,23 @@ inductive SourceEvaluates (file : File) (withMatch : Bool) : List (String × Res
       (let branch := if op.op.test a b then yes else no
        SourceEvaluatesBody file withMatch env (branch.steps.getD []) branch.result type r) →
       SourceEvaluates file withMatch env (.ifValue op left right operandType yes no position) type r
+  /-- Arithmetic inside a conversion, on the primitive itself: `int` or `long`, which
+  no declared type is named (notebook: reference/conversions). -/
+  | unwrapped {env : List (String × Result)} {op : OpSym} {left right : Value} {type : String} {a b : Int} :
+      withMatch = true → (type == "int" || type == "long") = true → file.typeNamed? type = none →
+      file.definedOp? type op.op = none →
+      SourceEvaluates file withMatch env left type (.number a) → SourceEvaluates file withMatch env right type (.number b) →
+      op.op.canEvaluate b = true →
+      SourceEvaluates file withMatch env (.binary op left right) type
+        (.number (op.op.arithmetic (file.isLong type) a b))
+  /-- A conversion, `Minute(…)`: its value, a number of the type's primitive, when the
+  type's range admits it. A conversion leaves the number as it is. -/
+  | convert {env : List (String × Result)} {target : Name} {value : Value} {type : String}
+      {t : TypeDecl} {representation : Name} {n : Int} :
+      withMatch = true →
+      file.typeNamed? target.text = some t → t.body = .stored representation →
+      SourceEvaluates file withMatch env value representation.text (.number n) → t.admits n = true →
+      SourceEvaluates file withMatch env (.convert target value) type (.number n)
 
 /-- Given parts, each evaluated at the type of the part in its place. -/
 inductive SourceEvaluatesFields (file : File) (withMatch : Bool) : List (String × Result) → List (Name × Value) → List String → List (String × Result) → Prop where
@@ -408,7 +425,26 @@ def evalSourceValue (file : File) (withMatch : Bool) : Nat → List (String × R
     | _, _, _ =>
       match file.definedOp? type sym.op with
       | some (p, q, body) => evalSourceValue file withMatch fuel [(p.text, a), (q.text, b)] body type
+      | none =>
+        match a, b with
+        | .number x, .number y =>
+          if withMatch && (type == "int" || type == "long") && (file.typeNamed? type).isNone &&
+              sym.op.canEvaluate y then
+            some (.number (sym.op.arithmetic (file.isLong type) x y))
+          else none
+        | _, _ => none
+  | fuel + 1, env, .convert target value, _ =>
+    if withMatch then
+      match file.typeNamed? target.text with
+      | some t =>
+        match t.body with
+        | .stored representation =>
+          match evalSourceValue file withMatch fuel env value representation.text with
+          | some (.number n) => if t.admits n then some (.number n) else none
+          | _ => none
+        | _ => none
       | none => none
+    else none
   | fuel + 1, env, .range start upper _, type => do
     let item ← file.rangeItem? type
     let .number a ← evalSourceValue file withMatch fuel env start item | none
@@ -623,7 +659,36 @@ theorem evalSourceValue_sound (file : File) (withMatch : Bool) : ∀ (fuel : Nat
     · split at h
       · rename_i p q body hdef
         exact .defined hdef hea heb (evalSourceValue_sound file withMatch fuel _ body type r h)
+      · rename_i hnodef
+        split at h
+        · split at h
+          rename_i cond
+          simp only [Option.some.injEq] at h; subst h
+          simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at cond
+          obtain ⟨⟨⟨inBody, named⟩, unnamed⟩, allowed⟩ := cond
+          exact .unwrapped inBody named unnamed hnodef hea heb allowed
+          cases h
+        · cases h
+  | fuel + 1, env, .convert target value, _, r, h => by
+    simp only [evalSourceValue] at h
+    split at h
+    · rename_i inBody
+      split at h
+      · rename_i t ht
+        split at h
+        · rename_i representation hb
+          split at h
+          · rename_i n hn
+            split at h
+            · rename_i admitted
+              cases h
+              exact .convert inBody ht hb
+                (evalSourceValue_sound file withMatch fuel env value representation.text _ hn) admitted
+            · cases h
+          · cases h
+        · cases h
       · cases h
+    · cases h
   | fuel + 1, env, .range start upper _, type, r, h => by
     cases hi : file.rangeItem? type with
     | none => simp [evalSourceValue, hi] at h

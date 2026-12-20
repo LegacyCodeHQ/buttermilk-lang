@@ -3,6 +3,7 @@ import Buttermilk.Postcondition
 import Buttermilk.DivisionCheck
 import Buttermilk.Claims
 import Buttermilk.Promises
+import Buttermilk.ConversionCheck
 
 /-! Compile-time verification after ordinary validity checking, before IR lowering. -/
 
@@ -20,19 +21,20 @@ end Verification
 /-- Verify contracts before lowering. Errors are the failed checks in order. -/
 def verify (file : File) : List Error :=
   (Verification.checks file).filterMap Verification.Check.error? ++ Verification.divisionChecks file ++
-    Verification.claimErrors file ++ Verification.platformPromiseErrors file
+    Verification.claimErrors file ++ Verification.platformPromiseErrors file ++ Verification.conversionErrors file
 
 namespace Verification
 
 theorem verify_errors (file : File) :
-    verify file = (((preErrors file ++ file.fns.flatMap (postErrors file)) ++ divisionChecks file) ++
-      claimErrors file) ++ platformPromiseErrors file := by
+    verify file = ((((preErrors file ++ file.fns.flatMap (postErrors file)) ++ divisionChecks file) ++
+      claimErrors file) ++ platformPromiseErrors file) ++ conversionErrors file := by
   simp only [verify, checks, preErrors, List.filterMap_append, List.filterMap_flatMap, List.append_assoc]
   rfl
 
 private theorem contractErrorsOfVerified {file : File} (ok : verify file = []) :
     preErrors file ++ file.fns.flatMap (postErrors file) = [] :=
-  (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).1).1).1
+  (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp
+    (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).1).1).1).1
 
 /-- A verified file's guarantees written as expressions hold: for every argument of
 each parameter's shape that meets the requirements, on every result the function
@@ -43,7 +45,8 @@ theorem verified_claim {file : File} (hv : Valid file) (ok : verify file = []) {
     (he : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
     claimTrue file (("result", r) :: bindParams f.params args) c = true := by
   have clean : claimErrors file = [] :=
-    (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).1).2
+    (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp
+      (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).1).1).2
   have perClaim := List.flatMap_eq_nil_iff.mp clean f mem
   have this : (claimOutcome file f c).error? = none := by
     cases e : (claimOutcome file f c).error? with
@@ -242,6 +245,22 @@ theorem verified_field_addition {file : File} {f : FnDecl} {c : Predicate} {out 
     (by simpa only [postErrors, postChecks, noRanges, Bool.false_eq_true, ↓reduceIte, List.filterMap_flatMap] using checked) c hc
   simp [fields, addition] at perClause
   exact fieldAdditionCheck_sound perClause param ev source left right admitted addendAdmitted bounds
+
+-- #region verified-conversions
+/-- K8: in a verified file, a function that converts into a type with a range
+finishes on every argument of its parameters' shapes that meets its requirements,
+so each conversion it runs lands in its type's range (notebook:
+reference/conversions). -/
+theorem verified_conversions {file : File} (ok : verify file = []) {f : FnDecl} (mem : f ∈ file.fns)
+    (ranged : rangedConversions file f ≠ []) {args : List Result}
+    (shapes : ShapeArgs file args f.params) (meets : requirementsHold f args = true) :
+    ∃ r, SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r := by
+  have clean : conversionErrors file = [] := (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).2
+  have passed : conversionOutcome file f = none := by
+    unfold conversionErrors at clean
+    exact List.filterMap_eq_nil_iff.mp clean f mem
+  exact conversionOutcome_sound passed ranged shapes meets
+-- #endregion verified-conversions
 
 end Verification
 end Buttermilk

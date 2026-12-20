@@ -159,6 +159,9 @@ inductive Value where
   | matchValue (subject : Name) (arms : List (MatchArm Value)) (position : Position)
   | ifValue (operator : OpSym) (left right : Value) (operandType : String)
       (yes no : ConditionalBranch Value) (position : Position)
+  /-- A conversion, `Minute(minute / length * length)`: the type it gives, and one
+  value of that type's primitive (notebook: reference/conversions). -/
+  | convert (type : Name) (value : Value)
   deriving Repr
 
 /-- Where a value starts. -/
@@ -176,6 +179,7 @@ def Value.position : Value → Position
   | .forValue _ _ _ _ _ _ position => position
   | .matchValue _ _ position => position
   | .ifValue _ _ _ _ _ _ position => position
+  | .convert type _ => type.position
 
 /-- A value declaration, `let name: Type = value`, as written. -/
 structure ValueDecl where
@@ -374,6 +378,8 @@ structure FnDecl where
   post : List Predicate := []
   /-- Guarantees written as expressions, after the other guarantees. -/
   claims : List Claim := []
+  /-- The types it unwraps, `unwraps Minute, SlotLength` (notebook: reference/conversions). -/
+  unwraps : List Name := []
   deriving Repr
 
 /-- A line of a test (notebook: reference/tests): a value of its own, or its call to

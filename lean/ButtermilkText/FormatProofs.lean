@@ -48,6 +48,7 @@ theorem Value.mapPositions_comp (g h : Position → Position) :
   | .ifValue _ left right _ yes no _ => by
     simp [Value.mapPositions, Value.mapPositions_comp g h left, Value.mapPositions_comp g h right,
       Value.mapBranch_comp g h yes, Value.mapBranch_comp g h no]
+  | .convert _ value => by simp [Value.mapPositions, Value.mapPositions_comp g h value]
 
 theorem Value.mapBranch_comp (g h : Position → Position) :
     ∀ branch : ConditionalBranch Value, Value.mapBranch h (Value.mapBranch g branch) =

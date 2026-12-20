@@ -63,6 +63,7 @@ theorem evaluates_deterministic {file : File} {withMatch : Bool} (nsd : NoStored
       have hr := evaluates_deterministic nsd r₁ r₂
       cases hl; cases hr; rfl
     | defined d₂ => exact (nsd _ _ _ _ _ d₂ t₁ b₁).elim
+    | unwrapped _ _ u₂ => rw [t₁] at u₂; cases u₂
   | _, _, _, _, _, .defined d₁ l₁ r₁ body₁, h₂ => by
     cases h₂ with
     | primitive t₂ b₂ => exact (nsd _ _ _ _ _ d₁ t₂ b₂).elim
@@ -72,6 +73,22 @@ theorem evaluates_deterministic {file : File} {withMatch : Bool} (nsd : NoStored
       have hr := evaluates_deterministic nsd r₁ r₂
       subst hl; subst hr
       exact evaluates_deterministic nsd body₁ body₂
+    | unwrapped _ _ _ n₂ => rw [d₁] at n₂; cases n₂
+  | _, _, _, _, _, .unwrapped _ _ u₁ n₁ l₁ r₁ _, h₂ => by
+    cases h₂ with
+    | primitive t₂ => rw [u₁] at t₂; cases t₂
+    | defined d₂ => rw [n₁] at d₂; cases d₂
+    | unwrapped _ _ _ _ l₂ r₂ =>
+      have hl := evaluates_deterministic nsd l₁ l₂
+      have hr := evaluates_deterministic nsd r₁ r₂
+      cases hl; cases hr; rfl
+  | _, _, _, _, _, .convert _ t₁ b₁ v₁ _, h₂ => by
+    cases h₂ with
+    | convert _ t₂ b₂ v₂ =>
+      rw [t₁] at t₂; cases t₂
+      rw [b₁] at b₂; cases b₂
+      have hv := evaluates_deterministic nsd v₁ v₂
+      cases hv; rfl
   | _, _, _, _, _, .range i₁ _ s₁ u₁, h₂ => by
     cases h₂ with
     | range i₂ _ s₂ u₂ =>

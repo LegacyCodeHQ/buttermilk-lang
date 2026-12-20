@@ -1,6 +1,7 @@
 import Buttermilk.File
 import Buttermilk.Error
 import Buttermilk.Valid
+import Buttermilk.Conversion
 
 /-!
 # Checking a file
@@ -894,6 +895,96 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
         position
         found := .text "["
         fix := s!"a value `{name}` can hold" }]
+  | .convert target value, name =>
+    let primitive := file.storedPrimitive target.text
+    (if target.text == name then [] else [{
+      id := .O9
+      message := s!"`{target.text}(…)` gives `{target.text}`, but `{name}` is expected here"
+      position := target.position
+      found := .text target.text
+      fix := s!"convert to `{name}`, or use the value where `{target.text}` is expected" }]) ++
+    (if primitive == "int" || primitive == "long" then conversionErrors file test env needs value primitive
+     else []) ++
+    [{ id := .W5, message := "a conversion belongs in a function body", position := target.position,
+       found := .text target.text, fix := s!"move it into a function that unwraps `{target.text}`" }]
+termination_by value _ => sizeOf value
+
+/-- The errors inside a conversion, whose values are numbers of `primitive`
+(notebook: reference/conversions): numbers that fit it, names, parts and calls
+whose type is stored as it (W3), arithmetic, and conversions; nothing else (W4).
+Which types a function may unwrap is checked with the function (W2, W3). -/
+def conversionErrors (file : File) (test : Bool) (env : ValueScope) (needs : List String) :
+    Value → String → List Error
+  | .number text position, primitive =>
+    if isNumeral text && decide (integerMin primitive ≤ text.toInt!) &&
+        decide (text.toInt! ≤ integerMax primitive) then []
+    else [{
+      id := .V5
+      message := s!"`{text}` does not fit `{primitive}`"
+      position
+      found := .text text
+      fix := s!"a number from {integerMin primitive} to {integerMax primitive}" }]
+  | .path head parts, primitive =>
+    match env.typeOf? file (.path head parts) with
+    | some type =>
+      if file.storedPrimitive type == primitive then [] else [{
+        id := .W3
+        message := s!"`{head.text}` has type `{type}`, which is not stored as `{primitive}`, the conversion's primitive"
+        position := head.position
+        found := .text head.text
+        fix := s!"a value of a type stored as `{primitive}`" }]
+    | none => [{
+        id := .O6
+        message := s!"`{head.text}` is not a declared value"
+        position := head.position
+        found := .text head.text
+        fix := "a parameter, a value declared with `let`, or a part of one" }]
+  | .binary op left right, primitive =>
+    (if op.op.onList || op.op.isComparison then [{
+      id := .W4
+      message := s!"`{op.op.symbol}` is not arithmetic, so it does not belong inside a conversion"
+      position := op.position
+      found := .text op.op.symbol
+      fix := "`+`, `-`, `*` or `/`" }] else []) ++
+      conversionErrors file test env needs left primitive ++ conversionErrors file test env needs right primitive ++
+      divisionErrors file primitive op right
+  | .call fn arguments, primitive =>
+    match file.fnNamed? fn.text with
+    | none => [{
+        id := .F5
+        message := s!"`{fn.text}` is not a declared function"
+        position := fn.position
+        found := .text fn.text
+        fix := "call a declared function" }]
+    | some f =>
+      if f.entry then [{
+        id := .F5
+        message := s!"`{fn.text}` is an entry point: only what is outside Buttermilk calls it"
+        position := fn.position
+        found := .text fn.text
+        fix := "only a `test` calls an entry point: call a function that is no entry point" }]
+      else if file.storedPrimitive f.result.text != primitive then [{
+        id := .W3
+        message := s!"`{fn.text}` returns `{f.result.text}`, which is not stored as `{primitive}`, the conversion's primitive"
+        position := fn.position
+        found := .text fn.text
+        fix := s!"a call that returns a type stored as `{primitive}`" }]
+      else callArgsErrors file test env needs fn arguments f.params
+  | .convert target value, primitive =>
+    let inner := file.storedPrimitive target.text
+    (if inner == primitive then [] else [{
+      id := .W3
+      message := s!"`{target.text}` is not stored as `{primitive}`, the outer conversion's primitive"
+      position := target.position
+      found := .text target.text
+      fix := s!"convert to a type stored as `{primitive}`" }]) ++
+    (if inner == "int" || inner == "long" then conversionErrors file test env needs value inner else [])
+  | value, _ => [{
+      id := .W4
+      message := "only numbers, `+`, `-`, `*`, `/`, names, parts, calls and conversions are inside a conversion"
+      position := value.position
+      found := .text "value"
+      fix := "compute it outside the conversion, bind it with `let`, and convert the name" }]
 termination_by value _ => sizeOf value
 
 private def conditionalBranchErrors (file : File) (test : Bool) (env : ValueScope) (needs : List String) :
@@ -1811,7 +1902,7 @@ def typeErrors (file : File) (writableNames : List String) (t : TypeDecl) : List
 
 /-- Function bodies accept match and if expressions. Other expression sites retain their original checks. -/
 def fnErrorsInMode (file : File) (f : FnDecl) (matchFunctions : Bool) : List Error :=
-  if matchFunctions then (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0 && e.id != .FO0 && e.id != .O10) else fnErrors file f
+  if matchFunctions then (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0 && e.id != .FO0 && e.id != .O10 && e.id != .W5) else fnErrors file f
 
 /-- The errors in declarations, given the type, value, function and contract names
 declared before them. The match lowering pass covers function bodies. -/
@@ -1928,7 +2019,8 @@ then each operation a type declares twice (O3), then each loop (O8), then a seco
 where a declared type belongs is B3 or B4. None means it is accepted. -/
 def check (file : File) (matchFunctions : Bool := true) : List Error :=
   (checkDecls file (writable file) [] [] [] [] file.decls matchFunctions ++ opRepeats [] file.opSyms ++
-    loopErrors file ++ mainRepeats file ++ testsErrors file ++ countErrors file ++ unusedErrors file).map boundary
+    loopErrors file ++ mainRepeats file ++ testsErrors file ++ countErrors file ++ unusedErrors file).map boundary ++
+  (if matchFunctions then (conversionCheckErrors file).map boundary else [])
 -- #endregion check
 
 -- #region check-correct
@@ -2685,6 +2777,10 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
     cases h
   | .ifValue .., _ => by
     simp only [fitErrors, List.append_eq_nil_iff, reduceCtorEq, and_false, false_iff]
+    intro h
+    cases h
+  | .convert .., _ => by
+    simp only [fitErrors, List.append_eq_nil_iff, List.cons_ne_nil, and_false, false_iff]
     intro h
     cases h
   | .matchValue _ _ _, _ => by
@@ -3735,6 +3831,7 @@ theorem countErrors_eq_nil_iff (file : File) :
 valid file, and at least one for every file that is not. -/
 theorem check_eq_nil_iff (file : File) : check file false = [] ↔ Valid file := by
   unfold check Valid
+  simp only [Bool.false_eq_true, ↓reduceIte, List.append_nil]
   rw [List.map_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff,
     List.append_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff,
     checkDeclsInMode_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff,

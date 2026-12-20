@@ -205,6 +205,14 @@ theorem matchingSum_sound {file : File} {ty root : String} {field : Name}
   case defined =>
     obtain ⟨⟨⟨⟨plus, noDefinition⟩, _⟩, _⟩, rfl⟩ := matched
     simp_all
+  case unwrapped =>
+    obtain ⟨⟨⟨⟨plus, _⟩, lp⟩, rp⟩, rfl⟩ := matched
+    have hl := matchesField_sound (field := field) lp (by assumption) source left
+    have hr := matchesAddend_sound rp (by assumption) right
+    cases hl
+    cases hr
+    simp only [Op.arithmetic, plus]
+    rw [wrapInteger_exact _ _ lo hi]
 
 
 def fieldAddition (file : File) (f : FnDecl) (c : Predicate) (out input : Name)

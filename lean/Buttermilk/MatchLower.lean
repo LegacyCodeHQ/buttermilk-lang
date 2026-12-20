@@ -160,7 +160,7 @@ private def compute (file : File) (kind : String → RefKind) (scope : ValueScop
     let a ← save left.position type (← compute file kind scope left type)
     let b ← save right.position type (← compute file kind scope right type)
     pure ⟨a.steps ++ b.steps,
-      .call type op.op (if isStored file type then .primitive else .defined) a.value b.value⟩
+      .call type op.op (opKind file type op.op) a.value b.value⟩
   | .call name arguments, type => do
     let (steps, arguments) ← computeArgs file kind scope arguments (file.paramTypes name.text)
     pure ⟨steps, .apply name.text arguments type⟩
@@ -197,6 +197,9 @@ private def compute (file : File) (kind : String → RefKind) (scope : ValueScop
     pure ⟨a.steps ++ b.steps ++
       [.select name type (atOf position) (.comparison op.op a.value b.value)
         [("holds", (yes.steps, yes.value)), ("fails", (no.steps, no.value))]], .ref .local name type⟩
+  | .convert target value, _ => do
+    let inner ← compute file kind scope value (file.storedPrimitive target.text)
+    pure ⟨inner.steps, .convert target.text inner.value⟩
   | .matchValue subject arms position, type => do
     let arms ← computeArms file kind scope subject type arms
     let name ← freshName
@@ -633,7 +636,7 @@ private theorem compute_binary_computes (file : File) (p : Program) (answers : L
     (rightRun : ∀ {mid startRight}, Keeps start env mid →
       Computes p answers ((compute file kind scope right type).run startRight).1 startRight mid bCalls b)
     (combine : ∀ {after l rExpr}, EvalIR p after l a → EvalIR p after rExpr b →
-      EvalIR p after (.call type op.op (if isStored file type then .primitive else .defined) l rExpr) r) :
+      EvalIR p after (.call type op.op (opKind file type op.op) l rExpr) r) :
     Computes p answers ((compute file kind scope (.binary op left right) type).run start).1
       start env (aCalls ++ bCalls) r := by
   let aCode := (compute file kind scope left type).run start
@@ -835,7 +838,7 @@ private theorem compute_value_lower (deps : Dependencies file p answers depth)
           simp only at stored
           subst body
           rfl
-        simp only [primitive, ↓reduceIte]
+        simp only [opKind, primitive, ↓reduceIte]
         rw [← deps.isLong type]
         exact .primitive a b allowed)
   | _, .binary op left right, type, _, _, .defined found leftRun rightRun inner, scope, env, start, agrees =>
@@ -844,8 +847,29 @@ private theorem compute_value_lower (deps : Dependencies file p answers depth)
       (fun keep => compute_value_lower deps kind nonGlobal rightRun scope _ _ (agrees.keep keep))
       (fun a b => by
         obtain ⟨notStored, expr, operation, result⟩ := deps.definedValue (Nat.lt_succ_self _) found inner
-        simp only [notStored, Bool.false_eq_true, ↓reduceIte]
+        simp only [opKind, notStored, found, Option.isSome_some, Bool.false_eq_true, ↓reduceIte]
         exact .defined operation a b result)
+  | _, .binary op left right, type, _, _, .unwrapped _ unnamed undefined leftRun rightRun allowed,
+      scope, env, start, agrees =>
+    compute_binary_computes file p answers kind scope left right op type start env _ _ _ _ _
+      (compute_value_lower deps kind nonGlobal leftRun scope env start agrees)
+      (fun keep => compute_value_lower deps kind nonGlobal rightRun scope _ _ (agrees.keep keep))
+      (fun a b => by
+        have plain : isStored file type = false := by unfold isStored; rw [unnamed]
+        simp only [opKind, plain, undefined, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+        rw [← deps.isLong type]
+        exact .primitive a b allowed)
+  | _, .convert target value, _, _, _, .convert (decl := decl) (representation := rep) found stored inner _,
+      scope, env, start, agrees => by
+    have primitive : file.storedPrimitive target.text = rep.text := by
+      unfold File.storedPrimitive; rw [found]
+      obtain ⟨name, body⟩ := decl
+      simp only at stored
+      subst body
+      rfl
+    obtain ⟨after, run, keeps, evaluation⟩ := compute_value_lower deps kind nonGlobal inner scope env start agrees
+    rw [compute, primitive]
+    exact ⟨after, run, keeps, .convert evaluation⟩
   | _, .list items _, _, _, _, .list itemRuns, scope, env, start, agrees => by
     obtain ⟨after, run, keeps, argsEval⟩ :=
       computeArgs_lower file p answers kind scope _ itemRuns (by
@@ -1035,7 +1059,7 @@ private theorem lowerMatchFunction_runs (deps : Dependencies file p answers dept
 
 mutual
 private def containsControl : Value → Bool
-  | .matchValue .. | .ifValue .. | .forValue .. => true
+  | .matchValue .. | .ifValue .. | .forValue .. | .convert .. => true
   | .parts fields _ | .tag _ fields => fieldsContainControl fields
   | .binary _ left right | .range left right _ | .listAppend left right _ _ =>
     containsControl left || containsControl right
@@ -1139,7 +1163,7 @@ private theorem legacy_value_lower (deps : Dependencies file p answers depth)
       simp only at stored
       subst body
       rfl
-    simp only [lowerValue, primitive, ↓reduceIte]
+    simp only [lowerValue, opKind, primitive, ↓reduceIte]
     rw [← deps.isLong type]
     exact .primitive (legacy_value_lower deps kind nonGlobal a leftFree leftQuiet names before agrees)
       (legacy_value_lower deps kind nonGlobal b rightFree rightQuiet names before agrees) allowed
@@ -1147,9 +1171,18 @@ private theorem legacy_value_lower (deps : Dependencies file p answers depth)
     obtain ⟨leftFree, rightFree⟩ := Bool.or_eq_false_iff.mp without
     obtain ⟨leftQuiet, rightQuiet⟩ := List.append_eq_nil_iff.mp quiet
     obtain ⟨notStored, expr, operation, value⟩ := deps.definedValue (Nat.lt_succ_self _) found inner
-    simp only [lowerValue, notStored, Bool.false_eq_true, ↓reduceIte]
+    simp only [lowerValue, opKind, notStored, found, Option.isSome_some, Bool.false_eq_true, ↓reduceIte]
     exact .defined operation (legacy_value_lower deps kind nonGlobal a leftFree leftQuiet names before agrees)
       (legacy_value_lower deps kind nonGlobal b rightFree rightQuiet names before agrees) value
+  | _, .binary op left right, type, _, _, .unwrapped _ unnamed undefined a b allowed,
+      without, quiet, names, before, agrees => by
+    obtain ⟨leftFree, rightFree⟩ := Bool.or_eq_false_iff.mp without
+    obtain ⟨leftQuiet, rightQuiet⟩ := List.append_eq_nil_iff.mp quiet
+    have plain : isStored file type = false := by unfold isStored; rw [unnamed]
+    simp only [lowerValue, opKind, plain, undefined, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+    rw [← deps.isLong type]
+    exact .primitive (legacy_value_lower deps kind nonGlobal a leftFree leftQuiet names before agrees)
+      (legacy_value_lower deps kind nonGlobal b rightFree rightQuiet names before agrees) allowed
   | _, .list items _, type, _, _, .list itemRun, without, quiet, names, before, agrees => by
     simp only [lowerValue]
     rw [← replicate_length_map]
@@ -1222,6 +1255,7 @@ private theorem legacy_value_silent :
     legacy_fields_silent fields free
   | .binary .., _, _, _, .primitive _ _ first rest _, free |
     .binary .., _, _, _, .defined _ first rest _, free |
+    .binary .., _, _, _, .unwrapped _ _ _ first rest _, free |
     .range .., _, _, _, .range _ _ first rest, free |
     .listAppend .., _, _, _, .listAppend first rest, free => by
     obtain ⟨a, b⟩ := Bool.or_eq_false_iff.mp free
@@ -1234,6 +1268,7 @@ private theorem legacy_value_silent :
   | .matchValue .., _, _, _, .matchValue .., free
   | .forValue .., _, _, _, .forValue .., free => by simp [containsControl] at free
   | .ifValue .., _, _, _, .ifValue .., free => by simp [containsControl] at free
+  | .convert .., _, _, _, .convert .., free => by simp [containsControl] at free
 termination_by structural _ _ _ _ run _ => run
 
 private theorem legacy_args_silent :
@@ -1624,8 +1659,8 @@ private theorem checked_parameter_names (passed : fnErrorsInMode file f true = [
     have reported : error ∈ fnErrors file f := by
       unfold fnErrors
       simp only [List.mem_append, walked, true_or, or_true]
-    have survives : (error.id != .MA0 && error.id != .IF0 && error.id != .R0 && error.id != .FO0 && error.id != .O10) = true := by simp [errorId]
-    have kept : error ∈ (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0 && e.id != .FO0 && e.id != .O10) :=
+    have survives : (error.id != .MA0 && error.id != .IF0 && error.id != .R0 && error.id != .FO0 && error.id != .O10 && error.id != .W5) = true := by simp [errorId]
+    have kept : error ∈ (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0 && e.id != .FO0 && e.id != .O10 && e.id != .W5) :=
       List.mem_filter.mpr ⟨reported, survives⟩
     simp only [fnErrorsInMode, ↓reduceIte] at passed
     rw [passed] at kept
@@ -1635,7 +1670,7 @@ private theorem checked_inputs (ok : check file = []) :
     LoweringInputs file ∧ ∀ t ∈ file.tests, ValidTest file t := by
   unfold check at ok
   simp only [List.map_eq_nil_iff, List.append_eq_nil_iff] at ok
-  obtain ⟨⟨⟨⟨⟨⟨decls, _⟩, _⟩, _⟩, tests⟩, _⟩, _⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨decls, _⟩, _⟩, _⟩, tests⟩, _⟩, _⟩, _⟩ := ok
   have parts := (checkDeclsInMode_eq_nil_iff file (writable file) true [] [] [] [] file.decls).mp decls
   have values := (walk_eq_nil_iff (·.name) (valueErrors file) .V2 "declaration" [] file.values).mp parts.2.1
   unfold testsErrors at tests

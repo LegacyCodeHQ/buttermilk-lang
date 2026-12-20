@@ -67,7 +67,8 @@ def inlineKeyword (word : String) : Bool :=
 
 /-- Where the layout is after `next`, apart from a sign. -/
 def FmtCtx.place (c : FmtCtx) (prev next : Tok) : FmtCtx :=
-  if next.1 == .word && (next.2 == "requires" || next.2 == "ensures" || next.2 == "promises" || next.2 == "assumes") then
+  if next.1 == .word && (next.2 == "requires" || next.2 == "ensures" || next.2 == "promises" || next.2 == "assumes" ||
+      next.2 == "unwraps") then
     { c with clause := true }
   else if c.clause && next.1 == .word && (next.2 == "fn" || next.2 == "in" || next.2 == "out") && c.depth > 0 then
     { c with clause := false }
@@ -150,7 +151,7 @@ def ordinaryGap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : Gap :=
 /-- The whitespace the layout puts between two significant tokens; `following` is
 the token after `next`, if any. -/
 def gapKind (c : FmtCtx) (prev next : Tok) (following : Option Tok) : Gap :=
-  if next.1 == .word && (next.2 == "requires" || next.2 == "ensures") then .line 1
+  if next.1 == .word && (next.2 == "requires" || next.2 == "ensures" || next.2 == "unwraps") then .line 1
   else if next.1 == .word && (next.2 == "promises" || next.2 == "assumes") then .line (c.depth + 1)
   else if c.clause && next.1 == .openBrace then .line 0
   else if c.clause && (next.1 == .greater || next.1 == .less) then .space

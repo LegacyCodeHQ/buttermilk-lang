@@ -148,9 +148,17 @@ def File.typeNamed? (file : File) (name : String) : Option TypeDecl :=
 
 /-- Whether a declared type has signed 64-bit storage. -/
 def File.isLong (file : File) (name : String) : Bool :=
-  file.allTypes.any fun t => t.name.text == name && match t.body with
+  name == "long" || file.allTypes.any fun t => t.name.text == name && match t.body with
     | .stored r => r.text == "long"
     | _ => false
+
+/-- The primitive a type is stored as, `int` for `type Minute: int in 0..<60`,
+or nothing for a type with parts or choices. Inside a conversion, values have
+this primitive as their type (notebook: reference/conversions). -/
+def File.storedPrimitive (file : File) (name : String) : String :=
+  match file.typeNamed? name with
+  | some { body := .stored r, .. } => r.text
+  | _ => ""
 -- #endregion file
 
 -- #region erase
@@ -185,6 +193,7 @@ def Value.mapPositions (f : Position → Position) : Value → Value
   | .ifValue op left right type yes no position =>
     .ifValue ⟨op.op, f op.position⟩ (Value.mapPositions f left) (Value.mapPositions f right) type
       (Value.mapBranch f yes) (Value.mapBranch f no) (f position)
+  | .convert type value => .convert ⟨type.text, f type.position⟩ (Value.mapPositions f value)
 
 def Value.mapBranch (f : Position → Position) : ConditionalBranch Value → ConditionalBranch Value
   | ⟨none, result⟩ => ⟨none, Value.mapPositions f result⟩
@@ -282,6 +291,7 @@ def Decl.mapPositions (f : Position → Position) : Decl → Decl
             params := m.params.map fun p => { name := p.name.mapPosition f, type := p.type.mapPosition f },
             result := m.result.mapPosition f,
             needs := m.needs.map (Name.mapPosition f),
+            unwraps := m.unwraps.map (Name.mapPosition f),
             steps := m.steps.map fun
               | .bind n t v => .bind (n.mapPosition f) (t.mapPosition f) (v.mapPositions f)
               | .call s o args => .call (s.mapPosition f) (o.mapPosition f) (args.map (Value.mapPositions f))

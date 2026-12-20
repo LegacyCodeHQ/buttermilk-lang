@@ -104,6 +104,7 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 | P31 | Malformed, repeated or misplaced function clause | `requires stock > 0 ensures result >= 0` |
 | P37 | Malformed `promises` or `assumes`, or a promise after an assumption | `assumes "…"` |
 | P38 | `promises` or `assumes` on a function, not a platform's operation | `ensures result >= 0` |
+| P39 | `unwraps` after `requires` or `ensures` | `unwraps Minute` before `requires minute < 59` |
 
 ## Reading stops at the first error
 

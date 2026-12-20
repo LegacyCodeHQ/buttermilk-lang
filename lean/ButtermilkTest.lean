@@ -54,6 +54,7 @@ import ButtermilkTest.Verification
 import ButtermilkTest.RangedTypes
 import ButtermilkTest.FieldRanges
 import ButtermilkTest.Axioms
+import ButtermilkTest.Conversions
 
 /-!
 # Buttermilk tests
