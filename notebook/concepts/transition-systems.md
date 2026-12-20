@@ -66,6 +66,21 @@ repository dialog effects and does not distinguish UI buttons wired to
 the same action. The executable checks are tested separately from the
 general Lean theorem about closed sets.
 
+## Coverage and shortest counterexamples
+
+Decided. Reports count retained edges per action, flag unused actions,
+and list unselected eligible pure transitions. For entries exercised by
+a case or probe, report which other named platform fixtures were omitted.
+A supplied answer counts as used only if its call was made. These counts
+describe the selected test inputs, not every possible platform response.
+Use `coverage=path` to list missing choices at a state field. A missing
+choice is unreachable only after closure, otherwise it is unseen so far.
+
+Each failed state or edge rule carries its first breadth-first witness.
+The summary selects the shortest of those paths across all checks, with
+ties in check order. Unreachable targets and standalone probes have no
+navigation witness. All failures remain visible.
+
 ## Finite inputs, responses and replay
 
 Decided. A named test supplies one concrete set of input values and

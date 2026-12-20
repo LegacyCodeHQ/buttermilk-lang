@@ -145,4 +145,18 @@ private def scenario (extra : List String) : Nat × String :=
 #guard (scenario ["terminal=$:done"]).1 == 2
 #guard (scenario ["probe=accepted:$:allow"]).1 == 2
 #guard (scenario ["when=refused:$:done", "replay=refused"]).1 == 2
+#guard (check 2 ["coverage=$"]).2.contains "unreachable $: hidden"
+#guard (check 1 ["coverage=$"]).2.contains "unseen $: done, hidden"
+#guard (check 2 ["step=advance"]).2.contains "unselected transition reset"
+#guard (check 2 ["when=reset:$:hidden"]).2.contains "unused action reset"
+#guard (check 2 ["sticky=$:done", "keep=advance:$"]).2.contains
+  "shortest counterexample (1): keep=advance:$"
+#guard (check 2 ["sticky=$:done", "always=identity:done"]).2.contains
+  "shortest counterexample (0): always=identity:done"
+#guard (scenario ["when=refused:$:start"]).2.contains "answer refused: Service.check(deny) used"
+#guard (scenario ["when=refused:$:start"]).2.contains "action refused: 1"
+#guard (scenario ["when=refused:$:done", "when=accepted:$:done"]).2.contains
+  "answer refused: Service.check(deny) unused"
+#guard (check 2 ["reach=$:hidden", "sticky=$:done"]).2.contains
+  "shortest counterexample (3): sticky=$:done"
 end ButtermilkTest.ModelCheck

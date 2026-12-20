@@ -17,6 +17,7 @@ private structure Graph where
   edges : List (Result × String × Result) := []
   closed : Bool := true
   blocked : List Visit := []
+  calls : List (String × Call) := []
 
 private def call (p : IR.Program) (f : IR.Function) (s : Result) : Check Result := do
   let some r := IR.evalBodyIR p evalFuel (IR.bindNames f.params [s]) f.steps f.returnValue
@@ -159,7 +160,7 @@ private def search (start : Result) (actions : List Action)
       let enabled ← actions.filterM (·.enabled v.state)
       if enabled.isEmpty then g := { g with blocked := v :: g.blocked }
       for f in enabled do
-        let (dest, _) ← f.perform v.state
+        let (dest, calls) ← f.perform v.state
         if !g.visits.any (·.state == dest) then
           if level == depth then
             g := { g with closed := false }
@@ -167,12 +168,18 @@ private def search (start : Result) (actions : List Action)
           let next : Visit := ⟨dest, v.path ++ [f.name]⟩
           fresh := next :: fresh
           g := { g with visits := next :: g.visits }
-        g := { g with edges := (v.state, f.name, dest) :: g.edges }
+        g := { g with
+          edges := (v.state, f.name, dest) :: g.edges,
+          calls := calls.map (fun c => (f.name, c)) ++ g.calls }
     frontier := fresh.reverse
   return { g with visits := g.visits.reverse, edges := g.edges.reverse }
 
-private def checkRule (start : Result) (g : Graph) (p : IR.Program) (functions : List IR.Function)
-    (actions : List Action) (ty rule : String) : Check (Option String) := do
+private structure Failure where
+  message : String
+  visit : Option Visit := none
+
+private def checkRule (g : Graph) (p : IR.Program) (functions : List IR.Function)
+    (actions : List Action) (ty rule : String) : Check (Option Failure) := do
   let bad := s!"invalid check {rule}"
   let [kind, spec] := rule.splitOn "=" | throw bad
   let parts := spec.splitOn ":"
@@ -183,7 +190,7 @@ private def checkRule (start : Result) (g : Graph) (p : IR.Program) (functions :
     let .apply _ _ out := t.call | throw bad
     validateTag p out path tag
     let some record := IR.runTestIR p [] [] t.steps t.call | throw s!"cannot run {name}"
-    if !(← matchesTag path tag record.returns) then return some record.returns.show
+    if !(← matchesTag path tag record.returns) then return some ⟨record.returns.show, none⟩
   | "pair", [first, second, path] =>
     for name in [first, second] do
       if !actions.any (·.name == name) then throw s!"unknown action {name}"
@@ -194,17 +201,17 @@ private def checkRule (start : Result) (g : Graph) (p : IR.Program) (functions :
         if fromState != mid || b != second then continue
         if (← observe path src) != (← observe path dst) then
           let some prev := g.visits.find? (·.state == src) | throw "missing predecessor"
-          return some (← witness actions start ⟨dst, prev.path ++ [a, b]⟩)
+          return some ⟨"", some ⟨dst, prev.path ++ [a, b]⟩⟩
   | "always", [name, tag] =>
     let some f := functions.find? (·.name == name) | throw s!"invalid observer {name}"
     validateTag p f.result "$" tag
     for v in g.visits do
-      if !(← matchesTag "$" tag (← call p f v.state)) then return some (← witness actions start v)
+      if !(← matchesTag "$" tag (← call p f v.state)) then return some ⟨"", some v⟩
   | "reach", [path, tag] | "goal", [path, tag] =>
     validateTag p ty path tag
     let goals ← g.visits.filterM fun v => matchesTag path tag v.state
     if !g.closed then return none
-    if goals.isEmpty then return some "target unreachable"
+    if goals.isEmpty then return some ⟨"target unreachable", none⟩
     if kind == "goal" then
       let backwards : TransitionSystem Result String := {
         initial := goals.map (·.state)
@@ -212,7 +219,7 @@ private def checkRule (start : Result) (g : Graph) (p : IR.Program) (functions :
           if dst == s then some (a, src) else none }
       let canFinish := backwards.explore g.visits.length
       for v in g.visits do
-        if !canFinish.contains v.state then return some ("no path from " ++ (← witness actions start v))
+        if !canFinish.contains v.state then return some ⟨"no path from ", some v⟩
   | "keep", [_, _] | "sticky", [_, _] | "only", [_, _, _] =>
     let action := if kind == "keep" then parts.headD "" else parts.getLast?.getD ""
     if kind != "sticky" && !actions.any (·.name == action) then throw bad
@@ -237,9 +244,69 @@ private def checkRule (start : Result) (g : Graph) (p : IR.Program) (functions :
         | _, _ => throw bad
       if violated then
         let some prev := g.visits.find? (·.state == src) | throw "missing predecessor"
-        return some (← witness actions start ⟨dst, prev.path ++ [a]⟩)
+        return some ⟨"", some ⟨dst, prev.path ++ [a]⟩⟩
   | _, _ => throw bad
   return none
+
+/-- Reconstruct the keys used by the IR test runner, including test locals. -/
+private def answerKeys (p : IR.Program) (t : IR.Test) : Check (List Call) := do
+  let mut env := []
+  let mut keys := []
+  for step in t.steps do
+    match step with
+    | .bind name _ _ expr =>
+      let some v := IR.evalExpr p evalFuel env expr | throw s!"cannot evaluate {t.name}.{name}"
+      env := (name, v) :: env
+    | .answer contract op _ args _ =>
+      let some values := IR.evalAllIR p env args | throw s!"cannot evaluate {t.name} answer"
+      keys := keys ++ [Call.mk contract op values]
+  return keys
+
+private def coverage (p : IR.Program) (ty : String) (g : Graph)
+    (functions : List IR.Function) (actions : List Action) (args : List String) :
+    Check (List String) := do
+  let mut lines := []
+  for a in actions do
+    let count := (g.edges.filter fun (_, k, _) => k == a.name).length
+    lines := lines ++ [if count == 0 then s!"unused action {a.name}" else s!"action {a.name}: {count}"]
+  for fn in functions do
+    if fn.entry && fn.result == ty && !actions.any (·.name == fn.name) then
+      lines := lines ++ [s!"unselected transition {fn.name}"]
+  let mut selected := []
+  let mut entries := []
+  for arg in args do
+    if arg.startsWith "coverage=" then
+      let path := (arg.drop 9).toString
+      let .choices cs ← bodyOf p (← pathType p ty path) | throw s!"{path} is not a choice"
+      let mut missing := []
+      for (tag, _) in cs do
+        let observed ← g.visits.filterM fun v => matchesTag path tag v.state
+        if observed.isEmpty then missing := missing ++ [tag]
+      let label := if g.closed then "unreachable" else "unseen"
+      lines := lines ++ [if missing.isEmpty then s!"covered all choices at {path}"
+        else s!"{label} {path}: " ++ String.intercalate ", " missing]
+    if !arg.startsWith "case=" && !arg.startsWith "probe=" then continue
+    let name := (arg.splitOn "=").getLast?.getD ""
+    let name := (name.splitOn ":").headD ""
+    let t ← testNamed p name
+    let .apply fn _ _ := t.call | throw s!"invalid call in {name}"
+    entries := fn :: entries
+    selected := name :: selected
+    let mut calls := []
+    if arg.startsWith "case=" then
+      calls := (g.calls.filter (·.1 == name)).map Prod.snd
+    else
+      let some result := IR.runTestIR p [] [] t.steps t.call | throw s!"cannot run {name}"
+      calls := result.calls
+    for key in ← answerKeys p t do
+      let used := if calls.contains key then "used" else "unused"
+      let line := s!"answer {name}: {key.show} {used}"
+      if !lines.contains line then lines := lines ++ [line]
+  for t in p.tests do
+    if let .apply fn _ _ := t.call then
+      if entries.contains fn && !selected.contains t.name then
+        lines := lines ++ [s!"unselected fixture {t.name} for {fn}"]
+  return lines
 
 /-- The caller has already run the ordinary program checks. -/
 def run (file : File) (initial : String) (depth : Nat) (args : List String) :
@@ -256,9 +323,9 @@ def run (file : File) (initial : String) (depth : Nat) (args : List String) :
   let summary := s!"{g.visits.length} states, {g.edges.length} edges via " ++
     String.intercalate ", " (actions.map (·.name))
   let mut lines := summary :: g.visits.map Visit.trace
-  let mut failed := false
+  let mut failures : List (String × Failure) := []
   for rule in args do
-    if ["step=", "case=", "when="].any (rule.startsWith ·) then continue
+    if ["step=", "case=", "when=", "coverage="].any (rule.startsWith ·) then continue
     if rule.startsWith "replay=" then
       lines := lines ++ (← replay actions start ((rule.drop 7).toString.splitOn ","))
       continue
@@ -274,13 +341,24 @@ def run (file : File) (initial : String) (depth : Nat) (args : List String) :
           let [path, tag] := (spec.drop 9).toString.splitOn ":" | throw s!"invalid {spec}"
           if ← matchesTag path tag v.state then terminal := true
         if !terminal then
-          failed := true
-          lines := lines ++ ["deadlock: " ++ (← witness actions start v)]
+          failures := ("deadlock", ⟨"", some v⟩) :: failures
           break
       continue
-    if let some failure ← checkRule start g p functions actions seed.type rule then
-      failed := true
-      lines := lines ++ [s!"failed {rule}: {failure}"]
+    if let some failure ← checkRule g p functions actions seed.type rule then
+      failures := (rule, failure) :: failures
+  lines := lines ++ (← coverage p seed.type g functions actions args)
+  let mut shortest : Option (String × Visit) := none
+  for (rule, failure) in failures.reverse do
+    let label := if rule == "deadlock" then rule else "failed " ++ rule
+    let mut detail := failure.message
+    if let some v := failure.visit then
+      detail := detail ++ (← witness actions start v)
+      if shortest.all (fun best => v.path.length < best.2.path.length) then
+        shortest := some (rule, v)
+    lines := lines ++ [label ++ ": " ++ detail]
+  if let some (rule, v) := shortest then
+    lines := lines ++ [s!"shortest counterexample ({v.path.length}): {rule}", v.trace]
+  let failed := !failures.isEmpty
   let status := if g.closed then "closed" else "inconclusive: depth limit reached"
   return (if failed then 1 else if g.closed then 0 else 3, String.intercalate "\n" (lines ++ [status]))
 
