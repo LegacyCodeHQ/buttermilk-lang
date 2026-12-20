@@ -77,6 +77,7 @@ export default defineConfig({
         items: [
           page("Primitives and representations", "/concepts/primitives-and-representations"),
           page("Hoare triples", "/concepts/hoare-triples"),
+          page("Transition systems", "/concepts/transition-systems"),
         ],
       },
       {

@@ -1,3 +1,4 @@
+import ButtermilkTest.TransitionSystem
 import ButtermilkTest.Promises
 import ButtermilkTest.Snapshots
 import ButtermilkTest.Division
