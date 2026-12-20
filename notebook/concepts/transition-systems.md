@@ -154,3 +154,48 @@ deadlock
 The repository runs saved examples in `models/` through `make model-check`
 as part of the same full check locally and in CI. Application repositories
 own their configurations and invoke the same command in their own checks.
+
+## Universal equations
+
+Decided. A finite search from one initial value cannot establish preservation
+for every possible payload. A separate symbolic check over the checked
+program's IR can. Each variable stands for an arbitrary result, including an
+unbounded list or record. A repeated name must denote the same value. The
+checker can copy such values but cannot branch on their contents. When it
+cannot justify a step it refuses the equation.
+
+A conditional equation may specify one exact helper application as a premise,
+including all its arguments and its result. A platform answer likewise fixes
+the operation and arguments. Both can contain variables. The conclusion is
+conditional on that helper result and that answer. The check must observe the
+specified platform call and the exact return value. No operating system is
+contacted. Cases for a choice must cover its declared alternatives to claim
+exhaustiveness.
+
+In Lean, a successful symbolic evaluation carries a derivation in the existing
+IR relations under every substitution satisfying the premise. This checks
+the program after lowering. It does not establish correctness of a backend.
+
+Use `buttermilk-model --equations program.bm rules.json`. The JSON file
+contains an ordered array of rows. A `shape` row checks the exact fields
+or alternatives in declaration order. A `let` row names a reusable
+template starting with `@`. A `value` row checks a global. A `prove` row
+gives a unique label, function, arguments, expected result and optional
+premises. For example, for a program with a two-way choice and an identity
+function the following is a complete file.
+
+```json
+[
+  ["shape", "State", "active|done"],
+  ["prove", "identity", "keep", ["$state"], "$state"]
+]
+```
+
+A bare string names a nullary tag. Arrays contain a tag name followed
+by alternating field names and templates, using the empty string for
+records. The empty array is an empty list. Dollar names are universal
+variables. Literal text is unsupported. A final
+`["given", "helper", ["$input"], "$reply"]` assumes the helper result
+for just that argument. An `["answer", "Service", "read", [], "$reply"]`
+row within the equation requires exactly one such call. Unsupported
+expressions, missing fields, unexpected calls and mismatches fail closed.

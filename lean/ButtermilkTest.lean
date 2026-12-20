@@ -3,6 +3,7 @@ import ButtermilkTest.Rebuild
 import ButtermilkTest.TransitionSystem
 import ButtermilkTest.Certificate
 import ButtermilkTest.ModelCheck
+import ButtermilkTest.Symbolic
 import ButtermilkTest.Promises
 import ButtermilkTest.Snapshots
 import ButtermilkTest.Division

@@ -1,3 +1,4 @@
+import ButtermilkText.Equations
 import ButtermilkText.Lex
 import ButtermilkText.Cst
 import ButtermilkText.Grammar
