@@ -9,7 +9,10 @@
 #    record, and exits as it does;
 # 3. for an example whose platform promises something, agent/tests/promises.rs
 #    passes with testdata/promises/<example>/kept/'s implementation, and reports
-#    exactly testdata/promises/<example>/broken.txt with broken/'s.
+#    exactly testdata/promises/<example>/broken.txt with broken/'s;
+# 4. once, an application depends on the generated/ and agent/ crates of two
+#    programs that declare the same names, points.bm and meters.bm, and builds
+#    and runs in one workspace: the crates are named after their programs.
 #
 # Usage: check.sh <path to buttermilk> <path to buttermilk-reference>
 set -euo pipefail
@@ -39,9 +42,9 @@ generator="$here/target/debug/buttermilk-rust"
 # One target directory for every example, so each builds only its own crates.
 export CARGO_TARGET_DIR="$out/target"
 
-# The executable of agent/'s promises' tests, built.
+# The executable of agent/'s promises' tests, built, for the program named $1.
 promises_test() {
-  cargo test -q -p agent --test promises --no-run --message-format=json \
+  cargo test -q -p "$1-agent" --test promises --no-run --message-format=json \
     | sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' | tail -n 1
 }
 
@@ -49,6 +52,8 @@ failed=0
 for path in "$conformance"/{examples,Reporter}/*.bm; do
   example=${path#"$conformance/"}
   dir="$out/${example%.bm}"
+  # The program's name, as its packages start: long_values.bm's is long-values.
+  program=$(basename "${example%.bm}" | tr _ -)
   mkdir -p "$dir"
   "$buttermilk" ir "$path" > "$dir/program.json"
   "$generator" "$dir/program.json" "$dir"
@@ -61,7 +66,7 @@ for path in "$conformance"/{examples,Reporter}/*.bm; do
 
   rcode=0; "$reference" "$path" > "$dir/expected.txt" || rcode=$?
   echo "exit $rcode" >> "$dir/expected.txt"
-  code=0; "$CARGO_TARGET_DIR/debug/tests" > "$dir/actual.txt" || code=$?
+  code=0; "$CARGO_TARGET_DIR/debug/$program-tests" > "$dir/actual.txt" || code=$?
   echo "exit $code" >> "$dir/actual.txt"
 
   if cmp -s "$dir/expected.txt" "$dir/actual.txt"; then
@@ -75,13 +80,13 @@ for path in "$conformance"/{examples,Reporter}/*.bm; do
   fixtures="$here/testdata/promises/$(basename "${example%.bm}")"
   if grep -q '^fn check<' "$dir/agent/tests/promises.rs"; then
     cp "$fixtures"/kept/*.rs "$dir/agent/src/"
-    if ! "$(cd "$dir" && promises_test)" > "$dir/kept.txt"; then
+    if ! "$(cd "$dir" && promises_test "$program")" > "$dir/kept.txt"; then
       echo "✗ $example: the promises' tests fail an implementation that keeps them" >&2
       cat "$dir/kept.txt" >&2
       failed=1
     fi
     cp "$fixtures"/broken/*.rs "$dir/agent/src/"
-    code=0; "$(cd "$dir" && promises_test)" > "$dir/broken.txt" || code=$?
+    code=0; "$(cd "$dir" && promises_test "$program")" > "$dir/broken.txt" || code=$?
     if [ "$code" = 1 ] && cmp -s "$fixtures/broken.txt" "$dir/broken.txt"; then
       echo "✓ $example: its promises hold for an implementation that keeps them, and one that breaks one is reported"
     else
@@ -91,6 +96,48 @@ for path in "$conformance"/{examples,Reporter}/*.bm; do
     fi
   fi
 done
+
+# Two programs in one application. points.bm and meters.bm each declare Meters
+# and main; each was written above into a workspace of its own, as an agent
+# would. The application depends on both programs' crates by path.
+app="$out/app"
+mkdir -p "$app/src"
+cat > "$app/Cargo.toml" <<'TOML'
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+points-generated = { path = "../examples/points/generated" }
+points-agent = { path = "../examples/points/agent" }
+meters-generated = { path = "../examples/meters/generated" }
+meters-agent = { path = "../examples/meters/agent" }
+TOML
+cat > "$app/src/main.rs" <<'RUST'
+use points::Show;
+
+fn main() {
+    let _console: (points_agent::ConsoleImpl, meters_agent::ConsoleImpl) =
+        (points_agent::new_console_impl(), meters_agent::new_console_impl());
+    let step: points::Meters = points::Meters(2) + points::Meters(3);
+    let total: meters::Meters = meters::TOTAL.clone() + meters::Meters(1);
+    println!("{} {} {}", points::MOVED.show(), step.show(), meters::Show::show(&total));
+}
+RUST
+(cd "$app" && cargo build -q)
+if [ "$clippy" = 1 ]; then (cd "$app" && cargo clippy -q); fi
+expected="(x = 3, y = 5) 5 7"
+actual=$("$CARGO_TARGET_DIR/debug/app")
+if [ "$actual" = "$expected" ]; then
+  echo "✓ two programs, points.bm and meters.bm, build and run in one application"
+else
+  echo "✗ two programs in one application print $actual, not $expected" >&2
+  failed=1
+fi
 
 if [ "$failed" != 0 ]; then exit 1; fi
 echo "cargo build accepts every program, and each records the calls buttermilk-reference records"

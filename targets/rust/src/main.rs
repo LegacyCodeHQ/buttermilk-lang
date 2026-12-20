@@ -1,8 +1,8 @@
 //! buttermilk-rust: the Rust target (notebook: targets/rust).
 //!
 //! Reads the IR `buttermilk ir` writes (targets/ir.schema.json) and writes a Cargo
-//! workspace of three crates (notebook: targets, Generated and agent code):
-//! generated/, a library of everything written in Buttermilk, rewritten on every
+//! workspace of three crates (notebook: targets, Generated and agent code), each
+//! named after the program (crates.rs): generated/, a library of everything written in Buttermilk, rewritten on every
 //! run; tests/, a binary with a recorder for each contract and a runner for each
 //! test, rewritten on every run; and agent/, the agent's crate, each file written
 //! only when missing, but for its promises' tests.
@@ -12,6 +12,7 @@
 mod agent;
 mod body;
 mod context;
+mod crates;
 mod generate;
 mod ir;
 mod json;
@@ -76,6 +77,7 @@ fn run(args: &[String]) -> Result<(), String> {
         write(&dir.join("tests").join(&f.name), &f.text)?;
     }
     write_once(&dir.join("Cargo.toml"), &agent::workspace(&program))?;
+    let old = fs::read_to_string(dir.join("agent/Cargo.toml")).ok().and_then(|text| agent::old_layout(&program, &text));
     for f in agent::agent_files(&program) {
         write_once(&dir.join("agent").join(&f.name), &f.text)?;
     }
@@ -88,6 +90,9 @@ fn run(args: &[String]) -> Result<(), String> {
                 fs::remove_file(&review).map_err(|e| format!("{}: {e}", review.display()))?;
             }
         }
+    }
+    if let Some(warning) = old {
+        eprintln!("warning: {warning}");
     }
     Ok(())
 }

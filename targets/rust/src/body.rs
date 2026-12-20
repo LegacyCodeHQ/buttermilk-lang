@@ -42,8 +42,9 @@ struct Place {
 /// Writes the values and steps of one function, test or value.
 pub struct Body<'c, 'p> {
     pub cx: &'c Context<'p>,
-    /// What names from `generated` start with: empty inside it, `generated::` outside.
-    pub pkg: &'static str,
+    /// What names from generated/ start with: empty inside it, its crate's,
+    /// `points::`, outside.
+    pub pkg: String,
     /// The function's own names: its contracts, parameters and values.
     pub locals: Names,
     /// Each contract the function needs, by the name of its parameter.
@@ -55,12 +56,12 @@ pub struct Body<'c, 'p> {
 }
 
 impl<'c, 'p> Body<'c, 'p> {
-    pub fn new(cx: &'c Context<'p>, pkg: &'static str) -> Body<'c, 'p> {
+    pub fn new(cx: &'c Context<'p>, pkg: &str) -> Body<'c, 'p> {
         let mut locals = Names::new(&["answers", "result"]);
         for f in &cx.crate_functions {
             locals.take(f);
         }
-        Body { cx, pkg, locals, needs: HashMap::new(), refined: HashMap::new(), matches: 0 }
+        Body { cx, pkg: pkg.to_string(), locals, needs: HashMap::new(), refined: HashMap::new(), matches: 0 }
     }
 
     /// A type as Rust names it from here: `any` is `&dyn Show`, `unit` is `()`.

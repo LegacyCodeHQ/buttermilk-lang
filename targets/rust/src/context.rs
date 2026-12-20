@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::crates::Crates;
 use crate::ir::{Contract, ContractOp, Program, TypeDecl};
 use crate::names::{camel, keep, screaming, snake, Names, RESERVED_TYPES};
 
@@ -19,6 +20,8 @@ const RESERVED_MODULES: &[&str] = &["std", "core", "alloc", "builtin", "lib", "m
 
 pub struct Context<'p> {
     pub program: &'p Program,
+    /// The crates' names, from the program's.
+    pub crates: Crates,
     pub types: HashMap<String, &'p TypeDecl>,
     /// Each type's and contract's Rust name.
     type_names: HashMap<String, String>,
@@ -146,6 +149,7 @@ impl<'p> Context<'p> {
 
         Context {
             program,
+            crates: Crates::new(program),
             types,
             type_names,
             fields,

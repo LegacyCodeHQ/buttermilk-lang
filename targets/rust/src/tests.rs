@@ -1,7 +1,8 @@
 //! Tests for buttermilk-rust (notebook: targets/rust): what it writes from a
 //! given IR. Running what it writes against the reference is check.sh.
 
-use crate::agent::{agent_files, review_file};
+use crate::agent::{agent_files, old_layout, review_file};
+use crate::crates::Crates;
 use crate::generate::{generate, File};
 use crate::ir::*;
 use crate::promises::promise_tests;
@@ -391,6 +392,64 @@ fn a_type_function_is_a_method_and_a_fold_keeps_its_state() {
 }
 
 #[test]
+fn crates_are_named_after_the_program() {
+    let p = program(|p| p.source = "long_values.bm".to_string());
+    contains(
+        &generate(&p).unwrap()[0].text,
+        &["name = \"long-values-generated\"", "[lib]\nname = \"long_values\"\npath = \"src/lib.rs\""],
+    );
+    contains(file(&runner(&p), "Cargo.toml"), &["name = \"long-values-tests\"", "long-values-generated = { path"]);
+    let agent = agent_files(&p);
+    contains(file(&agent, "Cargo.toml"), &["name = \"long-values-agent\"", "long-values-generated = { path"]);
+    contains(file(&agent, "src/main.rs"), &["long_values::report_boundary_errors();", "long_values::main()"]);
+    // A keyword, or a crate every build has, gets `_`; the packages and the agent's library are free.
+    for (source, generated, agent, package) in [
+        ("match.bm", "match_", "match_agent", "match-generated"),
+        ("std.bm", "std_", "std_agent", "std-generated"),
+        ("proc_macro.bm", "proc_macro_", "proc_macro_agent", "proc-macro-generated"),
+        ("points.bm", "points", "points_agent", "points-generated"),
+    ] {
+        let crates = Crates::new(&program(|p| p.source = source.to_string()));
+        assert_eq!((crates.generated.as_str(), crates.agent.as_str(), crates.package("generated").as_str()), (generated, agent, package));
+    }
+}
+
+#[test]
+fn no_module_of_agent_hides_a_crate() {
+    let p = program(|p| {
+        for name in ["points", "pointsAgent"] {
+            p.functions.push(Function {
+                name: name.to_string(),
+                entry: true,
+                result: "Meters".to_string(),
+                return_value: num(0, "Meters"),
+                ..Function::default()
+            });
+        }
+    });
+    let files = agent_files(&p);
+    let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
+    assert!(names.contains(&"src/points_.rs") && names.contains(&"src/points_agent_.rs"), "{names:?}");
+}
+
+#[test]
+fn an_agent_written_before_is_told_what_to_change() {
+    let p = program(|_| {});
+    let old = "[package]\nname = \"agent\"\nversion = \"0.1.0\"\n\n[dependencies]\ngenerated = { path = \"../generated\" }\n";
+    contains(
+        &old_layout(&p, old).unwrap(),
+        &[
+            "the package `agent` becomes `points-agent`",
+            "`points-generated = { path = \"../generated\" }`",
+            "`generated::` becomes `points::`",
+            "`agent::` becomes `points_agent::`",
+            "`use generated::` becomes `use points::`",
+        ],
+    );
+    assert_eq!(old_layout(&p, file(&agent_files(&p), "Cargo.toml")), None);
+}
+
+#[test]
 fn an_ir_version_it_does_not_know_is_refused() {
     let error = generate(&program(|p| p.version = "-50".into())).unwrap_err();
     assert_eq!(error, "IR version \"-50\" is not one buttermilk-rust reads: it reads \"0.0.0\"");
@@ -423,14 +482,14 @@ fn agent_gets_a_placeholder_for_each_contract_and_each_entry_point() {
     assert_eq!(names, ["Cargo.toml", "src/console_impl.rs", "src/main.rs", "src/handle.rs", "src/lib.rs"]);
     contains(
         file(&files, "Cargo.toml"),
-        &["name = \"agent\"", "generated = { path = \"../generated\" }", "[[test]]\nname = \"promises\"\nharness = false"],
+        &["name = \"points-agent\"", "points-generated = { path = \"../generated\" }", "[[test]]\nname = \"promises\"\nharness = false"],
     );
     contains(
         file(&files, "src/console_impl.rs"),
         &[
             "pub struct ConsoleImpl;",
             "pub fn new_console_impl() -> ConsoleImpl {\n    ConsoleImpl\n}",
-            "impl generated::Console for ConsoleImpl {\n    fn print(&mut self, _value: &dyn generated::Show) {\n        \
+            "impl points::Console for ConsoleImpl {\n    fn print(&mut self, _value: &dyn points::Show) {\n        \
              panic!(\"Console.print is not written yet\")\n    }\n}",
         ],
     );
@@ -438,17 +497,17 @@ fn agent_gets_a_placeholder_for_each_contract_and_each_entry_point() {
         file(&files, "src/main.rs"),
         &[
             "// Written by buttermilk-rust from points.bm, once: yours from now on.\n",
-            "fn from_exit_code(_exit_code: generated::ExitCode) -> i32 {",
-            "fn main() {\n    generated::report_boundary_errors();\n    let mut console = agent::new_console_impl();\n    \
-             std::process::exit(from_exit_code(generated::main(&mut console)));\n}",
+            "fn from_exit_code(_exit_code: points::ExitCode) -> i32 {",
+            "fn main() {\n    points::report_boundary_errors();\n    let mut console = points_agent::new_console_impl();\n    \
+             std::process::exit(from_exit_code(points::main(&mut console)));\n}",
         ],
     );
     contains(
         file(&files, "src/handle.rs"),
         &[
             "(points.bm, line 7)",
-            "pub fn to_handle_arg1(_incoming: &dyn std::any::Any) -> generated::Request {",
-            "pub fn from_handle_result(_reply: generated::Reply) -> Box<dyn std::any::Any> {",
+            "pub fn to_handle_arg1(_incoming: &dyn std::any::Any) -> points::Request {",
+            "pub fn from_handle_result(_reply: points::Reply) -> Box<dyn std::any::Any> {",
         ],
     );
     contains(file(&files, "src/lib.rs"), &["mod console_impl;\npub use console_impl::*;", "mod handle;"]);
@@ -486,15 +545,18 @@ fn tests_run_each_test_through_generated() {
         }];
     });
     let files = runner(&p);
-    contains(file(&files, "Cargo.toml"), &["name = \"tests\"", "generated = { path = \"../generated\" }"]);
+    contains(
+        file(&files, "Cargo.toml"),
+        &["name = \"points-tests\"", "[[bin]]\nname = \"points-tests\"", "points-generated = { path = \"../generated\" }"],
+    );
     contains(
         file(&files, "src/main.rs"),
         &[
-            "impl generated::Console for ConsoleRecorder {\n    fn print(&mut self, value: &dyn generated::Show) {\n        \
+            "impl points::Console for ConsoleRecorder {\n    fn print(&mut self, value: &dyn points::Show) {\n        \
              println!(\"  Console.print({})\", value.show());\n    }\n}",
-            "pub fn small() -> generated::Request {\n        generated::Request { size: generated::Meters::clone(&generated::ONE) }\n    }",
+            "pub fn small() -> points::Request {\n        points::Request { size: points::Meters::clone(&points::ONE) }\n    }",
             "        let request = values::small();\n        start(\"small\", \"handle\", &[&request]);\n        \
-             let result = generated::handle(&mut ConsoleRecorder, request);\n        returns(&result);",
+             let result = points::handle(&mut ConsoleRecorder, request);\n        returns(&result);",
         ],
     );
 }
@@ -561,15 +623,15 @@ fn a_ranged_value_is_checked_where_the_platform_hands_it_in() {
     write(
         "run/Cargo.toml",
         "[package]\nname = \"run\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n\n\
-         [dependencies]\ngenerated = { path = \"../generated\" }\n",
+         [dependencies]\npoints-generated = { path = \"../generated\" }\n",
     );
     write(
         "run/src/main.rs",
-        r#"use generated::{BoundaryError, Minute, Now, Offset};
+        r#"use points::{BoundaryError, Minute, Now, Offset};
 
 struct Store(Minute);
 
-impl generated::Store for Store {
+impl points::Store for Store {
     fn previous(&mut self) -> Minute {
         self.0.clone()
     }
@@ -577,7 +639,7 @@ impl generated::Store for Store {
 
 fn run(answer: i32, minute: i32, offset: i64) {
     let now = Now { minute: Minute(minute), offset: Offset(offset) };
-    match std::panic::catch_unwind(|| generated::half(&mut Store(Minute(answer)), now)) {
+    match std::panic::catch_unwind(|| points::half(&mut Store(Minute(answer)), now)) {
         Ok(minute) => println!("{minute}"),
         Err(payload) => println!("{}", payload.downcast_ref::<BoundaryError>().unwrap()),
     }
@@ -661,12 +723,12 @@ fn promises_are_checked_against_the_implementation_and_assumptions_reviewed() {
     contains(
         &promise_tests(&p),
         &[
-            "check::<dyn generated::Notifications>(",
+            "check::<dyn points::Notifications>(",
             "\"agent/src/notifications_impl.rs\"",
-            "|| Box::new(agent::new_notifications_impl())",
+            "|| Box::new(points_agent::new_notifications_impl())",
             "promise: \"current(path) == nothing\",",
             "same(&{ let _a0 = path.clone(); let _answer = implementation.current(_a0.clone()); \
-             ask(seen, \"current\", &[_a0.show()], _answer) }, &generated::Shown::Nothing)",
+             ask(seen, \"current\", &[_a0.show()], _answer) }, &points::Shown::Nothing)",
         ],
     );
     contains(
