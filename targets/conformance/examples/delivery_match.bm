@@ -1,7 +1,9 @@
 type Message: string
 type Delivery: immediate(text: Message) | scheduled(note: Message)
+type Request: (delivery: Delivery)
 
-entry fn deliveryText(delivery: Delivery): Message {
+entry fn deliveryText(request: Request): Message {
+  let delivery: Delivery = request.delivery
   return match delivery {
     immediate => delivery.text
     scheduled => delivery.note
@@ -9,9 +11,9 @@ entry fn deliveryText(delivery: Delivery): Message {
 }
 
 test readsImmediateMessage {
-  deliveryText(immediate(text = "deliver now"))
+  deliveryText((delivery = immediate(text = "deliver now")))
 }
 
 test readsScheduledMessage {
-  deliveryText(scheduled(note = "deliver later"))
+  deliveryText((delivery = scheduled(note = "deliver later")))
 }

@@ -49,7 +49,7 @@
   [Branch selection](../notebook/targets/index.md#branch-selection-for-a-long-comparison) ·
   [Lease match](../notebook/targets/index.md#matching-a-lease-and-reading-its-fields) ·
   [Emitted TypeScript lease match](../notebook/targets/typescript.md#checking-the-emitted-lease-match) ·
-  [Checking simple TypeScript matches](../notebook/targets/typescript.md#checking-simple-emitted-matches) ·
+  [Checking simple TypeScript matches](../notebook/targets/typescript.md#checking-emitted-matches) ·
   [Emitted Go lease match](../notebook/targets/go.md#checking-the-emitted-lease-match) ·
   [Emitted Java lease match](../notebook/targets/java.md#checking-the-emitted-lease-match)
 - [ ] **Application-wide proof coverage is limited.** Supported contracts

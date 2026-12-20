@@ -1,4 +1,4 @@
-// Translation validation for standalone functions that return one simple match.
+// Translation validation for standalone functions that return a match.
 // Derive the expected observation from IR, independently of the emitter.
 import assert from "node:assert/strict";
 import { API } from "typescript/unstable/sync";
@@ -6,44 +6,72 @@ import { NodeFlags, SyntaxKind } from "typescript/unstable/ast";
 import * as ast from "typescript/unstable/ast/is";
 import { createVirtualFileSystem } from "typescript/unstable/fs";
 
-function describeMatch(program, fn) {
-  if (fn.method || fn.steps.length !== 1 || (!fn.entry && fn.needs.length > 0)) return;
-  const [step] = fn.steps;
-  const subject = step.match;
-  if (subject?.kind !== "param" || fn.returnValue.kind !== "local" ||
-      fn.returnValue.ref !== step.let || fn.returnValue.type !== step.type) return;
-  const subjectIndex = fn.params.findIndex((param) => param.name === subject.ref && param.type === subject.type);
-  if (subjectIndex === -1) return;
-  const choices = program.types.find((type) => type.name === subject.type)?.choices;
-  if (!choices || choices.length !== step.arms.length) return;
-  const fieldOf = (expr, choice) => {
-    if (expr.of?.kind !== "param" || expr.of.ref !== subject.ref || expr.of.type !== subject.type) return;
-    return choice.parts.find((field) => field.name === expr.part && field.type === expr.type)?.name;
-  };
-
-  const arms = new Map();
-  for (const arm of step.arms) {
-    const choice = choices.find((candidate) => candidate.tag === arm.tag);
-    if (!choice || arms.has(arm.tag)) return;
-    const calls = [];
-    for (const call of arm.steps) {
-      const contract = fn.needs.indexOf(call.contract);
-      const operation = program.contracts.find((candidate) => candidate.name === call.contract)
-        ?.operations.find((candidate) => candidate.name === call.operation);
-      if (contract === -1 || operation?.returns !== "unit" || (call.let && call.let !== "_")) return;
-      const fields = call.arguments.map((argument) => fieldOf(argument, choice));
-      if (fields.includes(undefined)) return;
-      calls.push({ contract, operation: call.operation, fields });
-    }
-    const field = fieldOf(arm.result, choice);
-    const tag = arm.result.parts?.length === 0 ? arm.result.tag : undefined;
-    if (!field && !tag) return;
-    arms.set(arm.tag, { calls, result: field ? { field } : { tag } });
+function describeValue(expr, bindings) {
+  const ref = `${expr.kind}:${expr.ref}`;
+  if (bindings.has(ref)) return { ref };
+  if (expr.of) {
+    const of = describeValue(expr.of, bindings);
+    if (of) return { part: expr.part, of };
   }
+  if (expr.tag && expr.parts?.length === 0) return { tag: expr.tag };
+}
 
+function describeCall(program, fn, call, bindings) {
+  const contract = fn.needs.indexOf(call.contract);
+  const operation = program.contracts.find((candidate) => candidate.name === call.contract)
+    ?.operations.find((candidate) => candidate.name === call.operation);
+  if (contract === -1 || operation?.returns !== "unit" || (call.let && call.let !== "_")) return;
+  const arguments_ = call.arguments.map((argument) => describeValue(argument, bindings));
+  if (arguments_.includes(undefined)) return;
+  return { contract, operation: call.operation, arguments: arguments_ };
+}
+
+function describeBlock(program, fn, steps, result, outer, allowMatch) {
+  const bindings = new Set(outer);
+  const body = [];
+  for (const step of steps) {
+    const binding = `local:${step.let}`;
+    if ("value" in step) {
+      const value = describeValue(step.value, bindings);
+      if (!value || bindings.has(binding)) return;
+      body.push({ binding, value });
+      bindings.add(binding);
+    } else if ("match" in step) {
+      if (!allowMatch || bindings.has(binding)) return;
+      const subject = describeValue(step.match, bindings);
+      if (!subject?.ref) return;
+      const choices = program.types.find((type) => type.name === step.match.type)?.choices;
+      if (!choices || choices.length !== step.arms.length) return;
+      const arms = new Map();
+      for (const arm of step.arms) {
+        if (arms.has(arm.tag) || !choices.some(({ tag }) => tag === arm.tag)) return;
+        const branch = describeBlock(program, fn, arm.steps, arm.result, bindings, false);
+        if (!branch) return;
+        arms.set(arm.tag, branch);
+      }
+      body.push({ binding, subject, arms });
+      bindings.add(binding);
+    } else {
+      const call = describeCall(program, fn, step, bindings);
+      if (!call) return;
+      body.push({ call });
+    }
+  }
+  const value = describeValue(result, bindings);
+  if (value) return { body, result: value };
+}
+
+function describeMatch(program, fn) {
+  if (fn.method || (!fn.entry && fn.needs.length > 0)) return;
+  const last = fn.steps.at(-1);
+  if (!last?.match || fn.returnValue.kind !== "local" ||
+      fn.returnValue.ref !== last.let || fn.returnValue.type !== last.type) return;
+  const parameters = fn.params.map(({ name }) => `param:${name}`);
+  const block = describeBlock(program, fn, fn.steps, fn.returnValue, parameters, true);
+  if (!block) return;
   const file = fn.file ? fn.file.replaceAll(".", "_") : "builtin";
   return { name: fn.name, file: program.files?.length ? `${file}.ts` : "index.ts",
-    parameterCount: fn.params.length + fn.needs.length, subjectIndex: subjectIndex + fn.needs.length, arms };
+    contracts: fn.needs.length, parameters, block };
 }
 
 function runtimeExpression(node) {
@@ -55,10 +83,28 @@ function identifier(node) {
   if (node && ast.isIdentifier(node)) return node.text;
 }
 
-function property(node, receiver) {
-  node = runtimeExpression(node);
-  if (node && ast.isPropertyAccessExpression(node) && !node.questionDotToken &&
-      identifier(runtimeExpression(node.expression)) === receiver) return identifier(node.name);
+function readTag(value) {
+  if (!value || !ast.isObjectLiteralExpression(value) || value.properties.length !== 1) return;
+  const tag = value.properties[0];
+  if (ast.isPropertyAssignment(tag) && identifier(tag.name) === "$tag" && ast.isStringLiteral(tag.initializer)) {
+    return tag.initializer.text;
+  }
+}
+
+function readValue(node, bindings) {
+  const value = runtimeExpression(node);
+  const name = identifier(value);
+  if (name) {
+    const ref = bindings.get(name);
+    if (ref) return { ref };
+  }
+  if (value && ast.isPropertyAccessExpression(value) && !value.questionDotToken) {
+    const of = readValue(value.expression, bindings);
+    const part = identifier(value.name);
+    if (of && part) return { part, of };
+  }
+  const tag = readTag(value);
+  if (tag) return { tag };
 }
 
 function constant(statement) {
@@ -72,20 +118,7 @@ function constant(statement) {
   return { name: declaration.name.text, value: runtimeExpression(declaration.initializer) };
 }
 
-function readReturn(statement, subject) {
-  assert.ok(statement && ast.isReturnStatement(statement), "expected an arm return");
-  const value = runtimeExpression(statement.expression);
-  const field = property(value, subject);
-  if (field) return { field };
-  assert.ok(value && ast.isObjectLiteralExpression(value), "expected a field or returned tag");
-  assert.equal(value.properties.length, 1, "expected only the return tag");
-  const tag = value.properties[0];
-  assert.ok(ast.isPropertyAssignment(tag) && identifier(tag.name) === "$tag" &&
-    ast.isStringLiteral(tag.initializer), "expected a string return tag");
-  return { tag: tag.initializer.text };
-}
-
-function readCall(statement, subject, parameters) {
+function readCall(statement, bindings, contracts) {
   assert.ok(ast.isExpressionStatement(statement), "expected a platform call");
   const call = runtimeExpression(statement.expression);
   assert.ok(call && ast.isCallExpression(call) && !call.questionDotToken, "expected a direct platform call");
@@ -93,9 +126,71 @@ function readCall(statement, subject, parameters) {
   assert.ok(callee && ast.isPropertyAccessExpression(callee) && !callee.questionDotToken,
     "expected a contract method");
   const receiver = identifier(runtimeExpression(callee.expression));
-  const fields = [...call.arguments].map((argument) => property(argument, subject));
-  assert.ok(fields.every(Boolean), "expected fields of the matched value as arguments");
-  return { contract: parameters.indexOf(receiver), operation: identifier(callee.name), fields };
+  return { contract: contracts.indexOf(receiver), operation: identifier(callee.name),
+    arguments: [...call.arguments].map((argument) => readValue(argument, bindings)) };
+}
+
+function checkSwitch(value, expected, scope) {
+  assert.ok(ast.isCallExpression(value) && !value.questionDotToken &&
+    value.arguments.length === 0, "expected a zero-argument match IIFE");
+  const arrow = runtimeExpression(value.expression);
+  assert.ok(arrow && ast.isArrowFunction(arrow) && !arrow.modifiers?.length &&
+    arrow.parameters.length === 0 && ast.isBlock(arrow.body), "expected a synchronous match block");
+
+  const body = arrow.body.statements;
+  assert.equal(body.length, 3, "expected a subject, a switch, and an unmatched-tag throw");
+  const subject = constant(body[0]);
+  assert.ok(!scope.used.has(subject.name), "match subject shadows a binding");
+  assert.deepEqual(readValue(subject.value, scope.bindings), expected.subject, "wrong match subject");
+  const dispatch = body[1];
+  const discriminant = ast.isSwitchStatement(dispatch) && runtimeExpression(dispatch.expression);
+  assert.ok(discriminant && ast.isPropertyAccessExpression(discriminant) && !discriminant.questionDotToken &&
+    identifier(runtimeExpression(discriminant.expression)) === subject.name &&
+    identifier(discriminant.name) === "$tag", "expected the switch to read the matched value's tag");
+  assert.ok(ast.isThrowStatement(body[2]), "expected unmatched tags to throw");
+  assert.equal(dispatch.caseBlock.clauses.length, expected.arms.size, "case count differs from IR");
+
+  const bindings = new Map(scope.bindings);
+  for (const [name, ref] of bindings) {
+    if (ref === expected.subject.ref) bindings.delete(name);
+  }
+  bindings.set(subject.name, expected.subject.ref);
+  const used = new Set(scope.used).add(subject.name);
+  const seen = new Set();
+  for (const clause of dispatch.caseBlock.clauses) {
+    assert.ok(ast.isCaseClause(clause) && ast.isStringLiteral(clause.expression), "expected a string case label");
+    const tag = clause.expression.text;
+    const arm = expected.arms.get(tag);
+    assert.ok(arm && !seen.has(tag), `case ${tag} differs from IR`);
+    seen.add(tag);
+    assert.ok(clause.statements.length === 1 && ast.isBlock(clause.statements[0]), "expected one block per arm");
+    checkBlock(clause.statements[0].statements, arm, { bindings, used, contracts: scope.contracts });
+  }
+}
+
+function checkBlock(statements, expected, scope) {
+  const bindings = new Map(scope.bindings);
+  const used = new Set(scope.used);
+  assert.equal(statements.length, expected.body.length + 1, "block length differs from IR");
+  for (const [index, step] of expected.body.entries()) {
+    const statement = statements[index];
+    if (step.call) {
+      assert.deepEqual(readCall(statement, bindings, scope.contracts), step.call, "platform call differs from IR");
+    } else {
+      const local = constant(statement);
+      assert.ok(!used.has(local.name), "local shadows a binding");
+      used.add(local.name);
+      if (step.arms) {
+        checkSwitch(local.value, step, { bindings, used, contracts: scope.contracts });
+      } else {
+        assert.deepEqual(readValue(local.value, bindings), step.value, "binding initializer differs from IR");
+      }
+      bindings.set(local.name, step.binding);
+    }
+  }
+  const last = statements[statements.length - 1];
+  assert.ok(ast.isReturnStatement(last), "expected a return");
+  assert.deepEqual(readValue(last.expression, bindings), expected.result, "returned value differs from IR");
 }
 
 function checkFunction(fn, expected) {
@@ -106,44 +201,12 @@ function checkFunction(fn, expected) {
       !parameter.questionToken, "expected a plain parameter");
     return parameter.name.text;
   });
-  assert.equal(parameters.length, expected.parameterCount, "wrong number of parameters");
-  assert.equal(new Set(parameters).size, parameters.length, "duplicate parameter binding");
-
-  const outer = fn.body.statements;
-  assert.equal(outer.length, 2, "expected a match followed by its return");
-  const result = constant(outer[0]);
-  const final = outer[1];
-  assert.ok(ast.isReturnStatement(final) && identifier(runtimeExpression(final.expression)) === result.name,
-    "expected the function to return the match result");
-  assert.ok(!parameters.includes(result.name), "match result shadows a parameter");
-
-  assert.ok(ast.isCallExpression(result.value) && !result.value.questionDotToken &&
-    result.value.arguments.length === 0, "expected a zero-argument match IIFE");
-  const arrow = runtimeExpression(result.value.expression);
-  assert.ok(arrow && ast.isArrowFunction(arrow) && !arrow.modifiers?.length &&
-    arrow.parameters.length === 0 && ast.isBlock(arrow.body), "expected a synchronous match block");
-
-  const body = arrow.body.statements;
-  assert.equal(body.length, 3, "expected a subject, a switch, and an unmatched-tag throw");
-  const subject = constant(body[0]);
-  assert.ok(!parameters.includes(subject.name) && subject.name !== result.name, "match subject shadows a binding");
-  assert.equal(identifier(subject.value), parameters[expected.subjectIndex], "wrong match subject");
-  const dispatch = body[1];
-  assert.ok(ast.isSwitchStatement(dispatch) && property(dispatch.expression, subject.name) === "$tag",
-    "expected the switch to read the matched value's tag");
-  assert.ok(ast.isThrowStatement(body[2]), "expected unmatched tags to throw");
-  const arms = new Map();
-  for (const clause of dispatch.caseBlock.clauses) {
-    assert.ok(ast.isCaseClause(clause) && ast.isStringLiteral(clause.expression), "expected a string case label");
-    const tag = clause.expression.text;
-    assert.ok(!arms.has(tag), `duplicate case ${tag}`);
-    assert.ok(clause.statements.length === 1 && ast.isBlock(clause.statements[0]), "expected one block per arm");
-    const statements = [...clause.statements[0].statements];
-    const result = readReturn(statements.pop(), subject.name);
-    const calls = statements.map((statement) => readCall(statement, subject.name, parameters));
-    arms.set(tag, { calls, result });
-  }
-  assert.deepEqual(arms, expected.arms, "case labels, calls or returned values differ from IR");
+  assert.equal(parameters.length, expected.contracts + expected.parameters.length, "wrong number of parameters");
+  const used = new Set(parameters);
+  assert.equal(used.size, parameters.length, "duplicate parameter binding");
+  const contracts = parameters.slice(0, expected.contracts);
+  const bindings = new Map(expected.parameters.map((ref, index) => [parameters[expected.contracts + index], ref]));
+  checkBlock(fn.body.statements, expected.block, { bindings, used, contracts });
 }
 
 // Parse the generated modules instead of relying on the emitter's whitespace

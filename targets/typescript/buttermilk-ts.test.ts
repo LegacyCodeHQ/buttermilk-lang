@@ -63,11 +63,12 @@ test("a match step runs only the selected arm and binds its result", async () =>
 });
 
 test("validates an emitted match against its IR and rejects changed field reads", () => {
-  const delivery = ref("delivery", "param", "Delivery");
+  const delivery = ref("delivery", "local", "Delivery");
   const field = (part: string) => ({ part, of: delivery, type: "Message" });
   const ir = program({
     types: [
       { name: "Message", builtin: false, at, stored: "string" },
+      { name: "Request", builtin: false, at, parts: [{ name: "delivery", type: "Delivery" }] },
       { name: "Delivery", builtin: false, at, choices: [
         { tag: "immediate", parts: [{ name: "text", type: "Message" }] },
         { tag: "scheduled", parts: [{ name: "note", type: "Message" }, { name: "label", type: "Message" }] },
@@ -76,9 +77,12 @@ test("validates an emitted match against its IR and rejects changed field reads"
     operations: [],
     functions: [{
       name: "deliveryText", entry: true, at,
-      params: [{ name: "delivery", type: "Delivery" }, { name: "fallback", type: "Delivery" }],
+      params: [{ name: "request", type: "Request" }, { name: "fallback", type: "Delivery" }],
       result: "Message", needs: ["Console"],
-      steps: [{ let: "message", type: "Message", at, match: delivery, arms: [
+      steps: [
+        { let: "delivery", type: "Delivery", at,
+          value: { part: "delivery", of: ref("request", "param", "Request"), type: "Delivery" } },
+        { let: "message", type: "Message", at, match: delivery, arms: [
         { tag: "immediate", steps: [], result: field("text") },
         { tag: "scheduled", steps: [print(field("note")), print(field("label"))], result: field("note") },
       ] }], returnValue: ref("message", "local", "Message"),
@@ -86,6 +90,8 @@ test("validates an emitted match against its IR and rejects changed field reads"
   });
   const emitted = typescript(ir);
   assert.deepEqual(checkSimpleMatches(ir, () => emitted), ["deliveryText"]);
+  const changedBinding = emitted.replace("= request.delivery;", "= fallback;");
+  assert.throws(() => checkSimpleMatches(ir, () => changedBinding), /binding initializer differs from IR/);
   const changedSubject = emitted.replace("(delivery) as Delivery", "(fallback) as Delivery");
   const changedReturn = emitted.replace("return _subject_message.note;", "return _subject_message.label;");
   const reorderedCalls = emitted.replace(
@@ -94,7 +100,7 @@ test("validates an emitted match against its IR and rejects changed field reads"
   );
   assert.throws(() => checkSimpleMatches(ir, () => changedSubject), /wrong match subject/);
   for (const changed of [changedReturn, reorderedCalls]) {
-    assert.throws(() => checkSimpleMatches(ir, () => changed), /differ from IR/);
+    assert.throws(() => checkSimpleMatches(ir, () => changed), /differs from IR/);
   }
 });
 
