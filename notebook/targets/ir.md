@@ -92,6 +92,18 @@ The reference runner, `buttermilk-reference`, lowers a file and runs each of its
 IR's tests with the Lean evaluator, `runTestsIR`, which is proved sound against
 `RunsTestIR`.
 
+## Field access in both directions
+
+**Status** Decided. If a base expression has a value, a lowered path
+returns a result exactly when projecting the same path from that value
+returns it. This includes nested record fields, choice payloads, list
+counts and first elements. A missing field or the first element of an
+empty list cannot acquire a value during lowering.
+
+`Buttermilk.IR.lowerParts_iff` combines the forward and reverse proofs
+with deterministic evaluation of the base. This concerns the IR
+evaluation relation. Generated target implementations need separate checks.
+
 ## In Lean
 
 The IR, `lower`, and `RunsTestIR` are in

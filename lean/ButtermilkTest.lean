@@ -18,6 +18,7 @@ import ButtermilkTest.Operations
 import ButtermilkTest.Eval
 import ButtermilkTest.Main
 import ButtermilkTest.IR
+import ButtermilkTest.Projection
 import ButtermilkTest.IntAddition
 import ButtermilkTest.LongBranch
 import ButtermilkTest.LeaseMatch

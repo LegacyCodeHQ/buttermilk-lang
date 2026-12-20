@@ -35,6 +35,7 @@ import Buttermilk.Postcondition
 import Buttermilk.Verification
 import Buttermilk.Determinism
 import Buttermilk.IR
+import Buttermilk.Projection
 import Buttermilk.IntAddition
 import Buttermilk.LongRepresentation
 import Buttermilk.LongBranch
