@@ -11,6 +11,8 @@
 (postcondition input_field: (name) @property)
 (precondition input_field: (name) @property)
 (precondition addend: (name) @variable.parameter.reference)
+(precondition parameter: (name) @variable.parameter.reference)
+(precondition parameter_field: (name) @property)
 (precondition [">" "<" "=" "!"] @operator)
 (postcondition [">" "<" "=" "!"] @operator)
 
