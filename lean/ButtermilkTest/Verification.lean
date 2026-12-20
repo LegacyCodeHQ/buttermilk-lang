@@ -34,7 +34,7 @@ def program (clauses : String := both) (arg : String := "5") (body : String := "
 #guard ids (program "ensures result > 0 ensures result > 1") == ["K6", "K6"]
 #guard ids (program "ensures result > 0 requires stock > 0") == ["P31"]
 #guard ids (program "requires stock < 0") == ["K4"]
-#guard ids (program "requires stock > stock") == ["P31"]
+#guard ids (program "requires stock > stock") == ["K2"]
 
 -- Only one integer-backed input and output. Subjects and literal bounds are checked.
 #guard ids "type N: int entry fn f(n: N): N requires n > 1 { return n }" == ["K1"]

@@ -101,7 +101,7 @@ private theorem literalFieldEstimate_sound {file : File} {s : Scope} {env : Env}
       obtain ⟨x, rfl, lo, hi⟩ := estimateCall_sound hs _ known computed
       exact ⟨x, by simp [Result.project, lookup], lo, hi⟩
 
-private def receiverFieldEstimate (file : File) (s : Scope) (records : RecordScope) (ty : String) (field : Name) :
+def receiverFieldEstimate (file : File) (s : Scope) (records : RecordScope) (ty : String) (field : Name) :
     Value → Estimate
   | .path name parts =>
     if parts.isEmpty && (choiceOf? file ty name.text).isNone then
@@ -113,7 +113,7 @@ private def receiverFieldEstimate (file : File) (s : Scope) (records : RecordSco
   | .parts fields pos => literalFieldEstimate file s ty field (.parts fields pos)
   | _ => .unknown
 
-private theorem receiverFieldEstimate_sound {file : File} {s : Scope} {env : Env} {ty : String}
+theorem receiverFieldEstimate_sound {file : File} {s : Scope} {env : Env} {ty : String}
     {records : RecordScope} {field : Name} {v : Value} {b : Bounds} {r : Result} {withMatch : Bool}
     (known : receiverFieldEstimate file s records ty field v = .known b) (hs : Models s env)
     (hr : RecordModels records env)
@@ -477,13 +477,13 @@ theorem bindRecord_sound {withMatch : Bool} {file : File} {scope : Scope} {recor
   cases known
   exact initializerFieldEstimate_sound estimated hs hr he
 
-/-- Discard sums that referred to a name before it was rebound. -/
+/-- Discard sums and parameter relations that referred to a name before it was rebound. -/
 def forgetSumName (name : String) (assumptions : List Predicate) : List Predicate :=
   assumptions.filter fun c =>
     c.subject.text != name &&
       (match c.addend with
        | some (.parameter n) => n.text != name
-       | _ => false)
+       | _ => c.parameter.any (·.text != name))
 
 /-- A field sum requirement relates the two visible values. -/
 def SumModels (assumptions : List Predicate) (env : Env) : Prop :=
@@ -543,6 +543,26 @@ def obligation (file : File) (s : Scope) (records : RecordScope) (assumptions : 
           ⟨key, c, s, v, p.type.text, none, records, assumptions, c.field⟩
   | _, _ => []
 
+/-- Transfer an unconditional result comparison to the local name receiving
+the call. Keep the actual argument path, not the helper's parameter name. -/
+def bindingRelations (file : File) (localName : Name) (value : Value) : List Predicate :=
+  match value with
+  | .call fn args =>
+    match file.fnNamed? fn.text with
+    | some g =>
+      if g.entry || !g.pre.isEmpty || !g.relations.isEmpty then [] else
+      g.post.filterMap fun post => do
+        guard (threshold (relativeTarget post) == 0 && post.offsets.isEmpty && post.fields.isNone && post.field.isNone &&
+          post.sumField.isNone && post.addend.isNone && post.subject.text == "result")
+        let input ← post.parameter
+        let (p, .path root path) ← (g.params.zip args).find? (·.1.name.text == input.text)
+          | none
+        guard (path.length ≤ 1 && root.text != localName.text &&
+          (choiceOf? file p.type.text root.text).isNone)
+        return { post with subject := localName, parameter := some root, field := path.head? }
+    | none => []
+  | _ => []
+
 abbrev VisitValue (α : Type) := Scope → RecordScope → List Predicate → Value → List α
 
 mutual
@@ -550,6 +570,7 @@ mutual
 def walkValue (visit : VisitValue α) (file : File) (s : Scope) (records : RecordScope)
     (assumptions : List Predicate) (value : Value) : List α :=
   visit s records assumptions value ++ match value with
+  | .convert _ v => walkValue visit file s records assumptions v
   | .call _ args => walkArguments visit file s records assumptions args
   | .listAppend target item _ _ => walkValue visit file s records assumptions target ++ walkValue visit file s records assumptions item
   | .method v _ args _ =>
@@ -597,7 +618,7 @@ def walkBody (visit : VisitValue α) (file : File) (ret : Value) : Scope → Rec
   | s, records, assumptions, .bind n t v :: rest =>
     walkValue visit file s records assumptions v ++
       walkBody visit file ret (bindLocal file s n t v) (bindRecord file s records n t v)
-        (forgetSumName n.text assumptions) rest
+        (bindingRelations file n v ++ forgetSumName n.text assumptions) rest
   | s, records, assumptions, .call _ _ args :: rest =>
     walkArguments visit file s records assumptions args ++ walkBody visit file ret s records assumptions rest
   | s, records, assumptions, .ask n _ _ _ args :: rest =>
@@ -673,7 +694,7 @@ theorem callerScope_sound {file : File} {f : FnDecl} {p : ParamDecl} {c : Predic
 def walkFileValues (file : File) (visit : VisitValue α) : List α :=
   file.decls.flatMap fun
     | .value v => walkValue visit file [] emptyRecords [] v.value
-    | .fn f => walkBody visit file f.returnValue (callerScope file f) (paramRecords file f) f.pre f.steps
+    | .fn f => walkBody visit file f.returnValue (callerScope file f) (paramRecords file f) (f.pre ++ f.relations) f.steps
     | .op { form := .defined _ a b body, .. } => walkValue visit file [(a.text, none), (b.text, none)] emptyRecords [] body
     | .test t => walkTest visit file [] emptyRecords t.lines
     | _ => []

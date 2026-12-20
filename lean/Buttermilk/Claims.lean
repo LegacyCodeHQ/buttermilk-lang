@@ -1,3 +1,4 @@
+import Buttermilk.Relations
 import Buttermilk.Determinism
 import Buttermilk.VerificationCheck
 import Buttermilk.TaggedClaim
@@ -311,6 +312,7 @@ def plainRequirement (c : Predicate) : Bool :=
 
 /-- Whether arguments meet the function's requirements. -/
 def requirementsHold (f : FnDecl) (args : List Result) : Bool :=
+  f.relations.all (Relations.holds (bindParams f.params args)) &&
   (f.params.zip args).all fun (p, a) =>
     (f.pre.filter (·.subject.text == p.name.text)).all fun c =>
       match a with

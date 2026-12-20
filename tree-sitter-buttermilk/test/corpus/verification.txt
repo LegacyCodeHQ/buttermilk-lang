@@ -52,15 +52,37 @@ fn f(x: N): N ensures result > 0 requires x > 1 { return x }
 
 
 ================================================================================
-The bound must be an integer literal
-:error
+A parameter can bound another parameter
 ================================================================================
 
-fn f(x: N): N requires x > y { return x }
+fn f(x: N, y: N, now: Time): N requires x > y requires x <= now.minute { return x }
 
 --------------------------------------------------------------------------------
 
-
+(file
+  (fn_decl
+    (name)
+    (params
+      (param
+        (name)
+        (name))
+      (param
+        (name)
+        (name))
+      (param
+        (name)
+        (name)))
+    (name)
+    (precondition
+      (name)
+      (name))
+    (precondition
+      (name)
+      (name)
+      (name))
+    (body
+      (return_step
+        (name)))))
 
 ================================================================================
 Clause keywords cannot be names

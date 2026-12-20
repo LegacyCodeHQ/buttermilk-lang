@@ -2518,7 +2518,7 @@
       },
       "bound": {
         "multiple": true,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "name",
@@ -2539,6 +2539,26 @@
         ]
       },
       "input_field": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      },
+      "parameter": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      },
+      "parameter_field": {
         "multiple": false,
         "required": false,
         "types": [

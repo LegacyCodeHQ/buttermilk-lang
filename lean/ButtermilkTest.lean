@@ -53,6 +53,7 @@ import ButtermilkTest.Long
 import ButtermilkTest.Range
 import ButtermilkTest.ForFold
 import ButtermilkTest.Verification
+import ButtermilkTest.Relations
 import ButtermilkTest.Effects
 import ButtermilkTest.TaggedClaim
 import ButtermilkTest.RangedTypes

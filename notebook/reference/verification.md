@@ -31,7 +31,7 @@ guarantee at one, even if every call in the file passes five.
 
 | ID | Rule |
 | --- | --- |
-| P31 | After the result type, write the `requires` clauses before the `ensures` clauses. Either can be omitted. Compare with a signed integer literal of the subject’s representation using `>`, `>=`, `<`, `<=`, `==` or `!=`. An `ensures` clause can compare with the input parameter instead. |
+| P31 | After the result type, write the `requires` clauses before the `ensures` clauses. Either can be omitted. Compare with a signed integer literal of the subject’s representation using `>`, `>=`, `<`, `<=`, `==` or `!=`. An `ensures` clause can compare with an input. A [relational requirement](#relations-between-inputs) can compare two inputs. |
 | K1 | Only a pure function can carry clauses, and its result must be backed by `int` or `long`, unless it follows [a field's range](#a-field-s-range). A function with one parameter needs it backed the same way. With any other number of parameters, each requirement names a parameter backed by `int` or `long`; other parameters are allowed and no clause names them. A receiver counts as a parameter. |
 | K2 | The left side of `requires` names that parameter, or with several parameters one of them. The left side of `ensures` starts with `result`. See [Comparing the result with the input](#comparing-the-result-with-the-input) for a guarantee whose right side is the input. |
 | K3 | The literal takes the left side's type and must fit its signed integer range. |
@@ -893,8 +893,8 @@ Built so far:
   `Buttermilk/Determinism.lean`).
 - **Guarantees as expressions, proved by every input**, as above.
 
-Not built yet: requirements written as expressions, which a call must then
-establish.
+A requirement can compare two inputs. General arithmetic expressions in
+requirements are deferred.
 
 ### Deferred
 
@@ -1194,3 +1194,24 @@ Java programs on particular inputs and compare them with the reference.
   type Meters: int
     where value >= 0
   ```
+
+## Relations between inputs
+
+**Status** Decided. In a pure function, `requires amount <= balance`
+compares two different parameters of the same integer-backed type.
+The right side may also be one field, as in
+`requires start <= now.minute`. All six comparisons have their usual
+mathematical meaning. Comparisons across different units are rejected.
+
+A call must establish each relation. Independent bounds suffice when every
+pair in the two ranges satisfies the comparison. A wrapper may forward the
+same requirement on the same arguments. A local bound to an ordinary
+call can use the helper's unconditional comparison with a named argument
+when that argument is a variable or a single field and the helper has
+no preconditions. Rebinding either side discards that evidence.
+Missing evidence is an error.
+The finite verifier checks expression guarantees only for argument tuples
+that meet both the literal and relational requirements.
+
+Entry points cannot impose these obligations on external callers. Arithmetic
+expressions in a relational requirement remain deferred.

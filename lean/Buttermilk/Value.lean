@@ -374,6 +374,8 @@ structure FnDecl where
   /-- Whether it is a type's function, its first parameter the value it is called
   on, written before its name: `fn (money: Money) doubled()`. -/
   method : Bool := false
+  /-- Relations between parameters. The optional field belongs to the right parameter. -/
+  relations : List Predicate := []
   pre : List Predicate := []
   post : List Predicate := []
   /-- Guarantees written as expressions, after the other guarantees. -/

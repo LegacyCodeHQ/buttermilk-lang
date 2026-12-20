@@ -283,7 +283,7 @@ def Decl.mapPositions (f : Position → Position) : Decl → Decl
       field := c.field.map (·.mapPosition f)
       addend := c.addend.map (FieldAddend.mapPosition f) }
     .fn { entry := m.entry, name := m.name.mapPosition f,
-            pre := m.pre.map locate, post := m.post.map locate,
+            relations := m.relations.map locate, pre := m.pre.map locate, post := m.post.map locate,
             claims := m.claims.map fun c =>
               ({ holds := c.holds.mapValues (·.mapPositions f),
                  given := c.given.map (·.mapValues (·.mapPositions f)),

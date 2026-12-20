@@ -150,10 +150,14 @@ export default grammar({
     // token after `+` tells them apart.
     precondition: ($) => seq("requires", field("subject", $.name),
       choice(
-        seq(".", field("input_field", $.name),
-          choice(seq("+", field("addend", $.name)), repeat($._clause_offset))),
-        repeat($._clause_offset),
-      ), $._comparison, field("bound", $._clause_number)),
+        seq(choice(
+          seq(".", field("input_field", $.name),
+            choice(seq("+", field("addend", $.name)), repeat($._clause_offset))),
+          repeat1($._clause_offset),
+        ), $._comparison, field("bound", $._clause_number)),
+        seq($._comparison, choice(field("bound", $._clause_number),
+          seq(field("parameter", $.name), optional(seq(".", field("parameter_field", $.name)))))),
+      )),
     // A result field equals an input field (`== money.currency`) or compares with a
     // literal (`>= 1`): the token after the comparison tells them apart. A guarantee
     // in a clause form of its own, or two expressions compared. Where both read, the

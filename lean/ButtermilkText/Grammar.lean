@@ -45,7 +45,8 @@ term   = [ "-" ] number                        -- a number, negative after "-"
        | "match" name "{" { arm } "}"
 arm    = name "=>" ( value | "{" { step } value "}" )
 field  = name "=" value
-predicate = name ">" [ "=" ] [ "-" ] number
+predicate = name comparison ( [ "-" ] number | name [ "." name ] )
+comparison = "<" | "<=" | ">" | ">=" | "==" | "!="
 needs  = "needs" "{" name { "," name } "}"
 step   = "let" name ":" name "=" ( value | name "." name "(" [ value { "," value } ] ")" )
        | name "." name "(" [ value { "," value } ] ")"   -- a call: Console.print(a)
@@ -858,6 +859,16 @@ def clauseAt (keyword : String) (i : Nat) : Except Error (Option Predicate × Na
     else if inclusive && isAt ts .bang j then pure Comparison.ne
     else throw (errorAt ts .P31 "expected an integer comparison in a predicate" fix j)
   let j := j + if inclusive then 2 else 1
+  if keyword == "requires" && field.isNone && sumField.isNone && offsets.isEmpty then
+    if let some (.word, n) := ts[j]? then
+      if !isNumber n then
+        let (parameter, k) ← nameAt ts .P31 "expected the input parameter" fix j
+        let (rhsField, k) ← if isAt ts .dot k then do
+            let (part, endPos) ← nameAt ts .P31 "expected the parameter field" fix (k + 1)
+            pure (some part, endPos)
+          else pure (none, k)
+        return (some { subject, comparison := cmp, literal := "", position := indexPos j,
+                       parameter := some parameter, field := rhsField }, k)
   if keyword == "ensures" && field.isNone then
     if let some (.word, n) := ts[j]? then
       if !isNumber n then
@@ -946,7 +957,8 @@ def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
     | _ => .ok ([], i)
   let (unwraps, i) ←
     if ts[i]? == some (.word, "unwraps") then unwrapsAt ts ts.size (i + 1) [] else .ok ([], i)
-  let (pre, i) ← clausesAt ts "requires" ts.size i
+  let (requirements, i) ← clausesAt ts "requires" ts.size i
+  let (relations, pre) := requirements.partition (·.parameter.isSome)
   let paramNames := (receiver.map (·.name.text)).toList ++ params.map (·.name.text)
   let (post, i) ← formGuaranteesAt ts paramNames ts.size i
   let (claims, i) ← claimsAt ts ts.size i
@@ -964,9 +976,9 @@ def fnAt (entry : Bool) (i : Nat) : Except Error (Decl × Nat) := do
   let (steps, returnValue, i) ← stepsAt ts ts.size i []
   match receiver with
   | some recv =>
-    let f : FnDecl := { entry, name, params := recv :: params, result, needs, pre, post, claims, steps, returnValue }
+    let f : FnDecl := { entry, name, params := recv :: params, result, needs, relations, pre, post, claims, steps, returnValue }
     .ok (.fn { f with unwraps, method := true }, i)
-  | none => .ok (.fn { entry, name, params, result, needs, pre, post, claims, steps, returnValue, unwraps }, i)
+  | none => .ok (.fn { entry, name, params, result, needs, relations, pre, post, claims, steps, returnValue, unwraps }, i)
 
 /-- One declaration, at a keyword. -/
 def declAt (i : Nat) : Except Error (Decl × Nat) :=

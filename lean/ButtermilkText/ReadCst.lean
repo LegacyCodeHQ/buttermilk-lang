@@ -201,7 +201,9 @@ def declShape : Decl → Shape
       (if m.needs.isEmpty then []
        else [.node .needs ([.token, .token] ++ sepBy (m.needs.map fun _ => .token) ++ [.token])]) ++
       (if m.unwraps.isEmpty then [] else [.node .unwraps (.token :: sepBy (m.unwraps.map fun _ => .token))]) ++
-      m.pre.flatMap (fun c => clauseShape .precondition (some c)) ++
+      ((m.pre ++ m.relations).mergeSort (fun a b =>
+        a.position.line < b.position.line || (a.position.line == b.position.line && a.position.column ≤ b.position.column))).flatMap
+          (fun c => clauseShape .precondition (some c)) ++
       m.post.flatMap (fun c => clauseShape .postcondition (some c)) ++
       m.claims.map claimShape ++
       [.node .body ([.token] ++ m.steps.map stepShape ++

@@ -861,18 +861,6 @@
               "type": "SEQ",
               "members": [
                 {
-                  "type": "STRING",
-                  "value": "."
-                },
-                {
-                  "type": "FIELD",
-                  "name": "input_field",
-                  "content": {
-                    "type": "SYMBOL",
-                    "name": "name"
-                  }
-                },
-                {
                   "type": "CHOICE",
                   "members": [
                     {
@@ -880,49 +868,131 @@
                       "members": [
                         {
                           "type": "STRING",
-                          "value": "+"
+                          "value": "."
                         },
                         {
                           "type": "FIELD",
-                          "name": "addend",
+                          "name": "input_field",
                           "content": {
                             "type": "SYMBOL",
                             "name": "name"
                           }
+                        },
+                        {
+                          "type": "CHOICE",
+                          "members": [
+                            {
+                              "type": "SEQ",
+                              "members": [
+                                {
+                                  "type": "STRING",
+                                  "value": "+"
+                                },
+                                {
+                                  "type": "FIELD",
+                                  "name": "addend",
+                                  "content": {
+                                    "type": "SYMBOL",
+                                    "name": "name"
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "type": "REPEAT",
+                              "content": {
+                                "type": "SYMBOL",
+                                "name": "_clause_offset"
+                              }
+                            }
+                          ]
                         }
                       ]
                     },
                     {
-                      "type": "REPEAT",
+                      "type": "REPEAT1",
                       "content": {
                         "type": "SYMBOL",
                         "name": "_clause_offset"
                       }
                     }
                   ]
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "_comparison"
+                },
+                {
+                  "type": "FIELD",
+                  "name": "bound",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_clause_number"
+                  }
                 }
               ]
             },
             {
-              "type": "REPEAT",
-              "content": {
-                "type": "SYMBOL",
-                "name": "_clause_offset"
-              }
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "SYMBOL",
+                  "name": "_comparison"
+                },
+                {
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "FIELD",
+                      "name": "bound",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "_clause_number"
+                      }
+                    },
+                    {
+                      "type": "SEQ",
+                      "members": [
+                        {
+                          "type": "FIELD",
+                          "name": "parameter",
+                          "content": {
+                            "type": "SYMBOL",
+                            "name": "name"
+                          }
+                        },
+                        {
+                          "type": "CHOICE",
+                          "members": [
+                            {
+                              "type": "SEQ",
+                              "members": [
+                                {
+                                  "type": "STRING",
+                                  "value": "."
+                                },
+                                {
+                                  "type": "FIELD",
+                                  "name": "parameter_field",
+                                  "content": {
+                                    "type": "SYMBOL",
+                                    "name": "name"
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "type": "BLANK"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
             }
           ]
-        },
-        {
-          "type": "SYMBOL",
-          "name": "_comparison"
-        },
-        {
-          "type": "FIELD",
-          "name": "bound",
-          "content": {
-            "type": "SYMBOL",
-            "name": "_clause_number"
-          }
         }
       ]
     },

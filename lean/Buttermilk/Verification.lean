@@ -21,15 +21,21 @@ end Verification
 /-- Verify contracts before lowering. Errors are the failed checks in order. -/
 def verify (file : File) : List Error :=
   (Verification.checks file).filterMap Verification.Check.error? ++ Verification.divisionChecks file ++
-    Verification.claimErrors file ++ Verification.platformPromiseErrors file ++ Verification.conversionErrors file
+    Verification.claimErrors file ++ Verification.platformPromiseErrors file ++ (Verification.conversionErrors file ++ Verification.Relations.errors file)
 
 namespace Verification
 
 theorem verify_errors (file : File) :
     verify file = ((((preErrors file ++ file.fns.flatMap (postErrors file)) ++ divisionChecks file) ++
-      claimErrors file) ++ platformPromiseErrors file) ++ conversionErrors file := by
+      claimErrors file) ++ platformPromiseErrors file) ++ (conversionErrors file ++ Relations.errors file) := by
   simp only [verify, checks, preErrors, List.filterMap_append, List.filterMap_flatMap, List.append_assoc]
   rfl
+
+/-- Every relational call obligation in a verified program passes its check. -/
+theorem verified_relation {file : File} (ok : verify file = []) {o : Relations.CallSite}
+    (present : o ∈ Relations.sites file) : Relations.passes file o = true :=
+  Relations.accepted
+    (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).2).2 present
 
 private theorem contractErrorsOfVerified {file : File} (ok : verify file = []) :
     preErrors file ++ file.fns.flatMap (postErrors file) = [] :=
@@ -273,7 +279,8 @@ theorem verified_conversions {file : File} (ok : verify file = []) {f : FnDecl} 
     (ranged : rangedConversions file f ≠ []) {args : List Result}
     (shapes : ShapeArgs file args f.params) (meets : requirementsHold f args = true) :
     ∃ r, SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r := by
-  have clean : conversionErrors file = [] := (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).2
+  have clean : conversionErrors file = [] :=
+    (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).2).1
   have passed : conversionOutcome file f = none := by
     unfold conversionErrors at clean
     exact List.filterMap_eq_nil_iff.mp clean f mem
