@@ -7,9 +7,10 @@
   the file's declarations, a type's parts and choices, a platform's types and operations.
 - **Errors, formatting, highlight, go to definition, references, rename, hover and inlay hints**
   from `buttermilk lsp`, the language server built into the `buttermilk` command
-  (notebook: reference/editors). `src/lib.rs` starts it: in the Buttermilk
+  (notebook: reference/editors). `src/lib.rs` starts it: the executable that
+  `lsp.buttermilk.binary.path` in Zed's settings names; else, in the Buttermilk
   repository, the repository's own build, `lean/.lake/build/bin/buttermilk`
-  (`make lean` builds it); elsewhere, `buttermilk` from the PATH.
+  (`make lean` builds it); else `buttermilk` from the PATH.
 
 Install it from Zed: **zed: install dev extension**, then choose this folder. Zed
 builds `src/lib.rs` with Rust (rustup, and the `wasm32-wasip2` target), and fetches
