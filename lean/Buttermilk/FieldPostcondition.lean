@@ -48,11 +48,30 @@ theorem copiesField_sound {file : File} {withMatch : Bool} {env : Env} {types : 
       exact ⟨r, by simpa only [List.lookup_cons, different'] using lookup, projected⟩
 termination_by fields.length
 
-/-- This slice checks a direct record return. -/
+/-- Pure local calculations must leave the input name bound to its original value. -/
+private def keepsInput (root : String) : Step → Bool
+  | .bind name _ _ => root != name.text
+  | _ => false
+
+private theorem afterLocals {file : File} {withMatch : Bool} {env : Env}
+    {steps : List Step} {ret : Value} {ty root : String} {original r : Result}
+    (safe : steps.all (keepsInput root) = true)
+    (ev : SourceEvaluatesBody file withMatch env steps ret ty r)
+    (bound : env.lookup root = some original) :
+    ∃ finalEnv : Env, SourceEvaluates file withMatch finalEnv ret ty r ∧
+      finalEnv.lookup root = some original := by
+  cases ev with
+  | ret evaluated => exact ⟨_, evaluated, bound⟩
+  | bind _ tail =>
+    simp only [List.all_cons, Bool.and_eq_true, keepsInput, bne_iff_ne] at safe
+    exact afterLocals safe.2 tail (by simp [List.lookup_cons, beq_eq_false_iff_ne.mpr safe.1, bound])
+termination_by steps.length
+
+/-- A returned record can copy the input even after computing unrelated locals. -/
 def fieldCopies (f : FnDecl) (out root input : String) : Bool :=
-  match f.steps, f.returnValue with
-  | [], .parts fields _ => copiesField out root input fields
-  | _, _ => false
+  match f.returnValue with
+  | .parts fields _ => f.steps.all (keepsInput root) && copiesField out root input fields
+  | _ => false
 
 theorem fieldCopies_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : Env}
     {out input : Name} {root : String} {original r : Result}
@@ -62,14 +81,15 @@ theorem fieldCopies_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : E
     ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
   unfold fieldCopies at passed
   split at passed <;> try contradiction
-  rename_i fields pos steps ret
-  rw [steps, ret] at ev
-  cases ev with
-  | ret ev =>
-    cases ev with
-    | parts ev =>
-      obtain ⟨v, hv, hi⟩ := copiesField_sound passed ev bound
-      exact ⟨v, by simpa [Result.project, hv], hi⟩
+  rename_i fields pos ret
+  rw [ret] at ev
+  simp only [Bool.and_eq_true] at passed
+  obtain ⟨safe, copied⟩ := passed
+  obtain ⟨_, evaluated, stillBound⟩ := afterLocals safe ev bound
+  cases evaluated with
+  | parts fieldsEv =>
+    obtain ⟨v, hv, hi⟩ := copiesField_sound copied fieldsEv stillBound
+    exact ⟨v, by simpa [Result.project, hv], hi⟩
 
 private abbrev CopySearch := FnDecl → Name → Name → Name → Bool
 

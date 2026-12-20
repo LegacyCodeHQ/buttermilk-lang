@@ -232,6 +232,20 @@ def tipContract (currency : String) (clause : String := "ensures result.currency
   " { return (amount = money.amount + tip, currency = " ++ currency ++ ") } " ++
   "entry fn run(): Currency { let price: Money = (amount = 500, currency = \"EUR\") let tipped: Money = price.withTip(50) return tipped.currency }"
 
+-- Calculating the previous step must leave both policy and repositories intact.
+def backContract (policy repos : String) :=
+  "type Step: first | last type Path: string type Paths: list<Path> " ++
+  "type Policy: (mode: Step, fallback: Step) " ++
+  "type Setup: (step: Step, policy: Policy, paths: Paths) " ++
+  "fn back(c: Setup): Setup ensures result.policy == c.policy ensures result.paths == c.paths " ++
+  "{ let current: Step = c.step let previous: Step = match current { first => first last => first } " ++
+  "return (step = previous, policy = " ++ policy ++ ", paths = " ++ repos ++ ") } " ++
+  "entry fn run(c: Setup): Setup { let b: Setup = back(c) return (step = b.step, policy = (mode = b.policy.mode, fallback = b.policy.fallback), paths = b.paths) }"
+
+#guard ids (backContract "c.policy" "c.paths") == []
+#guard ids (backContract "(mode = first, fallback = last)" "c.paths") == ["K5"]
+#guard ids (backContract "c.policy" "[]") == ["K5"]
+
 #guard ids (tipContract "money.currency") == []
 #guard ids (tipContract "\"USD\"") == ["K5"]
 #guard ids (tipContract "money.currency" "ensures result.currency == money.amount") == ["K2"]

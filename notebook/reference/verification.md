@@ -509,6 +509,15 @@ passes on. If the middle method omits a clause, the outer method cannot
 establish that clause by skipping the middle method. The checker follows at
 most the number of functions in the file, so a cycle cannot serve as proof.
 
+### Preserving a field after local calculations
+
+**Status** Decided. A function may compute other fields in local bindings
+before returning a record. A field copied directly from the input still
+has its original value if no binding hides that input. This works for a
+nested record or a list of any length because the verifier checks where
+the value came from. It does not enumerate the contents. Copying a
+different field of the same type fails this check.
+
 ### Preserving a field through a conditional return
 
 A field-preservation guarantee must hold on both paths of a returned
