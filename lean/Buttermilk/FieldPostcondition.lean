@@ -93,24 +93,11 @@ theorem fieldCopies_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : E
 
 private abbrev CopySearch := FnDecl → Name → Name → Name → Bool
 
-private def calleeCopies (check : CopySearch) (callee : FnDecl) (receiver : ParamDecl) (out input : Name)
+private def calleeCopies (check : CopySearch) (callee : FnDecl) (param : Name) (out input : Name)
     (post : Predicate) : Bool :=
   (post.fields.map (fun (o, i) => (o.text, i.text))) == some (out.text, input.text) &&
-    (post.parameter.map (·.text)) == some receiver.name.text && post.addend.isNone &&
-    check callee out receiver.name input
-
-/-- A returned call can preserve the receiver field through a checked callee guarantee. -/
-private def forwardedFieldCopies (file : File) (check : CopySearch) (f : FnDecl) (out root input : Name) : Bool :=
-  match returnedInitializer file f.result.text f.steps f.returnValue with
-  | some (.method (.path receiver []) method _ ty) =>
-    receiver.text == root.text && (choiceOf? file ty receiver.text).isNone &&
-      match file.fnNamed? (methodKey ty method.text) with
-      | some callee =>
-        match callee.params with
-        | p :: _ => callee.post.any (calleeCopies check callee p out input)
-        | [] => false
-      | none => false
-  | _ => false
+    (post.parameter.map (·.text)) == some param.text && post.addend.isNone &&
+    check callee out param input
 
 /-- Resolve a returned alias, or inspect the final expression in its local scope. -/
 private def copyReturn (file : File) (f : FnDecl) (root : Name) : Option Value :=
@@ -132,6 +119,57 @@ private theorem copyReturn_sound {file : File} {f : FnDecl} {root : Name} {v : V
   · split at found <;> try contradiction
     cases found
     exact afterLocals (by assumption) ev bound
+
+/-- Follow the formal parameter named in the guarantee to its actual argument. -/
+private def passesInput (file : File) (root param : Name) : List ParamDecl → List Value → Bool
+  | p :: ps, arg :: args =>
+    if param.text == p.name.text then
+      match arg with
+      | .path name [] => name.text == root.text && (choiceOf? file p.type.text name.text).isNone
+      | _ => false
+    else passesInput file root param ps args
+  | _, _ => false
+
+private theorem passesInput_sound {file : File} {root param : Name} {params : List ParamDecl}
+    {args : List Value} {rs : List Result} {env : Env} {withMatch : Bool} {original : Result}
+    (passed : passesInput file root param params args = true)
+    (ev : SourceEvaluatesArgs file withMatch env args (params.map (·.type.text)) rs)
+    (bound : env.lookup root.text = some original) :
+    (bindParams params rs).lookup param.text = some original := by
+  induction params generalizing args rs with
+  | nil => simp [passesInput] at passed
+  | cons p ps ih =>
+    cases ev with
+    | cons head tail =>
+      simp only [passesInput] at passed
+      split at passed
+      · rename_i same
+        split at passed <;> try contradiction
+        simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at passed
+        have actual := evaluatedBoundName passed.2 (by simpa [passed.1] using bound) head
+        simp [bindParams, List.lookup_cons, same, actual]
+      · rename_i different
+        simp [bindParams, List.lookup_cons, different, ih passed tail]
+
+/-- A returned call can preserve an input field through a checked callee guarantee. -/
+private def forwardedFieldCopies (file : File) (check : CopySearch) (f : FnDecl) (out root input : Name) : Bool :=
+  match copyReturn file f root with
+  | some (.method (.path receiver []) method _ ty) =>
+    receiver.text == root.text && (choiceOf? file ty receiver.text).isNone &&
+      match file.fnNamed? (methodKey ty method.text) with
+      | some callee =>
+        match callee.params with
+        | p :: _ => callee.post.any (calleeCopies check callee p.name out input)
+        | [] => false
+      | none => false
+  | some (.call fn args) =>
+    match file.fnNamed? fn.text with
+    | some callee => callee.post.any fun post =>
+      post.parameter.any fun param =>
+        passesInput file root param callee.params args &&
+          calleeCopies check callee param out input post
+    | none => false
+  | _ => false
 
 /-- Returning the original record preserves any field of that record. -/
 def returnsInput (file : File) (f : FnDecl) (out root input : Name) : Bool :=
@@ -220,22 +258,33 @@ private theorem forwardedFieldCopies_sound {file : File} {f : FnDecl} {withMatch
     ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
   unfold forwardedFieldCopies at passed
   split at passed <;> try contradiction
-  rename_i receiver fn args ty origin
-  simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at passed
-  obtain ⟨⟨receiverName, noTag⟩, validCallee⟩ := passed
-  have called := returnedInitializer_sound origin ev
-  cases called with
-  | method lookup nonempty receiverEv argsEv calleeEv =>
-    simp only [lookup] at validCallee
-    split at validCallee <;> try contradiction
-    rename_i p rest params
-    obtain ⟨post, _, checked⟩ := List.any_eq_true.mp validCallee
-    simp only [calleeCopies, Bool.and_eq_true] at checked
-    have copy := checked.2
-    have actual := evaluatedBoundName noTag (by simpa [receiverName] using bound) receiverEv
-    cases actual
-    rw [params] at calleeEv
-    exact sound copy calleeEv (by simp [bindParams]) present
+  · rename_i receiver fn args ty origin
+    simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at passed
+    obtain ⟨⟨receiverName, noTag⟩, validCallee⟩ := passed
+    obtain ⟨_, called, stillBound⟩ := copyReturn_sound origin ev bound
+    cases called with
+    | method lookup nonempty receiverEv argsEv calleeEv =>
+      simp only [lookup] at validCallee
+      split at validCallee <;> try contradiction
+      rename_i p rest params
+      obtain ⟨post, _, checked⟩ := List.any_eq_true.mp validCallee
+      simp only [calleeCopies, Bool.and_eq_true] at checked
+      have copy := checked.2
+      have actual := evaluatedBoundName noTag (by simpa [receiverName] using stillBound) receiverEv
+      cases actual
+      rw [params] at calleeEv
+      exact sound copy calleeEv (by simp [bindParams]) present
+  · rename_i fn args origin
+    obtain ⟨_, called, stillBound⟩ := copyReturn_sound origin ev bound
+    cases called with
+    | call lookup argsEv calleeEv =>
+      simp only [lookup] at passed
+      obtain ⟨post, _, checked⟩ := List.any_eq_true.mp passed
+      cases h : post.parameter with
+      | none => simp [h] at checked
+      | some param =>
+        simp only [h, Option.any, Bool.and_eq_true, calleeCopies] at checked
+        exact sound checked.2.2 calleeEv (passesInput_sound checked.1 argsEv stillBound) present
 
 private theorem checkedFieldCopies_sound (file : File) (fuel : Nat) :
     CopySearchSound file (checkedFieldCopies file fuel) := by

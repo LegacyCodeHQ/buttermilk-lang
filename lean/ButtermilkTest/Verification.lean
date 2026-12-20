@@ -275,6 +275,37 @@ def conditionalCopy (currency : String) :=
 #guard (errors (conditionalCopy "\"USD\"")).any (·.message.endsWith "on path else")
 #guard ids ((nestedBack "c.paths").replace "first => c last => {" "first => (step = last, policy = c.policy, paths = []) last => {") == ["K5"]
 
+-- An ordinary call must pass the input at the position promised by the helper.
+def ordinaryCopy (call : String) :=
+  "type Path: string type Paths: list<Path> type Setup: (paths: Paths, prior: Paths) " ++
+  "fn choose(fallback: Setup, source: Setup): Setup ensures result.paths == source.paths " ++
+  "{ return (paths = source.paths, prior = fallback.prior) } " ++
+  "fn back(setup: Setup, other: Setup): Setup ensures result.paths == setup.paths " ++
+  "{ " ++ call ++ " } entry fn run(a: Setup, b: Setup): Setup { return back(a, b) }"
+
+def directCopy := ordinaryCopy "return choose(other, setup)"
+#guard ids directCopy == []
+#guard ids (ordinaryCopy "return choose(setup, other)") == ["K5"]
+#guard ids (ordinaryCopy "let saved: Setup = choose(other, setup) return saved") == []
+#guard ids (directCopy.replace "ensures result.paths == source.paths" "") == ["K5"]
+#guard ids (directCopy.replace "paths = source.paths, prior = fallback.prior"
+  "paths = fallback.paths, prior = source.prior") == ["K5", "K5"]
+#guard ids (directCopy.replace "result.paths == setup.paths" "result.paths == setup.prior") == ["K5"]
+
+def twiceForwarded := directCopy.replace "entry fn run(a: Setup, b: Setup): Setup { return back(a, b) }"
+  ("fn again(a: Setup, b: Setup): Setup ensures result.paths == a.paths " ++
+   "{ return back(a, b) } entry fn run(a: Setup, b: Setup): Setup { return again(a, b) }")
+#guard ids twiceForwarded == []
+#guard ids (twiceForwarded.replace "ensures result.paths == source.paths" "") == ["K5", "K5"]
+
+def branchForward (args : String) :=
+  (ordinaryCopy ("let mode: Mode = setup.mode return match mode { keep => setup switchTo => choose(" ++
+    args ++ ") }")).replace "type Setup: (" "type Mode: keep | switchTo type Setup: (mode: Mode, "
+    |>.replace "return (paths =" "return (mode = fallback.mode, paths ="
+
+#guard ids (branchForward "other, setup") == []
+#guard ids (branchForward "setup, other") == ["K5"]
+
 #guard ids (tipContract "money.currency") == []
 #guard ids (tipContract "\"USD\"") == ["K5"]
 #guard ids (tipContract "money.currency" "ensures result.currency == money.amount") == ["K2"]

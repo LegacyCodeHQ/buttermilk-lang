@@ -479,6 +479,19 @@ checked guarantee on the result and receiver fields. The callee must declare
 that guarantee. A wrapper claiming a different field will fail at its
 `ensures`. Field preservation and field sums can be checked on the same call.
 
+### Preserving a field through an ordinary function call
+
+**Status** Decided. A wrapper returning a helper's result can reuse a
+field guarantee when it passes its input directly to the parameter named
+by that guarantee. Match arguments by position, even when several have
+the same type. The parameter names in the two functions may differ.
+
+For example, if `choose(fallback, source)` promises to copy the paths from
+`source`, returning `choose(other, setup)` preserves the paths from `setup`.
+Swapping the arguments loses that assurance. Check the helper's own
+implementation at every link. A missing or unproved guarantee breaks the
+chain. This rule also applies inside a returned branch.
+
 ### Returning a local with a forwarded guarantee
 
 A wrapper can bind the call result and immediately return that binding:
