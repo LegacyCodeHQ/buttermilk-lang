@@ -725,6 +725,22 @@ original record. For `atLeastOne`, the test `square.side <= 0` establishes
 More general conditional and match returns, and a result field through a
 `let` bound to a record, remain future slices.
 
+### Guarantees for a tagged result
+
+**Status** Decided. In a guarantee such as
+`ensures result.original == setup when result == problem`, the guard
+selects the result by its tag. It does not compare a payload with an
+empty record. Read the selected field only for matching results.
+
+The verifier checks direct copies of a parameter and literal choices
+inside returned records, such as
+`ensures result.setup.phase == done when result == closed`.
+It checks every matching return in nested decisions without enumerating
+the parameter values. The selected tag and field must exist and the types
+must agree. Keep platform operations outside these pure decisions.
+If cancellation and success share a tag, give the two operations their
+own contracts. The tag alone cannot distinguish them.
+
 ### Contracts as expressions
 
 **Status:** Decided. Built for guarantees; built so far is listed at the end.

@@ -308,7 +308,7 @@ private theorem checkedFieldCopies_sound (file : File) (fuel : Nat) :
 -- returned expressions and local initializers so nesting is independent
 -- of the number of functions in the file.
 mutual
-private def decisions : Value → Nat
+def decisions : Value → Nat
   | .ifValue _ _ _ _ yes no _ =>
     1 + optionalDecisions yes.steps + decisions yes.result +
       optionalDecisions no.steps + decisions no.result

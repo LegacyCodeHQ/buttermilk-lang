@@ -1,5 +1,6 @@
 import Buttermilk.Determinism
 import Buttermilk.VerificationCheck
+import Buttermilk.TaggedClaim
 
 /-!
 # Guarantees written as expressions
@@ -102,11 +103,18 @@ def conditionValue (file : File) (env : List (String × Result)) : Condition →
 /-- Whether a claim holds in an environment: where its `when` condition holds, or it
 has none, what it guarantees holds. A comparison without an answer fails it, even in
 a condition, so no input escapes the guarantee because a side has no value. -/
-def claimTrue (file : File) (env : List (String × Result)) (c : Claim) : Bool :=
+private def expressionTrue (file : File) (env : List (String × Result)) (c : Claim) : Bool :=
   match c.given.map (conditionValue file env) with
   | some (some false) => conditionValue file env c.holds |>.isSome
   | some none => false
   | _ => conditionValue file env c.holds == some true
+
+/-- A tag guard selects a payload before projecting it. Other conditions
+retain the ordinary expression semantics. -/
+def claimTrue (file : File) (f : FnDecl) (env : Env) (c : Claim) : Bool :=
+  match taggedRule? f c, env with
+  | some q, ("result", r) :: args => q.holds args r
+  | _, _ => expressionTrue file env c
 
 /-- How deep a parameter's type may nest types inside it before the check stops. -/
 def domainDepth : Nat := 8
@@ -311,7 +319,7 @@ def requirementsHold (f : FnDecl) (args : List Result) : Bool :=
 /-- The function, run on arguments, gives a result on which the claim holds. -/
 def holdsOn (file : File) (f : FnDecl) (c : Claim) (args : List Result) : Bool :=
   match evalSourceBody file true claimFuel (bindParams f.params args) f.steps f.returnValue f.result.text with
-  | some r => claimTrue file (("result", r) :: bindParams f.params args) c
+  | some r => claimTrue file f (("result", r) :: bindParams f.params args) c
   | none => false
 
 /-- The most inputs a claim is checked on one by one. -/
@@ -426,7 +434,7 @@ def restatedResult? (file : File) (f : FnDecl) (c : Claim) : Option Value :=
     | some a => written.contains a.toResult
     | none => false
 
-def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
+private def finiteOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
   let bad := fun (why : String) => Outcome.failed {
     id := ErrorId.K5, position := c.keyword, found := Found.text "ensures"
     message := s!"cannot prove this guarantee of `{f.name.text}`: {why}"
@@ -458,6 +466,24 @@ def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
           | some r => bad s!"for {argsText f args} the result is {r.show}, where it does not hold"
           | none => bad s!"for {argsText f args} the function does not finish"
 
+/-- A guarded payload can be verified structurally, including unbounded lists. -/
+def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
+  match taggedRule? f c with
+  | none => finiteOutcome file f c
+  | some q =>
+    if f.entry || !q.valid file f then .failed {
+      id := .K2, position := c.keyword, found := .text "ensures"
+      message := s!"invalid payload guarantee for `{q.tag.text}` in `{f.name.text}`"
+      fix := "use a pure helper and a field of the selected tag with a matching parameter or choice" }
+    else if q.proves file f (decisions f.returnValue + 1) &&
+        (writtenResults (decisions f.returnValue + 1) f.returnValue).any (fun
+          | .tag name _ => name.text == q.tag.text
+          | _ => false) then .proved { lo := none, hi := none }
+    else .failed {
+      id := .K5, position := c.keyword, found := .text "ensures"
+      message := s!"cannot prove the payload guarantee for `{q.tag.text}` in `{f.name.text}`"
+      fix := "return the selected tag and copy the parameter or literal choice on every matching path" }
+
 /-- The errors of every claim of every function. -/
 def claimErrors (file : File) : List Error :=
   file.fns.flatMap fun f => f.claims.filterMap fun c => (claimOutcome file f c).error?
@@ -468,8 +494,19 @@ theorem claimOutcome_sound {file : File} (hv : Valid file) {f : FnDecl} {c : Cla
     (ok : (claimOutcome file f c).error? = none) {args : List Result}
     (shapes : ShapeArgs file args f.params) (meets : requirementsHold f args = true) {r : Result}
     (he : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
-    claimTrue file (("result", r) :: bindParams f.params args) c = true := by
+    claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
   unfold claimOutcome at ok
+  split at ok
+  case h_2 q selected =>
+    split at ok
+    · contradiction
+    split at ok
+    · rename_i checked
+      simp only [Bool.and_eq_true] at checked
+      simp only [claimTrue, selected]
+      exact TaggedRule.proves_sound checked.1 shapes he
+    · contradiction
+  unfold finiteOutcome at ok
   dsimp only at ok
   split at ok
   · simp [Outcome.error?] at ok

@@ -43,7 +43,7 @@ theorem verified_claim {file : File} (hv : Valid file) (ok : verify file = []) {
     (mem : f ∈ file.fns) {c : Claim} (hc : c ∈ f.claims) {args : List Result}
     (shapes : ShapeArgs file args f.params) (meets : requirementsHold f args = true) {r : Result}
     (he : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
-    claimTrue file (("result", r) :: bindParams f.params args) c = true := by
+    claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
   have clean : claimErrors file = [] :=
     (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp
       (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).1).1).2

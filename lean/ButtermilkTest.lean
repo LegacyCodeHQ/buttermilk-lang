@@ -51,6 +51,7 @@ import ButtermilkTest.Long
 import ButtermilkTest.Range
 import ButtermilkTest.ForFold
 import ButtermilkTest.Verification
+import ButtermilkTest.TaggedClaim
 import ButtermilkTest.RangedTypes
 import ButtermilkTest.FieldRanges
 import ButtermilkTest.Axioms
