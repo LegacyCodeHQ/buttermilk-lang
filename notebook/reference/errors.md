@@ -123,3 +123,12 @@ An error is the data in
 
 Printing it as text is one function, `Error.render`. Another format would be
 another function over the same data.
+
+## Counterexamples and incomplete proofs
+
+**Status** Decided. Keep the stable K5 identifier for a guarantee that
+fails verification. Say “counterexample” only when the input satisfies
+the requirements, the guard holds, and the comparison evaluates to false.
+Print that input and the returned value. A missing answer, an unsupported
+domain or an evaluation limit leaves the guarantee unproved. Keep those
+messages distinct so the developer can tell which evidence is available.

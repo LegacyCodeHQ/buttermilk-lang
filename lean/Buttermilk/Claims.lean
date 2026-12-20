@@ -435,6 +435,17 @@ def restatedResult? (file : File) (f : FnDecl) (c : Claim) : Option Value :=
     | some a => written.contains a.toResult
     | none => false
 
+private def counterexample (file : File) (env : Env) (c : Claim) : Bool :=
+  c.given.all (fun guard => conditionValue file env guard == some true) &&
+    conditionValue file env c.holds == some false
+
+/-- A reported counterexample has a true guard and a false comparison. -/
+theorem counterexample_evidence {file : File} {env : Env} {c : Claim}
+    (reported : counterexample file env c = true) :
+    (∀ guard ∈ c.given, conditionValue file env guard = some true) ∧
+    conditionValue file env c.holds = some false := by
+  simpa [counterexample, Option.all_eq_true] using reported
+
 private def finiteOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
   let bad := fun (why : String) => Outcome.failed {
     id := ErrorId.K5, position := c.keyword, found := Found.text "ensures"
@@ -464,8 +475,13 @@ private def finiteOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
         | none => .proved { lo := none, hi := none }
         | some args =>
           match evalSourceBody file true claimFuel (bindParams f.params args) f.steps f.returnValue f.result.text with
-          | some r => bad s!"for {argsText f args} the result is {r.show}, where it does not hold"
-          | none => bad s!"for {argsText f args} the function does not finish"
+          | some r =>
+            if counterexample file (("result", r) :: bindParams f.params args) c then .failed {
+              id := .K5, position := c.keyword, found := Found.text "ensures"
+              message := s!"counterexample to the guarantee of `{f.name.text}`: for {argsText f args} the result is {r.show}"
+              fix := "check the returned value against the guarantee for this input" }
+            else bad s!"for {argsText f args} the result is {r.show}, but the comparison or guard could not be evaluated"
+          | none => bad s!"for {argsText f args} evaluation produced no result within the verifier’s limit"
 
 /-- A guarded payload can be verified structurally, including unbounded lists. -/
 def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
@@ -540,6 +556,7 @@ theorem claimOutcome_sound {file : File} (hv : Valid file) {f : FnDecl} {c : Cla
               rw [body_deterministic_of_valid hv he he₀]
               exact holds
             · cases holds
-          · split at ok <;> simp [Outcome.error?] at ok
+          · split at ok <;> try split at ok
+            all_goals simp [Outcome.error?] at ok
 
 end Buttermilk.Verification

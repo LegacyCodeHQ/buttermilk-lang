@@ -29,10 +29,10 @@ def slots (sixAt : String := "50") (claim : String :=
 #guard firstLine "slots.bm" (slots) == "ok"
 -- A boundary one minute late is reported with the input that breaks it.
 #guard firstLine "slots.bm" (slots "51") ==
-  "error[K5]: cannot prove this guarantee of `slotStart`: for pushesPerHour = six, minute = 50 the result is 40, where it does not hold"
+  "error[K5]: counterexample to the guarantee of `slotStart`: for pushesPerHour = six, minute = 50 the result is 40"
 -- A false claim fails at the first input that breaks it.
 #guard (firstLine "slots.bm" (slots "50" "ensures result + slotLength(pushesPerHour) == minute")).startsWith
-  "error[K5]: cannot prove this guarantee of `slotStart`: for pushesPerHour = four, minute = 0"
+  "error[K5]: counterexample to the guarantee of `slotStart`: for pushesPerHour = four, minute = 0"
 
 -- The reader keeps the clause forms, and reads the rest as expressions.
 #guard match parseProgram (slots) with
@@ -52,7 +52,7 @@ def decisions (retry : String) : String :=
   "entry fn run(attempt: Attempt, other: Decision): Decision { return next(attempt, other) }\n"
 
 #guard firstLine "decisions.bm" (decisions "other") ==
-  "error[K5]: cannot prove this guarantee of `next`: for attempt = retry, other = retrySync the result is retrySync, where it does not hold"
+  "error[K5]: counterexample to the guarantee of `next`: for attempt = retry, other = retrySync the result is retrySync"
 
 -- A requirement narrows the inputs the function runs on.
 def half (bound : String) : String :=
@@ -61,17 +61,17 @@ def half (bound : String) : String :=
 
 #guard firstLine "half.bm" (half "30") == "ok"
 #guard firstLine "half.bm" (half "29") ==
-  "error[K5]: cannot prove this guarantee of `half`: for minute = 29 the result is 29, where it does not hold"
+  "error[K5]: counterexample to the guarantee of `half`: for minute = 29 the result is 29"
 
 -- A parameter with no finite set of values is reported, not assumed.
 #guard firstLine "same.bm"
   "type Count: long\nfn same(count: Count): Count\n  ensures result * 1 == count\n{ return count }\nentry fn run(count: Count): Count { return same(count) }\n" ==
   "error[K5]: cannot prove this guarantee of `same`: a parameter takes too many values to run the function on each; give it a type with a range or with choices"
 
--- Dividing by zero in a claim makes it false.
+-- Dividing by zero prevents evaluation of the comparison.
 #guard firstLine "id.bm"
   "type Minute: int in 0..<60\nfn id(minute: Minute): Minute\n  ensures result / minute == 1\n{ return minute }\nentry fn run(): Minute { return id(5) }\n" ==
-  "error[K5]: cannot prove this guarantee of `id`: for minute = 0 the result is 0, where it does not hold"
+  "error[K5]: cannot prove this guarantee of `id`: for minute = 0 the result is 0, but the comparison or guard could not be evaluated"
 
 -- A function a claim calls is used.
 #guard firstLine "slots.bm" (slots) == "ok"
@@ -93,7 +93,7 @@ def notices (step : String) : String :=
 
 #guard firstLine "notices.bm" (notices "leave") == "ok"
 #guard firstLine "notices.bm" (notices "update") ==
-  "error[K5]: cannot prove this guarantee of `step`: for shown = showing(outcome = ok) the result is update, where it does not hold"
+  "error[K5]: counterexample to the guarantee of `step`: for shown = showing(outcome = ok) the result is update"
 
 def finishes (upToDate : String) : String :=
   "type Outcome: pushed | upToDate\ntype Step: push | finished(outcome: Outcome)\ntype Fetch: ahead | same\n" ++
@@ -105,7 +105,7 @@ def finishes (upToDate : String) : String :=
 
 #guard firstLine "finishes.bm" (finishes "upToDate") == "ok"
 #guard firstLine "finishes.bm" (finishes "pushed") ==
-  "error[K5]: cannot prove this guarantee of `stepFor`: for fetch = same the result is finished(outcome = pushed), where it does not hold"
+  "error[K5]: counterexample to the guarantee of `stepFor`: for fetch = same the result is finished(outcome = pushed)"
 -- A tag's parts are named as the choice declares them.
 #guard (firstLine "finishes.bm" ((finishes "upToDate").replace "finished(outcome = pushed)\n" "finished(result = pushed)\n")).startsWith
   "error[K2]"
@@ -120,7 +120,7 @@ def policies (four : String) : String :=
 
 #guard firstLine "policies.bm" (policies "15") == "ok"
 #guard firstLine "policies.bm" (policies "14") ==
-  "error[K5]: cannot prove this guarantee of `length`: for policy = (rate = four, delay = short) the result is 14, where it does not hold"
+  "error[K5]: counterexample to the guarantee of `length`: for policy = (rate = four, delay = short) the result is 14"
 
 -- A type that holds itself has no finite set of values.
 #guard firstLine "path.bm"
@@ -142,16 +142,16 @@ def alerts (levels : String) (rule : String := "result == show or result == upda
 
 #guard firstLine "alerts.bm" (alerts "first => quiet retry => notify") == "ok"
 #guard firstLine "alerts.bm" (alerts "first => notify retry => quiet") ==
-  "error[K5]: cannot prove this guarantee of `step`: for attempt = retry, outcome = failed the result is leave, where it does not hold"
+  "error[K5]: counterexample to the guarantee of `step`: for attempt = retry, outcome = failed the result is leave"
 -- `and` binds tighter than `or`: this says a failure, or a retry that is no
 -- failure, is never left alone, and a first failure is.
 #guard firstLine "alerts.bm" (alerts "first => quiet retry => notify" "result != leave when outcome == failed or attempt == retry and outcome == ok") ==
-  "error[K5]: cannot prove this guarantee of `step`: for attempt = first, outcome = failed the result is leave, where it does not hold"
+  "error[K5]: counterexample to the guarantee of `step`: for attempt = first, outcome = failed the result is leave"
 -- Where the condition does not hold, nothing is owed.
 #guard firstLine "alerts.bm" (alerts "first => quiet retry => notify" "result != leave when attempt == retry and outcome == failed") == "ok"
 -- Sides that do not compare fail the guarantee, even in its condition.
 #guard firstLine "alerts.bm" (alerts "first => quiet retry => notify" "result != leave when attempt == 1") ==
-  "error[K5]: cannot prove this guarantee of `step`: for attempt = first, outcome = ok the result is leave, where it does not hold"
+  "error[K5]: cannot prove this guarantee of `step`: for attempt = first, outcome = ok the result is leave, but the comparison or guard could not be evaluated"
 -- A condition's names are checked as a guarantee's are, and values of two types do
 -- not compare.
 #guard (firstLine "alerts.bm" (alerts "first => quiet retry => notify" "result != leave when attempt == outcome")).startsWith "error[K2]"

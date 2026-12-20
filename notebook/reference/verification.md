@@ -875,7 +875,7 @@ record takes every combination of its parts' values. A type that holds itself,
 directly or through others, has no finite set of values.
 `slotStart` takes 2 rates and 60 minutes, 120 inputs. A guarantee that fails
 names the input: moving the `six` boundary from 50 to 51 gives `for
-pushesPerHour = six, minute = 50 the result is 40, where it does not hold`. A
+pushesPerHour = six, minute = 50 the result is 40`. A
 parameter with no finite set of values, or a requirement other than a bound on
 one parameter, is reported, never assumed (K5).
 
