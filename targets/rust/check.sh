@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# The Rust target (notebook: targets/rust): for every example in both
+# conformance example directories, buttermilk-rust writes a Cargo workspace,
+# generated/, tests/ and agent/, and:
+#
+# 1. `cargo build`, with every warning an error, accepts all three, agent/'s
+#    placeholders included, and so does `cargo clippy` where it is installed;
+# 2. tests/, run, prints exactly what buttermilk-reference records, each test's
+#    record, and exits as it does;
+# 3. for an example whose platform promises something, agent/tests/promises.rs
+#    passes with testdata/promises/<example>/kept/'s implementation, and reports
+#    exactly testdata/promises/<example>/broken.txt with broken/'s.
+#
+# Usage: check.sh <path to buttermilk> <path to buttermilk-reference>
+set -euo pipefail
+
+buttermilk=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+reference=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
+here=$(cd "$(dirname "$0")" && pwd)
+conformance="$here/../conformance"
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+
+# A warning is an error, in buttermilk-rust and in what it writes.
+export RUSTFLAGS="-Dwarnings"
+clippy=0
+if cargo clippy --version > /dev/null 2>&1; then
+  clippy=1
+else
+  echo "cargo clippy is not installed: checking with cargo build only" >&2
+fi
+
+cd "$here"
+if [ "$clippy" = 1 ]; then cargo clippy -q --all-targets; fi
+cargo test -q
+cargo build -q
+generator="$here/target/debug/buttermilk-rust"
+
+# One target directory for every example, so each builds only its own crates.
+export CARGO_TARGET_DIR="$out/target"
+
+# The executable of agent/'s promises' tests, built.
+promises_test() {
+  cargo test -q -p agent --test promises --no-run --message-format=json \
+    | sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' | tail -n 1
+}
+
+failed=0
+for path in "$conformance"/{examples,Reporter}/*.bm; do
+  example=${path#"$conformance/"}
+  dir="$out/${example%.bm}"
+  mkdir -p "$dir"
+  "$buttermilk" ir "$path" > "$dir/program.json"
+  "$generator" "$dir/program.json" "$dir"
+  (cd "$dir" && cargo build -q --workspace --all-targets)
+  if [ "$clippy" = 1 ]; then (cd "$dir" && cargo clippy -q --workspace --all-targets); fi
+
+  rcode=0; "$reference" "$path" > "$dir/expected.txt" || rcode=$?
+  echo "exit $rcode" >> "$dir/expected.txt"
+  code=0; "$CARGO_TARGET_DIR/debug/tests" > "$dir/actual.txt" || code=$?
+  echo "exit $code" >> "$dir/actual.txt"
+
+  if cmp -s "$dir/expected.txt" "$dir/actual.txt"; then
+    echo "✓ $example"
+  else
+    echo "✗ $example: Rust differs from buttermilk-reference" >&2
+    diff "$dir/expected.txt" "$dir/actual.txt" >&2 || true
+    failed=1
+  fi
+
+  fixtures="$here/testdata/promises/$(basename "${example%.bm}")"
+  if grep -q '^fn check<' "$dir/agent/tests/promises.rs"; then
+    cp "$fixtures"/kept/*.rs "$dir/agent/src/"
+    if ! "$(cd "$dir" && promises_test)" > "$dir/kept.txt"; then
+      echo "✗ $example: the promises' tests fail an implementation that keeps them" >&2
+      cat "$dir/kept.txt" >&2
+      failed=1
+    fi
+    cp "$fixtures"/broken/*.rs "$dir/agent/src/"
+    code=0; "$(cd "$dir" && promises_test)" > "$dir/broken.txt" || code=$?
+    if [ "$code" = 1 ] && cmp -s "$fixtures/broken.txt" "$dir/broken.txt"; then
+      echo "✓ $example: its promises hold for an implementation that keeps them, and one that breaks one is reported"
+    else
+      echo "✗ $example: the promises' tests do not report the broken implementation as expected (exit $code)" >&2
+      diff "$fixtures/broken.txt" "$dir/broken.txt" >&2 || true
+      failed=1
+    fi
+  fi
+done
+
+if [ "$failed" != 0 ]; then exit 1; fi
+echo "cargo build accepts every program, and each records the calls buttermilk-reference records"

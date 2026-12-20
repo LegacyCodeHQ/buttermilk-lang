@@ -1,10 +1,10 @@
-.PHONY: help lean notebook notebook-dev tree-sitter tree-sitter-strict conformance format typescript go java editors check setup-hooks
+.PHONY: help lean notebook notebook-dev tree-sitter tree-sitter-strict conformance format typescript go java rust editors check setup-hooks
 
 # Each JavaScript project is an npm workspace (package.json lists them) with its own
 # scripts; these targets run them, and `check` runs every project's checks.
 
 help:
-	@echo "lean notebook notebook-dev tree-sitter tree-sitter-strict conformance format typescript go java editors check setup-hooks"
+	@echo "lean notebook notebook-dev tree-sitter tree-sitter-strict conformance format typescript go java rust editors check setup-hooks"
 
 # Builds the specification and runs its tests; fails if a proof does not hold.
 lean:
@@ -59,6 +59,14 @@ java:
 	cd lean && lake build buttermilk buttermilk-reference buttermilk-lease-match-check
 	targets/java/check.sh lean/.lake/build/bin/buttermilk lean/.lake/build/bin/buttermilk-reference
 
+# Writes every conformance example as Rust; `cargo build` with every warning an
+# error, and `cargo clippy` where it is installed, checks it with the check's own
+# implementation of each contract, which records each call, and it must record
+# the calls `buttermilk-reference` records.
+rust:
+	cd lean && lake build buttermilk buttermilk-reference
+	targets/rust/check.sh lean/.lake/build/bin/buttermilk lean/.lake/build/bin/buttermilk-reference
+
 # Tests the Cursor and VS Code extension: its coloring, and its errors and
 # formatting against the real `buttermilk` command. Tests `buttermilk lsp` as an
 # editor sees it. Checks the Zed extension's queries, and reports drift in the
@@ -75,7 +83,7 @@ format:
 	cd lean && lake build buttermilk
 	node scripts/check-format.mjs lean/.lake/build/bin/buttermilk
 
-check: notebook lean tree-sitter conformance format typescript go java editors
+check: notebook lean tree-sitter conformance format typescript go java rust editors
 
 # Runs `make check` before every commit.
 setup-hooks:
