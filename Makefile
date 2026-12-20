@@ -56,7 +56,7 @@ go:
 # records each call, and it must record the calls `buttermilk-reference` records.
 # Needs Java 21.
 java:
-	cd lean && lake build buttermilk buttermilk-reference
+	cd lean && lake build buttermilk buttermilk-reference buttermilk-lease-match-check
 	targets/java/check.sh lean/.lake/build/bin/buttermilk lean/.lake/build/bin/buttermilk-reference
 
 # Tests the Cursor and VS Code extension: its coloring, and its errors and

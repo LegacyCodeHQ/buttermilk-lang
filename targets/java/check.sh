@@ -52,6 +52,10 @@ for path in "$conformance"/{examples,Reporter}/*.bm; do
   mkdir -p "$dir/classes" "$dir/agent-classes"
   "$buttermilk" ir "$path" > "$dir/program.json"
   "$tool" "$dir/program.json" "$dir"
+  if [ "$example" = examples/lease_match.bm ] &&
+      ! "$(dirname "$buttermilk")/buttermilk-lease-match-check" java "$dir/generated"; then
+    failed=1
+  fi
   "$javac" -Xlint:all -Werror -d "$dir/classes" "$dir/generated"/*.java "$dir/tests"/*.java
   "$javac" -Xlint:all -Werror -d "$dir/agent-classes" "$dir/generated"/*.java "$dir/agent"/*.java
 

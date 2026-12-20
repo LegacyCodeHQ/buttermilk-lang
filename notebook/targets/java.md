@@ -130,6 +130,17 @@ The Lean proof connects this arithmetic to primitive `int` addition in the IR
 when both operands and their sum fit in signed 32 bits. The shared conformance
 example exercises both signed limits and cancellation in emitted programs.
 
+## Checking the emitted lease match
+
+The target gate compares the generated lease switch and its record, choice,
+and console declarations with Lean reference files for the fixture. A switch
+case selects the declared record type and reads the fields through that
+record's accessors. The shared match proof relates those calls and the result
+to Buttermilk IR, observing Java's `long` values as signed integers.
+
+The check assumes well-formed lease records and a print operation that returns
+normally. The Java conformance runner also executes the generated program.
+
 ## Not decided yet
 
 - Package names: they come from the folders, `generated` and `agent`, until
