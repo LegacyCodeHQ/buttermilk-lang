@@ -158,7 +158,8 @@ check it either.
 
 - **Reading**: `unwraps` is a function clause, and a type's name followed by one
   value in parentheses is a conversion, `Value.convert`
-  (`ButtermilkText/Grammar.lean`).
+  (`ButtermilkText/Grammar.lean`). With no value, or a part's name then `=`, it
+  reads as it did before conversions.
 - **Checking**: `conversionErrors` in `Buttermilk/Check.lean` reads what is inside
   a conversion (W3, W4, W5); `Buttermilk/Conversion.lean` checks each function's
   `unwraps` against its conversions (W1, W2, W3, U15).
@@ -185,4 +186,7 @@ check it either.
   `targets/conformance/examples/conversions.bm` against the Lean reference:
   slot starts, a part and a call read inside a conversion, a wrapping `int`
   product, and a `long` past TypeScript's safe integers.
-- Not yet: the tree-sitter grammar, which follows.
+- The tree-sitter grammar: `unwraps` is a clause, and a conversion reads as a
+  call whose function is a type's name, the shape of Lean's tree. Only a type's
+  name and one value read as a conversion; `Minute()` and `Minute(x = 1)` read
+  as a call and a tag with parts, which the checker refuses.

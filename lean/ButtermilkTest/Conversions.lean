@@ -43,6 +43,14 @@ def next (clauses body : String) :=
 #guard ids "type Minute: int\nlet unwraps: Minute = 1\n" == ["P11"]
 #guard ids (slot "  ensures result <= minute\n  unwraps Minute, SlotLength\n") == ["P39"]
 
+-- Only a type's name and one value read as a conversion. With no value, or a part's
+-- name then `=`, it reads as before, a call or a tag with parts the checker refuses.
+#guard match parseProgram "type Minute: int\nentry fn run(): Minute {\n  return Minute(1)\n}\n" with
+  | .ok f => f.fns.any fun g => match g.returnValue with | .convert .. => true | _ => false
+  | .error _ => false
+#guard ids "type Minute: int\nentry fn run(): Minute {\n  return Minute()\n}\n" == ["F5"]
+#guard ids "type Minute: int\nlet m: Minute = Minute(x = 1)\nentry fn run(): Minute {\n  return m\n}\n" == ["V5"]
+
 -- W1: only declared types stored as `int` or `long`, each once.
 #guard ids (slot "  unwraps Minute, SlotLength, PushesPerHour\n") == ["W1"]
 #guard ids (slot "  unwraps Minute, SlotLength, Minute\n") == ["W1"]

@@ -333,12 +333,15 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
     | some (.word, text) =>
       if isKeyword text then .error (errorAt ts .P6 "expected a value" "25" i)
       else if isNumber text then .ok (.number text (indexPos i), i + 1)
-      else if isAt ts .openParen (i + 1) && text.front.isUpper then do
+      else if isAt ts .openParen (i + 1) && text.front.isUpper &&
+          !(isAt ts .word (i + 2) && isAt ts .equals (i + 3)) && !isAt ts .closeParen (i + 2) then do
         -- A type's name and one value in parentheses is a conversion, `Minute(…)`.
+        -- Otherwise it reads as before: a word then `=` after `(` is a tag with
+        -- parts, and no value or several a call, which the checker refuses.
         let (arguments, j) ← callArgsAt depth ts.size (i + 2) []
         match arguments with
-        | [value] => .ok (.convert ⟨text, indexPos i⟩ value, j)
-        | _ => .error (errorAt ts .P21 s!"a conversion takes one value: `{text}(…)`" s!"{text}(minute / length)" (i + 1))
+        | [value] => methodsAt depth ts.size (.convert ⟨text, indexPos i⟩ value) j
+        | _ => methodsAt depth ts.size (.call ⟨text, indexPos i⟩ arguments) j
       else if isAt ts .openParen (i + 1) then
         if isAt ts .word (i + 2) && isAt ts .equals (i + 3) then do
           let (fields, j) ← fieldsAt depth ts.size (i + 2) []
