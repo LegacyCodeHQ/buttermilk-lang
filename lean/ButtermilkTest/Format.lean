@@ -141,4 +141,11 @@ def blockRecord := "type N: int\ntype P: (n: N)\ntype Mode: on | off\n\nplatform
   ("type Attempt: first | retry\ntype Step: show | leave\n\nfn step(attempt: Attempt, other: Attempt): Step\n" ++
    "  ensures result == show or result == leave when attempt == retry and other == first\n{\n  return show\n}\n")
 
+-- A block's last value starts a line after a step, even when it is an `if` or a `for`.
+#guard formatsAs
+  ("type N: int\nop N: <\ntype Pick: low | high\nfn f(a: N, b: N): Pick {\n  return match low {\n" ++
+   "    low => {\n      let c: N = a if c < b {\n        low\n      } else {\n        high\n      }\n    }\n    high => high\n  }\n}\n")
+  ("type N: int\nop N: <\n\ntype Pick: low | high\n\nfn f(a: N, b: N): Pick {\n  return match low {\n" ++
+   "    low => {\n      let c: N = a\n      if c < b {\n        low\n      } else {\n        high\n      }\n    }\n    high => high\n  }\n}\n")
+
 end ButtermilkTest.Format

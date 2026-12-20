@@ -46,7 +46,8 @@ entry fn recordRateLimit(pause: InstallationPause, id: InstallationId, observedA
   return if pause.installationId != id {
     pauseRecorded(pause = pause)
   } else {
-    let retry: UnixSeconds = retryDelay(delay, reset) if observedAt <= lastSafeSecond - retry {
+    let retry: UnixSeconds = retryDelay(delay, reset)
+    if observedAt <= lastSafeSecond - retry {
       let serverReset: UnixSeconds = match reset {
         resetAt => reset.time
         noResetHint => observedAt

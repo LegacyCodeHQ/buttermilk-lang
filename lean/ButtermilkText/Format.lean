@@ -133,7 +133,9 @@ def ordinaryGap (c : FmtCtx) (prev next : Tok) (following : Option Tok) : Gap :=
         (prev.1 == .word && isNumber prev.2)) then .line c.depth
   else if next.1 == .word && isKeyword next.2 && !inlineKeyword next.2 && !leadsKeyword prev then
     if c.depth > 0 then .line c.depth else if c.blankBefore next following then .blankLine else .line 0
-  else if c.depth > 0 && !c.clause && next.1 == .word && next.2 != "returns" && next.2 != "if" && next.2 != "for" &&
+  -- A step or a block's last value starts a line after a step that ends a value: a
+  -- name, text, `)`, `}` or `]`; `if`, `for` and `match` too, which start a value.
+  else if c.depth > 0 && !c.clause && next.1 == .word && next.2 != "returns" &&
       ((prev.1 == .word && !isKeyword prev.2) || prev.1 == .text || prev.1 == .closeParen ||
         prev.1 == .closeBrace || prev.1 == .closeBracket) then
     .line c.depth
