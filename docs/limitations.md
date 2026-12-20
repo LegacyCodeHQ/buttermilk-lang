@@ -37,10 +37,13 @@
   proof covers the observations of a valid source test and its IR test. On
   2026-12-20, Lean proofs connected primitive `int` addition in the IR
   to the arithmetic used by TypeScript, Go, and Java when both operands and
-  the sum fit in signed 32 bits. Conformance tests exercise the emitted code.
+  the sum fit in signed 32 bits. Lean also connects a signed `long` less-than
+  comparison to the branch selected by the IR. Conformance tests exercise
+  both operations in emitted code.
   [TypeScript](../notebook/targets/typescript.md#exact-integer-addition) ·
   [Go](../notebook/targets/go.md#exact-integer-addition) ·
-  [Java](../notebook/targets/java.md#exact-integer-addition)
+  [Java](../notebook/targets/java.md#exact-integer-addition) ·
+  [Branch selection](../notebook/targets/index.md#branch-selection-for-a-long-comparison)
 - [ ] **Application-wide proof coverage is limited.** Supported contracts
   cover rules such as retry-deadline arithmetic. Reporter’s stale-lease and
   publication invariants still rely on its separate Lean model and
@@ -77,7 +80,5 @@
   reviewing the value conversions and transaction boundaries.
   [Generated and agent code](../notebook/targets/index.md#generated-and-agent-code)
 
-The next language-toolchain question is which target code-generation
-guarantee to prove after in-range addition across the three targets. For
-Reporter, the first integration priority is checking regeneration and Lean,
-Buttermilk, and D1 parity in CI.
+For Reporter, the first integration priority is checking regeneration and
+Lean, Buttermilk, and D1 parity in CI.

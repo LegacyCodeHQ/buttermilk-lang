@@ -39,6 +39,25 @@ that turns the IR into its language.
 - **Order:** design the IR ([The IR](./ir)); move TypeScript onto it with the same
   output; then add Go, then Java ([Java](./java)).
 
+## Branch selection for a long comparison
+
+Reporter rejects a write when its guard revision is less than the current
+revision. The generators compare the two signed values and produce the
+`holds` or `fails` tag. The selection on that tag evaluates the corresponding
+branch and passes its result to the rest of the function.
+
+TypeScript compares `bigint` values in integer order. Go compares `int64`
+values, and Java compares the `long` fields of its records. Signed 64-bit
+values keep their integer order in all three representations.
+[ECMAScript BigInt comparison](https://tc39.es/ecma262/multipage/ecmascript-data-types-and-values.html#sec-numeric-types-bigint-lessthan) ·
+[Go comparison operators](https://go.dev/ref/spec#Comparison_operators) ·
+[Java numerical comparison operators](https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.20.1)
+
+The Lean proof relates those comparison models to the arm selected by the IR
+for `long` less-than. The conformance example runs the emitted code and checks
+the return and the selected branch's platform call. It includes adjacent
+revisions above the TypeScript `number` safe integer range.
+
 ## Generated and agent code
 
 A target writes a program into two folders, each owned by one writer:
