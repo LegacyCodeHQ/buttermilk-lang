@@ -90,4 +90,59 @@ private def recordCheck (args : List String) : Nat :=
 #guard recordCheck ["step=visible"] == 2
 #guard recordCheck ["always=visible:first"] == 1
 
+#guard (check 2 ["deadlock", "when=advance:$:start", "step=advance"]).1 == 1
+#guard (check 2 ["deadlock", "when=advance:$:start", "step=advance", "terminal=$:middle"]).1 == 0
+#guard (check 0 ["deadlock"]).1 == 3
+#guard (check 2 ["pair=advance:reset:$"]).1 == 1
+#guard (check 2 ["pair=advance:reset:$"]).2.contains "advance -> advance -> reset"
+#guard (check 2 ["replay=advance,reset"]).2.contains "replay=advance,reset"
+#guard (check 2 ["when=advance:$:middle", "replay=advance"]).1 == 2
+
+private def externalSource := "type Screen: start | done
+type Choice: allow | deny
+let initial: Screen = start
+entry fn begin(): Screen {
+  return initial
+}
+platform Service {
+  fn check(choice: Choice): Choice
+}
+entry fn move(s: Screen, input: Choice): Screen needs { Service } {
+  let answer: Choice = Service.check(input)
+  return match answer {
+    allow => done
+    deny => s
+  }
+}
+test accepted {
+  Service.check(allow) returns allow
+  move(initial, allow)
+}
+test refused {
+  Service.check(deny) returns deny
+  move(initial, deny)
+}
+"
+
+private def scenario (extra : List String) : Nat × String :=
+  match readProgram externalSource [] with
+  | .error e => (99, renderAll e)
+  | .ok p =>
+    if !p.errors.isEmpty then (98, renderAll p.errors)
+    else match ModelCheck.run p.forIR "initial" 1 (["case=accepted:$", "case=refused:$"] ++ extra) with
+      | .error e => (2, e)
+      | .ok report => report
+
+#guard (scenario ["reach=$:done", "keep=refused:$", "deadlock"]).1 == 0
+#guard (scenario ["case=missing:$"]).1 == 2
+#guard (scenario ["probe=accepted:$:start"]).1 == 1
+#guard (scenario ["replay=accepted,refused"]).2.contains "Service.check(deny)"
+#guard (scenario ["pair=refused:accepted:$"]).1 == 1
+
+#guard (scenario ["keep=accepted:$"]).2.contains "Service.check(allow)"
+#guard (scenario ["keep=accepted:$"]).2.contains "replay=accepted"
+#guard (scenario ["case=accepted:$"]).1 == 2
+#guard (scenario ["terminal=$:done"]).1 == 2
+#guard (scenario ["probe=accepted:$:allow"]).1 == 2
+#guard (scenario ["when=refused:$:done", "replay=refused"]).1 == 2
 end ButtermilkTest.ModelCheck

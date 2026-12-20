@@ -65,3 +65,44 @@ This checks navigation from the specified configuration. It excludes
 repository dialog effects and does not distinguish UI buttons wired to
 the same action. The executable checks are tested separately from the
 general Lean theorem about closed sets.
+
+## Finite inputs, responses and replay
+
+Decided. A named test supplies one concrete set of input values and
+platform answers. No platform is contacted. Each case is a distinct
+action, even when two answers lead to the same state. Coverage is
+limited to the selected cases and the explicit environmental guards.
+
+- `case=test:field` replaces the first argument of the test call with
+  the visited state, keeps the remaining inputs and answers, and reads
+  the successor from the specified result field (or `$` for the result).
+  The entry must accept that state without preconditions and the field
+  must have the state type. Combine cases with explicit `step` arguments
+  to include ordinary navigation. Missing answers are errors.
+- `probe=test:path:tag` checks a standalone test response, without
+  inventing a state change for a platform read.
+- `when=action:path:tag` enables an action only in matching states.
+  Multiple guards on one action must all hold.
+- `deadlock` rejects states with no enabled action. An enabled self-loop
+  counts. `terminal=path:tag` exempts a finished state from this check.
+- `pair=first:second:field` compares a field before and after every
+  enabled two-action sequence with those labels, including cycles.
+- `replay=a,b,c` executes that exact sequence again from the initial
+  value, listing the state and platform calls at each step. Keep the
+  original action and guard options. Disabled or unknown steps are errors.
+  The checker also replays counterexample paths automatically and checks
+  that they reach the reported state. Manual replay is independent of search depth.
+
+For Autopush, add the following arguments to the navigation example
+and omit its single-action completion restriction because successful
+repository submission can also complete onboarding.
+
+```sh
+case=successfulAddFinishesSetup:configuration \
+case=failedAddKeepsDialogOpen:configuration \
+when=successfulAddFinishesSetup:onboarding.step:repositoryStep \
+when=failedAddKeepsDialogOpen:onboarding.step:repositoryStep \
+probe=refreshReadsDenied:permission:denied deadlock \
+pair=failedAddKeepsDialogOpen:successfulAddFinishesSetup:policy \
+replay=advanceOnboarding,advanceOnboarding,advanceOnboarding,failedAddKeepsDialogOpen,successfulAddFinishesSetup
+```
