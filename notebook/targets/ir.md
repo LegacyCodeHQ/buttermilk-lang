@@ -166,3 +166,12 @@ the continuation. A conditional selects that arm by comparing the two
 evaluated operands. In either case the trace is the arm's calls followed
 by the continuation's calls. These claims concern the Lean IR relations,
 including failed lookups, and make no claim about native target code.
+
+## Signed subtraction
+
+Decided. For primitive non-long subtraction with signed 32-bit inputs
+and difference, the Go int32 word, Rust wrapping_sub and TypeScript
+Number subtraction all give the IR integer. Rust and Go also agree
+when the difference overflows. TypeScript can retain that wider result,
+so the three-way claim requires the bound. This proves the arithmetic
+models, with generated source checked separately by target tests.
