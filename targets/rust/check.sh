@@ -52,6 +52,10 @@ for path in "$conformance"/{examples,Reporter}/*.bm; do
   mkdir -p "$dir"
   "$buttermilk" ir "$path" > "$dir/program.json"
   "$generator" "$dir/program.json" "$dir"
+  if [ "$example" = Reporter/import_lease.bm ] &&
+      ! node "$conformance/live-lease-check.mjs" rust "$dir/program.json" "$dir/generated"; then
+    failed=1
+  fi
   (cd "$dir" && cargo build -q --workspace --all-targets)
   if [ "$clippy" = 1 ]; then (cd "$dir" && cargo clippy -q --workspace --all-targets); fi
 

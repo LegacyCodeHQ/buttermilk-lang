@@ -82,6 +82,21 @@ The application proof checks the IR obtained from Reporter's actual Buttermilk
 source against this rule. Conformance tests exercise the generated entry point
 that uses the guard, including mismatched values and the expiry boundary.
 
+### Checking the emitted live lease guard
+
+The TypeScript gate checks the generated `liveLease` function against the
+IR using the TypeScript parser. The Go, Java, and Rust gates build a
+reference function from the same checked IR and compare it with the
+complete emitted declaration.
+
+The Go reference uses the concrete type switches. The Java reference
+uses record patterns and accessors. The Rust reference uses enum field
+bindings and direct `if` expressions. The comparisons include the
+local binding, operand order, fields read, and what each branch returns.
+The reference renderers cover this function's control flow and use the
+targets' current code layout. The conformance harnesses also compile and
+run the emitted Reporter tests.
+
 ## Generated and agent code
 
 A target writes a program into two folders, each owned by one writer:

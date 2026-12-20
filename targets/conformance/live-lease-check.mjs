@@ -1,0 +1,275 @@
+// Reference rendering for the checked IR of Reporter's liveLease guard.
+// The native conformance checks also compile and run each emitted program.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const indentBy = { go: "\t", java: "  ", rust: "    " };
+const upper = (name) => name[0].toUpperCase() + name.slice(1);
+const snake = (name) => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+const refKey = (value) => `${value.kind}:${value.ref}`;
+
+function type(program, name) {
+  const found = program.types.find((candidate) => candidate.name === name);
+  assert.ok(found, `missing IR type ${name}`);
+  return found;
+}
+
+function tag(target, name, variant) {
+  if (target === "go") return `${name}_${upper(variant)}{}`;
+  if (target === "java") return `new ${name}.${upper(variant)}()`;
+  return `${name}::${upper(variant)}`;
+}
+
+function place(value, context) {
+  if ("ref" in value) {
+    const name = context.bindings.get(refKey(value));
+    assert.ok(name, `unbound IR reference ${value.ref}`);
+    return name;
+  }
+  assert.ok("part" in value, "expected a reference or field path");
+  const refined = context.fields.get(`${refKey(value.of)}:${value.part}`);
+  if (refined) return refined;
+  const base = place(value.of, context);
+  if (context.target === "go") return `${base}.${upper(value.part)}`;
+  if (context.target === "java") return `${base}.${value.part}()`;
+  return `${base}.${snake(value.part)}`;
+}
+
+function expression(value, context) {
+  if ("tag" in value) {
+    assert.equal(value.parts.length, 0, "expected a tag without fields");
+    return tag(context.target, value.type, value.tag);
+  }
+  const path = place(value, context);
+  return context.target === "rust" ? `${path}.clone()` : path;
+}
+
+function comparison(subject, context) {
+  const { compare, left, right } = subject;
+  const a = place(left, context);
+  const b = place(right, context);
+  assert.equal(left.type, right.type, "comparison operands have different IR types");
+  const stored = type(context.program, left.type).stored;
+  if (compare === "==" || compare === "!=") {
+    assert.equal(stored, "string", "expected a text equality predicate");
+    if (context.target === "java") return `${compare === "!=" ? "!" : ""}${a}.equals(${b})`;
+  } else {
+    assert.ok(["<", "<=", ">", ">="].includes(compare), "unsupported ordering predicate");
+    assert.equal(stored, "long", "expected a signed long comparison");
+    if (context.target === "java") return `${a}.value() ${compare} ${b}.value()`;
+  }
+  return `${a} ${compare} ${b}`;
+}
+
+function block(steps, result, outer, indent, ending) {
+  const context = { ...outer, bindings: new Map(outer.bindings) };
+  const lines = [];
+  for (const [index, step] of steps.entries()) {
+    const name = context.target === "rust" ? snake(step.let) : step.let;
+    const key = `local:${step.let}`;
+    assert.ok(step.let && !context.bindings.has(key), "expected a fresh IR binding");
+    if ("value" in step) {
+      const value = expression(step.value, context);
+      switch (context.target) {
+        case "go": lines.push(`${indent}var ${name} ${step.type} = ${value}`); break;
+        case "java": lines.push(`${indent}final ${step.type} ${name} = ${value};`); break;
+        case "rust": lines.push(`${indent}let ${name}: ${step.type} = ${value};`); break;
+      }
+    } else {
+      assert.ok(step.match, "expected an immutable binding or a selection");
+      if (context.target === "rust") {
+        assert.ok(index === steps.length - 1 && refKey(result) === key, "expected Rust's selection in tail position");
+        return lines.concat(rustSelect(step, context, indent));
+      }
+      lines.push(...(context.target === "go" ? goSelect(step, context, indent) : javaSelect(step, context, indent)));
+    }
+    context.bindings.set(key, name);
+  }
+  lines.push(`${indent}${ending(expression(result, context))}`);
+  return lines;
+}
+
+function armTags(step, context) {
+  const tags = "compare" in step.match ? ["holds", "fails"] :
+    type(context.program, step.match.type).choices.map(({ tag }) => tag);
+  assert.deepEqual(new Set(step.arms.map(({ tag }) => tag)), new Set(tags), "match must cover its declared choices");
+  assert.equal(step.arms.length, tags.length, "match has duplicate cases");
+}
+
+function branchContext(step, context, binding) {
+  if ("compare" in step.match) return context;
+  const key = refKey(step.match);
+  assert.ok(context.bindings.has(key), "expected a match on a bound choice");
+  return { ...context, bindings: new Map(context.bindings).set(key, binding) };
+}
+
+function goSelect(step, context, indent) {
+  armTags(step, context);
+  const inner = indent + "\t";
+  const body = inner + "\t";
+  const matched = `_matched_${step.let}`;
+  const subject = step.match;
+  const start = `${inner}switch ${matched} := any(`;
+  const lines = [`${indent}var ${step.let} ${step.type} = func() ${step.type} {`];
+  if ("compare" in subject) {
+    lines.push(`${start}func() ${subject.type} {`,
+      `${body}if ${comparison(subject, context)} {`,
+      `${body}\treturn ${tag("go", subject.type, "holds")}`,
+      `${body}}`, `${body}return ${tag("go", subject.type, "fails")}`, `${inner}}()).(type) {`);
+  } else {
+    lines.push(`${start}${expression(subject, context)}).(type) {`);
+  }
+  const scoped = branchContext(step, context, matched);
+  for (const arm of step.arms) {
+    lines.push(`${inner}case ${subject.type}_${upper(arm.tag)}:`, `${body}_ = ${matched}`,
+      ...block(arm.steps, arm.result, scoped, body, (value) => `return ${value}`));
+  }
+  return lines.concat(`${inner}}`, `${inner}panic("No arm for the matched tag")`, `${indent}}()`);
+}
+
+function javaSelect(step, context, indent) {
+  armTags(step, context);
+  const inner = indent + "  ";
+  const matched = `_matched_${step.let}`;
+  const name = `_subject_${step.let}`;
+  const subject = step.match;
+  const value = "compare" in subject
+    ? `(${comparison(subject, context)} ? ${tag("java", subject.type, "holds")} : ${tag("java", subject.type, "fails")})`
+    : expression(subject, context);
+  const lines = [`${indent}final ${subject.type} ${name} = ${value};`,
+    `${indent}final ${step.type} ${step.let} = switch (${name}) {`];
+  const scoped = branchContext(step, context, matched);
+  for (const arm of step.arms) {
+    lines.push(`${inner}case ${subject.type}.${upper(arm.tag)} ${matched} -> {`,
+      ...block(arm.steps, arm.result, scoped, inner + "  ", (value) => `yield ${value};`), `${inner}}`);
+  }
+  return lines.concat(`${indent}};`);
+}
+
+function projectedFields(value, subject, fields = new Set()) {
+  if (value && typeof value === "object") {
+    if (value.of?.ref === subject.ref && value.of?.kind === subject.kind) fields.add(value.part);
+    for (const child of Object.values(value)) projectedFields(child, subject, fields);
+  }
+  return fields;
+}
+
+function rustSelect(step, context, indent) {
+  armTags(step, context);
+  const inner = indent + "    ";
+  const subject = step.match;
+  if ("compare" in subject) {
+    const branch = (tag) => {
+      const arm = step.arms.find((arm) => arm.tag === tag);
+      return block(arm.steps, arm.result, context, inner, (value) => value);
+    };
+    return [`${indent}if ${comparison(subject, context)} {`, ...branch("holds"),
+      `${indent}} else {`, ...branch("fails"), `${indent}}`];
+  }
+
+  assert.ok(context.bindings.has(refKey(subject)), "expected a bound Rust match subject");
+  const lines = [`${indent}match ${expression(subject, context)} {`];
+  const id = ++context.switches.count;
+  const choices = type(context.program, subject.type).choices;
+  for (const arm of step.arms) {
+    const fields = new Map(context.fields);
+    const parts = choices.find(({ tag }) => tag === arm.tag).parts;
+    const used = projectedFields(arm, subject);
+    const pattern = parts.filter(({ name }) => used.has(name)).map(({ name }) => {
+      const field = snake(name);
+      const binding = `_m${id}_${field}`;
+      fields.set(`${refKey(subject)}:${name}`, binding);
+      return `${field}: ${binding}`;
+    });
+    if (pattern.length !== parts.length) pattern.push("..");
+    const variant = `${subject.type}::${upper(arm.tag)}`;
+    const head = pattern.length ? `${variant} { ${pattern.join(", ")} }` : variant;
+    const scoped = { ...context, fields };
+    if (arm.steps.length === 0) {
+      lines.push(`${inner}${head} => ${expression(arm.result, scoped)},`);
+    } else {
+      lines.push(`${inner}${head} => {`,
+        ...block(arm.steps, arm.result, scoped, inner + "    ", (value) => value), `${inner}}`);
+    }
+  }
+  return lines.concat(`${indent}}`);
+}
+
+const targets = {
+  go: { file: "import_lease.go", prefix: "func LiveLease(",
+    param: ({ name, type }) => `${name} ${type}`,
+    header: (params, result) => `func LiveLease(${params}) ${result} {`,
+    ending: (value) => `return ${value}`, namespace: "" },
+  java: { file: "ImportLease.java", prefix: "  public static Lease liveLease(",
+    param: ({ name, type }) => `${type} ${name}`,
+    header: (params, result) => `  public static ${result} liveLease(${params}) {`,
+    ending: (value) => `return ${value};`, namespace: "  " },
+  rust: { file: "src/import_lease.rs", prefix: "pub fn live_lease(",
+    param: ({ name, type }) => `${snake(name)}: ${type}`,
+    header: (params, result) => `pub fn live_lease(${params}) -> ${result} {`,
+    ending: (value) => value, namespace: "" },
+};
+
+export function referenceLiveLease(target, program) {
+  const fn = program.functions.find(({ name }) => name === "liveLease");
+  assert.ok(fn && !fn.entry && !fn.method && fn.needs.length === 0, "missing pure liveLease IR function");
+  const { param, header, ending, namespace } = targets[target];
+  const names = new Map(fn.params.map(({ name }) => [`param:${name}`, target === "rust" ? snake(name) : name]));
+  const context = { target, program, bindings: names, fields: new Map(), switches: { count: 0 } };
+  return [
+    header(fn.params.map(param).join(", "), fn.result),
+    ...block(fn.steps, fn.returnValue, context, namespace + indentBy[target], ending),
+    `${namespace}}`,
+  ].join("\n");
+}
+
+// Mask comments and quoted literals before finding declaration boundaries.
+// Keep positions and line starts so the comparison uses the entire source text.
+function declaration(source, prefix, enclosingDepth) {
+  const trivia = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|r(#+)"[\s\S]*?"\1|"""[\s\S]*?"""|"(?:\\[\s\S]|[^"\\])*"|`[^`]*`|'(?:\\.|[^'\\\r\n])'/g;
+  const code = source.replace(trivia, (token) => token.replace(/[^\r\n]/g, " "));
+  const header = `\n${prefix}`;
+  const offset = code.indexOf(header);
+  assert.ok(offset !== -1 && code.indexOf(header, offset + header.length) === -1, "expected one liveLease declaration");
+  const start = offset + 1;
+  const enclosing = [...code.slice(0, start).matchAll(/[{}]/g)]
+    .reduce((depth, [brace]) => depth + (brace === "{" ? 1 : -1), 0);
+  assert.equal(enclosing, enclosingDepth, "liveLease declaration has the wrong enclosing scope");
+  const open = code.indexOf("{", start + prefix.length);
+  assert.ok(open !== -1, "missing liveLease body");
+  let depth = 1;
+  for (let i = open + 1; i < code.length; i++) {
+    if (code[i] === "{") depth++;
+    if (code[i] === "}" && --depth === 0) return source.slice(start, i + 1);
+  }
+  throw new Error("unclosed liveLease body");
+}
+
+export function checkLiveLease(target, program, source) {
+  const expected = referenceLiveLease(target, program);
+  const actual = declaration(source, targets[target].prefix, target === "java" ? 1 : 0);
+  if (actual === expected) return;
+  const expectedLines = expected.split("\n");
+  const actualLines = actual.split("\n");
+  const first = expectedLines.findIndex((line, i) => line !== actualLines[i]);
+  throw new Error(`${target} liveLease differs from IR at declaration line ${first + 1}\n` +
+    `  expected: ${expectedLines[first]?.trim() ?? "(end of declaration)"}\n` +
+    `  emitted:  ${actualLines[first]?.trim() ?? "(end of declaration)"}`);
+}
+
+if (import.meta.main) {
+  const [target, ir, directory] = process.argv.slice(2);
+  if (!Object.hasOwn(targets, target) || !ir || !directory) {
+    console.error("usage: node live-lease-check.mjs <go|java|rust> <program.json> <generated directory>");
+    process.exitCode = 2;
+  } else {
+    try {
+      checkLiveLease(target, JSON.parse(readFileSync(ir, "utf8")),
+        readFileSync(join(directory, targets[target].file), "utf8"));
+    } catch (error) {
+      console.error(error.message);
+      process.exitCode = 1;
+    }
+  }
+}

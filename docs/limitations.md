@@ -42,8 +42,8 @@
   both choices and the ID and expiry read from a held lease. The TypeScript,
   Go, and Java gates check the emitted lease fixture against Lean reference
   renderings of the match model. TypeScript also checks local bindings and
-  nested guards against their IR, including Reporter’s `liveLease`.
-  Conformance tests run the emitted code.
+  nested guards against their IR. All four targets check the emitted
+  `liveLease` function, and conformance tests run the emitted code.
   [TypeScript](../notebook/targets/typescript.md#exact-integer-addition) ·
   [Go](../notebook/targets/go.md#exact-integer-addition) ·
   [Java](../notebook/targets/java.md#exact-integer-addition) ·
@@ -52,7 +52,8 @@
   [Emitted TypeScript lease match](../notebook/targets/typescript.md#checking-the-emitted-lease-match) ·
   [Checking TypeScript matches and guards](../notebook/targets/typescript.md#checking-emitted-matches) ·
   [Emitted Go lease match](../notebook/targets/go.md#checking-the-emitted-lease-match) ·
-  [Emitted Java lease match](../notebook/targets/java.md#checking-the-emitted-lease-match)
+  [Emitted Java lease match](../notebook/targets/java.md#checking-the-emitted-lease-match) ·
+  [Emitted live lease guard](../notebook/targets/index.md#checking-the-emitted-live-lease-guard)
 - [ ] **Application-wide proof coverage is limited.** Supported contracts
   cover rules such as retry-deadline arithmetic. The `liveLease` proof
   covers the local write guard. Reporter’s lease takeover and publication
