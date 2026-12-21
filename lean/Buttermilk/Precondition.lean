@@ -13,6 +13,7 @@ structure RecordScope where
   interval : String → List Name → Estimate
   evidence : String → Name → Option (String × Evidence) := fun _ _ => none
   literals : LiteralFields := fun _ _ => none
+  guardSeed : FieldScope := noFields
 
 instance : CoeFun RecordScope (fun _ => String → Name → Estimate) := ⟨fun records root field => records.interval root [field]⟩
 
@@ -27,7 +28,8 @@ def updateRecord (records : RecordScope) (name : String) (fields : Name → Esti
         | _ => paths path
       else records.interval root path
     evidence := fun root field => if root = name then facts field else records.evidence root field
-    literals := fun root parts => if root = name then literals parts else records.literals root parts }
+    literals := fun root parts => if root = name then literals parts else records.literals root parts
+    guardSeed := records.guardSeed.forget name }
 
 def emptyRecords : RecordScope := { interval := fun _ _ => .unknown }
 
@@ -61,6 +63,31 @@ theorem recordFields_sound {records : RecordScope} {env : Env} (h : RecordModels
   obtain ⟨r, x, lookup, projected, lo, hi⟩ := h root _ _ found
   exact ⟨r, x, lookup, fun parts same => (projectNames (b := path.map fun part => ⟨part, ⟨0, 0⟩⟩) (by simp [same, Function.comp_def])).trans projected,
     lo, hi⟩
+
+private def refineRecordBranch (records : RecordScope) (op : Op) (taken : Bool)
+    (left right : Value) : RecordScope :=
+  let refined := refineBranchFields (recordFields records) op taken left right records.guardSeed
+  { records with interval := fun root path =>
+    match refined root (path.map Name.text) with
+    | some b => .known b
+    | none => records.interval root path }
+
+private theorem refineRecordBranch_sound {file : File} {records : RecordScope} {env : Env}
+    {op : Op} {taken withMatch : Bool} {left right : Value} {type : String} {a b : Result}
+    (models : RecordModels records env) (seed : FieldModels records.guardSeed env)
+    (first : SourceEvaluates file withMatch env left type a)
+    (second : SourceEvaluates file withMatch env right type b) (decision : op.test a b = taken) :
+    RecordModels (refineRecordBranch records op taken left right) env := by
+  have refined := refineBranchFieldsWith_sound (recordFields_sound models) seed first second decision
+  intro root path b known
+  unfold refineRecordBranch at known
+  dsimp only at known
+  split at known
+  · rename_i bound found
+    cases known
+    obtain ⟨record, x, lookup, projected, lo, hi⟩ := refined _ _ _ found
+    exact ⟨record, x, lookup, projected _ rfl, lo, hi⟩
+  · exact models _ _ _ known
 
 /-- What a function knows of its parameters' fields, as known record fields. -/
 def paramRecords (file : File) (f : FnDecl) : RecordScope :=
@@ -436,7 +463,7 @@ private def initializerFieldEstimate (file : File) (s : Scope) (records : Record
     match file.fnNamed? name.text with
     | some f => callFieldEstimate file s records field f args
     | none => .unknown
-  | .parts fields pos => resultField file s (recordFields records) ty field (.parts fields pos)
+  | v@(.parts ..) | v@(.ifValue ..) => resultField file s (recordFields records) ty field v
   | v => receiverFieldEstimate file s records ty field v
 
 private theorem methodFieldBounds_sound {file : File} {s : Scope} {records : RecordScope} {env : Env}
@@ -505,6 +532,7 @@ private theorem initializerFieldEstimate_sound {file : File} {s : Scope} {record
     (ev : SourceEvaluates file withMatch env v ty r) :
     ∃ x, r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
   cases v <;> try exact receiverFieldEstimate_sound (by simpa only [initializerFieldEstimate] using known) hs hr ev
+  case ifValue => exact resultField_sound hs (recordFields_sound hr) known ev
   case parts =>
     exact resultField_sound hs (recordFields_sound hr) (by simpa only [initializerFieldEstimate] using known) ev
   case call name args =>
@@ -1469,6 +1497,55 @@ def bindingRelations (file : File) (localName : Name) (value : Value) : List Pre
 
 abbrev VisitValue (α : Type) := Scope → RecordScope → List Predicate → Value → List α
 
+/-- A conditional binding keeps only intervals that cover both returned
+records. Its guard can start from the representation of a parameter field. -/
+private def bindWalkRecord (file : File) (s : Scope) (records : RecordScope)
+    (n t : Name) (v : Value) : RecordScope :=
+  let bound := bindRecord file s records n t v
+  if hasLongFieldGuard file v then
+    let initial := fun root path => (recordFields records root path).orElse (fun _ => records.guardSeed root path)
+    { bound with interval := fun root path =>
+        match path with
+        | [field] =>
+          if root == n.text then
+            match resultField file s initial t.text field v with
+            | .known b => .known b
+            | _ => bound.interval root path
+          else bound.interval root path
+        | _ => bound.interval root path }
+  else bound
+
+private theorem bindWalkRecord_sound {file : File} {s : Scope} {records : RecordScope}
+    {env : Env} {n t : Name} {v : Value} {r : Result} {withMatch : Bool}
+    (hs : Models s env) (hr : RecordModels records env) (seed : FieldModels records.guardSeed env)
+    (ev : SourceEvaluates file withMatch env v t.text r) :
+    RecordModels (bindWalkRecord file s records n t v) ((n.text, r) :: env) := by
+  have standard := bindRecordWith_sound (summary := rangeFieldEvidence file) hs hr (n := n) ev
+  have initial : FieldModels
+      (fun root path => (recordFields records root path).orElse (fun _ => records.guardSeed root path)) env := by
+    intro root path b known
+    cases saved : recordFields records root path with
+    | none => exact seed _ _ _ (by simpa [saved] using known)
+    | some bounds => exact recordFields_sound hr _ _ _ (by simpa [saved] using known)
+  intro root path b known
+  unfold bindWalkRecord at known
+  dsimp only at known
+  split at known
+  · dsimp only at known
+    split at known
+    · rename_i field
+      split at known
+      · rename_i same
+        split at known
+        · rename_i b' estimated
+          cases known
+          obtain ⟨x, projected, lo, hi⟩ := resultField_sound hs initial estimated ev
+          exact ⟨r, x, by simp [beq_iff_eq.mp same], projected, lo, hi⟩
+        · exact standard _ _ _ known
+      · exact standard _ _ _ known
+    · exact standard _ _ _ known
+  · exact standard _ _ _ known
+
 mutual
 /-- Visit the expression itself, then its subexpressions in their own scopes. -/
 def walkValue (visit : VisitValue α) (file : File) (s : Scope) (records : RecordScope)
@@ -1491,8 +1568,10 @@ def walkValue (visit : VisitValue α) (file : File) (s : Scope) (records : Recor
         (forgetSumName accumulator.text (forgetSumName item.text assumptions)) body
   | .ifValue op left right operandType yes no _ =>
     walkValue visit file s records assumptions left ++ walkValue visit file s records assumptions right ++
-      walkBranch visit file (refineBranch file s operandType op.op true left right) records assumptions yes ++
-      walkBranch visit file (refineBranch file s operandType op.op false left right) records assumptions no
+      walkBranch visit file (refineBranch file s operandType op.op true left right)
+        (refineRecordBranch records op.op true left right) assumptions yes ++
+      walkBranch visit file (refineBranch file s operandType op.op false left right)
+        (refineRecordBranch records op.op false left right) assumptions no
   | _ => []
 termination_by sizeOf value
 
@@ -1521,7 +1600,7 @@ def walkBody (visit : VisitValue α) (file : File) (ret : Value) : Scope → Rec
   | s, records, assumptions, [] => walkValue visit file s records assumptions ret
   | s, records, assumptions, .bind n t v :: rest =>
     walkValue visit file s records assumptions v ++
-      walkBody visit file ret (bindLocal file s n t v) (bindRecord file s records n t v)
+      walkBody visit file ret (bindLocal file s n t v) (bindWalkRecord file s records n t v)
         (bindingRelations file n v ++ forgetSumName n.text assumptions) rest
   | s, records, assumptions, .call _ _ args :: rest =>
     walkArguments visit file s records assumptions args ++ walkBody visit file ret s records assumptions rest
@@ -1535,7 +1614,7 @@ end
 def walkTest (visit : VisitValue α) (file : File) : Scope → RecordScope → List TestLine → List α
   | _, _, [] => []
   | s, records, .bind n t v :: rest =>
-    walkValue visit file s records [] v ++ walkTest visit file (bindLocal file s n t v) (bindRecord file s records n t v) rest
+    walkValue visit file s records [] v ++ walkTest visit file (bindLocal file s n t v) (bindWalkRecord file s records n t v) rest
   | s, records, .run _ args :: rest => walkArguments visit file s records [] args ++ walkTest visit file s records rest
   | s, records, .answer _ _ args v :: rest =>
     walkArguments visit file s records [] args ++ walkValue visit file s records [] v ++ walkTest visit file s records rest
@@ -1598,7 +1677,8 @@ theorem callerScope_sound {file : File} {f : FnDecl} {p : ParamDecl} {c : Predic
 def walkFileValues (file : File) (visit : VisitValue α) : List α :=
   file.decls.flatMap fun
     | .value v => walkValue visit file [] emptyRecords [] v.value
-    | .fn f => walkBody visit file f.returnValue (callerScope file f) (paramRecords file f) (f.pre ++ f.relations) f.steps
+    | .fn f => walkBody visit file f.returnValue (callerScope file f) { paramRecords file f with guardSeed := longParameterFields file f.params }
+        (f.pre ++ f.relations) f.steps
     | .op { form := .defined _ a b body, .. } => walkValue visit file [(a.text, none), (b.text, none)] emptyRecords [] body
     | .test t => walkTest visit file [] emptyRecords t.lines
     | _ => []

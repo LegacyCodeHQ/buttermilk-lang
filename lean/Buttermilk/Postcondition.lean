@@ -17,7 +17,7 @@ def rangeOutcome (file : File) (f : FnDecl) (c : Predicate) : Outcome :=
     message := s!"cannot prove `{describe c}` for `{f.name.text}`: {why}"
     fix := "check the return expression and the permitted inputs" }
   let estimate := match c.field with
-    | some field => resultFieldBody file f.result.text field f.returnValue (paramFields file f) (contractScope file f) f.steps
+    | some field => resultFieldBody file f.result.text field f.returnValue (guardedReturnFields file f) (contractScope file f) f.steps
     | none => estimateCallBodyIn file f.result.text f.returnValue (paramFields file f) (contractScope file f) f.steps
   match estimate with
   | .unknown =>
@@ -43,7 +43,7 @@ def rangeCheck (file : File) (f : FnDecl) (c : Predicate) : Check :=
 given arguments that meet the function's requirements. -/
 theorem rangeCheck_field_sound {withMatch : Bool} {file : File} {f : FnDecl} {c : Predicate} {field : Name}
     (ok : (rangeCheck file f c).error? = none) (hc : c.field = some field)
-    (listOK : ListOK file) {args : List Result}
+    (listOK : ListOK file) {args : List Result} (shapes : ShapeArgs file args f.params)
     (hargs : ArgsAdmitted file f f.params args)
     (hfields : FieldArgsAdmitted file f (bindParams f.params args)) {r : Result}
     (shape : HasShape file r f.result.text)
@@ -66,7 +66,7 @@ theorem rangeCheck_field_sound {withMatch : Bool} {file : File} {f : FnDecl} {c 
     split at ok <;> try contradiction
     rename_i proves
     obtain ⟨x, projected, lo, hi⟩ :=
-      resultFieldBody_sound (contractScope_sound hargs) (paramFields_sound hfields) known he
+      resultFieldBody_sound (contractScope_sound hargs) (guardedReturnFields_sound listOK shapes hfields) known he
     exact ⟨x, projected, Evidence.proves_sound proves (Bounds.evidence_contains lo hi)⟩
 
 /-- A checked guarantee on an integer result holds for every result of the body,

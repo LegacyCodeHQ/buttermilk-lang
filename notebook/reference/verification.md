@@ -1467,3 +1467,15 @@ guarantee on a conditional return that compares a parameter's `long`
 field, the parameter's signed storage range supplies the starting
 interval even without a written requirement. These bounds are local to
 the branch and are forgotten when its record name is rebound.
+
+The same branch interval is used when checking requirements at calls and
+arithmetic in a returned record field. A strict guard can establish a
+callee's requirement, and an inner guard can further narrow the interval.
+Reversing the operands or taking the other branch uses the corresponding
+ordering. A field guard applies only to the record name and field path it
+mentions. Another field or record keeps its own interval.
+
+A guard does not narrow the record after the conditional. When both
+branches return a record with known bounds, the joined result covers both
+branches and can establish a requirement on that result. This includes a
+branch that returns the original record under its guard.

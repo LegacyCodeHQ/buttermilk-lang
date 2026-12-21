@@ -80,13 +80,13 @@ private theorem shapedParameter {file : File} {root : String} :
       have skipped : (root == param.name.text) = false := by simpa [BEq.comm] using different
       exact ⟨r, by simpa [bindParams, List.lookup_cons, skipped] using lookup, shape⟩
 
-private def longParameterFields (file : File) (params : List ParamDecl) : FieldScope :=
+def longParameterFields (file : File) (params : List ParamDecl) : FieldScope :=
   fun root path => do
     let p ← params.find? (·.name.text == root)
     let ty ← followParts file p.type.text (path.map fun text => ⟨text, ⟨0, 0⟩⟩)
     if file.storedPrimitive ty == "long" then some ⟨longMin, longMax⟩ else none
 
-private theorem longParameterFields_sound {file : File} {params : List ParamDecl} {args : List Result}
+theorem longParameterFields_sound {file : File} {params : List ParamDecl} {args : List Result}
     (listOK : ListOK file) (shapes : ShapeArgs file args params) :
     FieldModels (longParameterFields file params) (bindParams params args) := by
   intro root path b known
@@ -121,13 +121,32 @@ theorem unknownParamScope_sound {file : File} :
   | _ :: _, _ :: _, .cons _ rest =>
     (unknownParamScope_sound rest).bind _ (by intro b hb; contradiction)
 
-private def hasLongFieldGuard (file : File) : Value → Bool
+def hasLongFieldGuard (file : File) : Value → Bool
   | .ifValue op left right ty .. =>
     op.op.isOrdering && file.storedPrimitive ty == "long" &&
       match left, right with
       | .path _ (_ :: _), .number .. | .number .., .path _ (_ :: _) => true
       | _, _ => false
   | _ => false
+
+/-- A guarded record return starts with its stated requirements and the
+representation of long fields. -/
+def guardedReturnFields (file : File) (f : FnDecl) : FieldScope :=
+  if hasLongFieldGuard file f.returnValue then
+    fun root path => (paramFields file f root path).orElse fun _ => longParameterFields file f.params root path
+  else paramFields file f
+
+theorem guardedReturnFields_sound {file : File} {f : FnDecl} {args : List Result}
+    (listOK : ListOK file) (shapes : ShapeArgs file args f.params)
+    (admitted : FieldArgsAdmitted file f (bindParams f.params args)) :
+    FieldModels (guardedReturnFields file f) (bindParams f.params args) := by
+  unfold guardedReturnFields
+  split
+  · intro root path b known
+    cases previous : paramFields file f root path with
+    | none => exact longParameterFields_sound listOK shapes root path b (by simpa [previous] using known)
+    | some bounds => exact paramFields_sound admitted root path b (by simpa [previous] using known)
+  · exact paramFields_sound admitted
 
 /-- Start a guarded long field estimate from the parameter representation. -/
 def estimateGuardedLongField (file : File) (f : FnDecl) : Estimate :=
@@ -343,6 +362,7 @@ theorem nestedFieldEstimate_sound {file : File} {s : Scope} {env : Env} {parts :
         obtain ⟨x, rfl, lo, hi⟩ := admits_number_range (shape_admits actual) range
         exact ⟨x, projected, lo, hi⟩
 
+mutual
 /-- The range of one field of a returned record: a record literal's initializer, or
 a record whose field range is known. -/
 def resultField (file : File) (s : Scope) (fields : FieldScope) (ty : String) (field : Name) : Value → Estimate
@@ -356,14 +376,40 @@ def resultField (file : File) (s : Scope) (fields : FieldScope) (ty : String) (f
       | some b => .known b
       | none => .unknown
     else .unknown
+  | .ifValue op left right operandType ⟨yesSteps, yes⟩ ⟨noSteps, no⟩ _ =>
+    hull
+      (resultFieldBody file ty field yes (refineBranchFields fields op.op true left right)
+        (refineBranch file s operandType op.op true left right) (yesSteps.getD []))
+      (resultFieldBody file ty field no (refineBranchFields fields op.op false left right)
+        (refineBranch file s operandType op.op false left right) (noSteps.getD []))
   | _ => .unknown
+termination_by v => sizeOf v
+decreasing_by
+  all_goals
+    simp_wf
+    first | have smaller := defaultStepsSize yesSteps; omega
+          | have smaller := defaultStepsSize noSteps; omega
 
+/-- A field of the result through the body's integer bindings. -/
+def resultFieldBody (file : File) (ty : String) (field : Name) (ret : Value) :
+    FieldScope → Scope → List Step → Estimate
+  | fields, s, [] => resultField file s fields ty field ret
+  | fields, s, .bind n t v :: rest =>
+    match estimateCallIn file s fields t.text v with
+    | .known b => resultFieldBody file ty field ret (fields.forget n.text) ((n.text, some b) :: s) rest
+    | _ => .unknown
+  | _, _, _ => .unknown
+termination_by _ _ steps => sizeOf ret + sizeOf steps
+
+end
+
+mutual
 theorem resultField_sound {file : File} {s : Scope} {fields : FieldScope} {env : Env} {ty : String}
     {field : Name} {v : Value} {b : Bounds} {r : Result} {withMatch : Bool}
     (hs : Models s env) (hf : FieldModels fields env) (known : resultField file s fields ty field v = .known b)
     (ev : SourceEvaluates file withMatch env v ty r) :
     ∃ x, r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
-  cases v <;> try simp [resultField] at known
+  cases shape : v <;> rw [shape] at known ev <;> try simp [resultField] at known
   case parts inits pos =>
     split at known <;> try contradiction
     rename_i fieldType value selected
@@ -392,16 +438,48 @@ theorem resultField_sound {file : File} {s : Scope} {fields : FieldScope} {env :
         simp only [Result.project, Option.some.injEq] at path
         subst path
         exact ⟨x, projected [field] rfl, lo, hi⟩
-
-/-- A field of the result through the body's integer bindings. -/
-def resultFieldBody (file : File) (ty : String) (field : Name) (ret : Value) :
-    FieldScope → Scope → List Step → Estimate
-  | fields, s, [] => resultField file s fields ty field ret
-  | fields, s, .bind n t v :: rest =>
-    match estimateCallIn file s fields t.text v with
-    | .known b => resultFieldBody file ty field ret (fields.forget n.text) ((n.text, some b) :: s) rest
-    | _ => .unknown
-  | _, _, _ => .unknown
+  case ifValue op left right operandType yes no pos =>
+    obtain ⟨yesSteps, yesValue⟩ := yes
+    obtain ⟨noSteps, noValue⟩ := no
+    cases ev with
+    | ifValue _ first second body =>
+      dsimp only at body
+      let yesScope := refineBranch file s operandType op.op true left right
+      let noScope := refineBranch file s operandType op.op false left right
+      let yesFields := refineBranchFields fields op.op true left right
+      let noFields := refineBranchFields fields op.op false left right
+      simp only [resultField] at known
+      change hull (resultFieldBody file ty field yesValue yesFields yesScope (yesSteps.getD []))
+        (resultFieldBody file ty field noValue noFields noScope (noSteps.getD [])) = .known b at known
+      cases yesBound : resultFieldBody file ty field yesValue yesFields yesScope (yesSteps.getD []) <;>
+        cases noBound : resultFieldBody file ty field noValue noFields noScope (noSteps.getD []) <;>
+        rw [yesBound, noBound] at known <;> try contradiction
+      split at body
+      · rename_i taken
+        obtain ⟨x, projected, lo, hi⟩ :=
+          resultFieldBody_sound (refineBranch_sound hs first second taken)
+            (refineBranchFields_sound hf first second taken) yesBound body
+        obtain ⟨_, same, lower, upper⟩ :=
+          hull_contains known (.inl ⟨_, rfl, x, rfl, lo, hi⟩)
+        cases same
+        exact ⟨x, projected, lower, upper⟩
+      · rename_i skipped
+        obtain ⟨x, projected, lo, hi⟩ :=
+          resultFieldBody_sound (refineBranch_sound hs first second (by simpa using skipped))
+            (refineBranchFields_sound hf first second (by simpa using skipped)) noBound body
+        obtain ⟨_, same, lower, upper⟩ :=
+          hull_contains known (.inr ⟨_, rfl, x, rfl, lo, hi⟩)
+        cases same
+        exact ⟨x, projected, lower, upper⟩
+termination_by sizeOf v
+decreasing_by
+  all_goals
+    simp_wf
+    rw [shape]
+    simp_wf
+    have yesSize := defaultStepsSize yesSteps
+    have noSize := defaultStepsSize noSteps
+    omega
 
 theorem resultFieldBody_sound {file : File} {ty : String} {field : Name} {ret : Value} {withMatch : Bool}
     {b : Bounds} {r : Result} :
@@ -419,6 +497,9 @@ theorem resultFieldBody_sound {file : File} {ty : String} {field : Name} {ret : 
       (hf.bind _ _) known body
   | _, _, _, .call .. :: _, _, _, known, _ => by simp [resultFieldBody] at known
   | _, _, _, .ask .. :: _, _, _, known, _ => by simp [resultFieldBody] at known
+termination_by _ _ _ steps _ _ _ _ => sizeOf ret + sizeOf steps
+
+end
 
 /-- A literal comparison with the returned input can give a one-sided bound. -/
 private def conditionalEndpoint (upper : Bool) (b : Bounds) (threshold : Int) : Evidence :=

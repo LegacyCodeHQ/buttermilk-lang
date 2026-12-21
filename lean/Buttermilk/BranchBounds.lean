@@ -109,38 +109,47 @@ theorem refineBranch_sound {file : File} {scope : Scope} {env : Env} {type : Str
       simpa [refineName, reversed_ordering, noOrder] using models
   · exact models
 
-private def refineField (fields : FieldScope) (name : Name) (parts : List Name)
+private def refineField (fields fallback : FieldScope) (name : Name) (parts : List Name)
     (op : Op) (taken : Bool) (digits : String) : FieldScope :=
   fun root path =>
     if root = name.text ∧ path = parts.map Name.text then
-      (fields root path).map fun b => narrow b op taken digits.toInt!
+      ((fields root path).orElse fun _ => fallback root path).map fun b => narrow b op taken digits.toInt!
     else fields root path
 
 /-- Narrow a record field for the branch selected by an ordering comparison. -/
 def refineBranchFields (fields : FieldScope) (op : Op) (taken : Bool)
-    (left right : Value) : FieldScope :=
+    (left right : Value) (fallback : FieldScope := noFields) : FieldScope :=
   match left, right with
   | .path name (field :: rest), .number digits _ =>
-    if op.isOrdering then refineField fields name (field :: rest) op taken digits else fields
+    if op.isOrdering then refineField fields fallback name (field :: rest) op taken digits else fields
   | .number digits _, .path name (field :: rest) =>
-    if op.isOrdering then refineField fields name (field :: rest) (reversed op) taken digits else fields
+    if op.isOrdering then refineField fields fallback name (field :: rest) (reversed op) taken digits else fields
   | _, _ => fields
 
-private theorem refineField_sound {file : File} {fields : FieldScope} {env : Env} {name : Name}
+private theorem refineField_sound {file : File} {fields fallback : FieldScope} {env : Env} {name : Name}
     {field : Name} {rest : List Name} {type : String} {op : Op} {taken : Bool}
     {digits : String} {pos : Position} {withMatch : Bool} {a b : Result}
-    (models : FieldModels fields env)
+    (models : FieldModels fields env) (defaults : FieldModels fallback env)
     (first : SourceEvaluates file withMatch env (.path name (field :: rest)) type a)
     (second : SourceEvaluates file withMatch env (.number digits pos) type b)
     (decision : op.test a b = taken) :
-    FieldModels (refineField fields name (field :: rest) op taken digits) env := by
+    FieldModels (refineField fields fallback name (field :: rest) op taken digits) env := by
   intro root path bounds known
   unfold refineField at known
   split at known
   · rename_i same
     obtain ⟨rfl, rfl⟩ := same
     obtain ⟨prior, found, rfl⟩ := Option.map_eq_some_iff.mp known
-    obtain ⟨record, x, lookup, projected, lo, hi⟩ := models _ _ _ found
+    have priorModel : ∃ record x, env.lookup name.text = some record ∧
+        (∀ parts : List Name, parts.map Name.text = (field :: rest).map Name.text →
+          record.project parts = some (.number x)) ∧ prior.lo ≤ x ∧ x ≤ prior.hi := by
+      cases existing : fields name.text (field.text :: rest.map Name.text) with
+      | none => exact defaults _ _ _ (by simpa [existing] using found)
+      | some b =>
+        simp [existing] at found
+        subst b
+        exact models _ _ _ existing
+    obtain ⟨record, x, lookup, projected, lo, hi⟩ := priorModel
     have evaluated : a = .number x := by
       cases first with
       | param _ seen actual _ =>
@@ -154,19 +163,27 @@ private theorem refineField_sound {file : File} {fields : FieldScope} {env : Env
     exact ⟨record, x, lookup, projected, lower, upper⟩
   · exact models _ _ _ known
 
+theorem refineBranchFieldsWith_sound {file : File} {fields fallback : FieldScope} {env : Env} {type : String}
+    {op : Op} {taken : Bool} {left right : Value} {withMatch : Bool} {a b : Result}
+    (models : FieldModels fields env) (defaults : FieldModels fallback env)
+    (first : SourceEvaluates file withMatch env left type a)
+    (second : SourceEvaluates file withMatch env right type b) (decision : op.test a b = taken) :
+    FieldModels (refineBranchFields fields op taken left right fallback) env := by
+  unfold refineBranchFields
+  split
+  · split
+    · exact refineField_sound models defaults first second decision
+    · exact models
+  · split
+    · exact refineField_sound models defaults second first ((reversed_test (by assumption) a b).trans decision)
+    · exact models
+  · exact models
+
 theorem refineBranchFields_sound {file : File} {fields : FieldScope} {env : Env} {type : String}
     {op : Op} {taken : Bool} {left right : Value} {withMatch : Bool} {a b : Result}
     (models : FieldModels fields env) (first : SourceEvaluates file withMatch env left type a)
     (second : SourceEvaluates file withMatch env right type b) (decision : op.test a b = taken) :
-    FieldModels (refineBranchFields fields op taken left right) env := by
-  unfold refineBranchFields
-  split
-  · split
-    · exact refineField_sound models first second decision
-    · exact models
-  · split
-    · exact refineField_sound models second first ((reversed_test (by assumption) a b).trans decision)
-    · exact models
-  · exact models
+    FieldModels (refineBranchFields fields op taken left right) env :=
+  refineBranchFieldsWith_sound models (FieldModels.nil env) first second decision
 
 end Buttermilk.Verification

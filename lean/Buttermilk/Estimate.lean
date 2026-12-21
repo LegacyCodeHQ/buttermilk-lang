@@ -59,12 +59,12 @@ theorem arithmeticBounds_sound {a b bounds : Bounds} {x y : Int} {op : OpSym} {w
     · simp [arithmeticBounds, hkind, fit] at h
 
 /-- The interval containing both arm results, or the reason a bound is missing. -/
-private def hull : Estimate → Estimate → Estimate
+def hull : Estimate → Estimate → Estimate
   | .known a, .known b => .known ⟨min a.lo b.lo, max a.hi b.hi⟩
   | .overflow op rep, _ | _, .overflow op rep => .overflow op rep
   | _, _ => .unknown
 
-private theorem hull_contains {a b : Estimate} {bound : Bounds} {r : Result}
+theorem hull_contains {a b : Estimate} {bound : Bounds} {r : Result}
     (h : hull a b = .known bound)
     (either : (∃ x, a = .known x ∧ x.contains r) ∨ ∃ x, b = .known x ∧ x.contains r) :
     bound.contains r := by
@@ -226,7 +226,7 @@ theorem narrowToType_sound {file : File} {ty : String} {v : Value} {e : Estimate
       | overflow => simp [hr] at hb
   all_goals (simp only [narrowToType] at hb; exact base b hb)
 
-private theorem defaultStepsSize (steps : Option (List Step)) :
+theorem defaultStepsSize (steps : Option (List Step)) :
     sizeOf (steps.getD []) ≤ sizeOf steps := by
   cases steps <;> simp
 

@@ -593,4 +593,64 @@ def guardedLongField (operator limit arithmetic : String) (swapped : Bool := fal
   |>.replace "square.side" "square.size.side"
   |>.replace "(side = side)" "(size = (side = side))") == []
 
+def guardedGrow (guard branch : String) (method : Bool := false) (op : String := "<") :=
+  "type Side: long op Side: " ++ op ++ " op Side: + type Square: (side: Side) " ++
+  (if method then "fn (square: Square) grow(): Side " else "fn grow(square: Square): Side ") ++
+  "requires square.side < 9223372036854775807 { return square.side + 1 } " ++
+  "entry fn run(square: Square): Side { return if " ++ guard ++ branch ++ " }"
+
+#guard ids (guardedGrow "square.side < 9223372036854775807" " { grow(square) } else { square.side }") == []
+#guard ids (guardedGrow "square.side <= 9223372036854775807" " { grow(square) } else { square.side }" false "<=") == ["K4"]
+#guard ids (guardedGrow "9223372036854775807 > square.side" " { grow(square) } else { square.side }" false ">") == []
+#guard ids (guardedGrow "square.side >= 9223372036854775807" " { square.side } else { grow(square) }" false ">=") == []
+#guard ids (guardedGrow "square.side < 9223372036854775807" " { square.grow() } else { square.side }" true) == []
+
+def nestedGuards :=
+  (guardedGrow "square.side < 9223372036854775807"
+    " { if square.side > -9223372036854775808 { grow(square) } else { square.side } } else { square.side }")
+    |>.replace "op Side: <" "op Side: < op Side: >"
+    |>.replace "requires square.side < 9223372036854775807"
+      "requires square.side < 9223372036854775807 requires square.side > -9223372036854775808"
+
+#guard ids nestedGuards == []
+#guard ids ((nestedGuards.replace "op Side: >" "op Side: >=")
+  |>.replace "if square.side > " "if square.side >= ") == ["K4"]
+
+#guard ids ((guardedGrow "square.side < 9223372036854775807" " { grow(square) } else { square.side }")
+  |>.replace "type Square: (side: Side)" "type Size: (side: Side) type Square: (size: Size)"
+  |>.replace "square.side" "square.size.side") == []
+
+#guard ids ((guardedGrow "square.side < 9223372036854775807" " { grow(other) } else { square.side }")
+  |>.replace "run(square: Square)" "run(square: Square, other: Square)") == ["K4"]
+#guard ids ((guardedGrow "square.side < 9223372036854775807" " { grow(square) } else { square.side }")
+  |>.replace "type Square: (side: Side)" "type Square: (side: Side, other: Side)"
+  |>.replace "if square.side <" "if square.other <") == ["K4"]
+#guard ids ((guardedGrow "square.side < 9223372036854775807" " { grow(square) } else { square.side }")
+  |>.replace "return if square.side < 9223372036854775807 { grow(square) } else { square.side }"
+    "let selected: Side = if square.side < 9223372036854775807 { square.side } else { 0 } return grow(square) - selected"
+  |>.replace "op Side: +" "op Side: + op Side: -") == ["K4"]
+
+def guardedRecord (operator limit shift : String) :=
+  "type Side: long op Side: " ++ operator ++ " op Side: + op Side: - type Square: (side: Side) " ++
+  "fn restore(square: Square): Square ensures result.side <= 9223372036854775807 " ++
+  "{ return if square.side " ++ operator ++ " " ++ limit ++
+  " { (side = square.side " ++ shift ++ ") } else { square } } " ++
+  "entry fn run(square: Square): Square { return restore(square) }"
+
+#guard ids (guardedRecord "<" "9223372036854775807" "+ 1 - 1") == []
+#guard ids (guardedRecord "<=" "9223372036854775807" "+ 1 - 1") == ["K6"]
+#guard ids (guardedRecord ">" "-9223372036854775808" "- 1 + 1") == []
+#guard ids (guardedRecord ">=" "-9223372036854775808" "- 1 + 1") == ["K6"]
+
+#guard ids ((guardedGrow "square.side < 9223372036854775807" " { grow(square) } else { square.side }")
+  |>.replace "return if square.side < 9223372036854775807 { grow(square) } else { square.side }"
+    "let selected: Square = if square.side < 9223372036854775807 { square } else { (side = 2) } return grow(selected)") == []
+#guard ids ((guardedGrow "square.side < 9223372036854775807" " { grow(square) } else { square.side }")
+  |>.replace "return if square.side < 9223372036854775807 { grow(square) } else { square.side }"
+    "let selected: Square = if square.side < 9223372036854775807 { square } else { (side = 9223372036854775807) } return grow(selected)") == ["K4"]
+#guard ids ((guardedGrow "square.side > -9223372036854775808" " { grow(square) } else { square.side }" false ">")
+  |>.replace "requires square.side < 9223372036854775807" "requires square.side > -9223372036854775808"
+  |>.replace "op Side: +" "op Side: -"
+  |>.replace "square.side + 1" "square.side - 1") == []
+
 end ButtermilkTest.FieldRanges
