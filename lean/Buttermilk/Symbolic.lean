@@ -53,7 +53,13 @@ structure Context where
   timing : Option (Int × Bool) := none
   comparison : Option Bool := none
   append : Option (Result × Result × Result) := none
+  extraAppends : List ((Result × Result) × Result) := []
   answer : Option (Call × Result) := none
+
+@[simp] def Context.appendFor (c : Context) (xs x : Result) :=
+  match c.extraAppends.lookup (xs,x) with
+  | some out => some (xs,x,out)
+  | none => c.append
 
 def substCall (σ : Sub) (c : Call) : Call :=
   { c with arguments := c.arguments.map (inst σ) }
@@ -75,7 +81,7 @@ def Premise (p : Program) (c : Context) (σ : Sub) : Prop :=
     ∃ a : Int, σ "$start" = .number a ∧ decide (a ≤ n) = b) ∧
   (∀ op x y b, c.numeric.lookup (op, x, y) = some b →
     Op.test op (inst σ x) (inst σ y) = b) ∧
-  (∀ xs x out, c.append = some (xs, x, out) →
+  (∀ xs x out, c.appendFor xs x = some (xs, x, out) →
     ∃ items, inst σ xs = .list items ∧ inst σ out = .list (appendItem items (inst σ x)))
 
 abbrev Proven (p : Program) (c : Context) {α : Type} (P : Sub → α → Prop) :=
@@ -186,8 +192,8 @@ def expr : (fuel : Nat) → (env : Env) → (e : Expr) →
   | fuel + 1, env, .listAppend _ receiver item => do
     let xs ← expr fuel env receiver
     let x ← expr fuel env item
-    if let some (_, _, out) := c.append then
-      if eq : c.append = some (xs.val, x.val, out) then
+    if let some (_, _, out) := c.appendFor xs.val x.val then
+      if eq : c.appendFor xs.val x.val = some (xs.val, x.val, out) then
         return ⟨out, fun σ h => by
           obtain ⟨items, before, after⟩ := h.2.2.2.2.2 _ _ _ eq
           have list := xs.property σ h

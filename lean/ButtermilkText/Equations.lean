@@ -69,8 +69,13 @@ private def assumptions (p : IR.Program) (bindings : Env) (rest : List Json) : E
       if (ctx.numeric.lookup key).isSome then throw "duplicate comparison"
       ctx := { ctx with numeric := (key, b) :: ctx.numeric }
     | [.str "append", before, item, .str after] =>
-      if ctx.append.isSome || !after.startsWith "$" then throw "invalid append premise"
-      ctx := { ctx with append := some (← read before, ← read item, .text after) }
+      if !after.startsWith "$" then throw "invalid append premise"
+      let xs ← read before
+      let x ← read item
+      if let some (ys, y, _) := ctx.append then
+        if (ys == xs && y == x) || (ctx.extraAppends.lookup (xs,x)).isSome then throw "duplicate append"
+        ctx := { ctx with extraAppends := ((xs,x), .text after) :: ctx.extraAppends }
+      else ctx := { ctx with append := some (xs,x,.text after) }
     | [.str "answer", .str contract, .str op, .arr args, result] =>
       if ctx.answer.isSome then throw "duplicate platform answer"
       ctx := { ctx with answer := some (⟨contract, op, ← args.toList.mapM read⟩, ← read result) }
@@ -88,6 +93,39 @@ private def events (bindings : Env) (raw : Json) : Except String (List Maps.Even
     if let .str s := e then return .loop s
     let [.str contract, .str op, .arr args] := (← e.getArr?).toList | throw "invalid map call"
     return .call ⟨contract, op, ← args.toList.mapM (template bindings 64)⟩
+
+private def checkFolds (p : IR.Program) (bindings : Env) (name : String)
+    (spec : List Json) : Except String Unit := do
+  let .arr inputs :: expected :: calls :: .arr raw :: rest := spec | throw "invalid folds"
+  let some f := p.functions.find? (·.name == name) | throw "unknown fold function"
+  if inputs.size != f.params.length || raw.isEmpty then throw "invalid fold inputs"
+  let read := template bindings 64
+  let mut loops : List Maps.Loop := []
+  for plan in raw do
+    let [.str label, source, seed, target, .arr cases] := (← plan.getArr?).toList
+      | throw "invalid fold plan"
+    let src ← read source
+    let start ← read seed
+    if cases.isEmpty || loops.any (fun l => l.label == label && (l.source == src && l.seed == start)) then
+      throw "expected distinct folds with nonempty cases"
+    let mut rules := []
+    for r in cases do
+      let row :: before :: after :: actions :: pre := (← r.getArr?).toList | throw "invalid fold case"
+      let mut replies : List (Call × Result) := []
+      let mut facts := []
+      for fact in pre do
+        if let [.str "answer", .str contract, .str op, .arr args, value] := (← fact.getArr?).toList then
+          let key : Call := ⟨contract, op, ← args.toList.mapM read⟩
+          if (replies.lookup key).isSome then throw "duplicate fold answer"
+          replies := (key, ← read value) :: replies
+        else facts := fact :: facts
+      let ctx ← assumptions p bindings facts.reverse
+      rules := (⟨← read row, ← read before, ← read after, ← events bindings actions, ctx, replies⟩ : Maps.Case) :: rules
+    loops := ⟨label, src, start, ← read target, rules.reverse⟩ :: loops
+  let env := IR.bindNames f.params (← inputs.toList.mapM read)
+  let v ← Maps.walk p [] loops [] 256 (← assumptions p bindings rest) env f.steps f.returnValue
+  if v.val.value != (← read expected) || v.val.events != (← events bindings calls) then
+    throw "unexpected fold result or calls"
 
 private def checkMaps (p : IR.Program) (bindings : Env) (name : String)
     (spec : List Json) : Except String Unit := do
@@ -191,6 +229,9 @@ def verify (file : File) (text : String) : Except String String := do
       let global ← expr p {} 256 [] (.ref .value name "")
       let expected ← template bindings 64 value
       if global.val != expected then throw s!"{name}: expected {expected.show}, got {global.val.show}"
+    | .str "folds" :: .str name :: spec =>
+      checkFolds p bindings name spec
+      checked := ("folds " ++ name) :: checked
     | .str "maps" :: .str name :: spec =>
       checkMaps p bindings name spec
       checked := ("maps " ++ name) :: checked

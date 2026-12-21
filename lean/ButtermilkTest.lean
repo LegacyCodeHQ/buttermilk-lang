@@ -1,3 +1,4 @@
+import ButtermilkTest.FoldCases
 import ButtermilkTest.Intervals
 import ButtermilkTest.Dispatch
 import ButtermilkTest.Rebuild

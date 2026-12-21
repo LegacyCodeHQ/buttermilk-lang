@@ -364,3 +364,16 @@ with arbitrary values for the other fields. Check the actual input, seed
 and returned accumulator. Induction over the list then covers any length,
 order and repetitions. This check makes no claim about how the caller
 constructed the list. Use ordered collection to check that separately.
+
+## Equations for nested accumulators
+
+Decided. A fold equation names the input, initial accumulator, final
+accumulator and one or more symbolic step cases. Each case checks the
+actual loop body, including the order of calls and nested loops. The
+empty input preserves the seed. For longer inputs each step must consume
+the previous result in the same enclosing scope and with the same
+platform answers. This lets a record carry several independent lists.
+
+The certificate is conditional on a chain of matching cases, just as
+a map requires matching rows. Review case coverage and helper premises
+separately. A successful case check alone does not imply exhaustiveness.
