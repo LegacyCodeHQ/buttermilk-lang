@@ -757,6 +757,11 @@ declared upper bound. For built-in `int` addition, writing
 `return (side = square.side + 0)` preserves the same bound. The verifier
 uses the fact that adding zero leaves the value unchanged.
 
+A returned `int` field can also subtract a nonnegative literal from a known
+input field. When the caller's lower bound makes that subtraction safe, each
+known endpoint shifts by the amount subtracted. For example, a lower bound
+of 1 for `square.side` gives a lower bound of 0 for `square.side - 1`.
+
 When a field's declared range supplies one endpoint and an earlier call
 proves the other, a later method can use both to establish its requirements.
 Its result guarantee can then depend on those requirements. For example,

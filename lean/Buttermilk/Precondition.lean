@@ -711,34 +711,48 @@ private theorem fieldEvidenceUnderRequirements_sound {summary : FnDecl → Name 
   have ⟨admitted, met⟩ := argsMeetWith_sound hs hr (refinedParameterEstimate_sound hs hr facts) checked.2 argsEv
   exact sound.2 candidate (by simpa [checked.1] using shape) admitted (fieldArgs_of_met met) body
 
-private def preservedCalleeFieldEvidence (file : File) (records : RecordScope) (ty : String) (field : Name)
+private def subtractEvidence (e : Evidence) (amount : Int) : Evidence :=
+  ⟨e.lo.map (· - amount), e.hi.map (· - amount), e.excluded.map (· - amount)⟩
+
+private theorem subtractEvidence_sound {e : Evidence} {x amount : Int} (known : e.contains x) :
+    (subtractEvidence e amount).contains (x - amount) := by
+  rcases e with ⟨lo, hi, excluded⟩
+  cases lo <;> cases hi <;> cases excluded <;>
+    simp [subtractEvidence, Evidence.contains] at known ⊢ <;> omega
+
+private def calleeFieldSubtraction (file : File) (f : FnDecl) (field root : Name) : Option Int :=
+  if returnsInput file f field root field then some 0
+  else fieldSubtraction file f field.text root.text field.text
+
+private def transformedCalleeFieldEvidence (file : File) (records : RecordScope) (ty : String) (field : Name)
     (g : FnDecl) (args : List Value) : Option Evidence :=
   match g.params, args with
   | [p], [.path root []] =>
-    if g.result.text == ty &&
-        (returnsInput file g field p.name field ||
-          (fieldCopies file g field.text p.name.text field.text &&
-            (followParts file ty [field]).any (intBacked file))) &&
+    if g.result.text == ty && (followParts file ty [field]).any (intBacked file) &&
         (choiceOf? file p.type.text root.text).isNone then
-      match records.evidence root.text field with
-      | some (source, e) =>
-        if source == ty && g.post.any (fun c => c.field.map (·.text) == some field.text && e.proves c) then
-          some e
+      match records.evidence root.text field, calleeFieldSubtraction file g field p.name with
+      | some (source, e), some amount =>
+        let shifted := subtractEvidence e amount
+        let safe := amount == 0 || (decide (0 ≤ amount) &&
+          shifted.lo.any (fun lo => integerMin "int" ≤ lo))
+        if source == ty && safe &&
+            g.post.any (fun c => c.field.map (·.text) == some field.text && shifted.proves c) then
+          some shifted
         else none
-      | none => none
+      | _, _ => none
     else none
   | _, _ => none
 
-private theorem preservedCalleeFieldEvidence_sound {file : File} {records : RecordScope} {env : Env}
+private theorem transformedCalleeFieldEvidence_sound {file : File} {records : RecordScope} {env : Env}
     {ty : String} {field : Name} {g : FnDecl} {args : List Value} {actual : List Result}
     {r : Result} {e : Evidence} {withMatch : Bool}
     (listOK : ListOK file) (facts : RecordEvidenceModels file records env)
-    (known : preservedCalleeFieldEvidence file records ty field g args = some e)
+    (known : transformedCalleeFieldEvidence file records ty field g args = some e)
     (argsEv : SourceEvaluatesArgs file withMatch env args (g.params.map (·.type.text)) actual)
     (body : SourceEvaluatesBody file withMatch (bindParams g.params actual)
       g.steps g.returnValue g.result.text r) (shape : FieldResultKnown file r ty field) :
     ∃ x, r.project [field] = some (.number x) ∧ e.contains x := by
-  unfold preservedCalleeFieldEvidence at known
+  unfold transformedCalleeFieldEvidence at known
   split at known <;> try contradiction
   rename_i p root params
   split at known <;> try contradiction
@@ -748,49 +762,54 @@ private theorem preservedCalleeFieldEvidence_sound {file : File} {records : Reco
   | none => simp [bound] at known
   | some pair =>
     obtain ⟨source, proof⟩ := pair
-    simp [bound] at known
-    obtain ⟨⟨sameType, _⟩, rfl⟩ := known
-    obtain ⟨record, lookup, holds⟩ := facts root.text field source proof bound
-    rw [params] at argsEv
-    cases argsEv with
-    | cons first rest =>
-      cases rest
-      have equal := evaluatedBoundName checked.2 lookup first
-      cases equal
-      have paramLookup : (bindParams g.params [record]).lookup p.name.text = some record := by
-        simp [params, bindParams]
-      simp only [Bool.or_eq_true] at checked
-      rcases checked.1.2 with identity | writtenCopy
-      · have ⟨same, _⟩ := returnsInput_value identity body paramLookup
-        cases same
-        exact holds (by simpa [sameType] using shape)
-      · simp only [Bool.and_eq_true] at writtenCopy
-        obtain ⟨copies, numeric⟩ := writtenCopy
-        obtain ⟨value, projected, incoming⟩ := fieldCopies_sound (out := field) (input := field)
-          copies body paramLookup
-        have actual : ∃ x, value = .number x := by
-          rcases shape with whole | ⟨x, fieldValue⟩
+    cases decreased : calleeFieldSubtraction file g field p.name with
+    | none => simp [bound, decreased] at known
+    | some amount =>
+      simp [bound, decreased] at known
+      obtain ⟨_, rfl⟩ := known
+      obtain ⟨record, lookup, holds⟩ := facts root.text field source proof bound
+      rw [params] at argsEv
+      cases argsEv with
+      | cons first rest =>
+        cases rest
+        have equal := evaluatedBoundName checked.2 lookup first
+        cases equal
+        have paramLookup : (bindParams g.params [record]).lookup p.name.text = some record := by
+          simp [params, bindParams]
+        have output : ∃ x, r.project [field] = some (.number x) := by
+          rcases shape with whole | numeric
           · cases tyFound : followParts file ty [field] with
-            | none => simp [tyFound] at numeric
+            | none => simp [tyFound] at checked
             | some fieldType =>
-              have integer : intBacked file fieldType = true := by simpa [tyFound] using numeric
-              obtain ⟨fieldValue, read, fieldShape⟩ := project_shape file listOK [field] r ty fieldType whole tyFound
-              rw [projected] at read
-              cases read
-              exact integerShape integer fieldShape
-          · rw [projected] at fieldValue
-            exact ⟨x, Option.some.inj fieldValue⟩
-        obtain ⟨x, rfl⟩ := actual
-        obtain ⟨y, read, contains⟩ := holds (.inr ⟨x, incoming⟩)
+              have numeric : intBacked file fieldType = true := by simpa [tyFound] using checked.1.2
+              obtain ⟨value, projected, typed⟩ := project_shape file listOK [field] r ty fieldType whole tyFound
+              obtain ⟨x, rfl⟩ := integerShape numeric typed
+              exact ⟨x, projected⟩
+          · exact numeric
+        obtain ⟨x, projected⟩ := output
+        have input : ∃ y, record.project [field] = some (.number y) ∧ x = y - amount := by
+          unfold calleeFieldSubtraction at decreased
+          split at decreased
+          · rename_i identity
+            cases decreased
+            have ⟨same, _⟩ := returnsInput_value identity body paramLookup
+            exact ⟨x, same ▸ projected, by simp⟩
+          · obtain ⟨value, transformed, incoming⟩ :=
+              fieldSubtraction_sound (out := field) (input := field) decreased body paramLookup
+            rw [projected] at transformed
+            cases value <;> simp [subtractFieldValue] at transformed
+            exact ⟨_, incoming, transformed⟩
+        obtain ⟨y, incoming, rfl⟩ := input
+        obtain ⟨z, read, contains⟩ := holds (.inr ⟨y, incoming⟩)
         rw [incoming] at read
         cases read
-        exact ⟨x, projected, contains⟩
+        exact ⟨y - amount, projected, subtractEvidence_sound contains⟩
 
 private def calleeFieldEvidence (summary : FnDecl → Name → Option Evidence) (file : File)
     (scope : Scope) (records : RecordScope) (ty : String) (field : Name) (g : FnDecl)
     (args : List Value) : Option Evidence :=
   (fieldEvidenceUnderRequirements summary file scope records ty field g args).orElse fun _ =>
-    (preservedCalleeFieldEvidence file records ty field g args).orElse fun _ =>
+    (transformedCalleeFieldEvidence file records ty field g args).orElse fun _ =>
       if argsMeet file scope records g g.params args then none else
         fieldEvidenceUnderRequirements summary file scope records ty field
           (independentlyCheckedFields file records g args) args
@@ -811,11 +830,11 @@ private theorem calleeFieldEvidence_sound {summary : FnDecl → Name → Option 
     subst fact
     exact fieldEvidenceUnderRequirements_sound sound hs hr facts base argsEv body shape
   | none =>
-    cases copy : preservedCalleeFieldEvidence file records ty field g args with
+    cases copy : transformedCalleeFieldEvidence file records ty field g args with
     | some fact =>
       simp [calleeFieldEvidence, base, copy] at known
       subst fact
-      exact preservedCalleeFieldEvidence_sound sound.1 facts copy argsEv body shape
+      exact transformedCalleeFieldEvidence_sound sound.1 facts copy argsEv body shape
     | none =>
       simp only [calleeFieldEvidence, base, copy, Option.orElse_none] at known
       split at known <;> try contradiction

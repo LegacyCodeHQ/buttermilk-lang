@@ -412,8 +412,13 @@ def acceptPreparedAfterAddingZero (minimum : String) :=
 #guard ids ((acceptPreparedAfterAddingZero "1").replace "prepare(): Square requires square.side >= 1"
   "prepare(): Square requires square.side >= 2") == ["K4"]
 
-#guard ids ((acceptPreparedAfterAddingZero "1").replace "op Meters: +" "op Meters: -"
-  |>.replace "ensures result.side >= 1 { return (side = square.side + 0) }"
-    "ensures result.side >= 0 { return (side = square.side - 1) }") == ["K4"]
+def acceptPreparedAfterSubtractingOne (minimum : String) :=
+  (acceptPreparedAfterAddingZero minimum).replace "op Meters: +" "op Meters: -"
+    |>.replace "ensures result.side >= 1 { return (side = square.side + 0) }"
+      "ensures result.side >= 0 { return (side = square.side - 1) }"
+
+#guard ids (acceptPreparedAfterSubtractingOne "0") == []
+#guard (errors (acceptPreparedAfterSubtractingOne "1")).map (·.message) ==
+  ["cannot establish `square.side >= 1` for `Square.acceptPositive`: the known lower bound is 0"]
 
 end ButtermilkTest.FieldRanges
