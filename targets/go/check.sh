@@ -27,7 +27,7 @@ go build -o "$out/buttermilk-go" .
 go build -o "$out/check-match" ./cmd/check-match
 
 failed=0
-for path in "$conformance"/{examples,Reporter}/*.bm "$conformance/failures/reversed_range.bm"; do
+for path in "$conformance"/{examples,Reporter}/*.bm "$conformance"/failures/*.bm; do
   example=${path#"$conformance/"}
   dir="$out/${example%.bm}"
   mkdir -p "$dir"
@@ -59,6 +59,7 @@ for path in "$conformance"/{examples,Reporter}/*.bm "$conformance/failures/rever
     Reporter/repository_onboarding.bm) args+=(module:repository_onboarding) ;;
     Reporter/work_eligibility.bm) args+=(module:work_eligibility) ;;
     Reporter/worker_dispatch.bm) args+=(module:worker_dispatch) ;;
+    examples/division.bm) args+=(module:division) ;;
     examples/folds.bm) args+=(fold:trace fold:addRange fold:traceRange fold:last fold:advanceRange) ;;
   esac
   if ! node "$conformance/match-references.mjs" go "${args[@]}" ||
@@ -71,8 +72,8 @@ for path in "$conformance"/{examples,Reporter}/*.bm "$conformance/failures/rever
   fi
   (cd "$dir" && go vet ./... && go build -o program ./tests)
 
-  if [ "$example" = failures/reversed_range.bm ]; then
-    if ! node "$conformance/check-reversed-range.mjs" "$reference" "$path" "$dir/program"; then
+  if [[ "$example" = failures/* ]]; then
+    if ! node "$conformance/check-expected-failure.mjs" "$reference" "$path" "$dir/program"; then
       failed=1
     fi
     continue

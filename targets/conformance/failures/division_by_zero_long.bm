@@ -1,0 +1,10 @@
+type Count: long
+op Count: /
+
+entry fn quotient(a: Count, b: Count): Count {
+  return a / b
+}
+
+test rejectsZeroDivisor {
+  quotient(1, 0)
+}

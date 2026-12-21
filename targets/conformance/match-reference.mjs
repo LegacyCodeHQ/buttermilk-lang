@@ -177,7 +177,10 @@ function expression(value, context) {
       return `${receiver}.${upper(method)}(${right})`;
     }
     if (target === "java") return `${left}.${method}(${right})`;
-    if (target === "rust") return `${left} ${value.call} ${right}`;
+    if (target === "rust") {
+      const operand = (expr, text) => "call" in expr ? `(${text})` : text;
+      return `${operand(value.left, left)} ${value.call} ${operand(value.right, right)}`;
+    }
     return `${method}${value.type}(${left}, ${right})`;
   }
   if (context.explicit && "list" in value) {

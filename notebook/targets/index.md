@@ -211,6 +211,25 @@ seconds by the day length. The reference checks the method in its
 declaring type, where the targets place its receiver. The generated
 tests include a commit just before midnight, at midnight, and after it.
 
+## Signed division across targets
+
+For operands in their declared signed integer range, the IR and the Go,
+Java, and Rust word models give the same quotient. A nonzero divisor
+truncates the quotient toward zero. The minimum signed value divided by
+`-1` gives the minimum signed value. A zero divisor has no result.
+[Go](https://go.dev/ref/spec#Integer_operators) ·
+[Java](https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.17.2) ·
+[Rust](https://doc.rust-lang.org/std/primitive.i64.html#method.wrapping_div)
+
+TypeScript's `long` model divides exact BigInts and applies
+`BigInt.asIntN(64, ...)` to the quotient. Lean relates that model to the
+same IR rule. The TypeScript `int` path uses Number division followed by
+truncation and a signed 32-bit conversion. The conformance tests
+exercise that path, the signed wraparound cases, and runtime failure
+on zero in both widths on every target.
+[BigInt division](https://tc39.es/ecma262/multipage/ecmascript-data-types-and-values.html#sec-numeric-types-bigint-divide) ·
+[BigInt.asIntN](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-bigint.asintn)
+
 ## Generated and agent code
 
 A target writes a program into two folders, each owned by one writer:

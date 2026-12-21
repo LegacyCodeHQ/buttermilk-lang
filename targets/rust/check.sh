@@ -49,7 +49,7 @@ promises_test() {
 }
 
 failed=0
-for path in "$conformance"/{examples,Reporter}/*.bm "$conformance/failures/reversed_range.bm"; do
+for path in "$conformance"/{examples,Reporter}/*.bm "$conformance"/failures/*.bm; do
   example=${path#"$conformance/"}
   dir="$out/${example%.bm}"
   # The program's name, as its packages start: long_values.bm's is long-values.
@@ -83,6 +83,7 @@ for path in "$conformance"/{examples,Reporter}/*.bm "$conformance/failures/rever
     Reporter/repository_onboarding.bm) args+=(module:repository_onboarding) ;;
     Reporter/work_eligibility.bm) args+=(module:work_eligibility) ;;
     Reporter/worker_dispatch.bm) args+=(module:worker_dispatch) ;;
+    examples/division.bm) args+=(module:division) ;;
     examples/folds.bm) args+=(fold:trace fold:addRange fold:traceRange fold:last fold:advanceRange) ;;
   esac
   if ! node "$conformance/rust-match-check.mjs" "${args[@]}"; then
@@ -91,8 +92,8 @@ for path in "$conformance"/{examples,Reporter}/*.bm "$conformance/failures/rever
   (cd "$dir" && cargo build -q --workspace --all-targets)
   if [ "$clippy" = 1 ]; then (cd "$dir" && cargo clippy -q --workspace --all-targets); fi
 
-  if [ "$example" = failures/reversed_range.bm ]; then
-    if ! node "$conformance/check-reversed-range.mjs" "$reference" "$path" "$CARGO_TARGET_DIR/debug/$program-tests"; then
+  if [[ "$example" = failures/* ]]; then
+    if ! node "$conformance/check-expected-failure.mjs" "$reference" "$path" "$CARGO_TARGET_DIR/debug/$program-tests"; then
       failed=1
     fi
     continue

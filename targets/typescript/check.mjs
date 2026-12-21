@@ -17,7 +17,7 @@ import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { checkControlFlow, checkMatches } from "./match-check.mjs";
 
@@ -45,11 +45,9 @@ async function outcome(file, args) {
   }
 }
 
-const examples = ["examples", "Reporter"].flatMap((folder) =>
+const examples = ["examples", "Reporter", "failures"].flatMap((folder) =>
   readdirSync(join(conformance, folder)).filter((file) => file.endsWith(".bm")).sort()
     .map((file) => join(folder, file)));
-const reversedRange = join("failures", "reversed_range.bm");
-examples.push(reversedRange);
 const out = mkdtempSync(join(tmpdir(), "buttermilk-ts-"));
 let failed = 0;
 let checkedMatches = 0;
@@ -79,6 +77,7 @@ const requiredControlFlow = new Map([
   [join("Reporter", "repository_onboarding.bm"), ["module:repository_onboarding"]],
   [join("Reporter", "work_eligibility.bm"), ["module:work_eligibility"]],
   [join("Reporter", "worker_dispatch.bm"), ["module:worker_dispatch"]],
+  [join("examples", "division.bm"), ["module:division"]],
   [join("examples", "folds.bm"), ["fold:trace", "fold:addRange", "fold:traceRange", "fold:last", "fold:advanceRange"]],
 ]);
 const requiredMatches = new Map([
@@ -153,9 +152,9 @@ try {
   }
 
   for (const { example, path, program } of programs) {
-    if (example === reversedRange) {
+    if (dirname(example) === "failures") {
       const check = await outcome(process.execPath,
-        [join(conformance, "check-reversed-range.mjs"), reference, path, process.execPath, program]);
+        [join(conformance, "check-expected-failure.mjs"), reference, path, process.execPath, program]);
       process.stdout.write(check.stdout);
       process.stderr.write(check.stderr);
       if (check.code !== 0) failed++;

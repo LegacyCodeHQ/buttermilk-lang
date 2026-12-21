@@ -43,6 +43,7 @@ import ButtermilkTest.LeaseMatchEmission
 import ButtermilkTest.TypeScriptIntAddition
 import ButtermilkTest.RustIntAddition
 import ButtermilkTest.IntSubtraction
+import ButtermilkTest.TargetDivision
 import ButtermilkTest.Command
 import ButtermilkTest.Names
 import ButtermilkTest.Hints

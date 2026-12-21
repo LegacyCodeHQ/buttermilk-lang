@@ -63,6 +63,9 @@
   arithmetic also have required checks in all four target gates.
   With history filtering, activity aggregation, and UTC day conversion,
   every Reporter fixture now has required checks of its emitted functions.
+  Signed division has Lean proofs for the word models and TypeScript BigInt
+  model, and emitted checks and runtime success and failure cases on all four
+  targets.
   [TypeScript](../notebook/targets/typescript.md#exact-integer-addition) ·
   [Go](../notebook/targets/go.md#exact-integer-addition) ·
   [Java](../notebook/targets/java.md#exact-integer-addition) ·
