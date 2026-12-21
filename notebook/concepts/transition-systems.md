@@ -347,3 +347,20 @@ Use `["<","$previous","$current",true]` or
 For example, `["table","before",[1],[[2,"no"],[4,"yes"]]]` checks
 `before(1,i)` for 0 through 3. Fixed arguments and results are concrete
 values. Bounds are limited to 65536 to bound work per table.
+
+### Classifying a list by a choice field (Decided)
+
+A pure fold can answer three questions in one pass. Is the list empty?
+If it contains rows, does at least one row have a marked choice, or are
+all rows ordinary? A later ordinary row must never erase a previous hit.
+
+Use `["classify","classifyRows","kind",["empty","ordinary","hit"],["important"]]`
+in an equations file. The function takes one list of records. The named
+field must be a choice with no payloads. The three distinct result tags
+name the empty, nonempty without a hit, and any-hit cases in that order.
+The final list names the marked alternatives. Reject unknown or duplicate
+names. Check every field alternative against each possible prior state,
+with arbitrary values for the other fields. Check the actual input, seed
+and returned accumulator. Induction over the list then covers any length,
+order and repetitions. This check makes no claim about how the caller
+constructed the list. Use ordered collection to check that separately.

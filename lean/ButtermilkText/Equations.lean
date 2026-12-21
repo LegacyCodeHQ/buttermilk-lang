@@ -2,6 +2,7 @@ import Buttermilk.Intervals
 import Buttermilk.Batch
 import Buttermilk.SafeDeadline
 import Buttermilk.Collect
+import Buttermilk.Classify
 import ButtermilkText.Nested
 import Buttermilk.Maps
 import Lean.Data.Json
@@ -133,6 +134,33 @@ private def validateSearch (p : IR.Program) (f : IR.Function) (pattern : Result)
   if hit == miss || (result != hit ++ "|" ++ miss && result != miss ++ "|" ++ hit) then
     throw "expected two distinct membership tags"
 
+private def checkClassify (p : IR.Program) (name field : String) (tags : Classify.Tags)
+    (marked : List String) : Except String Unit := do
+  let some f := p.functions.find? (·.name == name) | throw s!"unknown function {name}"
+  let [(_, input)] := f.params | throw "expected one input list"
+  if !f.needs.isEmpty then throw "expected pure classification"
+  let some xs := p.types.find? (·.name == input) | throw "unknown input type"
+  let .list row false := xs.body | throw "expected a possibly empty list"
+  let some record := p.types.find? (·.name == row) | throw "unknown row type"
+  let .parts fields := record.body | throw "expected record rows"
+  let some ty := fields.lookup field | throw s!"unknown field {field}"
+  let some key := p.types.find? (·.name == ty) | throw "unknown field type"
+  let .choices cases := key.body | throw "expected a choice field"
+  if cases.isEmpty || cases.any (fun c => !c.2.isEmpty) then throw "expected payload-free field choices"
+  if marked.eraseDups.length != marked.length || marked.any (fun m => !(cases.map Prod.fst).contains m) then
+    throw "unknown or duplicate marked choice"
+  let some output := p.types.find? (·.name == f.result) | throw "unknown result type"
+  let .choices states := output.body | throw "expected three classification choices"
+  let names := [tags.empty, tags.ordinary, tags.hit]
+  if names.eraseDups.length != 3 || states.length != 3 ||
+      states.any (fun s => !s.2.isEmpty || !names.contains s.1) then
+    throw "expected three distinct classification result tags"
+  let rules := cases.map fun (k, _) =>
+    let parts := fields.map fun (n, _) =>
+      (n, if n == field then Result.tag k [] else Result.text ("$" ++ n))
+    (⟨.parts parts, marked.contains k⟩ : Classify.Row)
+  discard <| Classify.certify p tags f.params rules f.steps f.returnValue
+
 def verify (file : File) (text : String) : Except String String := do
   let p := IR.lowerSource "equations" file
   let rows ← (← Json.parse text).getArr?
@@ -146,6 +174,12 @@ def verify (file : File) (text : String) : Except String String := do
     | [.str "let", .str name, value] =>
       if !name.startsWith "@" || (bindings.lookup name).isSome then throw s!"invalid binding {name}"
       bindings := (name, ← template bindings 64 value) :: bindings
+    | [.str "classify", .str fn, .str field, .arr states, .arr marked] =>
+      let [.str empty, .str ordinary, .str hit] := states.toList | throw "expected three result tags"
+      let tags : Classify.Tags := ⟨empty, ordinary, hit⟩
+      match checkClassify p fn field tags (← marked.toList.mapM Json.getStr?) with
+      | .error e => throw s!"{fn}: {e}"
+      | .ok _ => checked := ("classify " ++ fn) :: checked
     | [.str "membership", .str fn, pattern, .str hit, .str miss] =>
       let some f := p.functions.find? (·.name == fn) | throw s!"unknown search {fn}"
       let row ← template bindings 64 pattern

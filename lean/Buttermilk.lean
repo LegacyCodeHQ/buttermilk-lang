@@ -2,6 +2,7 @@ import Buttermilk.Intervals
 import Buttermilk.Batch
 import Buttermilk.SafeDeadline
 import Buttermilk.Collect
+import Buttermilk.Classify
 import Buttermilk.Dispatch
 import Buttermilk.Rebuild
 import Buttermilk.TransitionSystem
