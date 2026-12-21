@@ -63,4 +63,13 @@ entry fn run(initial: Item): Item needs { Console }
 #guard ids setupCalls == []
 #guard ids (setupCalls.replace "<= 3" "<= 2") == ["K5"]
 
+private def backfill := include_str "../../targets/conformance/Reporter/backfill_pages.bm"
+
+#guard ids backfill == []
+#guard ids (backfill.replace "calls(Backfill.fetchCommitPage)" "calls(Backfill)") == ["K5"]
+#guard ids (backfill.replace "let fetched: PageRead"
+  "let _: PageRead = Backfill.fetchCommitPage(lease, checkpoint.next)\n            let fetched: PageRead") == ["K5"]
+#guard ids (backfill.replace "int in 0..<2147483648" "int") == ["K2"]
+#guard ids (backfill.replace "<= budget" "<= initial") == ["K2"]
+
 end ButtermilkTest.PlatformCallLimits

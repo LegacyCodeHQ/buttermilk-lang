@@ -1,4 +1,4 @@
-type PageCount: int
+type PageCount: int in 0..<2147483648
 type PageAttempts: range<PageCount>
 type PageUrl: string
 type LeaseSnapshot: string
@@ -29,7 +29,9 @@ fn afterWrite(write: LeaseWrite, onReject: Disposition): PageRun {
   }
 }
 
-entry fn runBackfillPages(initial: Lease, budget: PageCount): Disposition needs { Backfill } {
+entry fn runBackfillPages(initial: Lease, budget: PageCount): Disposition needs { Backfill }
+  ensures calls(Backfill.fetchCommitPage) <= budget
+{
   let attempts: PageAttempts = 0..<budget
   let start: PageRun = active(lease = initial)
   let final: PageRun = for attempt in attempts with run = start {

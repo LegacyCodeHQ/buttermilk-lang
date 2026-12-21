@@ -303,17 +303,19 @@ private theorem check_sound {file answers depth env steps v ty calls r k goal fu
 inductive Goal where
   | path (goal : PathGoal)
   | atMost (counter : Counter)
+  | budget (counter : Counter) (input : String)
 
-def Goal.holds (g : Goal) (file : File) (answers : List Answer) (calls : List Call) (r : Result) : Prop :=
+def Goal.holds (g : Goal) (file : File) (answers : List Answer) (input : Env)
+    (calls : List Call) (r : Result) : Prop :=
   match g with
   | .path goal => goal.holds file answers calls r
   | .atMost c => c.count calls ≤ c.expected
+  | .budget c name => ∃ n, input.lookup name = some (.number n) ∧ (c.count calls : Int) ≤ n
 
 private def counterFor (file : File) (f : FnDecl) (platform : Name) (parts : List Name)
-    (digits : String) : Option Counter := do
+    (n : Nat) : Option Counter := do
   guard (f.needs.any (·.text == platform.text))
   let contract ← file.contractNamed? platform.text
-  let n ← digits.toNat?
   match parts with
   | [] => return ⟨platform.text, none, n⟩
   | [op] =>
@@ -324,11 +326,15 @@ private def counterFor (file : File) (f : FnDecl) (platform : Name) (parts : Lis
 private def goalFor (file : File) (f : FnDecl) : Condition → Option Goal
   | .compare (.call name [.path p parts]) cmp (.number digits _) => do
     guard (name.text == "calls")
-    let counter ← counterFor file f p parts digits
+    let n ← digits.toNat?
+    let counter ← counterFor file f p parts n
     match cmp with
     | .eq => return .path (.count counter 0)
     | .le => return .atMost counter
     | _ => none
+  | .compare (.call name [.path p parts]) .le (.path input []) => do
+    guard (name.text == "calls" && budgetAllowed file f.params input.text)
+    return .budget (← counterFor file f p parts 0) input.text
   | .compare (.path result []) cmp (.path tag []) => do
     guard (result.text == "result" && (decide (cmp = .eq) || decide (cmp = .ne)))
     guard (!f.params.any (·.name.text == tag.text))
@@ -346,6 +352,7 @@ def contract (file : File) (f : FnDecl) (c : Claim) : Option (List Fact × Goal)
 private def passes (file : File) (f : FnDecl) (facts : List Fact) : Goal → Bool
   | .path goal => check file f.result.text 256 goal (known facts) f.steps f.returnValue
   | .atMost counter => withinBound file f counter
+  | .budget counter name => budgetAllowed file f.params name && withinBudget file f counter name
 
 /-- The path and upper-bound checks both reject exhausted checking budgets. -/
 def outcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
@@ -361,21 +368,29 @@ def outcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
       id := .K5, position := c.keyword, found := .text "ensures"
       message := s!"cannot prove this platform guarantee of `{f.name.text}`"
       fix := match goal with
-        | .atMost _ => "check the call count of each branch and use collections with a known size in for expressions"
+        | .atMost _ | .budget .. => "check the call count of each branch and use collections with a known size in for expressions"
         | .path _ => "check each matching path's call count or return the query immediately after the command that promises it" }
 
 theorem outcome_sound {file : File} {f : FnDecl} {c : Claim} {facts goal}
     (accepted : (outcome file f c).error? = none)
     (parsed : contract file f c = some (facts, goal))
-    {answers depth args calls r} (guarded : Matches (known facts) (bindParams f.params args))
+    {answers depth args calls r} (shapes : ShapeArgs file args f.params)
+    (guarded : Matches (known facts) (bindParams f.params args))
     (run : RunBody file answers depth (bindParams f.params args) f.steps f.returnValue f.result.text calls r) :
-    goal.holds file answers calls r := by
+    goal.holds file answers (bindParams f.params args) calls r := by
   simp only [outcome, parsed] at accepted
   split at accepted
   · rename_i ok
     cases goal with
     | path goal => exact check_sound ok guarded run
-    | atMost c => exact withinBound_sound ok run
+    | atMost c => exact withinBound_sound ok shapes run
+    | budget c name =>
+      have both : budgetAllowed file f.params name = true ∧ withinBudget file f c name = true := by
+        simpa only [passes, Bool.and_eq_true] using ok
+      obtain ⟨allowed, within⟩ := both
+      obtain ⟨n, read, nonnegative⟩ := budgetAllowed_sound allowed shapes
+      have bound := withinBudget_sound within shapes read run
+      exact ⟨n, read, by omega⟩
   · contradiction
 
 end Buttermilk.Verification.Effects

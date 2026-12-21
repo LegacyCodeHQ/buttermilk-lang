@@ -63,12 +63,13 @@ depends on the platform honoring its promise. -/
 theorem verified_effect {file : File} (ok : verify file = []) {f : FnDecl}
     (mem : f ∈ file.fns) (entry : f.entry = true) {c : Claim} (hc : c ∈ f.claims)
     {facts goal} (parsed : Effects.contract file f c = some (facts, goal))
-    {answers depth args calls r} (guarded : Effects.Matches (Effects.known facts) (bindParams f.params args))
+    {answers depth args calls r} (shapes : ShapeArgs file args f.params)
+    (guarded : Effects.Matches (Effects.known facts) (bindParams f.params args))
     (run : Source.RunBody file answers depth (bindParams f.params args) f.steps f.returnValue f.result.text calls r) :
-    goal.holds file answers calls r := by
+    goal.holds file answers (bindParams f.params args) calls r := by
   have checked := acceptedClaim ok mem hc
   simp only [checkedClaim, entry, ↓reduceIte] at checked
-  exact Effects.outcome_sound checked parsed guarded run
+  exact Effects.outcome_sound checked parsed shapes guarded run
 
 /-- A verified pure function's guarantees written as expressions hold: for every argument of
 each parameter's shape that meets the requirements, on every result the function

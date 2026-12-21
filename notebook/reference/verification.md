@@ -815,10 +815,20 @@ value once. It adds the maximum calls per iteration multiplied by a
 known bound on the number of items. The checker can read the size of a
 list literal or a half-open range with literal endpoints, including
 a top-level value defined with either literal. Local bindings preserve
-known sizes when they name these collections. Parameters, loop bindings,
-and platform answers do not supply size bounds. A local name takes
-precedence over a top-level value of the same name. An unknown collection
-size or exhausted checking budget leaves the guarantee unproved.
+known sizes when they name these collections. Loop bindings and platform
+answers do not supply size bounds. A local name takes precedence over a
+top-level value of the same name. An unknown collection size or exhausted
+checking budget leaves the guarantee unproved.
+
+A call limit may name an entry parameter whose integer type has a
+nonnegative range. For example,
+`ensures calls(Backfill.fetchCommitPage) <= budget` limits the calls to
+the caller's budget. The checker can use that parameter as the upper
+endpoint of a range starting at a nonnegative literal, as in
+`0..<budget`. The range has at most `budget` items on a completed run.
+The checker tracks a fixed number of calls plus a multiple of the budget.
+It can multiply a fixed number of calls per iteration by the budget,
+or repeat a budget-dependent body a fixed number of times.
 
 An entry point may also return the answer to a query immediately after
 a command on the same platform. For parameterless operations, reuse an
