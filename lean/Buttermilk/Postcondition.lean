@@ -17,8 +17,8 @@ def rangeOutcome (file : File) (f : FnDecl) (c : Predicate) : Outcome :=
     message := s!"cannot prove `{describe c}` for `{f.name.text}`: {why}"
     fix := "check the return expression and the permitted inputs" }
   let estimate := match c.field with
-    | some field => resultFieldBody file f.result.text field f.returnValue (guardedReturnFields file f) (contractScope file f) f.steps
-    | none => estimateCallBodyIn file f.result.text f.returnValue (paramFields file f) (contractScope file f) f.steps
+    | some field => resultFieldBody file f.result.text field f.returnValue (guardedReturnFields file f) (contractScope file f) f.steps (parameterGuards f.params)
+    | none => estimateRangeReturn file f
   match estimate with
   | .unknown =>
     match c.field.bind (rangeFieldEvidence file f) with
@@ -66,7 +66,7 @@ theorem rangeCheck_field_sound {withMatch : Bool} {file : File} {f : FnDecl} {c 
     split at ok <;> try contradiction
     rename_i proves
     obtain ⟨x, projected, lo, hi⟩ :=
-      resultFieldBody_sound (contractScope_sound hargs) (guardedReturnFields_sound listOK shapes hfields) known he
+      resultFieldBodyWithGuards_sound (contractScope_sound hargs) (guardedReturnFields_sound listOK shapes hfields) known he (parameterGuards_sound shapes)
     exact ⟨x, projected, Evidence.proves_sound proves (Bounds.evidence_contains lo hi)⟩
 
 /-- A checked guarantee on an integer result holds for every result of the body,
@@ -85,7 +85,7 @@ theorem rangeCheck_result_sound {withMatch : Bool} {file : File} {f : FnDecl} {c
   split at ok <;> try contradiction
   rename_i proves
   obtain ⟨x, rfl, lo, hi⟩ :=
-    estimateCallBodyIn_sound (contractScope_sound hargs) (paramFields_sound hfields) known he
+    estimateRangeReturn_sound hargs hfields known he
   exact ⟨x, rfl, Evidence.proves_sound proves (Bounds.evidence_contains lo hi)⟩
 
 /-- Use composed call summaries for int and local exact changes for long. -/

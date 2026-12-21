@@ -224,7 +224,7 @@ def admitsResult (file : File) (type : String) (r : Result) : Bool :=
   | some t =>
     match t.body, r with
     | .stored rep, .number n => storedNumberAdmitted t rep n
-    | .stored rep, _ => rep.text == "string" || t.limits.isNone
+    | .stored rep, _ => rep.text != "long" && (rep.text == "string" || t.limits.isNone)
     | .parts ps, .parts fields => admitsParts file ps fields
     | .parts _, _ => false
     | _, _ => true

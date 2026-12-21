@@ -109,6 +109,44 @@ theorem refineBranch_sound {file : File} {scope : Scope} {env : Env} {type : Str
       simpa [refineName, reversed_ordering, noOrder] using models
   · exact models
 
+/-- The declared types of visible bindings that can supply a field guard. -/
+abbrev GuardScope := List (String × String)
+
+def GuardModels (guards : GuardScope) (env : Env) : Prop :=
+  ∀ name ty, guards.lookup name = some ty → ∃ value, env.lookup name = some value
+
+theorem GuardModels.bind {guards : GuardScope} {env : Env} (model : GuardModels guards env)
+    (name ty : String) (value : Result) :
+    GuardModels ((name, ty) :: guards) ((name, value) :: env) := by
+  intro root type found
+  by_cases same : root = name
+  · subst root
+    exact ⟨value, by simp⟩
+  · have different : (root == name) = false := by simpa using same
+    obtain ⟨r, lookup⟩ := model root type (by simpa [List.lookup_cons, different] using found)
+    exact ⟨r, by simpa [List.lookup_cons, different] using lookup⟩
+
+def parameterGuards (params : List ParamDecl) : GuardScope :=
+  params.map fun p => (p.name.text, p.type.text)
+
+theorem parameterGuards_sound {file : File} :
+    ∀ {params args}, ShapeArgs file args params → GuardModels (parameterGuards params) (bindParams params args)
+  | [], [], .nil => by intro name ty found; simp [parameterGuards] at found
+  | _ :: _, _ :: _, .cons _ rest => (parameterGuards_sound rest).bind _ _ _
+
+theorem emptyGuardModels (env : Env) : GuardModels [] env := by
+  intro name ty found
+  simp at found
+
+/-- A field's representation can be used at a checked read of that field. -/
+private def guardFallback (file : File) (guards : GuardScope) (ty : String) : FieldScope :=
+  fun root parts => do
+    let record ← guards.lookup root
+    if followParts file record (parts.map fun name => ⟨name, ⟨0, 0⟩⟩) == some ty &&
+        file.storedPrimitive ty == "long" then
+      some ⟨longMin, longMax⟩
+    else none
+
 private def refineField (fields fallback : FieldScope) (name : Name) (parts : List Name)
     (op : Op) (taken : Bool) (digits : String) : FieldScope :=
   fun root path =>
@@ -129,7 +167,11 @@ def refineBranchFields (fields : FieldScope) (op : Op) (taken : Bool)
 private theorem refineField_sound {file : File} {fields fallback : FieldScope} {env : Env} {name : Name}
     {field : Name} {rest : List Name} {type : String} {op : Op} {taken : Bool}
     {digits : String} {pos : Position} {withMatch : Bool} {a b : Result}
-    (models : FieldModels fields env) (defaults : FieldModels fallback env)
+    (models : FieldModels fields env)
+    (defaults : ∀ prior, fallback name.text ((field :: rest).map Name.text) = some prior →
+      ∃ record x, env.lookup name.text = some record ∧
+        (∀ parts : List Name, parts.map Name.text = (field :: rest).map Name.text →
+          record.project parts = some (.number x)) ∧ prior.lo ≤ x ∧ x ≤ prior.hi)
     (first : SourceEvaluates file withMatch env (.path name (field :: rest)) type a)
     (second : SourceEvaluates file withMatch env (.number digits pos) type b)
     (decision : op.test a b = taken) :
@@ -144,7 +186,7 @@ private theorem refineField_sound {file : File} {fields fallback : FieldScope} {
         (∀ parts : List Name, parts.map Name.text = (field :: rest).map Name.text →
           record.project parts = some (.number x)) ∧ prior.lo ≤ x ∧ x ≤ prior.hi := by
       cases existing : fields name.text (field.text :: rest.map Name.text) with
-      | none => exact defaults _ _ _ (by simpa [existing] using found)
+      | none => exact defaults _ (by simpa [existing] using found)
       | some b =>
         simp [existing] at found
         subst b
@@ -172,10 +214,10 @@ theorem refineBranchFieldsWith_sound {file : File} {fields fallback : FieldScope
   unfold refineBranchFields
   split
   · split
-    · exact refineField_sound models defaults first second decision
+    · exact refineField_sound models (defaults _ _) first second decision
     · exact models
   · split
-    · exact refineField_sound models defaults second first ((reversed_test (by assumption) a b).trans decision)
+    · exact refineField_sound models (defaults _ _) second first ((reversed_test (by assumption) a b).trans decision)
     · exact models
   · exact models
 
@@ -185,5 +227,57 @@ theorem refineBranchFields_sound {file : File} {fields : FieldScope} {env : Env}
     (second : SourceEvaluates file withMatch env right type b) (decision : op.test a b = taken) :
     FieldModels (refineBranchFields fields op taken left right) env :=
   refineBranchFieldsWith_sound models (FieldModels.nil env) first second decision
+
+def refineTypedBranchFields (file : File) (guards : GuardScope) (fields : FieldScope)
+    (type : String) (op : Op) (taken : Bool) (left right : Value) : FieldScope :=
+  refineBranchFields fields op taken left right (guardFallback file guards type)
+
+private theorem guardFallback_sound {file : File} {guards : GuardScope} {env : Env} {name field : Name}
+    {rest : List Name} {type : String} {withMatch : Bool} {a : Result} {prior : Bounds}
+    (models : GuardModels guards env)
+    (first : SourceEvaluates file withMatch env (.path name (field :: rest)) type a)
+    (found : guardFallback file guards type name.text ((field :: rest).map Name.text) = some prior) :
+    ∃ record x, env.lookup name.text = some record ∧
+      (∀ parts : List Name, parts.map Name.text = (field :: rest).map Name.text →
+        record.project parts = some (.number x)) ∧ prior.lo ≤ x ∧ x ≤ prior.hi := by
+  unfold guardFallback at found
+  obtain ⟨recordType, named, found⟩ := Option.bind_eq_some_iff.mp found
+  split at found <;> try contradiction
+  rename_i typed
+  simp only [Bool.and_eq_true, beq_iff_eq] at typed
+  cases found
+  obtain ⟨record, lookup⟩ := models _ _ named
+  have stored : ∃ t rep, file.typeNamed? type = some t ∧ t.body = .stored rep ∧ rep.text = "long" := by
+    have primitive := typed.2
+    unfold File.storedPrimitive at primitive
+    split at primitive <;> simp_all
+  obtain ⟨t, rep, declared, representation, wide⟩ := stored
+  cases first with
+  | param _ seen projected admitted =>
+    rw [lookup] at seen
+    cases seen
+    cases a <;> simp [admitsResult, declared, representation, storedNumberAdmitted, wide] at admitted
+    case number x =>
+      exact ⟨record, x, lookup, fun parts same =>
+        (projectNames same).trans projected, admitted.2.1, admitted.2.2⟩
+  | value _ missing _ _ _ _ => rw [lookup] at missing; contradiction
+
+theorem refineTypedBranchFields_sound {file : File} {guards : GuardScope} {fields : FieldScope}
+    {env : Env} {type : String} {op : Op} {taken : Bool} {left right : Value}
+    {withMatch : Bool} {a b : Result}
+    (models : FieldModels fields env) (defaults : GuardModels guards env)
+    (first : SourceEvaluates file withMatch env left type a)
+    (second : SourceEvaluates file withMatch env right type b) (decision : op.test a b = taken) :
+    FieldModels (refineTypedBranchFields file guards fields type op taken left right) env := by
+  unfold refineTypedBranchFields refineBranchFields
+  split
+  · split
+    · exact refineField_sound models (fun _ h => guardFallback_sound defaults first h) first second decision
+    · exact models
+  · split
+    · exact refineField_sound models (fun _ h => guardFallback_sound defaults second h)
+        second first ((reversed_test (by assumption) a b).trans decision)
+    · exact models
+  · exact models
 
 end Buttermilk.Verification

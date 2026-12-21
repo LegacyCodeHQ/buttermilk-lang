@@ -653,4 +653,77 @@ def guardedRecord (operator limit shift : String) :=
   |>.replace "op Side: +" "op Side: -"
   |>.replace "square.side + 1" "square.side - 1") == []
 
+def guardSource (declarations binding : String) (receiver : String := "localSquare") :=
+  "type Side: long op Side: < op Side: + type Square: (side: Side) " ++ declarations ++
+  " fn grow(square: Square): Side requires square.side < 9223372036854775807 { return square.side + 1 } " ++
+  "entry fn run(square: Square): Side { " ++ binding ++ " return if " ++ receiver ++
+  ".side < 9223372036854775807 { grow(" ++ receiver ++ ") } else { " ++ receiver ++ ".side } }"
+
+def helperRecord := "fn load(square: Square): Square { return square }"
+def loadRecord := "let localSquare: Square = load(square)"
+def platformRecord := "platform Store { fn load(): Square }"
+def guardReply :=
+  (guardSource platformRecord "let localSquare: Square = Store.load()")
+    |>.replace "run(square: Square): Side" "run(): Side needs { Store }"
+
+#guard ids (guardSource "" "" "square") == []
+#guard ids ((guardSource "" "let localSquare: Square = (side = 9223372036854775807)")
+  |>.replace "entry fn run(square: Square)" "entry fn run()") == []
+#guard ids (guardSource helperRecord loadRecord) == []
+#guard ids (guardSource helperRecord (loadRecord ++ " let alias: Square = localSquare") "alias") == []
+#guard ids guardReply == []
+#guard ids (guardReply.replace "op Side: <" "op Side: <=" |>.replace "localSquare.side < " "localSquare.side <= ") == ["K4"]
+#guard ids ((guardSource helperRecord loadRecord).replace
+  "{ grow(localSquare) } else { localSquare.side }"
+  "{ localSquare.side } else { grow(localSquare) }") == ["K4"]
+#guard ids ((guardSource helperRecord loadRecord).replace
+  "{ grow(localSquare) } else { localSquare.side }"
+  "{ let updated: Square = (side = 9223372036854775807) grow(updated) } else { localSquare.side }") == ["K4"]
+#guard ids ((guardSource helperRecord loadRecord).replace
+  "return if localSquare.side < 9223372036854775807 { grow(localSquare) } else { localSquare.side }"
+  "let original: Side = if localSquare.side < 9223372036854775807 { localSquare.side } else { square.side } return grow(localSquare) + original") == ["K4"]
+#guard ids (guardReply.replace "fn grow(square: Square): Side" "fn (square: Square) grow(): Side"
+  |>.replace "grow(localSquare)" "localSquare.grow()") == []
+#guard ids ((guardSource helperRecord loadRecord).replace "type Square: (side: Side)"
+    "type Size: (side: Side) type Square: (size: Size)" |>.replace "square.side" "square.size.side"
+    |>.replace "localSquare.side" "localSquare.size.side") == []
+
+#guard ids ((guardSource helperRecord loadRecord).replace "{ grow(localSquare) } else"
+  "{ let alias: Square = localSquare grow(alias) } else") == []
+#guard ids ((guardSource helperRecord loadRecord).replace "op Side: <" "op Side: >="
+  |>.replace "localSquare.side < " "localSquare.side >= "
+  |>.replace "{ grow(localSquare) } else { localSquare.side }" "{ localSquare.side } else { grow(localSquare) }") == []
+#guard ids (guardReply.replace "op Side: <" "op Side: >" |>.replace "op Side: +" "op Side: -"
+  |>.replace "requires square.side < 9223372036854775807" "requires square.side > -9223372036854775808"
+  |>.replace "square.side + 1" "square.side - 1"
+  |>.replace "localSquare.side < 9223372036854775807" "localSquare.side > -9223372036854775808") == []
+
+def returnedLoadedScalar :=
+  (guardedLongField "<" "9223372036854775807" "square.side + 1 - 1")
+    |>.replace "fn restore" (helperRecord ++ " fn restore")
+    |>.replace "{ return if square.side <"
+      "{ let localSquare: Square = load(square) return if localSquare.side <"
+    |>.replace "{ square.side + 1 - 1 } else { square.side }"
+      "{ localSquare.side + 1 - 1 } else { localSquare.side }"
+
+#guard ids returnedLoadedScalar == []
+#guard ids (returnedLoadedScalar.replace "fn restore(square: Square): Side"
+  "fn restore(square: Square): Side requires square.side >= -9223372036854775808") == []
+#guard ids ((returnedLoadedScalar.replace "return if localSquare.side"
+  "let answer: Side = if localSquare.side"
+  |>.replace "else { localSquare.side } }" "else { localSquare.side } return answer }")) == []
+
+
+def returnedLoadedRecord :=
+  (guardedRecord ">" "-9223372036854775808" "- 1 + 1")
+    |>.replace "fn restore" (helperRecord ++ " fn restore")
+    |>.replace "{ return if square.side >"
+      "{ let localSquare: Square = load(square) return if localSquare.side >"
+    |>.replace "{ (side = square.side - 1 + 1) } else { square }"
+      "{ (side = localSquare.side - 1 + 1) } else { localSquare }"
+
+#guard ids returnedLoadedRecord == []
+#guard ids (returnedLoadedRecord.replace "op Side: >" "op Side: >="
+  |>.replace "localSquare.side > " "localSquare.side >= ") == ["K6"]
+
 end ButtermilkTest.FieldRanges

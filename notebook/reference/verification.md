@@ -1479,3 +1479,11 @@ A guard does not narrow the record after the conditional. When both
 branches return a record with known bounds, the joined result covers both
 branches and can establish a requirement on that result. This includes a
 branch that returns the original record under its guard.
+
+A typed record binding gives a guard the same starting point whether it
+comes from a parameter, a local value, a helper call, or a platform reply.
+When an ordering guard reads a field stored as `long`, the signed range
+comes from that read. It does not imply a narrower guarantee from the
+helper or platform. A new binding uses its own declared type and values.
+Arithmetic and calls can use the refined interval only on the selected
+path.

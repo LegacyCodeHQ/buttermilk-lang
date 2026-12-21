@@ -172,6 +172,20 @@ theorem Models.bind {s : Scope} {env : Env} (h : Models s env) (n : String)
 
 /-- Known ranges of record fields: `square.side` from 0 to 100 (notebook:
 reference/verification, "A field's range"). -/
+theorem projectNames {r : Result} {a b : List Name} (same : a.map Name.text = b.map Name.text) :
+    r.project a = r.project b := by
+  induction a generalizing b r with
+  | nil => cases b <;> simp_all
+  | cons first rest ih =>
+    cases b with
+    | nil => simp at same
+    | cons other tail =>
+      simp only [List.map_cons, List.cons.injEq] at same
+      have tailEq : ∀ value : Result, value.project rest = value.project tail := fun _ => ih same.2
+      cases r <;> simp [Result.project, same.1, tailEq]
+      all_goals
+        repeat' split <;> simp_all only [tailEq]
+
 abbrev FieldScope := String → List String → Option Bounds
 
 /-- No field range is known. -/
