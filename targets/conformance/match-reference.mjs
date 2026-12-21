@@ -27,6 +27,32 @@ function type(program, name) {
   return found;
 }
 
+function globalValue(value, context) {
+  const { program, fn, target } = context;
+  const declaration = program.values?.find(({ name }) => name === value.ref);
+  cover(declaration?.file === fn.file && declaration?.type === value.type,
+    "expected a value declared in the same module");
+  if (target === "go") return goExportName(program, value.ref);
+  if (target === "rust") return `${value.type}::clone(&${snake(value.ref).toUpperCase()})`;
+  return value.ref;
+}
+
+function recordExpression(value, context) {
+  const { program, target } = context;
+  const declared = type(program, value.type).parts;
+  cover(declared && value.parts.length === declared.length, "expected the declared record parts");
+  const fields = value.parts.map(({ name, value }) => [name, expression(value, context)]);
+  if (target === "java") {
+    const byName = new Map(fields);
+    const args = declared.map(({ name }) => byName.get(name));
+    cover(args.every((arg) => arg !== undefined), "missing a declared record part");
+    return `new ${value.type}(${args.join(", ")})`;
+  }
+  if (target === "go") return `${value.type}{${fields.map(([name, value]) => `${upper(name)}: ${value}`).join(", ")}}`;
+  if (target === "rust") return `${value.type} { ${fields.map(([name, value]) => `${snake(name)}: ${value}`).join(", ")} }`;
+  return `{ ${fields.map(([name, value]) => `${name}: ${value}`).join(", ")} }`;
+}
+
 function tag(target, name, variant, fields = []) {
   if (target === "go") return `${name}_${upper(variant)}{${fields.map(([field, value]) => `${upper(field)}: ${value}`).join(", ")}}`;
   if (target === "java") return `new ${name}.${upper(variant)}(${fields.map(([, value]) => value).join(", ")})`;
@@ -89,6 +115,8 @@ function expression(value, context) {
     }
     return tag(target, value.type, value.tag, fields.map(({ name, value }) => [name, expression(value, context)]));
   }
+  if (context.explicit && "parts" in value) return recordExpression(value, context);
+  if (context.fold && value.kind === "value" && "ref" in value) return globalValue(value, context);
   if (context.fold && "number" in value) {
     cover(type(program, value.type).stored === "int" &&
       Number.isInteger(value.number) && value.number >= -2147483648 && value.number <= 2147483647,
@@ -122,7 +150,7 @@ function expression(value, context) {
     const helper = program.functions.find(({ name }) => name === value.apply);
     cover(helper && !helper.entry && !helper.method && helper.needs.length === 0 && helper.file === fn.file,
       "expected a pure helper in the same module");
-    const name = target === "go" ? upper(helper.name) : target === "rust" ? snake(helper.name) : helper.name;
+    const name = declarations[target].name(program, helper);
     return `${name}(${value.arguments.map((arg) => expression(arg, context)).join(", ")})`;
   }
   if (context.fold && "append" in value) {
@@ -170,6 +198,18 @@ function contractParameter(target, name) {
   return `${binding}: ${name}`;
 }
 
+function hasLimits(program, name, seen = new Set()) {
+  if (seen.has(name)) return false;
+  seen.add(name);
+  const declaration = program.types.find((candidate) => candidate.name === name);
+  if (!declaration) return false;
+  const { limits, parts = [], choices = [], list, range } = declaration;
+  const children = [...parts, ...choices.flatMap((choice) => choice.parts)].map(({ type }) => type);
+  const element = list ?? range;
+  if (element) children.push(element);
+  return Boolean(limits) || children.some((child) => hasLimits(program, child, seen));
+}
+
 function platformCall(step, context) {
   const { target, program, fn } = context;
   const contract = program.contracts.find(({ name }) => name === step.contract);
@@ -178,6 +218,7 @@ function platformCall(step, context) {
     "expected a call to a declared platform dependency");
   cover(step.let ? step.let !== "_" && step.type === operation.returns && step.type !== "unit" : operation.returns === "unit",
     "expected a bound platform result or a void operation");
+  cover(!step.let || !hasLimits(program, step.type), "expected a platform result without boundary checks");
   const args = step.arguments.map((arg, index) => {
     const parameter = operation.params[index];
     cover(parameter.type === "any" || parameter.type === arg.type, "platform argument type differs from IR");
@@ -203,6 +244,8 @@ function block(steps, result, outer, indent, ending, inLoop = false) {
     const name = localName(context.target, step.let);
     const key = `local:${step.let}`;
     cover(!context.bindings.has(key), "expected a fresh IR binding");
+    const rustTail = context.target === "rust" && !inLoop && index === steps.length - 1 && refKey(result) === key;
+    if (call && rustTail) return lines.concat(`${indent}${ending(call)}`);
     if ("value" in step || call) {
       const value = call ?? expression(step.value, context);
       switch (context.target) {
@@ -215,8 +258,7 @@ function block(steps, result, outer, indent, ending, inLoop = false) {
       cover(step.match || (context.fold && step.for), "expected an immutable binding, selection, or fold");
       if (context.target === "rust") {
         const value = step.match ? rustSelect(step, context, indent) : renderFold(step, context, indent);
-        const tail = !inLoop && index === steps.length - 1 && refKey(result) === key;
-        if (tail) return lines.concat(value);
+        if (rustTail) return lines.concat(value);
         cover(context.fold, "expected Rust's selection in tail position");
         value[0] = `${indent}let ${name}: ${step.type} = ${value[0].slice(indent.length)}`;
         value[value.length - 1] += ";";
@@ -433,7 +475,7 @@ function rustSelect(step, context, indent) {
 const targets = {
   go: {
     param: ({ name, type }) => `${name} ${type}`,
-    header: (name, params, result) => `func ${upper(name)}(${params}) ${result} {`,
+    header: (name, params, result) => `func ${name}(${params}) ${result} {`,
     ending: (value) => `return ${value}`, namespace: "" },
   java: {
     param: ({ name, type }) => `${type} ${name}`,
@@ -445,7 +487,7 @@ const targets = {
     ending: (value) => `return ${value};`, namespace: "" },
   rust: {
     param: ({ name, type }) => `${snake(name)}: ${type}`,
-    header: (name, params, result) => `pub fn ${snake(name)}(${params}) -> ${result} {`,
+    header: (name, params, result) => `pub fn ${name}(${params}) -> ${result} {`,
     ending: (value) => value, namespace: "" },
 };
 
@@ -461,7 +503,7 @@ function referenceFunction(target, program, fn, requirement) {
     bindings: names, fields: new Map(), switches: { count: 0 } };
   const parameters = [...fn.needs.map((name) => contractParameter(target, name)), ...fn.params.map(param)];
   return [
-    header(fn.name, parameters.join(", "), fn.result),
+    header(declarations[target].name(program, fn), parameters.join(", "), fn.result),
     ...block(fn.steps, fn.returnValue, context, namespace + indentBy[target], ending),
     `${namespace}}`,
   ].join("\n");
@@ -475,12 +517,23 @@ const goReserved = new Set(`break case chan const continue default defer else fa
   println real recover rune string true uint uint8 uint16 uint32 uint64 uintptr comparable
   main init fmt strings show os generated record tests answers`.split(/\s+/));
 
-function ordinaryGoNames(program, fn) {
-  const occupied = new Set([...program.types, ...program.contracts].map(({ name }) => name));
-  const implementationNames = [...program.contracts.map(({ name }) => name + "Impl"),
+function goImplementationNames(program) {
+  return [...program.contracts.map(({ name }) => name + "Impl"),
     ...program.functions.filter(({ entry }) => entry).map(({ name }) => upper(name)),
     "Show", "BoundaryError"];
-  if (occupied.has(upper(fn.name)) || (!fn.entry && implementationNames.includes(upper(fn.name)))) return false;
+}
+
+function goExportName(program, name) {
+  const occupied = new Set([...program.types, ...program.contracts].map(({ name }) => name)
+    .concat(goImplementationNames(program)));
+  let exported = upper(name);
+  while (occupied.has(exported)) exported += "_";
+  return exported;
+}
+
+function ordinaryGoNames(program, fn) {
+  const implementationNames = goImplementationNames(program);
+  if (fn.entry && [...program.types, ...program.contracts].some(({ name }) => name === upper(fn.name))) return false;
   const contractParameters = program.contracts.map(({ name }) => name[0].toLowerCase() + name.slice(1));
   if (fn.params.some(({ name }) => goReserved.has(name) || contractParameters.includes(name))) return false;
 
@@ -579,13 +632,13 @@ function ordinaryRustNames(program, fn) {
 }
 
 const declarations = {
-  go: { ordinary: ordinaryGoNames, name: upper,
+  go: { ordinary: ordinaryGoNames, name: (program, fn) => fn.entry ? upper(fn.name) : goExportName(program, fn.name),
     file: (program, fn) => program.files?.length ? `${fn.file?.replaceAll(".", "_") || "builtin"}.go` : "buttermilk.go" },
-  java: { ordinary: ordinaryJavaNames, name: (name) => name,
+  java: { ordinary: ordinaryJavaNames, name: (_program, fn) => fn.name,
     file: (program, fn) => `${javaOwner(program, fn)}.java` },
-  typescript: { ordinary: () => true, name: (name) => name,
+  typescript: { ordinary: () => true, name: (_program, fn) => fn.name,
     file: (program, fn) => program.files?.length ? `${fn.file?.replaceAll(".", "_") || "builtin"}.ts` : "index.ts" },
-  rust: { ordinary: ordinaryRustNames, name: snake,
+  rust: { ordinary: ordinaryRustNames, name: (_program, fn) => snake(fn.name),
     file: (_program, fn) => `src/${fn.file ? rustModule(fn.file) : "builtin"}.rs` },
 };
 
@@ -600,7 +653,7 @@ export function referenceMatches(target, program, required) {
       const requirement = requirements.get(fn.name);
       if (target === "typescript" && !requirement) continue;
       const source = referenceFunction(target, program, fn, requirement);
-      matches.push({ file: description.file(program, fn), name: description.name(fn.name), irName: fn.name, source });
+      matches.push({ file: description.file(program, fn), name: description.name(program, fn), irName: fn.name, source });
     } catch (error) {
       if (!(error instanceof UnsupportedMatch) || requirements.has(fn.name)) throw error;
     }

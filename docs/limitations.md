@@ -53,6 +53,8 @@
   helper against IR, following platform results through the selected arms
   into the next iteration. The emitted `sortCommits` check follows both
   list loops and the comparison call inside the pending insertion arm.
+  The emitted retry loop check follows the access and renewal decisions,
+  the wait deadline, and the retry state carried into the next attempt.
   [TypeScript](../notebook/targets/typescript.md#exact-integer-addition) ·
   [Go](../notebook/targets/go.md#exact-integer-addition) ·
   [Java](../notebook/targets/java.md#exact-integer-addition) ·

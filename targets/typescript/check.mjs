@@ -57,6 +57,7 @@ let checkedControlFlow = 0;
 const requiredControlFlow = new Map([
   [join("Reporter", "backfill_pages.bm"), ["afterWrite", "fold:runBackfillPages"]],
   [join("Reporter", "deduplicate_commits.bm"), ["fold:deduplicate"]],
+  [join("Reporter", "page_retry.bm"), ["retryAction", "fold:fetchPageWithRetry"]],
   [join("Reporter", "sort_commits.bm"), ["fold:sortCommits"]],
   [join("examples", "folds.bm"), ["fold:trace", "fold:addRange", "fold:traceRange", "fold:last", "fold:advanceRange"]],
 ]);

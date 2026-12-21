@@ -160,6 +160,19 @@ the match arms that contain the calls and the publication after the
 loop. The generated tests compare the call sequence and final outcome
 with the Lean evaluator, including retries and a budget of zero.
 
+### Checking Reporter's retry loop
+
+The four target gates check the emitted `fetchPageWithRetry` and
+`retryAction` against the checked IR. The loop starts with the given slot
+and start time and iterates over the declared attempt range. It calls
+`fetchOnce` only after access is allowed and the lease is renewed. On a
+retry, the wait receives the failure's observation time and the deadline
+from the updated retry state. That same state goes into the next iteration.
+
+The generated tests compare the full call traces with the Lean evaluator.
+They observe waits from `100` to `105` and from `105` to `135`, and check
+that a blocked request or rejected renewal skips the fetch.
+
 ## Generated and agent code
 
 A target writes a program into two folders, each owned by one writer:
