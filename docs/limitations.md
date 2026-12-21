@@ -83,12 +83,11 @@
   cover rules such as retry-deadline arithmetic. The `liveLease` proof
   covers the local write guard. As of 2026-12-22, the call contract also
   proves that a backfill delivery fetches at most its input budget.
-  A Lean proof about the lowered backfill function establishes that a
-  rejected checkpoint save ends the call trace and returns `retrySave`.
-  Reporter states the successful-save rule in its Buttermilk contracts.
-  A next fetch uses the returned lease and checkpoint URL. A ready
-  checkpoint makes one publication call using the returned lease.
-  The verifier proves both for completed deliveries of any length.
+  Reporter states both save outcomes in its Buttermilk contracts.
+  A rejected save ends the call trace and returns `retrySave`. After a
+  successful save, a next fetch uses the returned lease and checkpoint URL.
+  A ready checkpoint makes one publication call using the returned lease.
+  The verifier proves these rules for completed deliveries of any length.
   Reporter’s lease takeover and publication invariants rely on its separate
   Lean model and integration evidence.
   [Live lease rule](../notebook/targets/index.md#reporters-live-lease-rule) ·

@@ -848,6 +848,13 @@ platform call must match the operation and arguments on the right.
 `onlyRemainingCall(Backfill.saveCheckpoint)` requires that operation
 to run once as the entire remainder of the trace.
 
+A selected reply can also require a quiet return. Write
+`ensures remainingCalls(Backfill.saveCheckpoint) == 0 and result == retrySave when reply == leaseRejected`.
+Every completed delivery with that reply makes no later call and returns
+`retrySave`. The result in this form is a nullary choice of the declared
+result type. The checker follows the selected reply through the same
+bindings and folds as the next-call guarantees.
+
 In these guarantees, `reply` is the answer to the particular call on the
 left. Use `when` to select its tag and the tags of its named parts. For
 example, `when reply == leaseSaved and reply.updated.checkpoint == paging`

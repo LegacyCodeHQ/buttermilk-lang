@@ -313,7 +313,7 @@ def Goal.holds (g : Goal) (file : File) (answers : List Answer) (input : Env)
   | .path goal => goal.holds file answers calls r
   | .atMost c => c.count calls ≤ c.expected
   | .budget c name => ∃ n, input.lookup name = some (.number n) ∧ (c.count calls : Int) ≤ n
-  | .handoff rule => ReplyHandoffs.Holds rule answers calls
+  | .handoff rule => ReplyHandoffs.Holds rule answers calls r
 
 private def counterFor (file : File) (f : FnDecl) (platform : Name) (parts : List Name)
     (n : Nat) : Option Counter := do
@@ -376,7 +376,7 @@ def outcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
       fix := match goal with
         | .atMost _ | .budget .. => "check the call count of each branch and use collections with a known size in for expressions"
         | .path _ => "check each matching path's call count or return the query immediately after the command that promises it"
-        | .handoff _ => "check how the reply reaches the next call through the for accumulator" }
+        | .handoff _ => "check how the reply determines the remaining calls and result through the for accumulator" }
 
 private theorem argumentArity {file params args} (shapes : ShapeArgs file args params) :
     params.length = args.length := by

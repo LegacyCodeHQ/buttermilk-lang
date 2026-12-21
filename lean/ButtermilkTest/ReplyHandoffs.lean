@@ -104,4 +104,23 @@ private def capturesInNestedLoop :=
 
 #guard ids capturesInNestedLoop == []
 
+private def rejectsAndStops :=
+  workflow.replace
+    "onlyRemainingCall(Access.issue) == Access.write(reply.ticket) when reply == granted"
+    "remainingCalls(Access.issue) == 0 and result == stopped when reply == denied"
+    |>.replace "type State: vacant | ready" "type State: vacant | stopped | ready"
+    |>.replace "ready => state" "ready => state\n      stopped => state"
+    |>.replace "vacant => output" "vacant => output\n    stopped => output"
+    |>.replace "denied => { Access.write(fallback) vacant }" "denied => stopped"
+    |>.replace "audit = issued.ticket" "audit = fallback"
+
+#guard ids rejectsAndStops == []
+#guard ids (rejectsAndStops.replace "remainingCalls(Access.issue) == 0 and result == stopped"
+  "result == stopped and remainingCalls(Access.issue) == 0") == []
+#guard ids (rejectsAndStops.replace "result == stopped" "result == vacant") == ["K5"]
+#guard ids (rejectsAndStops.replace "result == stopped" "result == ready") == ["K2"]
+#guard ids (rejectsAndStops.replace "stopped => output" "stopped => vacant") == ["K5"]
+#guard ids (rejectsAndStops.replace "== 0 and result" "== 1 and result") == ["K2"]
+#guard ids (rejectsAndStops.replace "stopped => output" "stopped => { Access.write(fallback) output }") == ["K5"]
+
 end ButtermilkTest.ReplyHandoffs

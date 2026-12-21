@@ -22,12 +22,24 @@ inductive Mode where
   | onlyRemaining
   deriving DecidableEq
 
+inductive Requirement where
+  | call (mode : Mode) (expected : Operation) (args : List Path)
+  | returns (tag : String)
+
 structure Rule where
   trigger : Operation
-  expected : Operation
-  args : List Path
   tags : Tags
-  mode : Mode
+  requirement : Requirement
+
+private def Rule.allowsMore (rule : Rule) : Bool :=
+  match rule.requirement with
+  | .call .nextOrEnd .. => true
+  | _ => false
+
+private def Rule.acceptsResult (rule : Rule) (result : Result) : Prop :=
+  match rule.requirement with
+  | .call mode _ _ => mode = .nextOrEnd
+  | .returns tag => result = .tag tag []
 
 def Selected (rule : Rule) (answers : List Answer) (call : Call) (reply : Result) : Prop :=
   rule.trigger.picks call.contract call.operation = true ∧
@@ -36,24 +48,29 @@ def Selected (rule : Rule) (answers : List Answer) (call : Call) (reply : Result
 def Follows (rule : Rule) (reply : Result) : List Call → Prop
   | [] => False
   | call :: rest =>
-    rule.expected.picks call.contract call.operation = true ∧
-    ArgsModel reply (rule.args.map ReplyFlow.Value.origin) call.arguments ∧
-    (rule.mode = .onlyRemaining → rest = [])
+    ∃ mode expected args, rule.requirement = .call mode expected args ∧
+      expected.picks call.contract call.operation = true ∧
+      ArgsModel reply (args.map ReplyFlow.Value.origin) call.arguments ∧
+      (mode = .onlyRemaining → rest = [])
 
-def Accepted (rule : Rule) (reply : Result) (calls : List Call) : Prop :=
-  (rule.mode = .nextOrEnd ∧ calls = []) ∨ Follows rule reply calls
+def Accepted (rule : Rule) (reply : Result) (calls : List Call) (result : Result) : Prop :=
+  (calls = [] ∧ rule.acceptsResult result) ∨ Follows rule reply calls
 
-/-- Each selected reply imposes its own obligation on the suffix of the trace. -/
-def Holds (rule : Rule) (answers : List Answer) (calls : List Call) : Prop :=
+/-- Each selected reply imposes its own obligation on the rest of the execution. -/
+def Holds (rule : Rule) (answers : List Answer) (calls : List Call) (result : Result) : Prop :=
   ∀ before call after reply, calls = before ++ call :: after →
-    Selected rule answers call reply → Accepted rule reply after
+    Selected rule answers call reply → Accepted rule reply after result
 
 private theorem Follows.append {rule reply first rest} (ok : Follows rule reply first)
-    (quiet : rule.mode = .onlyRemaining → rest = []) : Follows rule reply (first ++ rest) := by
+    (quiet : rule.allowsMore = false → rest = []) : Follows rule reply (first ++ rest) := by
   cases first with
   | nil => contradiction
   | cons call tail =>
-    exact ⟨ok.1, ok.2.1, fun only => by simp [ok.2.2 only, quiet only]⟩
+    obtain ⟨mode, expected, args, found, matchesOp, supplied, one⟩ := ok
+    refine ⟨mode, expected, args, found, matchesOp, supplied, ?_⟩
+    intro only
+    have noMore : rule.allowsMore = false := by simp [Rule.allowsMore, found, only]
+    simp [one only, quiet noMore]
 
 private def Silent (steps : List IR.Step) : Prop :=
   ∀ {p answers ret env calls result}, RunsBodyIR p answers ret env steps calls result → calls = []
@@ -71,9 +88,9 @@ private def acceptsNoCalls (steps : List IR.Step) : Option { _u : Unit // Silent
       | cons first rest => exact False.elim (count first (by simp))⟩
     else none
 
-private def silentIfOnly (mode : Mode) (steps : List IR.Step) :
-    Option { _u : Unit // mode = .onlyRemaining → Silent steps } :=
-  if only : mode = .onlyRemaining then do
+private def silentUnlessAllowed (rule : Rule) (steps : List IR.Step) :
+    Option { _u : Unit // rule.allowsMore = false → Silent steps } :=
+  if only : rule.allowsMore = false then do
     let safe ← acceptsNoCalls steps
     return ⟨(), fun _ => safe.property⟩
   else some ⟨(), fun h => False.elim (only h)⟩
@@ -87,16 +104,21 @@ private def CheckCall (p : Program) (rule : Rule) (scope : Scope) (platform op :
 private def checkCall (p : Program) (rule : Rule) (scope : Scope) (fuel : Nat)
     (platform op : String) (args : List Expr) (rest : List IR.Step) :
     Option { _u : Unit // CheckCall p rule scope platform op args rest } := do
-  if picked : rule.expected.picks platform op = true then
-    if actual : args.map (expr p rule.tags scope fuel) = rule.args.map ReplyFlow.Value.origin then do
-      let quiet ← silentIfOnly rule.mode rest
-      return ⟨(), by
-        intro reply env tailEnv values tail answers ret result fits model evaluated continues
-        have supplied := allArgs_sound fuel fits model evaluated
-        rw [actual] at supplied
-        exact ⟨picked, supplied, fun only => quiet.property only continues⟩⟩
+  match written : rule.requirement with
+  | .returns _ => none
+  | .call mode expected paths =>
+    if picked : expected.picks platform op = true then
+      if actual : args.map (expr p rule.tags scope fuel) = paths.map ReplyFlow.Value.origin then do
+        let quiet ← silentUnlessAllowed rule rest
+        return ⟨(), by
+          intro reply env tailEnv values tail answers ret result fits model evaluated continues
+          have supplied := allArgs_sound fuel fits model evaluated
+          rw [actual] at supplied
+          refine ⟨mode, expected, paths, written, picked, supplied, ?_⟩
+          intro only
+          exact quiet.property (by simp [Rule.allowsMore, written, only]) continues⟩
+      else none
     else none
-  else none
 
 private inductive First where
   | empty (value : ReplyFlow.Value)
@@ -273,7 +295,7 @@ private def inspect (p : Program) (rule : Rule) : (fuel : Nat) → (scope : Scop
             obtain ⟨rfl, modeled⟩ := modeled
             exact endOfBlock.property fits (model.bind name modeled) tail⟩
         | .called =>
-          let quiet ← silentIfOnly rule.mode rest
+          let quiet ← silentUnlessAllowed rule rest
           return ⟨.called, by
             intro reply env answers calls result fits model run
             obtain ⟨_, _, value, rfl, first, tail⟩ := selectRun run
@@ -296,7 +318,7 @@ private def inspect (p : Program) (rule : Rule) : (fuel : Nat) → (scope : Scop
           obtain ⟨rfl, nextModel⟩ := checked
           exact tail.property fits (model.bind output nextModel) continues⟩
     | .called =>
-      let quiet ← silentIfOnly rule.mode rest
+      let quiet ← silentUnlessAllowed rule rest
       return ⟨.called, by
         intro reply env answers calls result fits model run
         cases run with
@@ -559,7 +581,22 @@ termination_by fuel => fuel
 
 private abbrev CheckedFinish (p : Program) (rule : Rule) (scope : Scope) (steps : List IR.Step) (ret : Expr) :=
   Option { _u : Unit // ∀ {reply env answers calls result}, ReplyFlow.Fits rule.tags reply →
-    ScopeModels reply scope env → RunsBodyIR p answers ret env steps calls result → Accepted rule reply calls }
+    ScopeModels reply scope env → RunsBodyIR p answers ret env steps calls result → Accepted rule reply calls result }
+
+private def checkReturn (rule : Rule) (value : ReplyFlow.Value) :
+    Option { _u : Unit // ∀ {reply result}, Models reply value result → rule.acceptsResult result } :=
+  match goal : rule.requirement with
+  | .call .nextOrEnd .. => some ⟨(), by intros; simp [Rule.acceptsResult, goal]⟩
+  | .call .onlyRemaining .. => none
+  | .returns tag =>
+    if expected : value = .choice tag [] then some ⟨(), by
+      intro reply result modeled
+      rw [expected] at modeled
+      cases modeled with
+      | choice fields =>
+        cases fields
+        simp [Rule.acceptsResult, goal]⟩
+    else none
 
 private def finishInspection {p rule scope steps ret}
     (inspection : Inspection p rule scope steps ret) : CheckedFinish p rule scope steps ret := do
@@ -570,14 +607,13 @@ private def finishInspection {p rule scope steps ret}
       have checked := inspected.property fits model run
       rw [found] at checked
       exact Or.inr checked⟩
-  | .empty _ =>
-    if optional : rule.mode = .nextOrEnd then
-      return ⟨(), by
-        intro reply env answers calls result fits model run
-        have checked := inspected.property fits model run
-        rw [found] at checked
-        exact Or.inl ⟨optional, checked.1⟩⟩
-    else none
+  | .empty value =>
+    let checkedReturn ← checkReturn rule value
+    return ⟨(), by
+      intro reply env answers calls result fits model run
+      have checked := inspected.property fits model run
+      rw [found] at checked
+      exact Or.inl ⟨checked.1, checkedReturn.property checked.2⟩⟩
 
 -- Follow a pending obligation through the rest of the entry point, including
 -- folds that may either make the first call or have no items to visit.
@@ -610,7 +646,7 @@ private def checkFinish (p : Program) (rule : Rule) : (fuel : Nat) → (scope : 
             obtain ⟨rfl, modeled⟩ := modeled
             exact endOfBlock.property fits (model.bind name modeled) tail⟩
         | .called =>
-          let quiet ← silentIfOnly rule.mode rest
+          let quiet ← silentUnlessAllowed rule rest
           return ⟨(), by
             intro reply env answers calls result fits model run
             obtain ⟨_, _, _, rfl, first, tail⟩ := selectRun run
@@ -635,7 +671,7 @@ private def checkFinish (p : Program) (rule : Rule) : (fuel : Nat) → (scope : 
             obtain ⟨rfl, nextModel⟩ := checked
             exact tail.property fits (model.bind output nextModel) continues⟩
       | .called =>
-        let quiet ← silentIfOnly rule.mode rest
+        let quiet ← silentUnlessAllowed rule rest
         return ⟨(), by
           intro reply env answers calls result fits model run
           cases run with
@@ -644,7 +680,7 @@ private def checkFinish (p : Program) (rule : Rule) : (fuel : Nat) → (scope : 
             rw [found] at checked
             exact Or.inr (Follows.append checked (fun only => quiet.property only continues))⟩
     | none =>
-      if optional : rule.mode = .nextOrEnd then
+      if optional : rule.allowsMore = true then
         if called : one.val = .called then
           let empty ← checkFinish p rule fuel ((output, seed) :: scope) rest ret
           return ⟨(), by
@@ -672,7 +708,7 @@ private def Continuation (p : Program) (rule : Rule) (output item acc : String)
     ReplyFlow.Fits rule.tags reply → Models reply template state →
     RunsFoldIR p answers env item acc body stepValue cursor state calls final →
     RunsBodyIR p answers ret ((output, final) :: env) rest tailCalls result →
-    Accepted rule reply (calls ++ tailCalls)
+    Accepted rule reply (calls ++ tailCalls) result
 
 -- The fold may finish immediately. Otherwise a following iteration must
 -- make the expected call or preserve the symbolic accumulator without calls.
@@ -683,7 +719,7 @@ private def checkContinuation (p : Program) (rule : Rule) (fuel : Nat) (output i
   let one ← inspect p rule fuel (iterationScope [] item acc template) body stepValue
   match found : one.val with
   | .called =>
-    if optional : rule.mode = .nextOrEnd then
+    if optional : rule.allowsMore = true then
       return ⟨(), by
         intro reply env answers cursor state calls final tailCalls result fits model run tail
         cases run with
@@ -728,7 +764,7 @@ private def excludeTrigger (rule : Rule) (steps : List IR.Step) : Option { _u : 
 
 private abbrev CheckedBody (p : Program) (rule : Rule) (steps : List IR.Step) (ret : Expr) :=
   Option { _u : Unit // ∀ {answers env calls result}, RunsBodyIR p answers ret env steps calls result →
-    Holds rule answers calls }
+    Holds rule answers calls result }
 
 private def checkBody (p : Program) (rule : Rule) : (fuel : Nat) → (steps : List IR.Step) →
     (ret : Expr) → CheckedBody p rule steps ret
@@ -812,6 +848,17 @@ private def replyArgs (file : File) (type : String) (tags : Tags) :
     return path :: (← replyArgs file type tags ps more)
   | _, _ => none
 
+private def returnRule (file : File) (f : FnDecl) (whenWritten : Option Condition)
+    (name platform op : Name) (count : String) (result tag : Name) : Option Rule := do
+  guard (name.text == "remainingCalls" && count.toNat? == some 0 && result.text == "result")
+  guard (!f.params.any (·.name.text == tag.text))
+  let trigger ← operation file f platform op
+  guard (trigger.result.text != "unit")
+  let choice ← choiceOf? file f.result.text tag.text
+  guard choice.parts.isEmpty
+  let tags ← checkedTags file trigger.result.text whenWritten
+  return ⟨⟨platform.text, op.text⟩, tags, .returns tag.text⟩
+
 def fromClaim (file : File) (f : FnDecl) (claim : Claim) : Option Rule := do
   match claim.holds with
   | .compare (.call name [.path platform [op]]) .eq (.method (.path nextPlatform []) nextOp args _) =>
@@ -824,7 +871,12 @@ def fromClaim (file : File) (f : FnDecl) (claim : Claim) : Option Rule := do
     let expected ← operation file f nextPlatform nextOp
     let tags ← checkedTags file trigger.result.text claim.given
     let declared ← replyArgs file trigger.result.text tags expected.params args
-    return ⟨⟨platform.text, op.text⟩, ⟨nextPlatform.text, nextOp.text⟩, declared, tags, mode⟩
+    return ⟨⟨platform.text, op.text⟩, tags, .call mode ⟨nextPlatform.text, nextOp.text⟩ declared⟩
+  | .both (.compare (.call name [.path platform [op]]) .eq (.number count _))
+          (.compare (.path result []) .eq (.path tag []))
+  | .both (.compare (.path result []) .eq (.path tag []))
+          (.compare (.call name [.path platform [op]]) .eq (.number count _)) =>
+    returnRule file f claim.given name platform op count result tag
   | _ => none
 
 def passes (file : File) (f : FnDecl) (rule : Rule) : Bool :=
@@ -839,7 +891,7 @@ theorem passes_sound {file : File} {f : FnDecl} {rule : Rule}
     (selected : file.fnNamed? f.name.text = some f) {answers depth args calls result}
     (arity : f.params.length = args.length)
     (run : Source.RunBody file answers depth (bindParams f.params args)
-      f.steps f.returnValue f.result.text calls result) : Holds rule answers calls := by
+      f.steps f.returnValue f.result.text calls result) : Holds rule answers calls result := by
   obtain ⟨fn, found, actual⟩ :=
     IR.checked_lowerSource_function_preserves (source := "verification.bm") valid selected arity run
   simp only [passes, found] at ok
