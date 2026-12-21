@@ -64,10 +64,11 @@ private def assumptions (p : IR.Program) (bindings : Env) (rest : List Json) : E
       let cmp ← match op with
         | "<" => pure Op.less
         | "<=" => pure Op.lessEqual
-        | _ => throw "expected < or <="
+        | "==" => pure Op.equal
+        | _ => throw "expected <, <= or =="
       let key := (cmp, ← read x, ← read y)
-      if (ctx.numeric.lookup key).isSome then throw "duplicate comparison"
-      ctx := { ctx with numeric := (key, b) :: ctx.numeric }
+      if (ctx.comparisons.lookup key).isSome then throw "duplicate comparison"
+      ctx := { ctx with comparisons := (key, b) :: ctx.comparisons }
     | [.str "append", before, item, .str after] =>
       if !after.startsWith "$" then throw "invalid append premise"
       let xs ← read before
@@ -271,7 +272,7 @@ def verify (file : File) (text : String) : Except String String := do
       for row in cases do
         let item :: contribution :: rest := (← row.getArr?).toList | throw "expected row, contribution"
         let ctx ← assumptions p bindings rest
-        if ctx.answer.isSome || ctx.append.isSome || !ctx.numeric.isEmpty then throw "expected only helper premises"
+        if ctx.answer.isSome || ctx.append.isSome || !ctx.comparisons.isEmpty then throw "expected only helper premises"
         let value ← match contribution with
           | .str "group" => do
             let [((_, args), .text "$after")] := ctx.given | throw "expected a group helper result"
@@ -295,7 +296,7 @@ def verify (file : File) (text : String) : Except String String := do
       for row in cases do
         let item :: .arr emitted :: rest := (← row.getArr?).toList | throw "expected row, output"
         let ctx ← assumptions p bindings rest
-        if emitted.size > 1 || ctx.answer.isSome || ctx.append.isSome || !ctx.numeric.isEmpty then
+        if emitted.size > 1 || ctx.answer.isSome || ctx.append.isSome || !ctx.comparisons.isEmpty then
           throw "expected zero or one contribution and only helper premises"
         let value ← emitted[0]?.mapM read
         rules := (⟨← read item, value, ctx.given⟩ : Collect.Rule) :: rules

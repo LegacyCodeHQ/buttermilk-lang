@@ -377,3 +377,12 @@ platform answers. This lets a record carry several independent lists.
 The certificate is conditional on a chain of matching cases, just as
 a map requires matching rows. Review case coverage and helper premises
 separately. A successful case check alone does not imply exhaustiveness.
+
+## Independent identity comparisons
+
+Decided. A symbolic equation can give a separate equality premise for
+each pair of text operands. For example, matching the folder does not
+imply matching the branch. Each premise uses the equality operation of
+the lowered program after substitution. Reject duplicate premises and
+fail if an evaluated comparison has no premise. Specialized lookup
+certificates keep their existing key and needle convention.

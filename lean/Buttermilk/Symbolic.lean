@@ -48,7 +48,7 @@ theorem bindInst (σ : Sub) (params : List (String × String)) (vs : List Result
 
 structure Context where
   given : List ((String × List Result) × Result) := []
-  numeric : List ((Op × Result × Result) × Bool) := []
+  comparisons : List ((Op × Result × Result) × Bool) := []
   limit : Option (Int × Bool) := none
   timing : Option (Int × Bool) := none
   comparison : Option Bool := none
@@ -79,7 +79,7 @@ def Premise (p : Program) (c : Context) (σ : Sub) : Prop :=
       decide (wrapInteger true (start + d) ≤ clock) = b) ∧
   (∀ n b, c.limit = some (n, b) →
     ∃ a : Int, σ "$start" = .number a ∧ decide (a ≤ n) = b) ∧
-  (∀ op x y b, c.numeric.lookup (op, x, y) = some b →
+  (∀ op x y b, c.comparisons.lookup (op, x, y) = some b →
     Op.test op (inst σ x) (inst σ y) = b) ∧
   (∀ xs x out, c.appendFor xs x = some (xs, x, out) →
     ∃ items, inst σ xs = .list items ∧ inst σ out = .list (appendItem items (inst σ x)))
@@ -145,7 +145,7 @@ def expr : (fuel : Nat) → (env : Env) → (e : Expr) →
   | fuel + 1, env, .comparison .less left right => do
     let x ← expr fuel env left
     let y ← expr fuel env right
-    match hc : c.numeric.lookup (.less, x.val, y.val) with
+    match hc : c.comparisons.lookup (.less, x.val, y.val) with
     | none => throw "missing strict comparison"
     | some b =>
       return ⟨.tag (if b then "holds" else "fails") [], fun σ h => by
@@ -155,7 +155,7 @@ def expr : (fuel : Nat) → (env : Env) → (e : Expr) →
   | fuel + 1, env, .comparison .lessEqual left right => do
     let x ← expr fuel env left
     let y ← expr fuel env right
-    match hc : c.numeric.lookup (.lessEqual, x.val, y.val) with
+    match hc : c.comparisons.lookup (.lessEqual, x.val, y.val) with
     | some b =>
       return ⟨.tag (if b then "holds" else "fails") [], fun σ h => by
         have ev := EvalIR.comparison (operator := .lessEqual) (x.property σ h) (y.property σ h)
@@ -180,6 +180,13 @@ def expr : (fuel : Nat) → (env : Env) → (e : Expr) →
   | fuel + 1, env, .comparison .equal left right => do
     let x ← expr fuel env left
     let y ← expr fuel env right
+    match hc : c.comparisons.lookup (.equal, x.val, y.val) with
+    | some b =>
+      return ⟨.tag (if b then "holds" else "fails") [], fun σ h => by
+        have ev := EvalIR.comparison (operator := .equal) (x.property σ h) (y.property σ h)
+        rw [conditionTag, h.2.2.2.2.1 _ _ _ _ hc] at ev
+        exact ev⟩
+    | none => pure ()
     match hc : c.comparison with
     | none => throw "unsupported comparison"
     | some b =>
