@@ -38,7 +38,7 @@ for path in "$conformance"/{examples,Reporter}/*.bm "$conformance/failures/rever
     Reporter/import_lease.bm) args+=(liveLease) ;;
     Reporter/import_checkpoint.bm) args+=(compareHistory) ;;
     Reporter/deduplicate_commits.bm) args+=(fold:deduplicate) ;;
-    examples/folds.bm) args+=(fold:trace fold:addRange fold:traceRange fold:last) ;;
+    examples/folds.bm) args+=(fold:trace fold:addRange fold:traceRange fold:last fold:advanceRange) ;;
   esac
   if ! node "$conformance/match-references.mjs" go "${args[@]}" ||
       ! "$out/check-match" "$dir/generated" "$dir/references.json"; then

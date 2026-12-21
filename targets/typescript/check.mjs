@@ -56,7 +56,7 @@ let checkedMatches = 0;
 let checkedFolds = 0;
 const requiredFolds = new Map([
   [join("Reporter", "deduplicate_commits.bm"), ["deduplicate"]],
-  [join("examples", "folds.bm"), ["trace", "addRange", "traceRange", "last"]],
+  [join("examples", "folds.bm"), ["trace", "addRange", "traceRange", "last", "advanceRange"]],
 ]);
 const requiredMatches = new Map([
   [join("examples", "lease_match.bm"), "readLease"],

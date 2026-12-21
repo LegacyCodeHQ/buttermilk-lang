@@ -129,6 +129,15 @@ A separate runtime failure fixture supplies reversed endpoints to an
 entry point. Each generated program stops with the range diagnostic
 before making any call from the loop body.
 
+### Carrying a platform result into the next iteration
+
+A range fold can call a platform operation with the current item and
+accumulator. The checked IR identifies the operation, the argument order,
+and the local that receives its result. The target reference follows that
+local into the accumulator update. The generated tests use a different
+answer on each iteration and observe it as the accumulator in the next
+call. For an empty range, they observe no calls and the original seed.
+
 ## Generated and agent code
 
 A target writes a program into two folders, each owned by one writer:

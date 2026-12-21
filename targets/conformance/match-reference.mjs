@@ -141,8 +141,10 @@ function platformCall(step, context) {
   const { target, program, fn } = context;
   const contract = program.contracts.find(({ name }) => name === step.contract);
   const operation = contract?.operations.find(({ name }) => name === step.operation);
-  cover(fn.needs.includes(step.contract) && operation?.returns === "unit" && !step.let &&
-    operation.params.length === step.arguments.length, "expected a void call to a declared platform dependency");
+  cover(operation && fn.needs.includes(step.contract) && operation.params.length === step.arguments.length,
+    "expected a call to a declared platform dependency");
+  cover(step.let ? step.let !== "_" && step.type === operation.returns && step.type !== "unit" : operation.returns === "unit",
+    "expected a bound platform result or a void operation");
   const args = step.arguments.map((arg, index) => {
     const parameter = operation.params[index];
     cover(parameter.type === "any" || parameter.type === arg.type, "platform argument type differs from IR");
@@ -150,23 +152,25 @@ function platformCall(step, context) {
     return expression(arg, context);
   });
   const method = target === "go" ? upper(step.operation) : target === "rust" ? snake(step.operation) : step.operation;
-  return `${contractBinding(target, step.contract)}.${method}(${args.join(", ")})${target === "go" ? "" : ";"}`;
+  return `${contractBinding(target, step.contract)}.${method}(${args.join(", ")})`;
 }
 
 function block(steps, result, outer, indent, ending, inLoop = false) {
   const context = { ...outer, bindings: new Map(outer.bindings) };
   const lines = [];
   for (const [index, step] of steps.entries()) {
-    if ("contract" in step) {
-      cover(context.fold && inLoop, "expected platform calls directly inside an effectful fold");
-      lines.push(`${indent}${platformCall(step, context)}`);
+    const isCall = "contract" in step;
+    cover(!isCall || (context.fold && context.fn.entry), "expected platform calls in an entry function with a fold");
+    const call = isCall ? platformCall(step, context) : null;
+    if (call && !step.let) {
+      lines.push(`${indent}${call}${context.target === "go" ? "" : ";"}`);
       continue;
     }
     const name = context.target === "rust" ? snake(step.let) : step.let;
     const key = `local:${step.let}`;
     cover(step.let && !context.bindings.has(key), "expected a fresh IR binding");
-    if ("value" in step) {
-      const value = expression(step.value, context);
+    if ("value" in step || call) {
+      const value = call ?? expression(step.value, context);
       switch (context.target) {
         case "go": lines.push(`${indent}var ${name} ${step.type} = ${value}`); break;
         case "java": lines.push(`${indent}final ${step.type} ${name} = ${value};`); break;

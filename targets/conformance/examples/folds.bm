@@ -2,6 +2,10 @@ platform Console {
   fn print(value: any): unit
 }
 
+platform Counter {
+  fn advance(state: Item, item: Item): Item
+}
+
 type Item: int
 op Item: +, -
 
@@ -86,4 +90,21 @@ test stopsAtLargestEndpoint {
 
 test skipsEmptyRangeAtLargestEndpoint {
   last(9223372036854775807..<9223372036854775807, 7)
+}
+
+entry fn advanceRange(input: Span, initial: Item): Item needs { Counter } {
+  return for item in input with state = initial {
+    let next: Item = Counter.advance(state, item)
+    next
+  }
+}
+
+test carriesPlatformResult {
+  Counter.advance(7, 2) returns 11
+  Counter.advance(11, 3) returns 17
+  advanceRange(2..<4, 7)
+}
+
+test skipsPlatformCallOnEmptyRange {
+  advanceRange(2..<2, 7)
 }
