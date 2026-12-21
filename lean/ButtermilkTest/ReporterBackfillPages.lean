@@ -43,6 +43,10 @@ private def source : String := include_str "../../targets/conformance/Reporter/b
 private def retrySource : String := include_str "../../targets/conformance/Reporter/page_retry.bm"
 
 #guard ids retrySource == []
+#guard ids (retrySource.replace "tipUnavailable => finished(result = tipUnavailable)"
+  "tipUnavailable => finished(result = readStopped)") == ["K5"]
+#guard ids (retrySource.replace "readStopped => finished(result = readStopped)"
+  "readStopped => finished(result = tipUnavailable)") == ["K5"]
 #guard ids (retrySource.replace "blocked => installationBlocked" "blocked => readStopped") == ["K5"]
 #guard ids (retrySource.replace "rejected => renewalRejected" "rejected => readStopped") == ["K5"]
 #guard ids (retrySource.replace "let renewal: LeaseRenewal = PageRequests.renewLease(attempt)"

@@ -91,6 +91,8 @@ fn retryAction(phase: RetryPhase): RetryAction {
 
 entry fn fetchPageWithRetry(url: PageUrl, slot: HourlySlot, startedAt: UnixSeconds): PageResponse needs { PageRequests }
   ensures calls(PageRequests.fetchOnce) <= 3
+  ensures remainingCalls(PageRequests.fetchOnce) == 0 and result == readStopped when reply == readStopped
+  ensures remainingCalls(PageRequests.fetchOnce) == 0 and result == tipUnavailable when reply == tipUnavailable
   ensures remainingCalls(PageRequests.mayRequest) == 0 and result == installationBlocked when reply == blocked
   ensures remainingCalls(PageRequests.renewLease) == 0 and result == renewalRejected when reply == rejected
   ensures nextCall(PageRequests.mayRequest) == PageRequests.renewLease(request.attempt) when reply == allowed
@@ -116,8 +118,8 @@ entry fn fetchPageWithRetry(url: PageUrl, slot: HourlySlot, startedAt: UnixSecon
         }
         match response {
           pageFetched => finished(result = pageFetched(page = response.page))
-          tipUnavailable => finished(result = response)
-          readStopped => finished(result = response)
+          tipUnavailable => finished(result = tipUnavailable)
+          readStopped => finished(result = readStopped)
           installationBlocked => finished(result = response)
           renewalRejected => finished(result = response)
           deadlineOutsideRange => finished(result = response)
