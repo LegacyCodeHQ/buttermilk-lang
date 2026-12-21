@@ -67,7 +67,13 @@ private def backfill := include_str "../../targets/conformance/Reporter/backfill
 
 #guard ids backfill == []
 #guard ids (backfill.replace "calls(Backfill.fetchCommitPage)" "calls(Backfill)") == ["K5"]
-#guard ids (backfill.replace "let fetched: PageRead"
+-- Isolate the budget rule. The extra fetch also affects reply guarantees
+-- about the original read stopping the delivery.
+private def budgetOnly :=
+  String.intercalate "\n" ((backfill.splitOn "\n").filter fun line =>
+    !line.startsWith "  ensures " || line.startsWith "  ensures calls(")
+
+#guard ids (budgetOnly.replace "let fetched: PageRead"
   "let _: PageRead = Backfill.fetchCommitPage(lease, checkpoint.next)\n            let fetched: PageRead") == ["K5"]
 #guard ids (backfill.replace "int in 0..<2147483648" "int") == ["K2"]
 #guard ids (backfill.replace "<= budget" "<= initial") == ["K2"]

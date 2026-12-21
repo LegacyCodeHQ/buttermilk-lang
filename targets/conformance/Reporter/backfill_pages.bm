@@ -34,6 +34,11 @@ entry fn runBackfillPages(initial: Lease, budget: PageCount): Disposition needs 
   ensures nextCallOrEnd(Backfill.saveCheckpoint) == Backfill.fetchCommitPage(reply.updated, reply.updated.checkpoint.next) when reply == leaseSaved and reply.updated.checkpoint == paging
   ensures onlyRemainingCall(Backfill.saveCheckpoint) == Backfill.publishImport(reply.updated) when reply == leaseSaved and reply.updated.checkpoint == readyToPublish
   ensures remainingCalls(Backfill.saveCheckpoint) == 0 and result == retrySave when reply == leaseRejected
+  ensures nextCallOrEnd(Backfill.restartImport) == Backfill.fetchCommitPage(reply.updated, reply.updated.checkpoint.next) when reply == leaseSaved and reply.updated.checkpoint == paging
+  ensures onlyRemainingCall(Backfill.restartImport) == Backfill.publishImport(reply.updated) when reply == leaseSaved and reply.updated.checkpoint == readyToPublish
+  ensures remainingCalls(Backfill.restartImport) == 0 and result == retryRestart when reply == leaseRejected
+  ensures remainingCalls(Backfill.fetchCommitPage) == 0 and result == acknowledge when reply == readStopped
+  ensures remainingCalls(Backfill.recoverPinnedTip) == 0 and result == acknowledge when reply == recoveryStopped
 {
   let attempts: PageAttempts = 0..<budget
   let start: PageRun = active(lease = initial)
