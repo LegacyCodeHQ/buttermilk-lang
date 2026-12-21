@@ -141,4 +141,39 @@ entry fn run(): Decision needs { Store }
 #guard ids publishWithoutLoop == []
 #guard ids (publishWithoutLoop.replace "result == retryPublish" "result == acknowledge") == ["K5"]
 
+private def usesRequestAndReply := "
+type Ticket: string
+type Issued: granted(ticket: Ticket) | denied
+platform Access {
+  fn issue(candidate: Ticket): Issued
+  fn stamp(original: Ticket, issued: Ticket): unit
+}
+entry fn run(candidate: Ticket, backup: Ticket): Ticket needs { Access }
+  ensures nextCall(Access.issue) == Access.stamp(request.candidate, reply.ticket) when reply == granted
+{
+  let issued: Issued = Access.issue(candidate)
+  return match issued {
+    granted => {
+      Access.stamp(candidate, issued.ticket)
+      issued.ticket
+    }
+    denied => { Access.stamp(backup, candidate) backup }
+  }
+}"
+
+#guard ids usesRequestAndReply == []
+#guard ids (usesRequestAndReply.replace "Access.stamp(candidate, issued.ticket)"
+  "Access.stamp(backup, issued.ticket)") == ["K5"]
+#guard ids (usesRequestAndReply.replace "request.candidate" "request.unknown") == ["K2"]
+
+#guard ids (usesRequestAndReply.replace "Access.stamp(candidate, issued.ticket)"
+  "Access.stamp(candidate, issued.ticket) Access.stamp(backup, candidate)") == []
+#guard ids (usesRequestAndReply.replace "Access.stamp(candidate, issued.ticket)"
+  "Access.stamp(backup, candidate) Access.stamp(candidate, issued.ticket)") == ["K5"]
+
+private def skipsTheNextCall := usesRequestAndReply.replace "Access.stamp(candidate, issued.ticket)" ""
+
+#guard ids skipsTheNextCall == ["K5"]
+#guard ids (skipsTheNextCall.replace "nextCall(" "nextCallOrEnd(") == []
+
 end ButtermilkTest.ReplyHandoffs

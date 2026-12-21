@@ -1,8 +1,10 @@
 import ButtermilkText.Command
+import ButtermilkTest.Verification
 
 namespace ButtermilkTest.ReporterBackfillPages
 
 open Buttermilk ButtermilkText
+open ButtermilkTest.Verification (ids)
 
 private def source : String := include_str "../../targets/conformance/Reporter/backfill_pages.bm"
 
@@ -18,6 +20,15 @@ private def source : String := include_str "../../targets/conformance/Reporter/b
 #guard (checkCommand "backfill_pages.bm" (source.replace
   "when reply == leaseSaved and reply.updated.checkpoint == paging"
   "when reply.updated.checkpoint == paging and reply == leaseSaved")).exit == 0
+
+#guard ids (source.replace "Backfill.saveCheckpoint(lease, fetched.page)"
+  "Backfill.saveCheckpoint(initial, fetched.page)") == ["K5"]
+#guard ids (source.replace "Backfill.recoverPinnedTip(lease)"
+  "Backfill.recoverPinnedTip(initial)") == ["K5"]
+#guard ids (source.replace "incrementalHistory => finished(disposition = acknowledge)"
+  "incrementalHistory => finished(disposition = retrySave)") == ["K5"]
+#guard ids (source.replace "when reply == tipUnavailable and request.lease.base == fullHistory"
+  "when request.lease.base == fullHistory and reply == tipUnavailable") == []
 
 /-- Record which lease snapshot guards each call, and the page URL or payload when present. -/
 private def effect (call : Call) : String :=

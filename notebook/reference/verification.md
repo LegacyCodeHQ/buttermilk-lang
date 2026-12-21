@@ -847,6 +847,9 @@ allows the trace to end at a selected save. If it continues, the very next
 platform call must match the operation and arguments on the right.
 `onlyRemainingCall(Backfill.saveCheckpoint)` requires that operation
 to run once as the entire remainder of the trace.
+`nextCall(Backfill.fetchCommitPage)` requires an immediately following
+call and permits further calls after it. The expected call can occur in
+the same iteration as the selected reply.
 
 A selected reply can also require a quiet return. Write
 `ensures remainingCalls(Backfill.saveCheckpoint) == 0 and result == retrySave when reply == leaseRejected`.
@@ -860,8 +863,14 @@ In these guarantees, `reply` is the answer to the particular call on the
 left. Use `when` to select its tag and the tags of its named parts. For
 example, `when reply == leaseSaved and reply.updated.checkpoint == paging`
 selects a successful save whose checkpoint has another page. Expected
-arguments are paths from that same reply. The rule applies to each
-matching call occurrence, including repeated calls to the same operation.
+arguments can name paths from that reply or from `request`, the
+arguments of the selected call. In a claim about
+`Backfill.fetchCommitPage`, `request.lease` denotes the value passed as
+its `lease` argument. A `when` guard can select tags in either the reply
+or the request. To relate an argument to a later call, the checker
+tracks named arguments through local bindings and projections.
+The rule applies to each matching call occurrence, including repeated
+calls to the same operation.
 
 The checker follows a selected reply through local bindings, a matching
 arm, pure helpers, and a sequence of folds. Any fold in the sequence can
