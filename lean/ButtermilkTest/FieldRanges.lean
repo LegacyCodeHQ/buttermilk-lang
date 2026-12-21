@@ -436,4 +436,46 @@ def capSquare (replacement limit required : String) :=
 #guard ids ((capSquare "99" "99" "99").replace
   "requires square.side <= 99" "requires square.side >= 0") == ["K4"]
 
+#guard ids ((capSquare "99" "99" "99")
+  |>.replace "Meters: <=" "Meters: <"
+  |>.replace "square.side <= 99 {" "square.side < 100 {") == []
+
+#guard ids ((capSquare "99" "99" "99").replace
+  "cap(): Square ensures" "cap(): Square requires square.side >= 1 ensures result.side >= 1 ensures"
+  |>.replace "entry fn run(square: Square): Meters { return accept(square.cap()) }"
+  "entry fn run(): Meters { let square: Square = (side = 1) return accept(square.cap()) }") == []
+
+#guard (errors (capSquare "99" "99" "98")).map (·.message) ==
+  ["cannot establish `square.side <= 98` for `accept`: the known upper bound is 99"]
+
+def growCapped (limit : String) :=
+  (capSquare "99" "99" limit).replace "op Meters: <=" "op Meters: <= op Meters: +"
+    |>.replace "fn accept" ("fn (square: Square) grow(): Square requires square.side <= 99 " ++
+      "ensures result.side <= 100 { return (side = square.side + 1) } fn accept")
+    |>.replace "return accept(square.cap())"
+      "let capped: Square = square.cap() let grown: Square = capped.grow() return accept(grown)"
+
+#guard ids (growCapped "100") == []
+#guard ids (growCapped "99") == ["K4"]
+
+def shiftedProjection :=
+  "type Meters: int op Meters: - op Meters: <= type Square: (side: Meters) " ++
+  "fn (square: Square) atLeastOne(): Square ensures result.side >= 1 " ++
+  "{ return if square.side <= 0 { (side = 1) } else { square } } " ++
+  "fn measure(square: Square): Meters ensures result >= 0 " ++
+  "{ let adjusted: Square = square.atLeastOne() return adjusted.side - 1 } " ++
+  "entry fn run(square: Square): Meters { return measure(square) }"
+
+#guard ids shiftedProjection == []
+#guard ids (shiftedProjection.replace "ensures result >= 0" "ensures result >= 1") == ["K5"]
+
+def directShiftChain :=
+  (acceptPreparedAfterSubtractingOne "0").replace
+    "let base: Square = square.atLeastOne() let result: Square = base.prepare()"
+    "let result: Square = square.atLeastOne().prepare()"
+
+#guard ids directShiftChain == []
+#guard ids (directShiftChain.replace "acceptPositive(): Meters requires square.side >= 0"
+  "acceptPositive(): Meters requires square.side >= 1") == ["K4"]
+
 end ButtermilkTest.FieldRanges

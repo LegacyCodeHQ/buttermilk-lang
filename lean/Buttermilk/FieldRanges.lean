@@ -335,13 +335,13 @@ private def branchFieldEvidence (file : File) (f : FnDecl) (field : Name) (upper
     returnedInitializer file f.result.text f.steps f.returnValue | none
   let original := if upper then yes else no
   let replacement := if upper then no else yes
-  if cmp.op == .lessEqual && root.text == param.name.text && part.text == field.text &&
+  if (cmp.op == .lessEqual || cmp.op == .less) && root.text == param.name.text && part.text == field.text &&
       followParts file param.type.text [part] == some operandType && intBacked file operandType &&
       param.type.text == f.result.text &&
       returnsInput file { f with steps := original.steps.getD [], returnValue := original.result } field root part then do
     let .known b := resultFieldBody file f.result.text field replacement.result
       (paramFields file f) (contractScope file f) (replacement.steps.getD []) | none
-    some (conditionalEndpoint upper b digits.toInt!)
+    some (conditionalEndpoint upper b (if cmp.op = .less then digits.toInt! - 1 else digits.toInt!))
   else none
 
 def conditionalFieldEvidence (file : File) (f : FnDecl) (field : Name) : Option Evidence :=
@@ -375,13 +375,13 @@ private theorem branchFieldEvidence_sound {file : File} {f : FnDecl} {field : Na
   split at known <;> try contradiction
   rename_i cmp root part digits numberPos operandType yes no ifPos origin
   by_cases accepted :
-      (cmp.op == .lessEqual && root.text == p.name.text && part.text == field.text &&
+      ((cmp.op == .lessEqual || cmp.op == .less) && root.text == p.name.text && part.text == field.text &&
         followParts file p.type.text [part] == some operandType && intBacked file operandType &&
         p.type.text == f.result.text &&
         returnsInput file { f with steps := (if upper then yes else no).steps.getD [], returnValue := (if upper then yes else no).result } field root part) = true
   case neg => simp only [if_neg accepted, reduceCtorEq] at known
   simp only [if_pos accepted] at known
-  simp only [Bool.and_eq_true, beq_iff_eq] at accepted
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at accepted
   obtain ⟨⟨⟨⟨⟨⟨comparison, rootName⟩, partName⟩, fieldType⟩, numeric⟩, typeName⟩, preserved⟩ := accepted
   cases estimated : resultFieldBody file f.result.text field (if upper then no else yes).result
       (paramFields file f) (contractScope file f) ((if upper then no else yes).steps.getD [])
@@ -398,7 +398,7 @@ private theorem branchFieldEvidence_sound {file : File} {f : FnDecl} {field : Na
         (taken : cmp.op.test leftResult rightResult = upper)
         (evaluatedInput : SourceEvaluatesBody file withMatch (bindParams f.params args)
           ((if upper then yes else no).steps.getD []) (if upper then yes else no).result f.result.text r) :
-        ∃ x, r.project [field] = some (.number x) ∧ (conditionalEndpoint upper b digits.toInt!).contains x := by
+        ∃ x, r.project [field] = some (.number x) ∧ (conditionalEndpoint upper b (if cmp.op = .less then digits.toInt! - 1 else digits.toInt!)).contains x := by
       have branch := evaluatedInput
       have test := taken
       cases args with
@@ -436,17 +436,16 @@ private theorem branchFieldEvidence_sound {file : File} {f : FnDecl} {field : Na
             rw [returned]
             cases original <;> simpa [Result.project, sameField] using projected
           cases upper
-          · have bigger : digits.toInt! < x := by
-              simp [comparison, Op.test] at test
-              omega
+          · have bigger : (if cmp.op = .less then digits.toInt! - 1 else digits.toInt!) < x := by
+              rcases comparison with cmpEq | cmpEq <;> simp [cmpEq, Op.test] at test ⊢ <;> omega
             exact ⟨x, output, by simp [conditionalEndpoint, Evidence.contains]; omega⟩
-          · have smaller : x ≤ digits.toInt! := by
-              simpa [comparison, Op.test] using test
+          · have smaller : x ≤ (if cmp.op = .less then digits.toInt! - 1 else digits.toInt!) := by
+              rcases comparison with cmpEq | cmpEq <;> simp [cmpEq, Op.test] at test ⊢ <;> omega
             exact ⟨x, output, by simp [conditionalEndpoint, Evidence.contains]; omega⟩
     have replacementBranch
         (evaluatedReplacement : SourceEvaluatesBody file withMatch (bindParams f.params args)
           ((if upper then no else yes).steps.getD []) (if upper then no else yes).result f.result.text r) :
-        ∃ x, r.project [field] = some (.number x) ∧ (conditionalEndpoint upper b digits.toInt!).contains x := by
+        ∃ x, r.project [field] = some (.number x) ∧ (conditionalEndpoint upper b (if cmp.op = .less then digits.toInt! - 1 else digits.toInt!)).contains x := by
       obtain ⟨x, projected, lo, hi⟩ :=
         resultFieldBody_sound (contractScope_sound hargs) (paramFields_sound hfields) estimated evaluatedReplacement
       exact ⟨x, projected, by cases upper <;> simp [conditionalEndpoint, Evidence.contains] <;> omega⟩

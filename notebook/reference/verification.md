@@ -1404,3 +1404,16 @@ that meet both the literal and relational requirements.
 
 Entry points cannot impose these obligations on external callers. Arithmetic
 expressions in a relational requirement remain deferred.
+
+## Bounds through record helpers
+
+A strict integer cutoff at 100 gives the same upper bound as an inclusive
+cutoff at 99. When two analyses establish bounds for the same returned
+field, use both. A failed requirement reports the available endpoint.
+
+A built-in shift by a literal can carry a field's bound to the returned
+field or scalar when the known endpoint in the direction of the shift
+establishes that the arithmetic fits. Use the same rule for a named
+receiver and a receiver returned by another call. This rule currently covers
+`int`. Carrying a one-sided bound through wrapping `long` arithmetic remains
+open. The proof also needs the opposite endpoint of the represented input.

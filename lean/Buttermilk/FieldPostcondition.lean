@@ -11,18 +11,20 @@ def subtractFieldValue (amount : Int) : Result → Result
 @[simp] theorem subtractFieldValue_zero (value : Result) : subtractFieldValue 0 value = value := by
   cases value <;> simp [subtractFieldValue]
 
-private def fieldValueSubtraction (file : File) (ty root input : String) : Value → Option Int
+def fieldValueSubtraction (file : File) (ty root input : String) : Value → Option Int
   | .path name [field] =>
     if name.text == root && field.text == input then some 0 else none
   | .binary op left (.number text _) =>
     if file.storedPrimitive ty == "int" && !file.isLong ty &&
         (file.definedOp? ty op.op).isNone &&
-        ((op.op == .plus && text.toInt! == 0) || (op.op == .minus && decide (0 ≤ text.toInt!))) then
-      (fieldValueSubtraction file ty root input left).map (· + text.toInt!)
+        (op.op == .plus || op.op == .minus) && decide (0 ≤ text.toInt!) then
+      let shift := if op.op = .plus then -text.toInt! else text.toInt!
+      ((fieldValueSubtraction file ty root input left).filter fun offset =>
+        decide (0 ≤ shift * offset)).map (· + shift)
     else none
   | _ => none
 
-private theorem fieldValueSubtraction_sound {file : File} {withMatch : Bool} {env : Env}
+theorem fieldValueSubtraction_sound {file : File} {withMatch : Bool} {env : Env}
     {outType root : String} {input : Name} {original r : Result} {amount : Int} (v : Value)
     (checked : fieldValueSubtraction file outType root input.text v = some amount)
     (ev : SourceEvaluates file withMatch env v outType r) (bound : env.lookup root = some original) :
@@ -57,8 +59,9 @@ private theorem fieldValueSubtraction_sound {file : File} {withMatch : Bool} {en
       rename_i arithmetic
       simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true',
         Option.isNone_iff_eq_none, Bool.or_eq_true, decide_eq_true_eq] at arithmetic
-      obtain ⟨⟨⟨stored, narrow⟩, noDefined⟩, operation⟩ := arithmetic
+      obtain ⟨⟨⟨⟨stored, narrow⟩, noDefined⟩, operation⟩, _⟩ := arithmetic
       obtain ⟨offset, leftChecked, rfl⟩ := Option.map_eq_some_iff.mp checked
+      have leftChecked := (Option.filter_eq_some_iff.mp leftChecked).1
       cases ev with
       | primitive _ _ leftEv rightEv _ =>
         cases rightEv
@@ -66,7 +69,7 @@ private theorem fieldValueSubtraction_sound {file : File} {withMatch : Bool} {en
         cases x <;> simp [subtractFieldValue] at equal
         rename_i number
         refine ⟨.number number, projected, ?_⟩
-        rcases operation with ⟨opEq, zero⟩ | ⟨opEq, _⟩ <;>
+        rcases operation with opEq | opEq <;>
           simp [opEq, Op.arithmetic, narrow, subtractFieldValue, *] <;> omega
       | defined found _ _ _ =>
         rw [noDefined] at found
@@ -127,8 +130,8 @@ private theorem afterLocals {file : File} {withMatch : Bool} {env : Env}
     exact afterLocals safe.2 tail (by simp [List.lookup_cons, beq_eq_false_iff_ne.mpr safe.1, bound])
 termination_by steps.length
 
-/-- Recognize a returned field that copies an input field or subtracts a fixed
-nonnegative amount using built-in `int` arithmetic. -/
+/-- Recognize a returned field that copies or shifts an input field using
+built-in `int` arithmetic. The signed amount is the amount subtracted. -/
 def fieldSubtraction (file : File) (f : FnDecl) (out root input : String) : Option Int :=
   match f.returnValue with
   | .parts fields _ =>
