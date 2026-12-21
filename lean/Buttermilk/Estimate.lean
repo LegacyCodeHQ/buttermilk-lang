@@ -113,6 +113,7 @@ theorem typeRange_sound {file : File} {ty : String} {b : Bounds} {withMatch : Bo
             simp only [ht, hb] at hx
             cases x with
             | number n =>
+              have hx := storedNumberAdmitted_declared hx
               simp only [TypeDecl.admits, hl, Bool.and_eq_true, decide_eq_true_eq] at hx
               exact ⟨n, rfl, by dsimp; omega, by dsimp; omega⟩
             | _ => simp_all

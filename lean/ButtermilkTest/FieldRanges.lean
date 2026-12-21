@@ -478,4 +478,26 @@ def directShiftChain :=
 #guard ids (directShiftChain.replace "acceptPositive(): Meters requires square.side >= 0"
   "acceptPositive(): Meters requires square.side >= 1") == ["K4"]
 
+def longShiftChain :=
+  (directShiftChain.replace "Meters: int" "Meters: long").replace
+    "let result: Square = square.atLeastOne().prepare()"
+    "let base: Square = square.atLeastOne() let result: Square = base.prepare()"
+
+#guard ids longShiftChain == []
+#guard ids (directShiftChain.replace "Meters: int" "Meters: long") == []
+#guard ids (longShiftChain.replace "acceptPositive(): Meters requires square.side >= 0"
+  "acceptPositive(): Meters requires square.side >= 1") == ["K4"]
+#guard ids (longShiftChain.replace "prepare(): Square requires square.side >= 1"
+  "prepare(): Square requires square.side >= 2") == ["K4"]
+
+def longShiftAtMinimum (lower : String) :=
+  longShiftChain.replace "square.side <= 0 { (side = 1) }"
+    ("square.side < " ++ lower ++ " { (side = " ++ lower ++ ") }")
+  |>.replace "Meters: <=" "Meters: <"
+  |>.replace "side >= 1" ("side >= " ++ lower)
+  |>.replace "side >= 0" "side >= -9223372036854775808"
+
+#guard ids (longShiftAtMinimum "-9223372036854775807") == []
+#guard ids (longShiftAtMinimum "-9223372036854775808") == ["K4", "K6"]
+
 end ButtermilkTest.FieldRanges

@@ -247,7 +247,16 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
     have ht := clauses.2.1
     unfold intBacked at ht
     split at ht <;> try contradiction
-    exact .number (by assumption) rfl (inRange _ (by assumption))
+    rename_i _ rep _ typeFound
+    have declared := inRange _ typeFound
+    refine .number typeFound rfl ?_
+    by_cases wide : rep.text = "long"
+    · have representation := isLong_of_stored typeFound rfl wide
+      have admitted : Admitted "long" f.pre x := by
+        simpa [hp, File.integerStorage, representation] using hx
+      have fits : InSignedLong x := ⟨admitted.1, admitted.2.1⟩
+      simp [storedNumberAdmitted, declared, wide, fits]
+    · simp [storedNumberAdmitted, declared, wide]
   obtain ⟨r, hr, _⟩ := valid_nodeOK file valid (.fn name) f found clauses.1 _ hshape
   exact ⟨⟨r, hr⟩, fun _ he => verified_return_result ok mem noRanges hp hc numeric (by simpa [hp] using hx) (inTypeRange_of_admits inRange) he⟩
 

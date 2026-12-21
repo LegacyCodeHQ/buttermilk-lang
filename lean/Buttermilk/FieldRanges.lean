@@ -101,6 +101,7 @@ private theorem admits_number_range {file : File} {ty : String} {v : Result} {rb
           simp only [ht, hb] at admitted
           cases v with
           | number n =>
+            have admitted := storedNumberAdmitted_declared admitted
             simp only [TypeDecl.admits, hl, Bool.and_eq_true, decide_eq_true_eq] at admitted
             exact ⟨n, rfl, by dsimp; omega, by dsimp; omega⟩
           | _ => simp_all

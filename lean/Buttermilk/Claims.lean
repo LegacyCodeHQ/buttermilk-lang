@@ -186,6 +186,7 @@ theorem domainAt_complete {file : File} : ∀ {fuel : Nat} {type : String} {r : 
         simp only [hl] at hd
         split at hd
         · cases hd
+          have ha := storedNumberAdmitted_declared ha
           simp only [TypeDecl.admits, hl, Bool.and_eq_true, decide_eq_true_eq] at ha
           refine List.mem_map.mpr ⟨(n - lo.text.toInt!).toNat, ?_, ?_⟩
           · simp only [List.mem_range]; omega

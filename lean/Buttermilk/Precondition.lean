@@ -777,6 +777,30 @@ private def calleeFieldSubtraction (file : File) (f : FnDecl) (field root : Name
   if returnsInput file f field root field then some 0
   else fieldSubtraction file f field.text root.text field.text
 
+private def calleeFieldShift (file : File) (f : FnDecl) (field root : Name) : Option (Bool × Int) :=
+  match calleeFieldSubtraction file f field root with
+  | some amount => some (false, amount)
+  | none => (longFieldSubtraction file f field.text root.text field.text).map (true, ·)
+
+private def safeFieldShift (e : Evidence) (wide : Bool) (amount : Int) : Bool :=
+  if wide then e.lo.any (fun lo => longMin ≤ lo)
+  else safeShift e amount
+
+private theorem longShift_exact {e : Evidence} {x amount : Int}
+    (fits : InSignedLong x) (nonnegative : 0 ≤ amount)
+    (safe : safeFieldShift (subtractEvidence e amount) true amount = true)
+    (known : (subtractEvidence e amount).contains (x - amount)) :
+    wrapInteger true (x - amount) = x - amount := by
+  apply int64_represents_long
+  constructor
+  · cases lower : (subtractEvidence e amount).lo with
+    | none => simp [safeFieldShift, lower] at safe
+    | some lo =>
+      have bound : longMin ≤ lo := by simpa [safeFieldShift, lower] using safe
+      exact Int.le_trans bound (known.1 lo lower)
+  · have hi := fits.2
+    omega
+
 private def initializerFieldEvidenceWith (file : File) (callee : FnDecl → List Value → Option Evidence)
     (records : RecordScope) (ty : String) (field : Name) : Value → Option Evidence
   | .path root [] =>
@@ -830,9 +854,9 @@ private def transformedCalleeFieldEvidence (summary : FnDecl → Name → Option
   if g.result.text == ty && (followParts file ty [field]).any (intBacked file) then do
     let proof ← initializerFieldEvidenceWith file
       (fieldEvidenceUnderRequirements summary file scope records p.type.text field) records p.type.text field arg
-    let amount ← calleeFieldSubtraction file g field p.name
+    let (wide, amount) ← calleeFieldShift file g field p.name
     let shifted := subtractEvidence proof amount
-    if safeShift shifted amount &&
+    if safeFieldShift shifted wide amount &&
         g.post.any (fun c => c.field.map (·.text) == some field.text && shifted.proves c) then
       some shifted
     else none
@@ -857,9 +881,11 @@ private theorem transformedCalleeFieldEvidence_sound {summary : FnDecl → Name 
   rename_i checked
   simp only [Bool.and_eq_true, beq_iff_eq] at checked
   obtain ⟨proof, bound, known⟩ := Option.bind_eq_some_iff.mp known
-  obtain ⟨amount, decreased, known⟩ := Option.bind_eq_some_iff.mp known
+  obtain ⟨⟨wide, amount⟩, decreased, known⟩ := Option.bind_eq_some_iff.mp known
   dsimp only at known
   split at known <;> try contradiction
+  rename_i safe
+  simp only [Bool.and_eq_true] at safe
   simp only [Option.some.injEq] at known
   subst e
   rw [params] at argsEv
@@ -871,35 +897,46 @@ private theorem transformedCalleeFieldEvidence_sound {summary : FnDecl → Name 
       cases rest
       have paramLookup : (bindParams g.params [record]).lookup p.name.text = some record := by
         simp [params, bindParams]
-      have output : ∃ x, r.project [field] = some (.number x) := by
-        rcases shape with whole | numeric
-        · cases tyFound : followParts file ty [field] with
-          | none => simp [tyFound] at checked
-          | some fieldType =>
-            have numeric : intBacked file fieldType = true := by simpa [tyFound] using checked.2
-            obtain ⟨value, projected, typed⟩ := project_shape file sound.1 [field] r ty fieldType whole tyFound
-            obtain ⟨x, rfl⟩ := integerShape numeric typed
-            exact ⟨x, projected⟩
-        · exact numeric
-      obtain ⟨x, projected⟩ := output
-      have input : ∃ y, record.project [field] = some (.number y) ∧ x = y - amount := by
-        unfold calleeFieldSubtraction at decreased
-        split at decreased
+      have shiftedContains (y : Int) (incoming : record.project [field] = some (.number y)) :
+          (subtractEvidence proof amount).contains (y - amount) := by
+        obtain ⟨z, read, contains⟩ := initializerFieldEvidenceWith_sound
+          (fieldEvidenceUnderRequirements_sound sound hs hr facts) facts bound first (.inr ⟨y, incoming⟩)
+        rw [incoming] at read
+        cases read
+        exact subtractEvidence_sound contains
+      unfold calleeFieldShift at decreased
+      split at decreased
+      · rename_i delta narrow
+        cases decreased
+        have output : ∃ x, r.project [field] = some (.number x) := by
+          rcases shape with whole | numeric
+          · cases tyFound : followParts file ty [field] with
+            | none => simp [tyFound] at checked
+            | some fieldType =>
+              have numeric : intBacked file fieldType = true := by simpa [tyFound] using checked.2
+              obtain ⟨value, projected, typed⟩ := project_shape file sound.1 [field] r ty fieldType whole tyFound
+              obtain ⟨x, rfl⟩ := integerShape numeric typed
+              exact ⟨x, projected⟩
+          · exact numeric
+        obtain ⟨x, projected⟩ := output
+        unfold calleeFieldSubtraction at narrow
+        split at narrow
         · rename_i identity
-          cases decreased
+          cases narrow
           have ⟨same, _⟩ := returnsInput_value identity body paramLookup
-          exact ⟨x, same ▸ projected, by simp⟩
+          exact ⟨x, projected, by simpa using shiftedContains x (same ▸ projected)⟩
         · obtain ⟨value, transformed, incoming⟩ :=
-            fieldSubtraction_sound (out := field) (input := field) decreased body paramLookup
+            fieldSubtraction_sound (out := field) (input := field) narrow body paramLookup
           rw [projected] at transformed
           cases value <;> simp [subtractFieldValue] at transformed
-          exact ⟨_, incoming, transformed⟩
-      obtain ⟨y, incoming, rfl⟩ := input
-      obtain ⟨z, read, contains⟩ := initializerFieldEvidenceWith_sound
-        (fieldEvidenceUnderRequirements_sound sound hs hr facts) facts bound first (.inr ⟨y, incoming⟩)
-      rw [incoming] at read
-      cases read
-      exact ⟨_, projected, subtractEvidence_sound contains⟩
+          exact ⟨x, projected, transformed.symm ▸ shiftedContains _ incoming⟩
+      · obtain ⟨delta, long, paired⟩ := Option.map_eq_some_iff.mp decreased
+        cases paired
+        obtain ⟨y, incoming, fits, nonnegative, projected⟩ :=
+          longFieldSubtraction_sound (out := field) (input := field) long body paramLookup
+        have contains := shiftedContains y incoming
+        rw [longShift_exact fits nonnegative safe.1 contains] at projected
+        exact ⟨_, projected, contains⟩
 
 private def calleeFieldEvidence (summary : FnDecl → Name → Option Evidence) (file : File)
     (scope : Scope) (records : RecordScope) (ty : String) (field : Name) (g : FnDecl)

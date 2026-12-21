@@ -532,8 +532,9 @@ private theorem nonnegativeType_sound {file type value}
   | number h stored admits =>
     rw [named] at h
     cases h
-    simp [TypeDecl.admits] at admits
-    exact ⟨_, rfl, Int.le_trans allowed.2 admits.1⟩
+    have declared := storedNumberAdmitted_declared admits
+    simp [TypeDecl.admits] at declared
+    exact ⟨_, rfl, Int.le_trans allowed.2 declared.1⟩
   | text h stored text =>
     rw [named] at h
     cases h

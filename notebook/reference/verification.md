@@ -1421,6 +1421,13 @@ field, use both. A failed requirement reports the available endpoint.
 A built-in shift by a literal can carry a field's bound to the returned
 field or scalar when the known endpoint in the direction of the shift
 establishes that the arithmetic fits. Use the same rule for a named
-receiver and a receiver returned by another call. This rule currently covers
-`int`. Carrying a one-sided bound through wrapping `long` arithmetic remains
-open. The proof also needs the opposite endpoint of the represented input.
+receiver and a receiver returned by another call.
+
+For a field stored as `long`, a numeric field read must fit signed 64-bit
+storage. A subtraction by a nonnegative literal can then use the input's
+known lower bound to show the result stays above the storage minimum. Its
+upper bound follows from the input fitting its storage. For example, a
+helper that guarantees `side >= 1` gives the next helper enough information
+to carry `side >= 0` through `side - 1`. The storage limits do not appear as
+new contract facts. If the known lower bound leaves room for underflow,
+the verifier cannot use the shift to establish a later requirement.
