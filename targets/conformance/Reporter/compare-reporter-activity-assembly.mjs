@@ -57,12 +57,20 @@ const histories = [null, "2028-01-30", "2028-02-10", "2028-03-03"];
 const repository = { repositoryId: "42", repository: "example/activity", monitoring: "monitored" };
 
 let checked = 0;
+let omitted = 0;
 for (const period of periods) {
   for (const now of times) {
     for (const verifiedThrough of verifications) {
       for (const historyStartsOn of histories) {
         const row = { ...repository, verifiedThrough, historyStartsOn, day: null, count: 0 };
         const [expected] = await readPublishedActivity(fixtureBinding([row]), now, period);
+        if (!expected) {
+          assert.deepEqual(repositoryActivities(projectTime(now), projectPeriod(period), [projectRow(row)]), [],
+            `omitted repository coverage case ${checked + 1}`);
+          checked++;
+          omitted++;
+          continue;
+        }
         const actual = repositoryActivityDays(
           projectTime(now), projectPeriod(period), projectHistory(historyStartsOn), BigInt(verifiedThrough),
         );
@@ -87,6 +95,13 @@ for (const period of periods) {
       for (const historyStartsOn of histories) {
         const rows = sparseDays.map(day => ({ ...repository, verifiedThrough, historyStartsOn, ...day }));
         const [expected] = await readPublishedActivity(fixtureBinding(rows), now, period);
+        if (!expected) {
+          assert.deepEqual(repositoryActivities(projectTime(now), projectPeriod(period), rows.map(projectRow)), [],
+            `omitted daily counts case ${filled + 1}`);
+          filled++;
+          omitted++;
+          continue;
+        }
         const actual = repositoryActivityWithCounts(
           projectTime(now), projectPeriod(period), projectHistory(historyStartsOn),
           BigInt(verifiedThrough), sparseDays.map(projectDayCount),
@@ -98,6 +113,7 @@ for (const period of periods) {
   }
 }
 console.log(`Reporter and Buttermilk agree on ${filled} daily counts cases.`);
+console.log(`Reporter and Buttermilk leave out the same ${omitted} quiet months.`);
 
 function projectRow(row) {
   return {

@@ -1,4 +1,4 @@
-import utc_day { TimeCount, UnixSeconds }
+import utc_day { TimeCount, UnixSeconds, UtcDay }
 import calendar_activity { ReporterCalendar, selectActivityDateWindow, clipActivityDateWindow }
 import activity_days { ActivityDateWindow, ActivityDays, DailyCommitCount, zeroActivityDays }
 import read_activity { ReporterActivityBoundary }
@@ -33,6 +33,9 @@ type ActivitySelection: (now: UnixSeconds, period: ActivityPeriod, display: Acti
 type PendingRepository: noRepository | collecting(first: DatabaseActivityRow, counts: DatabaseDayCounts)
 type RepositoryAssembly: (pending: PendingRepository, repositories: RepositoryActivities)
 type RepositoryCoverage: (verifiedThrough: TimeCount, dates: ActivityDateWindow)
+type MonthMembership: keptRepository | omittedRepository
+
+op DailyCommitCount: <=
 
 fn restrictHistoryStart(dates: ActivityDateWindow, history: HistoryStart): ActivityDateWindow {
   return match history {
@@ -117,12 +120,90 @@ fn activityForRepository(selection: ActivitySelection, publication: PublicationC
   }
 }
 
+fn alsoOmitted(first: MonthMembership, second: MonthMembership): MonthMembership {
+  return match first {
+    keptRepository => keptRepository
+    omittedRepository => second
+  }
+}
+
+fn historyCoversMonth(display: ActivityDateWindow, history: HistoryStart): MonthMembership {
+  return match history {
+    fullHistory => omittedRepository
+    startsOn => if history.day <= display.startDay {
+      omittedRepository
+    } else {
+      keptRepository
+    }
+  }
+}
+
+fn verifiedThroughElapsedDays(now: UnixSeconds, elapsed: ActivityDateWindow, cutoff: TimeCount): MonthMembership {
+  let today: UtcDay = now.utcDay()
+  let cutoffTime: UnixSeconds = (value = cutoff)
+  let cutoffDay: UtcDay = cutoffTime.utcDay()
+  let afterCutoff: UnixSeconds = (value = cutoff + 1)
+  let fullyVerifiedDay: UtcDay = afterCutoff.utcDay()
+  return if elapsed.endDay < today.value {
+    if elapsed.endDay < fullyVerifiedDay.value {
+      omittedRepository
+    } else {
+      keptRepository
+    }
+  } else if elapsed.endDay <= cutoffDay.value {
+    omittedRepository
+  } else {
+    keptRepository
+  }
+}
+
+fn noCommits(days: ActivityDays): MonthMembership {
+  return for row in days with membership = omittedRepository {
+    if row.count <= 0 {
+      membership
+    } else {
+      keptRepository
+    }
+  }
+}
+
+fn quietPublishedMonth(selection: ActivitySelection, history: HistoryStart, verifiedThrough: TimeCount, activity: Activity): MonthMembership {
+  let elapsed: ActivityDateWindow = clipActivityDateWindow(selection.display, selection.now)
+  let cutoff: TimeCount = if selection.now.value <= verifiedThrough {
+    selection.now.value
+  } else {
+    verifiedThrough
+  }
+  return if elapsed.endDay < elapsed.startDay {
+    keptRepository
+  } else {
+    match activity {
+      unavailable => keptRepository
+      available => alsoOmitted(historyCoversMonth(selection.display, history), alsoOmitted(verifiedThroughElapsedDays(selection.now, elapsed, cutoff), noCommits(activity.dailyCounts)))
+    }
+  }
+}
+
+fn monthMembership(selection: ActivitySelection, period: ActivityPeriod, publication: PublicationCoverage, activity: Activity): MonthMembership {
+  return match period {
+    rolling => keptRepository
+    month => match publication {
+      noPublishedHistory => keptRepository
+      publishedThrough => quietPublishedMonth(selection, publication.history, publication.verifiedThrough, activity)
+    }
+  }
+}
+
 fn appendRepository(repositories: RepositoryActivities, selection: ActivitySelection, pending: PendingRepository): RepositoryActivities {
   return match pending {
     noRepository => repositories
     collecting => {
       let activity: Activity = activityForRepository(selection, pending.first.publication, pending.counts)
-      repositories.append((repositoryId = pending.first.repositoryId, repository = pending.first.repository, monitoring = pending.first.monitoring, activity = activity))
+      let membership: MonthMembership = monthMembership(selection, selection.period, pending.first.publication, activity)
+      match membership {
+        omittedRepository => repositories
+        keptRepository => repositories.append((repositoryId = pending.first.repositoryId, repository = pending.first.repository, monitoring = pending.first.monitoring, activity = activity))
+      }
     }
   }
 }
@@ -191,4 +272,45 @@ test noRepositories {
 test returnsDisplayWindowWithShorterRepositoryCoverage {
   let row: DatabaseActivityRow = (repositoryId = "42", repository = "example/activity", monitoring = monitored, publication = publishedThrough(verifiedThrough = 950400, history = startsOn(day = 10)), dailyCount = countedDay(day = 11, count = 3))
   activityResponse((value = 1036800), month(window = (startDay = 0, endDay = 30)), [row])
+}
+
+test omitsVerifiedQuietMonth {
+  let quiet: DatabaseActivityRow = (repositoryId = "42", repository = "example/quiet", monitoring = monitored, publication = publishedThrough(verifiedThrough = 1036800, history = fullHistory), dailyCount = noDay)
+  let active: DatabaseActivityRow = (repositoryId = "43", repository = "example/active", monitoring = monitored, publication = publishedThrough(verifiedThrough = 1036800, history = fullHistory), dailyCount = countedDay(day = 5, count = 1))
+  activityResponse((value = 1036800), month(window = (startDay = 0, endDay = 30)), [quiet, active])
+}
+
+test omitsQuietUnmonitoredRepository {
+  let row: DatabaseActivityRow = (repositoryId = "42", repository = "example/quiet", monitoring = unmonitored, publication = publishedThrough(verifiedThrough = 1036800, history = fullHistory), dailyCount = noDay)
+  activityResponse((value = 1036800), month(window = (startDay = 0, endDay = 30)), [row])
+}
+
+test keepsHistoryStartingInMonth {
+  let row: DatabaseActivityRow = (repositoryId = "42", repository = "example/new", monitoring = monitored, publication = publishedThrough(verifiedThrough = 1036800, history = startsOn(day = 3)), dailyCount = noDay)
+  activityResponse((value = 1036800), month(window = (startDay = 0, endDay = 30)), [row])
+}
+
+test keepsUnverifiedEarlierDay {
+  let row: DatabaseActivityRow = (repositoryId = "42", repository = "example/behind", monitoring = monitored, publication = publishedThrough(verifiedThrough = 1036799, history = fullHistory), dailyCount = noDay)
+  activityResponse((value = 1036800), month(window = (startDay = 0, endDay = 30)), [row])
+}
+
+test keepsClosedMonthBeforeItsLastSecond {
+  let row: DatabaseActivityRow = (repositoryId = "42", repository = "example/behind", monitoring = monitored, publication = publishedThrough(verifiedThrough = 2678398, history = fullHistory), dailyCount = noDay)
+  activityResponse((value = 2678500), month(window = (startDay = 0, endDay = 30)), [row])
+}
+
+test omitsClosedMonthVerifiedThroughItsLastSecond {
+  let row: DatabaseActivityRow = (repositoryId = "42", repository = "example/quiet", monitoring = monitored, publication = publishedThrough(verifiedThrough = 2678399, history = fullHistory), dailyCount = noDay)
+  activityResponse((value = 2678500), month(window = (startDay = 0, endDay = 30)), [row])
+}
+
+test keepsQuietRepositoryInRollingWindow {
+  let row: DatabaseActivityRow = (repositoryId = "42", repository = "example/quiet", monitoring = monitored, publication = publishedThrough(verifiedThrough = 1036800, history = fullHistory), dailyCount = noDay)
+  activityResponse((value = 1036800), rolling, [row])
+}
+
+test keepsRepositoriesForMonthNotStarted {
+  let row: DatabaseActivityRow = (repositoryId = "42", repository = "example/quiet", monitoring = monitored, publication = publishedThrough(verifiedThrough = 1036800, history = fullHistory), dailyCount = noDay)
+  activityResponse((value = 1036800), month(window = (startDay = 20, endDay = 40)), [row])
 }
