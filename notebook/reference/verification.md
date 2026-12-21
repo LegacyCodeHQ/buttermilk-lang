@@ -736,6 +736,11 @@ A conditional can prove a lower bound on a returned field when its first
 branch returns a field with a known range and its other branch returns the
 original record. For `atLeastOne`, the test `square.side <= 0` establishes
 `square.side >= 1` on the other path. Both paths must meet the guarantee.
+For an upper bound, the comparison `square.side <= 99` establishes the
+bound on the branch returning the original record. If the other branch
+returns `(side = 99)`, the result guarantees `result.side <= 99`.
+A caller can use this upper bound to meet a field requirement. It gives
+no lower bound.
 
 A field guarantee can also use facts about a returned local record. For
 example, after `let adjusted: Square = square.atLeastOne()`,

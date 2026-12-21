@@ -421,4 +421,19 @@ def acceptPreparedAfterSubtractingOne (minimum : String) :=
 #guard (errors (acceptPreparedAfterSubtractingOne "1")).map (·.message) ==
   ["cannot establish `square.side >= 1` for `Square.acceptPositive`: the known lower bound is 0"]
 
+def capSquare (replacement limit required : String) :=
+  "type Meters: int op Meters: <= type Square: (side: Meters) " ++
+  "fn (square: Square) cap(): Square ensures result.side <= " ++ limit ++
+  " { return if square.side <= 99 { square } else { (side = " ++ replacement ++ ") } } " ++
+  "fn accept(square: Square): Meters requires square.side <= " ++ required ++
+  " { return square.side } entry fn run(square: Square): Meters { return accept(square.cap()) }"
+
+#guard ids (capSquare "99" "99" "99") == []
+#guard ids (capSquare "99" "98" "99") == ["K4", "K5"]
+#guard ids (capSquare "100" "99" "99") == ["K4", "K5"]
+#guard ids (capSquare "100" "100" "100") == []
+#guard ids (capSquare "99" "99" "98") == ["K4"]
+#guard ids ((capSquare "99" "99" "99").replace
+  "requires square.side <= 99" "requires square.side >= 0") == ["K4"]
+
 end ButtermilkTest.FieldRanges

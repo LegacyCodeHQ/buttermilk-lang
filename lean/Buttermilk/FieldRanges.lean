@@ -325,18 +325,27 @@ theorem resultFieldBody_sound {file : File} {ty : String} {field : Name} {ret : 
   | _, _, _, .ask .. :: _, _, _, known, _ => by simp [resultFieldBody] at known
 
 /-- A literal comparison with the returned input can give a one-sided bound. -/
-def conditionalFieldEvidence (file : File) (f : FnDecl) (field : Name) : Option Evidence := do
+private def conditionalEndpoint (upper : Bool) (b : Bounds) (threshold : Int) : Evidence :=
+  if upper then { lo := none, hi := some (max b.hi threshold) }
+  else { lo := some (min b.lo (threshold + 1)), hi := none }
+
+private def branchFieldEvidence (file : File) (f : FnDecl) (field : Name) (upper : Bool) : Option Evidence := do
   let [param] := f.params | none
   let some (.ifValue cmp (.path root [part]) (.number digits _) operandType yes no _) :=
     returnedInitializer file f.result.text f.steps f.returnValue | none
+  let original := if upper then yes else no
+  let replacement := if upper then no else yes
   if cmp.op == .lessEqual && root.text == param.name.text && part.text == field.text &&
       followParts file param.type.text [part] == some operandType && intBacked file operandType &&
       param.type.text == f.result.text &&
-      returnsInput file { f with steps := no.steps.getD [], returnValue := no.result } field root part then do
-    let .known b := resultFieldBody file f.result.text field yes.result
-      (paramFields file f) (contractScope file f) (yes.steps.getD []) | none
-    some { lo := some (min b.lo (digits.toInt! + 1)), hi := none }
+      returnsInput file { f with steps := original.steps.getD [], returnValue := original.result } field root part then do
+    let .known b := resultFieldBody file f.result.text field replacement.result
+      (paramFields file f) (contractScope file f) (replacement.steps.getD []) | none
+    some (conditionalEndpoint upper b digits.toInt!)
   else none
+
+def conditionalFieldEvidence (file : File) (f : FnDecl) (field : Name) : Option Evidence :=
+  (branchFieldEvidence file f field false).orElse fun _ => branchFieldEvidence file f field true
 
 theorem integerShape {file : File} {ty : String} {r : Result}
     (numeric : intBacked file ty = true) (shape : HasShape file r ty) : ∃ x, r = .number x := by
@@ -350,36 +359,48 @@ to use a checked field bound. -/
 def FieldResultKnown (file : File) (r : Result) (ty : String) (field : Name) : Prop :=
   HasShape file r ty ∨ ∃ x, r.project [field] = some (.number x)
 
-theorem conditionalFieldEvidence_sound {file : File} {f : FnDecl} {field : Name}
-    {e : Evidence} {args : List Result} {r : Result} {withMatch : Bool}
-    (known : conditionalFieldEvidence file f field = some e)
+private theorem branchFieldEvidence_sound {file : File} {f : FnDecl} {field : Name}
+    {upper : Bool} {e : Evidence} {args : List Result} {r : Result} {withMatch : Bool}
+    (known : branchFieldEvidence file f field upper = some e)
     (listOK : ListOK file) (shapes : ShapeArgs file args f.params ∨ FieldResultKnown file r f.result.text field)
     (hargs : ArgsAdmitted file f f.params args)
     (hfields : FieldArgsAdmitted file f (bindParams f.params args))
     (ev : SourceEvaluatesBody file withMatch (bindParams f.params args)
       f.steps f.returnValue f.result.text r) :
     ∃ x, r.project [field] = some (.number x) ∧ e.contains x := by
-  unfold conditionalFieldEvidence at known
+  unfold branchFieldEvidence at known
+  dsimp only at known
   split at known <;> try contradiction
   rename_i p params
   split at known <;> try contradiction
   rename_i cmp root part digits numberPos operandType yes no ifPos origin
-  split at known <;> try contradiction
-  rename_i accepted
+  by_cases accepted :
+      (cmp.op == .lessEqual && root.text == p.name.text && part.text == field.text &&
+        followParts file p.type.text [part] == some operandType && intBacked file operandType &&
+        p.type.text == f.result.text &&
+        returnsInput file { f with steps := (if upper then yes else no).steps.getD [], returnValue := (if upper then yes else no).result } field root part) = true
+  case neg => simp only [if_neg accepted, reduceCtorEq] at known
+  simp only [if_pos accepted] at known
   simp only [Bool.and_eq_true, beq_iff_eq] at accepted
   obtain ⟨⟨⟨⟨⟨⟨comparison, rootName⟩, partName⟩, fieldType⟩, numeric⟩, typeName⟩, preserved⟩ := accepted
-  split at known <;> try contradiction
-  rename_i b estimated
-  cases known
+  cases estimated : resultFieldBody file f.result.text field (if upper then no else yes).result
+      (paramFields file f) (contractScope file f) ((if upper then no else yes).steps.getD [])
+  case unknown => simp [estimated] at known
+  case overflow => simp [estimated] at known
+  rename_i b
+  simp [estimated] at known
+  subst e
   have evaluated := returnedInitializer_sound origin ev
   cases evaluated with
-  | ifValue _ left right branch =>
+  | @ifValue _ _ _ _ _ _ leftResult rightResult _ _ _ _ _ left right branch =>
     dsimp only at branch
-    split at branch
-    · obtain ⟨x, projected, lo, _⟩ :=
-        resultFieldBody_sound (contractScope_sound hargs) (paramFields_sound hfields) estimated branch
-      exact ⟨x, projected, by simp [Evidence.contains]; omega⟩
-    · rename_i test
+    have inputBranch
+        (taken : cmp.op.test leftResult rightResult = upper)
+        (evaluatedInput : SourceEvaluatesBody file withMatch (bindParams f.params args)
+          ((if upper then yes else no).steps.getD []) (if upper then yes else no).result f.result.text r) :
+        ∃ x, r.project [field] = some (.number x) ∧ (conditionalEndpoint upper b digits.toInt!).contains x := by
+      have branch := evaluatedInput
+      have test := taken
       cases args with
       | nil => simp [params, ArgsAdmitted] at hargs
       | cons original tail =>
@@ -411,13 +432,55 @@ theorem conditionalFieldEvidence_sound {file : File} {f : FnDecl} {field : Name}
           have actual := matchesField_sound (field := part) (by simp [matchesPath]) left bound projected
           cases actual
           cases right
-          have bigger : digits.toInt! < x := by
-            simp [comparison, Op.test] at test
-            omega
           have output : r.project [field] = some (.number x) := by
             rw [returned]
             cases original <;> simpa [Result.project, sameField] using projected
-          exact ⟨x, output, by simp [Evidence.contains]; omega⟩
+          cases upper
+          · have bigger : digits.toInt! < x := by
+              simp [comparison, Op.test] at test
+              omega
+            exact ⟨x, output, by simp [conditionalEndpoint, Evidence.contains]; omega⟩
+          · have smaller : x ≤ digits.toInt! := by
+              simpa [comparison, Op.test] using test
+            exact ⟨x, output, by simp [conditionalEndpoint, Evidence.contains]; omega⟩
+    have replacementBranch
+        (evaluatedReplacement : SourceEvaluatesBody file withMatch (bindParams f.params args)
+          ((if upper then no else yes).steps.getD []) (if upper then no else yes).result f.result.text r) :
+        ∃ x, r.project [field] = some (.number x) ∧ (conditionalEndpoint upper b digits.toInt!).contains x := by
+      obtain ⟨x, projected, lo, hi⟩ :=
+        resultFieldBody_sound (contractScope_sound hargs) (paramFields_sound hfields) estimated evaluatedReplacement
+      exact ⟨x, projected, by cases upper <;> simp [conditionalEndpoint, Evidence.contains] <;> omega⟩
+    split at branch
+    · rename_i taken
+      by_cases upperBound : upper = true
+      · exact inputBranch (taken.trans upperBound.symm) (by simpa [upperBound] using branch)
+      · exact replacementBranch (by simpa [upperBound] using branch)
+    · rename_i skipped
+      by_cases upperBound : upper = true
+      · exact replacementBranch (by simpa [upperBound] using branch)
+      · have same : cmp.op.test leftResult rightResult = upper := by
+          have eqFalse (value : Bool) (notTrue : value ≠ true) : value = false := by
+            cases value <;> simp_all
+          exact (eqFalse _ skipped).trans (eqFalse _ upperBound).symm
+        exact inputBranch same (by simpa [upperBound] using branch)
+
+theorem conditionalFieldEvidence_sound {file : File} {f : FnDecl} {field : Name}
+    {e : Evidence} {args : List Result} {r : Result} {withMatch : Bool}
+    (known : conditionalFieldEvidence file f field = some e)
+    (listOK : ListOK file) (shapes : ShapeArgs file args f.params ∨ FieldResultKnown file r f.result.text field)
+    (hargs : ArgsAdmitted file f f.params args)
+    (hfields : FieldArgsAdmitted file f (bindParams f.params args))
+    (ev : SourceEvaluatesBody file withMatch (bindParams f.params args)
+      f.steps f.returnValue f.result.text r) :
+    ∃ x, r.project [field] = some (.number x) ∧ e.contains x := by
+  cases lower : branchFieldEvidence file f field false with
+  | none =>
+    exact branchFieldEvidence_sound (by simpa [conditionalFieldEvidence, lower] using known)
+      listOK shapes hargs hfields ev
+  | some bound =>
+    simp [conditionalFieldEvidence, lower] at known
+    subst bound
+    exact branchFieldEvidence_sound lower listOK shapes hargs hfields ev
 
 def fieldLiteralHolds (comparison : Comparison) (expected actual : Result) : Bool :=
   match comparison with
