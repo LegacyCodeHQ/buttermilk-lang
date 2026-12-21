@@ -58,7 +58,7 @@ theorem rangeCheck_field_sound {withMatch : Bool} {file : File} {f : FnDecl} {c 
     split at ok <;> try contradiction
     · rename_i proves
       obtain ⟨x, projected, contains⟩ :=
-        rangeFieldEvidence_sound listOK known shape hargs hfields he
+        rangeFieldEvidence_sound listOK known (.inl shape) hargs hfields he
       exact ⟨x, projected, Evidence.proves_sound proves contains⟩
     · split at ok <;> contradiction
   · contradiction

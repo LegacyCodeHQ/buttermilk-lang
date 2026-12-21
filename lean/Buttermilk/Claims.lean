@@ -1,4 +1,5 @@
 import Buttermilk.Relations
+import Buttermilk.Precondition
 import Buttermilk.Determinism
 import Buttermilk.VerificationCheck
 import Buttermilk.TaggedClaim
@@ -44,6 +45,7 @@ Arithmetic is mathematical. A call runs as it runs anywhere. A name that nothing
 binds is a tag; a tag or a record written with parts has the parts' values. -/
 def claimValue (file : File) (env : List (String × Result)) : Value → Option ClaimValue
   | .number text _ => text.toInt?.map .int
+  | .text text _ => some (.other (.text text))
   | .path head parts =>
     match env.lookup head.text with
     | some r => (r.project parts).map .ofResult
@@ -369,7 +371,7 @@ def claimNamesOK (file : File) (f : FnDecl) (other : Option String) : Value → 
     | .path head _ => head.text == "result" || f.params.any (·.name.text == head.text)
     | .number .. => true
     | _ => false
-  | .number .. => true
+  | .number .. | .text .. => true
   | .tag tag fields =>
     other.any (fun t => (choiceOf? file t tag.text).isSome) &&
       claimFieldsOK file f (partTypesOf file other (some tag.text)) fields
@@ -406,11 +408,11 @@ def writtenResults : Nat → Value → List Value
   | fuel + 1, .ifValue _ _ _ _ yes no _ => writtenResults fuel yes.result ++ writtenResults fuel no.result
   | _ + 1, v => [v]
 
-/-- A value written without parameters or `result`: a number, a tag, or a tag or a
+/-- A value written without parameters or `result`: a literal, a tag, or a tag or a
 record whose parts are such values. -/
 def fixedValueAt (f : FnDecl) : Nat → Value → Bool
   | 0, _ => false
-  | _ + 1, .number .. => true
+  | _ + 1, .number .. | _ + 1, .text .. => true
   | _ + 1, .path head [] => head.text != "result" && !f.params.any (·.name.text == head.text)
   | fuel + 1, .tag _ fields => fields.all fun (_, v) => fixedValueAt f fuel v
   | fuel + 1, .parts fields _ => fields.all fun (_, v) => fixedValueAt f fuel v
@@ -485,10 +487,53 @@ private def finiteOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
             else bad s!"for {argsText f args} the result is {r.show}, but the comparison or guard could not be evaluated"
           | none => bad s!"for {argsText f args} evaluation produced no result within the verifier’s limit"
 
+/-- A numeric comparison of the result can use a bound on the returned field. -/
+private def projectionClaimEvidence (file : File) (f : FnDecl) (c : Claim) : Option Evidence :=
+  match c.given, c.holds with
+  | none, .compare (.path subject []) cmp (.number literal pos) =>
+    if subject.text == "result" && literal.toInt?.isSome && intBacked file f.result.text then
+      (returnedProjectionEvidence file f).filter fun e =>
+        e.proves { subject, comparison := cmp, literal, position := pos }
+    else none
+  | _, _ => none
+
+private theorem projectionClaimEvidence_sound {file : File} {f : FnDecl} {c : Claim} {e : Evidence}
+    {args : List Result} {r : Result} (listOK : ListOK file)
+    (known : projectionClaimEvidence file f c = some e) (shapes : ShapeArgs file args f.params)
+    (shape : HasShape file r f.result.text)
+    (ev : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
+    expressionTrue file (("result", r) :: bindParams f.params args) c = true := by
+  unfold projectionClaimEvidence at known
+  split at known <;> try contradiction
+  rename_i subject cmp literal pos given holds
+  split at known <;> try contradiction
+  rename_i selected
+  simp only [Bool.and_eq_true, beq_iff_eq] at selected
+  obtain ⟨⟨subjectName, parsed⟩, numeric⟩ := selected
+  obtain ⟨x, rfl⟩ := integerShape numeric shape
+  cases evidence : returnedProjectionEvidence file f with
+  | none => simp [evidence] at known
+  | some bound =>
+    simp [evidence, Option.filter] at known
+    obtain ⟨proved, rfl⟩ := known
+    have holdsNumber := Evidence.proves_sound proved (returnedProjectionEvidence_sound listOK evidence shapes ev)
+    cases digits : literal.toInt? with
+    | none => simp [digits] at parsed
+    | some n =>
+      have literalNumber : literal.toInt! = n := by
+        have slice : literal.toSlice.toInt? = some n := digits
+        simp [String.toInt!, String.Slice.toInt!, slice]
+      simp only [expressionTrue, given, holds, conditionValue, claimValue, subjectName,
+        List.lookup_cons, beq_self_eq_true, Result.project, Option.map_some, ClaimValue.ofResult, digits]
+      cases cmp <;> simpa [compareClaim, Holds, threshold, offset, literalNumber] using holdsNumber
+
 /-- A guarded payload can be verified structurally, including unbounded lists. -/
 def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
   match taggedRule? f c with
-  | none => finiteOutcome file f c
+  | none =>
+    match projectionClaimEvidence file f c with
+    | some e => .proved e
+    | none => finiteOutcome file f c
   | some q =>
     if f.entry || !q.valid file f then .failed {
       id := .K2, position := c.keyword, found := .text "ensures"
@@ -516,6 +561,7 @@ its parameters' shapes that meet its requirements. -/
 theorem claimOutcome_sound {file : File} (hv : Valid file) {f : FnDecl} {c : Claim}
     (ok : (claimOutcome file f c).error? = none) {args : List Result}
     (shapes : ShapeArgs file args f.params) (meets : requirementsHold f args = true) {r : Result}
+    (shape : HasShape file r f.result.text)
     (he : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
     claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
   unfold claimOutcome at ok
@@ -529,6 +575,11 @@ theorem claimOutcome_sound {file : File} (hv : Valid file) {f : FnDecl} {c : Cla
       simp only [claimTrue, selected]
       exact TaggedRule.proves_sound checked.1 shapes he
     · contradiction
+  rename_i plain
+  split at ok
+  · rename_i e known
+    simp only [claimTrue, plain]
+    exact projectionClaimEvidence_sound (valid_listOK file hv) known shapes shape he
   unfold finiteOutcome at ok
   dsimp only at ok
   split at ok

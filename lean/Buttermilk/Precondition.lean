@@ -471,7 +471,7 @@ private theorem initializerFieldEstimate_sound {file : File} {s : Scope} {record
 /-- One-sided facts can be used when the evaluated record has its declared shape. -/
 def RecordEvidenceModels (file : File) (records : RecordScope) (env : Env) : Prop :=
   ∀ root field ty e, records.evidence root field = some (ty, e) →
-    ∃ record, env.lookup root = some record ∧ (HasShape file record ty →
+    ∃ record, env.lookup root = some record ∧ (FieldResultKnown file record ty field →
       ∃ x, record.project [field] = some (.number x) ∧ e.contains x)
 
 /-- Keep the bounds of a binding when its value can be estimated safely. -/
@@ -493,13 +493,25 @@ theorem bindLocal_sound {withMatch : Bool} {file : File} {s : Scope} {env : Env}
 /-- Each candidate describes all results for the inputs admitted by the callee. -/
 def FieldSummarySound (file : File) (summary : FnDecl → Name → Option Evidence) : Prop :=
   ∀ {f field e args r withMatch}, summary f field = some e →
-    HasShape file r f.result.text →
+    FieldResultKnown file r f.result.text field →
     ArgsAdmitted file f f.params args →
     FieldArgsAdmitted file f (bindParams f.params args) →
     SourceEvaluatesBody file withMatch (bindParams f.params args) f.steps f.returnValue f.result.text r →
     ∃ x, r.project [field] = some (.number x) ∧ e.contains x
 
-private def calleeFieldEvidence (summary : FnDecl → Name → Option Evidence) (file : File)
+/-- When an argument already carries a checked field guarantee, try deriving the
+result again without assuming that requirement. Other requirements stay visible. -/
+private def independentlyCheckedFields (file : File) (records : RecordScope) (g : FnDecl)
+    (args : List Value) : FnDecl :=
+  { g with pre := g.pre.filter fun c => ! ((do
+      let field ← c.field
+      let (p, v) ← (g.params.zip args).find? fun (p, _) => p.name.text == c.subject.text
+      let .path root [] := v | none
+      let (ty, evidence) ← records.evidence root.text field
+      if ty == p.type.text && (choiceOf? file ty root.text).isNone then some (evidence.proves c)
+      else none : Option Bool).getD false) }
+
+private def fieldEvidenceUnderRequirements (summary : FnDecl → Name → Option Evidence) (file : File)
     (scope : Scope) (records : RecordScope) (ty : String) (field : Name) (g : FnDecl)
     (args : List Value) : Option Evidence :=
   if g.result.text == ty && argsMeet file scope records g g.params args then
@@ -507,16 +519,16 @@ private def calleeFieldEvidence (summary : FnDecl → Name → Option Evidence) 
       g.post.any (fun c => c.field.map (·.text) == some field.text && e.proves c)
   else none
 
-private theorem calleeFieldEvidence_sound {summary : FnDecl → Name → Option Evidence} {file : File}
+private theorem fieldEvidenceUnderRequirements_sound {summary : FnDecl → Name → Option Evidence} {file : File}
     {scope : Scope} {records : RecordScope} {env : Env} {ty : String} {field : Name}
     {g : FnDecl} {args : List Value} {actual : List Result} {r : Result} {e : Evidence} {withMatch : Bool}
     (sound : FieldSummarySound file summary) (hs : Models scope env) (hr : RecordModels records env)
-    (known : calleeFieldEvidence summary file scope records ty field g args = some e)
+    (known : fieldEvidenceUnderRequirements summary file scope records ty field g args = some e)
     (argsEv : SourceEvaluatesArgs file withMatch env args (g.params.map (·.type.text)) actual)
     (body : SourceEvaluatesBody file withMatch (bindParams g.params actual)
-      g.steps g.returnValue g.result.text r) (shape : HasShape file r ty) :
+      g.steps g.returnValue g.result.text r) (shape : FieldResultKnown file r ty field) :
     ∃ x, r.project [field] = some (.number x) ∧ e.contains x := by
-  unfold calleeFieldEvidence at known
+  unfold fieldEvidenceUnderRequirements at known
   split at known <;> try contradiction
   rename_i checked
   simp only [Bool.and_eq_true, beq_iff_eq] at checked
@@ -528,6 +540,33 @@ private theorem calleeFieldEvidence_sound {summary : FnDecl → Name → Option 
       exact congrArg some known.2
   have ⟨admitted, met⟩ := argsMeet_sound hs hr checked.2 argsEv
   exact sound candidate (by simpa [checked.1] using shape) admitted (fieldArgs_of_met met) body
+
+private def calleeFieldEvidence (summary : FnDecl → Name → Option Evidence) (file : File)
+    (scope : Scope) (records : RecordScope) (ty : String) (field : Name) (g : FnDecl)
+    (args : List Value) : Option Evidence :=
+  (fieldEvidenceUnderRequirements summary file scope records ty field g args).orElse fun _ =>
+    if argsMeet file scope records g g.params args then none else
+      fieldEvidenceUnderRequirements summary file scope records ty field
+        (independentlyCheckedFields file records g args) args
+
+private theorem calleeFieldEvidence_sound {summary : FnDecl → Name → Option Evidence} {file : File}
+    {scope : Scope} {records : RecordScope} {env : Env} {ty : String} {field : Name}
+    {g : FnDecl} {args : List Value} {actual : List Result} {r : Result} {e : Evidence} {withMatch : Bool}
+    (sound : FieldSummarySound file summary) (hs : Models scope env) (hr : RecordModels records env)
+    (known : calleeFieldEvidence summary file scope records ty field g args = some e)
+    (argsEv : SourceEvaluatesArgs file withMatch env args (g.params.map (·.type.text)) actual)
+    (body : SourceEvaluatesBody file withMatch (bindParams g.params actual)
+      g.steps g.returnValue g.result.text r) (shape : FieldResultKnown file r ty field) :
+    ∃ x, r.project [field] = some (.number x) ∧ e.contains x := by
+  cases base : fieldEvidenceUnderRequirements summary file scope records ty field g args with
+  | some fact =>
+    simp [calleeFieldEvidence, base] at known
+    subst fact
+    exact fieldEvidenceUnderRequirements_sound sound hs hr base argsEv body shape
+  | none =>
+    simp only [calleeFieldEvidence, base, Option.orElse_none] at known
+    split at known <;> try contradiction
+    exact fieldEvidenceUnderRequirements_sound sound hs hr known argsEv body shape
 
 private def callFieldEvidence (summary : FnDecl → Name → Option Evidence) (file : File)
     (scope : Scope) (records : RecordScope) (ty : String) (field : Name) : Value → Option Evidence
@@ -552,7 +591,7 @@ private theorem callFieldEvidence_sound {summary : FnDecl → Name → Option Ev
     {v : Value} {r : Result} {e : Evidence} {withMatch : Bool}
     (sound : FieldSummarySound file summary) (hs : Models scope env) (hr : RecordModels records env)
     (known : callFieldEvidence summary file scope records ty field v = some e)
-    (ev : SourceEvaluates file withMatch env v ty r) (shape : HasShape file r ty) :
+    (ev : SourceEvaluates file withMatch env v ty r) (shape : FieldResultKnown file r ty field) :
     ∃ x, r.project [field] = some (.number x) ∧ e.contains x := by
   cases v <;> try simp only [callFieldEvidence, reduceCtorEq] at known
   case call fn args =>
@@ -589,7 +628,7 @@ private theorem initializerFieldEvidence_sound {summary : FnDecl → Name → Op
     (sound : FieldSummarySound file summary) (hs : Models scope env) (hr : RecordModels records env)
     (facts : RecordEvidenceModels file records env)
     (known : initializerFieldEvidence summary file scope records ty field v = some e)
-    (ev : SourceEvaluates file withMatch env v ty r) (shape : HasShape file r ty) :
+    (ev : SourceEvaluates file withMatch env v ty r) (shape : FieldResultKnown file r ty field) :
     ∃ x, r.project [field] = some (.number x) ∧ e.contains x := by
   cases v <;> try simp [initializerFieldEvidence, callFieldEvidence] at known
   case call | method =>
@@ -666,7 +705,7 @@ private def returnedLocalEvidence (summary : FnDecl → Name → Option Evidence
 
 private theorem returnedLocalEvidence_sound {summary : FnDecl → Name → Option Evidence} {file : File} {ty : String} {field : Name} {ret : Value}
     {branch : Scope → RecordScope → Value → Option Evidence}
-    {e : Evidence} {r : Result} {withMatch : Bool} (sound : FieldSummarySound file summary) (shape : HasShape file r ty)
+    {e : Evidence} {r : Result} {withMatch : Bool} (sound : FieldSummarySound file summary) (shape : FieldResultKnown file r ty field)
     (branchSound : ∀ {s records env v e}, Models s env → RecordModels records env →
       RecordEvidenceModels file records env → branch s records v = some e →
       SourceEvaluates file withMatch env v ty r →
@@ -752,7 +791,7 @@ private def branchFieldEvidence (summary : FnDecl → Name → Option Evidence) 
 
 private theorem branchFieldEvidence_sound {summary : FnDecl → Name → Option Evidence} {file : File}
     {ty : String} {field : Name} {r : Result} {withMatch : Bool}
-    (sound : FieldSummarySound file summary) (shape : HasShape file r ty) :
+    (sound : FieldSummarySound file summary) (shape : FieldResultKnown file r ty field) :
     ∀ fuel {s : Scope} {records : RecordScope} {env : Env} {ret : Value} {e : Evidence},
       Models s env → RecordModels records env → RecordEvidenceModels file records env →
       branchFieldEvidence summary file ty field fuel s records ret = some e →
@@ -847,6 +886,71 @@ theorem rangeFieldEvidence_sound {file : File} (listOK : ListOK file) :
 
 private def bindRecord (file : File) : Scope → RecordScope → Name → Name → Value → RecordScope :=
   bindRecordWith (rangeFieldEvidence file) file
+
+/-- Read a local record field using the same checked evidence as a call argument. -/
+private def projectedFieldEvidence (file : File) (root field : Name) :
+    Scope → RecordScope → List Step → Option (String × Evidence)
+  | _, records, [] => records.evidence root.text field
+  | s, records, .bind n t v :: rest =>
+    projectedFieldEvidence file root field (bindLocal file s n t v) (bindRecord file s records n t v) rest
+  | _, _, _ => none
+
+private theorem projectedFieldEvidence_sound {file : File} {root field : Name} {out source : String}
+    {e : Evidence} {x : Int} {withMatch : Bool} (listOK : ListOK file) :
+    ∀ {s : Scope} {records : RecordScope} {env : Env} {steps : List Step},
+      Models s env → RecordModels records env → RecordEvidenceModels file records env →
+      projectedFieldEvidence file root field s records steps = some (source, e) →
+      SourceEvaluatesBody file withMatch env steps (.path root [field]) out (.number x) →
+      e.contains x
+  | _, _, _, [], _, _, facts, known, .ret ev => by
+    obtain ⟨record, lookup, holds⟩ := facts root.text field source e known
+    cases ev with
+    | param _ actual projected _ =>
+      rw [lookup] at actual
+      cases actual
+      obtain ⟨y, hy, contains⟩ := holds (.inr ⟨x, projected⟩)
+      have same := Option.some.inj (hy.symm.trans projected)
+      cases same
+      exact contains
+    | value _ absent _ _ _ => simp [lookup] at absent
+  | _, _, _, .bind _ _ _ :: _, hs, hr, facts, known, .bind value body =>
+    projectedFieldEvidence_sound listOK (bindLocal_sound hs value) (bindRecordWith_sound hs hr value)
+      (bindRecordWithEvidence_sound (rangeFieldEvidence_sound listOK) hs hr facts value) known body
+  | _, _, _, .call .. :: _, _, _, _, known, _ => by simp [projectedFieldEvidence] at known
+  | _, _, _, .ask .. :: _, _, _, _, known, _ => by simp [projectedFieldEvidence] at known
+
+private def unknownParamScope (params : List ParamDecl) : Scope :=
+  params.map fun p => (p.name.text, none)
+
+private theorem unknownParamScope_sound {file : File} :
+    ∀ {params : List ParamDecl} {args : List Result},
+      ShapeArgs file args params → Models (unknownParamScope params) (bindParams params args)
+  | [], [], .nil => empty_models
+  | _ :: _, _ :: _, .cons _ rest =>
+    (unknownParamScope_sound rest).bind _ (by intro b hb; contradiction)
+
+def returnedProjectionEvidence (file : File) (f : FnDecl) : Option Evidence :=
+  match f.returnValue with
+  | .path root [field] => (projectedFieldEvidence file root field (unknownParamScope f.params) emptyRecords f.steps).map Prod.snd
+  | _ => none
+
+theorem returnedProjectionEvidence_sound {file : File} {f : FnDecl} {e : Evidence} {args : List Result}
+    {x : Int} {withMatch : Bool} (listOK : ListOK file)
+    (known : returnedProjectionEvidence file f = some e) (shapes : ShapeArgs file args f.params)
+    (ev : SourceEvaluatesBody file withMatch (bindParams f.params args) f.steps f.returnValue f.result.text (.number x)) :
+    e.contains x := by
+  cases ret : f.returnValue <;> try simp [returnedProjectionEvidence, ret] at known
+  case path root parts =>
+    cases parts with
+    | nil => simp [returnedProjectionEvidence, ret] at known
+    | cons field rest =>
+      cases rest with
+      | cons => simp [returnedProjectionEvidence, ret] at known
+      | nil =>
+        simp [returnedProjectionEvidence, ret] at known
+        obtain ⟨source, found⟩ := known
+        exact projectedFieldEvidence_sound listOK (unknownParamScope_sound shapes) (emptyRecords_sound _)
+          (by simp [RecordEvidenceModels, emptyRecords]) found (ret ▸ ev)
 
 /-- Discard sums and parameter relations that referred to a name before it was rebound. -/
 def forgetSumName (name : String) (assumptions : List Predicate) : List Predicate :=
@@ -1192,7 +1296,7 @@ private theorem fieldEvidenceFor_sound {file : File} {o : Obligation} {field : N
     ∃ x, r.project [field] = some (.number x) ∧ Holds o.pre x := by
   obtain ⟨x, projected, contains⟩ :=
     initializerFieldEvidence_sound (rangeFieldEvidence_sound listOK) hs records facts
-      (by simpa only [fieldEvidenceFor, ordinary, onField] using known) ev shape
+      (by simpa only [fieldEvidenceFor, ordinary, onField] using known) ev (.inl shape)
   exact ⟨x, projected, Evidence.proves_sound proves contains⟩
 
 /-- No proof is a compile-time failure, distinct from a known false comparison. -/

@@ -623,8 +623,15 @@ comparisons, a literal on the right, literal arithmetic on the left.
 - **Which types, first.** The field's type is backed by `int` or `long`, as a
   number parameter's is, and a literal must fit the field's own type (K3).
   Numbers come first because ranges and arithmetic carry straight over; nothing
-  rules other fields out. Equality for a text or choice field, such as
-  `result.currency == "EUR"`, comes next.
+  rules other fields out. Expression guarantees can compare a text or choice
+  field for equality or inequality, such as `result.currency == "EUR"`.
+  Expression guarantees can also follow a nested field. These comparisons
+  use the expression verifier and its existing input-domain limits.
+
+A numerical guarantee on the return value can also use a checked bound on
+the field it reads. For example, after `let adjusted: Square = square.prepare()`,
+`return adjusted.side` can establish `ensures result >= 1` without enumerating
+every possible input record.
 - **Inside the body.** A field starts with the values its requirements admit,
   as a number parameter does; a field with no requirement has its type's whole
   range. `square.side` then has those bounds wherever it is read.
@@ -730,6 +737,9 @@ A caller can use that proved field bound after checking the method's
 requirements. For example, `let prepared: Square = square.prepare()`
 lets `prepared.acceptPositive()` meet `requires square.side >= 1`.
 Each method in the chain must establish its own guarantee from its body.
+A previously proved field bound can discharge a receiver requirement in
+that chain. If the next method's result bound can be derived without using
+that requirement inside its body, the caller can keep both checks connected.
 The caller can also write `acceptPositive(square.prepare())` when
 `acceptPositive` takes a `Square` argument. The same field bound is available
 without first naming the result of `prepare()`. Ordinary calls such as
@@ -862,7 +872,7 @@ entry fn run(pushesPerHour: PushesPerHour, minute: Minute): Minute {
 }
 ```
 
-- **An expression** is an integer literal, a parameter or a part of one,
+- **An expression** is an integer or text literal, a parameter or a part of one,
   `result` or a part of it, a tag, `+`, `-`, `*` and `/`, or a call to a
   function that is no entry point, whose values are names or numbers.
 - **Arithmetic is mathematical:** no `op` line is needed, and a type with a

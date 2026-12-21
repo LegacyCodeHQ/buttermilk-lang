@@ -273,17 +273,22 @@ def conditionalFieldEvidence (file : File) (f : FnDecl) (field : Name) : Option 
     some { lo := some (min b.lo (digits.toInt! + 1)), hi := none }
   else none
 
-private theorem integerShape {file : File} {ty : String} {r : Result}
+theorem integerShape {file : File} {ty : String} {r : Result}
     (numeric : intBacked file ty = true) (shape : HasShape file r ty) : ∃ x, r = .number x := by
   unfold intBacked at numeric
   split at numeric <;> try contradiction
   rename_i decl rep found stored
   cases shape <;> simp_all [File.rangeItem?]
 
+/-- The shape of the whole record or a directly observed numeric field suffices
+to use a checked field bound. -/
+def FieldResultKnown (file : File) (r : Result) (ty : String) (field : Name) : Prop :=
+  HasShape file r ty ∨ ∃ x, r.project [field] = some (.number x)
+
 theorem conditionalFieldEvidence_sound {file : File} {f : FnDecl} {field : Name}
     {e : Evidence} {args : List Result} {r : Result} {withMatch : Bool}
     (known : conditionalFieldEvidence file f field = some e)
-    (listOK : ListOK file) (shapes : ShapeArgs file args f.params ∨ HasShape file r f.result.text)
+    (listOK : ListOK file) (shapes : ShapeArgs file args f.params ∨ FieldResultKnown file r f.result.text field)
     (hargs : ArgsAdmitted file f f.params args)
     (hfields : FieldArgsAdmitted file f (bindParams f.params args))
     (ev : SourceEvaluatesBody file withMatch (bindParams f.params args)
@@ -319,15 +324,25 @@ theorem conditionalFieldEvidence_sound {file : File} {f : FnDecl} {field : Name}
           have bound : (bindParams f.params [original]).lookup root.text = some original := by
             simp [params, rootName, bindParams]
           obtain ⟨returned, sameField⟩ := returnsInput_value preserved branch bound
-          have originalShape : HasShape file original p.type.text := by
-            rcases shapes with inputShape | outputShape
+          have numericProjection : ∃ x, original.project [part] = some (.number x) := by
+            rcases shapes with inputShape | outputShape | outputNumber
             · rw [params] at inputShape
               cases inputShape with
-              | cons first _ => exact first
-            · simpa [typeName, returned] using outputShape
-          obtain ⟨operand, projected, operandShape⟩ :=
-            project_shape file listOK [part] original p.type.text operandType originalShape fieldType
-          obtain ⟨x, rfl⟩ := integerShape numeric operandShape
+              | cons first _ =>
+                obtain ⟨operand, projected, operandShape⟩ :=
+                  project_shape file listOK [part] original p.type.text operandType first fieldType
+                obtain ⟨x, rfl⟩ := integerShape numeric operandShape
+                exact ⟨x, projected⟩
+            · have originalShape : HasShape file original p.type.text := by
+                simpa [typeName, returned] using outputShape
+              obtain ⟨operand, projected, operandShape⟩ :=
+                project_shape file listOK [part] original p.type.text operandType originalShape fieldType
+              obtain ⟨x, rfl⟩ := integerShape numeric operandShape
+              exact ⟨x, projected⟩
+            · obtain ⟨x, projected⟩ := outputNumber
+              rw [returned] at projected
+              exact ⟨x, by cases original <;> simpa [Result.project, sameField] using projected⟩
+          obtain ⟨x, projected⟩ := numericProjection
           have actual := matchesField_sound (field := part) (by simp [matchesPath]) left bound projected
           cases actual
           cases right

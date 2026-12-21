@@ -76,11 +76,12 @@ gives. -/
 theorem verified_claim {file : File} (hv : Valid file) (ok : verify file = []) {f : FnDecl}
     (mem : f ∈ file.fns) (pureFn : f.entry = false) {c : Claim} (hc : c ∈ f.claims) {args : List Result}
     (shapes : ShapeArgs file args f.params) (meets : requirementsHold f args = true) {r : Result}
+    (shape : HasShape file r f.result.text)
     (he : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
     claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
   have this := acceptedClaim ok mem hc
   simp only [checkedClaim, pureFn, Bool.false_eq_true, ↓reduceIte] at this
-  exact claimOutcome_sound hv this shapes meets he
+  exact claimOutcome_sound hv this shapes meets shape he
 
 /-- Every accepted obligation holds in all environments its bindings describe. -/
 theorem verified_calls {withMatch : Bool} {file : File} (ok : verify file = [])

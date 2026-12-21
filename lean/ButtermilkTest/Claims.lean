@@ -169,4 +169,34 @@ def alerts (levels : String) (rule : String := "result == show or result == upda
 -- Without a condition, a guarantee that the result is a value is no copy.
 #guard (firstLine "alerts.bm" (alerts "first => quiet retry => notify" "result == leave")).startsWith "error[K5]"
 
+def textField (expected : String) : String :=
+  "type Name: string type Mode: first | second type User: (name: Name) " ++
+  "fn greet(mode: Mode): User ensures result.name == \"" ++ expected ++ "\" " ++
+  "{ return match mode { first => (name = \"Ada\") second => (name = \"Ada\") } } " ++
+  "entry fn run(mode: Mode): Name { let user: User = greet(mode) return user.name }"
+
+#guard firstLine "text_field.bm" (textField "Ada") == "ok"
+#guard (firstLine "text_field.bm" (textField "Grace")).startsWith "error[K5]: counterexample"
+#guard firstLine "text_field.bm" ((textField "Grace").replace "== \"Grace\"" "!= \"Grace\"") == "ok"
+
+def choiceField : String :=
+  "type Currency: eur | usd type Mode: first | second type Money: (currency: Currency) " ++
+  "fn prepare(mode: Mode): Money ensures result.currency == eur when mode == first " ++
+  "{ return match mode { first => (currency = eur) second => (currency = usd) } } " ++
+  "entry fn run(mode: Mode): Currency { let money: Money = prepare(mode) return money.currency }"
+
+#guard firstLine "choice_field.bm" choiceField == "ok"
+#guard (firstLine "choice_field.bm" (choiceField.replace "mode == first" "mode == second")).startsWith
+  "error[K5]: counterexample"
+
+def nestedField : String :=
+  "type Count: int type Stock: (count: Count) type Order: (stock: Stock) type Mode: one | two " ++
+  "fn adjust(mode: Mode): Order ensures result.stock.count >= 1 " ++
+  "{ return match mode { one => (stock = (count = 1)) two => (stock = (count = 2)) } } " ++
+  "entry fn run(mode: Mode): Count { let order: Order = adjust(mode) return order.stock.count }"
+
+#guard firstLine "nested_field.bm" nestedField == "ok"
+#guard (firstLine "nested_field.bm" (nestedField.replace "count >= 1" "count >= 2")).startsWith
+  "error[K5]: counterexample"
+
 end ButtermilkTest.Claims

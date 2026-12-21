@@ -290,4 +290,22 @@ def mixedSumAndRange (amount : String) :=
 #guard ids (mixedSumAndRange "-1") == ["K4"]
 #guard ids (mixedSumAndRange "2147483647") == ["K4"]
 
+def readPreparedField (minimum : String) :=
+  (prepareAdjusted "1").replace "entry fn run"
+    ("fn measure(square: Square): Meters ensures result >= " ++ minimum ++
+      " { let prepared: Square = square.prepare() return prepared.side } entry fn run")
+    |>.replace "let result: Square = square.prepare() return result.side" "return measure(square)"
+
+#guard ids (readPreparedField "1") == []
+#guard ids (readPreparedField "2") == ["K5"]
+
+def acceptPreparedAfterCheckedReceiver (minimum : String) :=
+  (acceptPrepared minimum).replace "prepare(): Square ensures"
+    "prepare(): Square requires square.side >= 1 ensures"
+    |>.replace "let result: Square = square.prepare()"
+      "let base: Square = square.atLeastOne() let result: Square = base.prepare()"
+
+#guard ids (acceptPreparedAfterCheckedReceiver "1") == []
+#guard ids (acceptPreparedAfterCheckedReceiver "2") == ["K4"]
+
 end ButtermilkTest.FieldRanges
