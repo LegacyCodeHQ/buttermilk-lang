@@ -2,42 +2,76 @@ import Buttermilk.VerificationCheck
 
 namespace Buttermilk.Verification
 
-/-- Find the returned field and check that it copies the requested input field. -/
-def copiesField (out root input : String) : List (Name × Value) → Bool
-  | [] => false
-  | (n, v) :: rest =>
-    if n.text == out then
-      match v with
-      | .path name [field] => name.text == root && field.text == input
-      | _ => false
-    else copiesField out root input rest
+private def copiesFieldValue (file : File) (ty root input : String) : Value → Bool
+  | .path name [field] => name.text == root && field.text == input
+  | .binary op left (.number text _) =>
+    op.op == .plus && text.toInt! == 0 && file.storedPrimitive ty == "int" &&
+      !file.isLong ty && (file.definedOp? ty .plus).isNone &&
+      copiesFieldValue file ty root input left
+  | _ => false
 
-theorem copiesField_sound {file : File} {withMatch : Bool} {env : Env} {types : List String}
+private theorem copiesFieldValue_sound {file : File} {withMatch : Bool} {env : Env}
+    {outType root : String} {input : Name} {original r : Result} (v : Value)
+    (checked : copiesFieldValue file outType root input.text v = true)
+    (ev : SourceEvaluates file withMatch env v outType r) (bound : env.lookup root = some original) :
+    original.project [input] = some r := by
+  cases v <;> try contradiction
+  case path name parts =>
+    cases parts with
+    | nil => contradiction
+    | cons field rest =>
+      cases rest with
+      | cons => contradiction
+      | nil =>
+        simp only [copiesFieldValue, Bool.and_eq_true, beq_iff_eq] at checked
+        have nameBound : env.lookup name.text = some original := by simpa [checked.1] using bound
+        cases ev with
+        | param _ lookup projected _ =>
+          rw [nameBound] at lookup
+          cases lookup
+          cases original <;> simpa [Result.project, checked.2] using projected
+        | value _ lookup _ _ _ _ => rw [nameBound] at lookup; contradiction
+  case binary op left right =>
+    cases right <;> try contradiction
+    case number digits position =>
+      simp only [copiesFieldValue, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true',
+        Option.isNone_iff_eq_none] at checked
+      obtain ⟨⟨⟨⟨⟨addition, zero⟩, stored⟩, narrow⟩, noDefined⟩, leftCopies⟩ := checked
+      cases ev with
+      | primitive _ _ leftEv rightEv _ =>
+        cases rightEv
+        have projected := copiesFieldValue_sound left leftCopies leftEv bound
+        simpa [addition, Op.arithmetic, narrow, zero] using projected
+      | defined found _ _ _ =>
+        rw [addition, noDefined] at found
+        contradiction
+      | unwrapped _ _ missing _ _ _ _ =>
+        simp [File.storedPrimitive, missing] at stored
+termination_by sizeOf v
+
+/-- Find the returned field and check that it preserves the requested input field. -/
+private def copiesField (file : File) (out root input : String) :
+    List String → List (Name × Value) → Bool
+  | ty :: types, (n, v) :: rest =>
+    if n.text == out then copiesFieldValue file ty root input v
+    else copiesField file out root input types rest
+  | _, _ => false
+
+private theorem copiesField_sound {file : File} {withMatch : Bool} {env : Env} {types : List String}
     {fields : List (Name × Value)} {results : List (String × Result)}
     {out root : String} {input : Name} {original : Result}
-    (h : copiesField out root input.text fields = true)
+    (h : copiesField file out root input.text types fields = true)
     (ev : SourceEvaluatesFields file withMatch env fields types results)
     (bound : env.lookup root = some original) :
     ∃ r, results.lookup out = some r ∧ original.project [input] = some r := by
   cases ev with
-  | nil => contradiction
+  | nil => cases types <;> contradiction
   | @cons _ n v fields ty types r results value rest =>
     simp only [copiesField] at h
     split at h
     · rename_i same
       have hn : n.text = out := beq_iff_eq.mp same
-      split at h <;> try contradiction
-      rename_i name field
-      simp only [Bool.and_eq_true, beq_iff_eq] at h
-      have nameBound : env.lookup name.text = some original := by simpa [h.1] using bound
-      cases value with
-      | param _ lookup projected _ =>
-        rw [nameBound] at lookup
-        cases lookup
-        have projection : original.project [input] = some r := by
-          cases original <;> simpa [Result.project, h.2] using projected
-        exact ⟨r, by simp [hn], projection⟩
-      | value _ lookup _ _ _ _ => rw [nameBound] at lookup; contradiction
+      exact ⟨r, by simp [hn], copiesFieldValue_sound v h value bound⟩
     · rename_i different
       obtain ⟨r, lookup, projected⟩ := copiesField_sound h rest bound
       have different' : (out == n.text) = false := by
@@ -68,14 +102,14 @@ private theorem afterLocals {file : File} {withMatch : Bool} {env : Env}
 termination_by steps.length
 
 /-- A returned record can copy the input even after computing unrelated locals. -/
-def fieldCopies (f : FnDecl) (out root input : String) : Bool :=
+def fieldCopies (file : File) (f : FnDecl) (out root input : String) : Bool :=
   match f.returnValue with
-  | .parts fields _ => f.steps.all (keepsInput root) && copiesField out root input fields
+  | .parts fields _ => f.steps.all (keepsInput root) && copiesField file out root input (file.partTypes f.result.text) fields
   | _ => false
 
 theorem fieldCopies_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : Env}
     {out input : Name} {root : String} {original r : Result}
-    (passed : fieldCopies f out.text root input.text = true)
+    (passed : fieldCopies file f out.text root input.text = true)
     (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r)
     (bound : env.lookup root = some original) :
     ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
@@ -191,9 +225,9 @@ private def branchCopies (file : File) (check : CopySearch) (f : FnDecl) (out ro
 
 private def checkedFieldCopies (file : File) : Nat → CopySearch
   | 0 => fun f out root input =>
-    fieldCopies f out.text root.text input.text || returnsInput file f out root input
+    fieldCopies file f out.text root.text input.text || returnsInput file f out root input
   | fuel + 1 => fun f out root input =>
-    fieldCopies f out.text root.text input.text || returnsInput file f out root input ||
+    fieldCopies file f out.text root.text input.text || returnsInput file f out root input ||
       forwardedFieldCopies file (checkedFieldCopies file fuel) f out root input ||
       branchCopies file (checkedFieldCopies file fuel) f out root input
 

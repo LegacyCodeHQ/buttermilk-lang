@@ -753,7 +753,9 @@ A method that returns its receiver unchanged can also preserve the bound
 that came in on the receiver. The same holds when the method builds a record
 and copies the field unchanged, such as `return (side = square.side)`.
 Copying the field carries its lower bound even when the field has no
-declared upper bound.
+declared upper bound. For built-in `int` addition, writing
+`return (side = square.side + 0)` preserves the same bound. The verifier
+uses the fact that adding zero leaves the value unchanged.
 
 When a field's declared range supplies one endpoint and an earlier call
 proves the other, a later method can use both to establish its requirements.

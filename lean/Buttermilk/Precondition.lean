@@ -717,7 +717,7 @@ private def preservedCalleeFieldEvidence (file : File) (records : RecordScope) (
   | [p], [.path root []] =>
     if g.result.text == ty &&
         (returnsInput file g field p.name field ||
-          (fieldCopies g field.text p.name.text field.text &&
+          (fieldCopies file g field.text p.name.text field.text &&
             (followParts file ty [field]).any (intBacked file))) &&
         (choiceOf? file p.type.text root.text).isNone then
       match records.evidence root.text field with

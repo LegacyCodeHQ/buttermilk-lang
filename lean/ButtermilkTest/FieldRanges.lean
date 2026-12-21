@@ -402,4 +402,18 @@ def acceptPreparedWithPlainInt (minimum : String) :=
 #guard ids ((acceptPreparedWithPlainInt "1").replace "prepare(): Square requires square.side >= 1"
   "prepare(): Square requires square.side >= 2") == ["K4"]
 
+def acceptPreparedAfterAddingZero (minimum : String) :=
+  (acceptPreparedWithPlainInt minimum).replace "type Meters: int" "type Meters: int op Meters: +"
+    |>.replace "return (side = square.side)" "return (side = square.side + 0)"
+
+#guard ids (acceptPreparedAfterAddingZero "1") == []
+#guard (errors (acceptPreparedAfterAddingZero "2")).map (·.message) ==
+  ["cannot establish `square.side >= 2` for `Square.acceptPositive`: the known lower bound is 1"]
+#guard ids ((acceptPreparedAfterAddingZero "1").replace "prepare(): Square requires square.side >= 1"
+  "prepare(): Square requires square.side >= 2") == ["K4"]
+
+#guard ids ((acceptPreparedAfterAddingZero "1").replace "op Meters: +" "op Meters: -"
+  |>.replace "ensures result.side >= 1 { return (side = square.side + 0) }"
+    "ensures result.side >= 0 { return (side = square.side - 1) }") == ["K4"]
+
 end ButtermilkTest.FieldRanges
