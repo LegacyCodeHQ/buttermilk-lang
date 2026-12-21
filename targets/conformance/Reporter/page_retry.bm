@@ -91,6 +91,9 @@ fn retryAction(phase: RetryPhase): RetryAction {
 
 entry fn fetchPageWithRetry(url: PageUrl, slot: HourlySlot, startedAt: UnixSeconds): PageResponse needs { PageRequests }
   ensures calls(PageRequests.fetchOnce) <= 3
+  ensures remainingCalls(PageRequests.mayRequest) == 0 and result == installationBlocked when reply == blocked
+  ensures remainingCalls(PageRequests.renewLease) == 0 and result == renewalRejected when reply == rejected
+  ensures nextCall(PageRequests.mayRequest) == PageRequests.renewLease(request.attempt) when reply == allowed
 {
   let initial: FetchRun = pending(retry = (slot = slot, phase = ready, earliestAttempt = startedAt))
   let run: FetchRun = for attempt in fetchAttempts with progress = initial {
