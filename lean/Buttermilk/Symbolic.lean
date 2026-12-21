@@ -48,6 +48,7 @@ theorem bindInst (σ : Sub) (params : List (String × String)) (vs : List Result
 
 structure Context where
   given : List ((String × List Result) × Result) := []
+  timing : Option (Int × Bool) := none
   comparison : Option Bool := none
   append : Option (Result × Result × Result) := none
   answer : Option (Call × Result) := none
@@ -64,6 +65,10 @@ def Premise (p : Program) (c : Context) (σ : Sub) : Prop :=
     EvalBodyIR p (bindNames f.params (args.map (inst σ))) f.steps f.returnValue (inst σ v)) ∧
   (∀ b, c.comparison = some b →
     Op.test .equal (σ "$key") (σ "#needle") = b) ∧
+  (∀ d b, c.timing = some (d, b) →
+    ∃ start clock : Int, σ "$start" = .number start ∧ σ "$clock" = .number clock ∧
+      σ "#deadline" = .number (wrapInteger true (start + d)) ∧
+      decide (wrapInteger true (start + d) ≤ clock) = b) ∧
   (∀ xs x out, c.append = some (xs, x, out) →
     ∃ items, inst σ xs = .list items ∧ inst σ out = .list (appendItem items (inst σ x)))
 
@@ -110,6 +115,32 @@ def expr : (fuel : Nat) → (env : Env) → (e : Expr) →
   | fuel + 1, env, .list _ es => do
     let vs ← args fuel env es
     return ⟨.list vs.val, fun σ h => by dsimp only; rw [inst, instList_map]; exact .list (vs.property σ h)⟩
+  | fuel + 1, env, .call ty .plus .primitive left right => do
+    let x ← expr fuel env left
+    let y ← expr fuel env right
+    let some (d, b) := c.timing | throw "expected a deadline"
+    if ok : c.timing = some (d, b) ∧ p.isLong ty = true ∧
+        x.val = .text "$start" ∧ y.val = .number d then
+      return ⟨.text "#deadline", fun σ h => by
+        obtain ⟨a, _, ha, _, hs, _⟩ := h.2.2.1 d b ok.1
+        have l := x.property σ h
+        have r := y.property σ h
+        rw [ok.2.2.1, inst, ha] at l
+        rw [ok.2.2.2, inst] at r
+        rw [inst, hs, ← ok.2.1]
+        exact .primitive l r rfl⟩
+    throw "wrong deadline sum"
+  | fuel + 1, env, .comparison .lessEqual left right => do
+    let x ← expr fuel env left
+    let y ← expr fuel env right
+    let some (d, b) := c.timing | throw "expected a deadline comparison"
+    if ok : c.timing = some (d, b) ∧ x.val = .text "#deadline" ∧ y.val = .text "$clock" then
+      return ⟨.tag (if b then "holds" else "fails") [], fun σ h => by
+        obtain ⟨a, t, _, ht, hs, hb⟩ := h.2.2.1 d b ok.1
+        have ev := EvalIR.comparison (operator := .lessEqual) (x.property σ h) (y.property σ h)
+        rw [ok.2.1, ok.2.2, inst, inst, hs, ht, conditionTag, Op.test, hb] at ev
+        exact ev⟩
+    throw "wrong deadline comparison"
   | fuel + 1, env, .comparison .equal left right => do
     let x ← expr fuel env left
     let y ← expr fuel env right
@@ -128,7 +159,7 @@ def expr : (fuel : Nat) → (env : Env) → (e : Expr) →
     if let some (_, _, out) := c.append then
       if eq : c.append = some (xs.val, x.val, out) then
         return ⟨out, fun σ h => by
-          obtain ⟨items, before, after⟩ := h.2.2 _ _ _ eq
+          obtain ⟨items, before, after⟩ := h.2.2.2 _ _ _ eq
           have list := xs.property σ h
           dsimp only at list ⊢
           rw [before] at list
@@ -266,4 +297,27 @@ def certify (p : Program) (c : Context) (name : String) (inputs : List Result)
       throw "unexpected platform trace"
     throw s!"expected {expected.show}, got {v.val.2.show}"
 
+end Buttermilk.Symbolic
+
+namespace Buttermilk.Symbolic
+
+/-- Both paths together give the exact result for any pair of clock readings. -/
+def deadline (p : IR.Program) (name : String) (args : List Result) (delay : Int)
+    (yes no : Result) : Except String { _u : Unit //
+      ∀ (start clock : Int) (σ : Sub), σ "$start" = .number start → σ "$clock" = .number clock →
+      σ "#deadline" = .number (wrapInteger true (start + delay)) →
+      ∃ f, p.functions.find? (·.name == name) = some f ∧
+        IR.RunsBodyIR p [] f.returnValue (IR.bindNames f.params (args.map (inst σ))) f.steps []
+          (inst σ (if wrapInteger true (start + delay) ≤ clock then yes else no)) } := do
+  let hit ← certify p { timing := some (delay, true) } name args yes
+  let miss ← certify p { timing := some (delay, false) } name args no
+  return ⟨(), by
+    intro start clock σ hs hc hd
+    split
+    · rename_i h
+      obtain ⟨f, hf, run⟩ := hit.property
+      exact ⟨f, hf, run σ (by simp [Premise, hs, hc, hd, h])⟩
+    · rename_i h
+      obtain ⟨f, hf, run⟩ := miss.property
+      exact ⟨f, hf, run σ (by simp [Premise, hs, hc, hd, Int.lt_of_not_ge h])⟩⟩
 end Buttermilk.Symbolic

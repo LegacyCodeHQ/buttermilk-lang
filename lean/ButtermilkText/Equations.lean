@@ -1,3 +1,4 @@
+import Buttermilk.Collect
 import ButtermilkText.Nested
 import Buttermilk.Maps
 import Lean.Data.Json
@@ -153,6 +154,29 @@ def verify (file : File) (text : String) : Except String String := do
       match rule p bindings spec with
       | .ok _ => checked := label :: checked
       | .error e => throw s!"{label}: {e}"
+    | [.str "deadline", .str fn, .arr inputs, delay, yes, no] =>
+      let read := template bindings 64
+      let args ← inputs.toList.mapM read
+      let d ← delay.getInt?
+      discard <| deadline p fn args d (← read yes) (← read no)
+      checked := ("deadline " ++ fn) :: checked
+    | [.str "collect", .str fn, .arr inputs, source, seed, .arr cases] =>
+      let some f := p.functions.find? (·.name == fn) | throw s!"unknown function {fn}"
+      if cases.isEmpty || inputs.size != f.params.length || !f.needs.isEmpty then
+        throw s!"invalid collection {fn}"
+      let read := template bindings 64
+      let mut rules := []
+      for row in cases do
+        let item :: .arr emitted :: rest := (← row.getArr?).toList | throw "expected row, output"
+        let ctx ← assumptions p bindings rest
+        if emitted.size > 1 || ctx.answer.isSome || ctx.append.isSome then
+          throw "expected zero or one contribution and only helper premises"
+        let value ← emitted[0]?.mapM read
+        rules := (⟨← read item, value, ctx.given⟩ : Collect.Rule) :: rules
+      match Collect.certify p f.params (← inputs.toList.mapM read) (← read source) (← read seed)
+          rules f.steps f.returnValue with
+      | .error e => throw s!"{fn}: {e}"
+      | .ok _ => checked := ("collect " ++ fn) :: checked
     | .str kind :: .str fn :: pattern :: tail =>
       if kind == "lastLookup" || kind == "nestedChange" || kind == "nestedEdit" then
         let child :: spec := tail | throw "missing child pattern"

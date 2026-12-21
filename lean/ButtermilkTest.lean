@@ -9,6 +9,7 @@ import ButtermilkTest.Selective
 import ButtermilkTest.Maps
 import ButtermilkTest.NestedEdit
 import ButtermilkTest.NestedChange
+import ButtermilkTest.Collect
 import ButtermilkTest.LastLookup
 import ButtermilkTest.Promises
 import ButtermilkTest.Snapshots

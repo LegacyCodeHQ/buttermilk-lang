@@ -1,3 +1,4 @@
+import Buttermilk.Collect
 import Buttermilk.Dispatch
 import Buttermilk.Rebuild
 import Buttermilk.TransitionSystem

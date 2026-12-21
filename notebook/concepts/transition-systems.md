@@ -288,3 +288,16 @@ and arbitrary payloads must survive. Check both comparisons and both folds
 on the lowered program. Induct over each list and instantiate independent
 row templates with arbitrary field values. The inner iteration captures the
 outer environment separately so names reused across templates cannot alias.
+
+### Deadlines and ordered collection (Decided)
+
+Check an inclusive deadline on both sides of the boundary. The clock and
+start are independent numeric inputs. A long addition uses the language's
+signed wrapping arithmetic. Its usual elapsed-time interpretation requires
+the sum to fit. Reject changes to the offset, operand order or comparison.
+
+For a pure list fold, specify the input, seed and what each row contributes
+under stated helper results. For any length, including zero, the output is
+the seed followed by those contributions in order. Every row must fit a
+declared case. This conditional guarantee does not prove the helper results
+or exhaustiveness of a caller's cases. Check those separately.
