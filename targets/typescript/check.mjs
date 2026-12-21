@@ -19,7 +19,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { checkMatches } from "./match-check.mjs";
+import { checkFolds, checkMatches } from "./match-check.mjs";
 
 const run = promisify(execFile);
 const here = new URL(".", import.meta.url).pathname;
@@ -51,6 +51,7 @@ const examples = ["examples", "Reporter"].flatMap((folder) =>
 const out = mkdtempSync(join(tmpdir(), "buttermilk-ts-"));
 let failed = 0;
 let checkedMatches = 0;
+let checkedFolds = 0;
 const requiredMatches = new Map([
   [join("examples", "lease_match.bm"), "readLease"],
   [join("examples", "delivery_match.bm"), "deliveryText"],
@@ -71,7 +72,12 @@ try {
     writeFileSync(irPath, ir);
     await run(process.execPath, [join(here, "buttermilk-ts.ts"), irPath, dir]);
     try {
-      const checked = checkMatches(JSON.parse(ir), (file) => readFileSync(join(dir, "generated", file), "utf8"));
+      const program = JSON.parse(ir);
+      const readGenerated = (file) => readFileSync(join(dir, "generated", file), "utf8");
+      const checked = checkMatches(program, readGenerated);
+      if (example === join("Reporter", "deduplicate_commits.bm")) {
+        checkedFolds += checkFolds(program, readGenerated, ["deduplicate"]).length;
+      }
       const required = requiredMatches.get(example);
       if (required && !checked.includes(required)) throw new Error(`required match ${required} was outside checker coverage`);
       checkedMatches += checked.length;
@@ -100,6 +106,11 @@ try {
       console.error(`✗ ${example}: missing required match fixture`);
       failed++;
     }
+  }
+
+  if (!checkedFolds) {
+    console.error("✗ Reporter/deduplicate_commits.bm: missing required fold check");
+    failed++;
   }
 
   // Every program, with its implementations, type-checks with the strictest settings,
@@ -157,5 +168,5 @@ try {
 }
 
 if (failed > 0) process.exit(1);
-console.log(`checked ${checkedMatches} emitted TypeScript matches against their IR`);
+console.log(`checked ${checkedMatches} emitted TypeScript matches and ${checkedFolds} list folds against their IR`);
 console.log(`tsc accepts every program; on ${examples.length} examples, each records the calls buttermilk-reference records`);

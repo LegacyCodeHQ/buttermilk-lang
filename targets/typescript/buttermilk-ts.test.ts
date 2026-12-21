@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stripTypeScriptTypes } from "node:module";
 import { agentFiles, implFile, testRunner, typescript } from "./buttermilk-ts.ts";
-import { checkMatches } from "./match-check.mjs";
+import { checkFolds, checkMatches } from "./match-check.mjs";
 
 const at = { line: 1, column: 1 };
 const meters = { name: "Meters", builtin: false, at, stored: "int" };
@@ -149,6 +149,34 @@ test("validates guard operands and branch results inside a match arm", () => {
   assert.throws(() => checkMatches(ir, () => wrongBinding), /right comparison operand differs from IR/);
   assert.throws(() => checkMatches(ir, () => wrongBranch), /returned value differs from IR/);
   assert.throws(() => checkMatches(ir, () => wrongConditionTag), /true comparison must select holds/);
+});
+
+test("checks the seed, update, and result of an emitted list fold", () => {
+  const ir = program({
+    types: [meters, { name: "Items", builtin: false, at, list: "Meters", nonEmpty: false }],
+    operations: [],
+    functions: [{
+      name: "lastItem", entry: false, at,
+      params: [{ name: "items", type: "Items" }, { name: "seed", type: "Meters" }],
+      result: "Meters", needs: [],
+      steps: [{
+        let: "folded", type: "Meters", at, for: ref("items", "param", "Items"),
+        item: "item", itemType: "Meters", accumulator: "previous", initial: ref("seed", "param"),
+        steps: [], result: ref("item", "local"),
+      }],
+      returnValue: ref("folded", "local"),
+    }],
+  });
+  const emitted = typescript(ir);
+  const check = (source: string) => checkFolds(ir, () => source, ["lastItem"]);
+  assert.deepEqual(check(emitted), ["lastItem"]);
+  for (const changed of [
+    emitted.replace("let _state_folded: Meters = seed;", "let _state_folded: Meters = 0 as Meters;"),
+    emitted.replace("_state_folded = item;", "_state_folded = previous;"),
+    emitted.replace("return _state_folded;", "return\n    _state_folded;"),
+  ]) {
+    assert.throws(() => check(changed), /fold declaration differs from IR/);
+  }
 });
 
 test("a whole program: its type, operation, values and main", () => {

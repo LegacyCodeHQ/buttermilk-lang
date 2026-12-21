@@ -2,7 +2,7 @@
 // The native conformance checks also compile and run each emitted program.
 import assert from "node:assert/strict";
 
-const indentBy = { go: "\t", java: "  ", rust: "    " };
+const indentBy = { go: "\t", java: "  ", rust: "    ", typescript: "  " };
 const upper = (name) => name[0].toUpperCase() + name.slice(1);
 const snake = (name) => name.replace(/([A-Z])([A-Z][a-z])/g, "$1_$2")
   .replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
@@ -20,10 +20,14 @@ function type(program, name) {
   return found;
 }
 
-function tag(target, name, variant) {
-  if (target === "go") return `${name}_${upper(variant)}{}`;
-  if (target === "java") return `new ${name}.${upper(variant)}()`;
-  return `${name}::${upper(variant)}`;
+function tag(target, name, variant, fields = []) {
+  if (target === "go") return `${name}_${upper(variant)}{${fields.map(([field, value]) => `${upper(field)}: ${value}`).join(", ")}}`;
+  if (target === "java") return `new ${name}.${upper(variant)}(${fields.map(([, value]) => value).join(", ")})`;
+  if (target === "typescript") {
+    return `{ ${[`$tag: ${JSON.stringify(variant)}`, ...fields.map(([field, value]) => `${field}: ${value}`)].join(", ")} }`;
+  }
+  const prefix = `${name}::${upper(variant)}`;
+  return fields.length ? `${prefix} { ${fields.map(([field, value]) => `${snake(field)}: ${value}`).join(", ")} }` : prefix;
 }
 
 function place(value, context) {
@@ -38,16 +42,48 @@ function place(value, context) {
   const base = place(value.of, context);
   if (context.target === "go") return `${base}.${upper(value.part)}`;
   if (context.target === "java") return `${base}.${value.part}()`;
-  return `${base}.${snake(value.part)}`;
+  return `${base}.${context.target === "rust" ? snake(value.part) : value.part}`;
 }
 
 function expression(value, context) {
+  const { target, program, fn } = context;
   if ("tag" in value) {
-    cover(value.parts.length === 0, "expected a tag without fields");
-    return tag(context.target, value.type, value.tag);
+    cover(context.fold || value.parts.length === 0, "expected a tag without fields");
+    let fields = value.parts;
+    if (target === "java" && fields.length) {
+      const choice = type(program, value.type).choices?.find(({ tag }) => tag === value.tag);
+      cover(choice, "expected a declared choice");
+      fields = choice.parts.map(({ name }) => fields.find((part) => part.name === name));
+    }
+    return tag(target, value.type, value.tag, fields.map(({ name, value }) => [name, expression(value, context)]));
+  }
+  if (context.fold && "list" in value) {
+    const item = type(program, value.type).list;
+    cover(item && value.list.length === 0, "expected an empty list initializer");
+    if (target === "go") return `${value.type}{}`;
+    if (target === "java") return `new ${value.type}(java.util.List.of())`;
+    if (target === "rust") return `${value.type}(Vec::new())`;
+    return `[] as readonly ${item}[] as ${value.type}`;
+  }
+  if (context.fold && "apply" in value) {
+    const helper = program.functions.find(({ name }) => name === value.apply);
+    cover(helper && !helper.entry && !helper.method && helper.needs.length === 0 && helper.file === fn.file,
+      "expected a pure helper in the same module");
+    const name = target === "go" ? upper(helper.name) : target === "rust" ? snake(helper.name) : helper.name;
+    return `${name}(${value.arguments.map((arg) => expression(arg, context)).join(", ")})`;
+  }
+  if (context.fold && "append" in value) {
+    const item = type(program, value.type).list;
+    cover(item, "expected a list append");
+    const list = expression(value.append, context);
+    const last = expression(value.item, context);
+    if (target === "go") return `BmAppend_(${list}, ${last})`;
+    if (target === "java") return `new ${value.type}(Show.appendItem(${list}.value(), ${last}))`;
+    if (target === "rust") return `${list}.append(${last})`;
+    return `[...${list}, ${last}] as readonly ${item}[] as ${value.type}`;
   }
   const path = place(value, context);
-  return context.target === "rust" ? `${path}.clone()` : path;
+  return target === "rust" ? `${path}.clone()` : path;
 }
 
 function comparison(subject, context) {
@@ -67,7 +103,7 @@ function comparison(subject, context) {
   return `${a} ${compare} ${b}`;
 }
 
-function block(steps, result, outer, indent, ending) {
+function block(steps, result, outer, indent, ending, inLoop = false) {
   const context = { ...outer, bindings: new Map(outer.bindings) };
   const lines = [];
   for (const [index, step] of steps.entries()) {
@@ -80,14 +116,23 @@ function block(steps, result, outer, indent, ending) {
         case "go": lines.push(`${indent}var ${name} ${step.type} = ${value}`); break;
         case "java": lines.push(`${indent}final ${step.type} ${name} = ${value};`); break;
         case "rust": lines.push(`${indent}let ${name}: ${step.type} = ${value};`); break;
+        case "typescript": lines.push(`${indent}const ${name}: ${step.type} = ${value};`); break;
       }
     } else {
-      cover(step.match, "expected an immutable binding or a selection");
+      cover(step.match || (context.fold && step.for), "expected an immutable binding, selection, or list fold");
       if (context.target === "rust") {
-        cover(index === steps.length - 1 && refKey(result) === key, "expected Rust's selection in tail position");
-        return lines.concat(rustSelect(step, context, indent));
+        const value = step.match ? rustSelect(step, context, indent) : renderFold(step, context, indent);
+        const tail = !inLoop && index === steps.length - 1 && refKey(result) === key;
+        if (tail) return lines.concat(value);
+        cover(context.fold, "expected Rust's selection in tail position");
+        value[0] = `${indent}let ${name}: ${step.type} = ${value[0].slice(indent.length)}`;
+        value[value.length - 1] += ";";
+        lines.push(...value);
+      } else if (step.for) {
+        lines.push(...renderFold(step, context, indent));
+      } else {
+        lines.push(...switches[context.target](step, context, indent));
       }
-      lines.push(...(context.target === "go" ? goSelect(step, context, indent) : javaSelect(step, context, indent)));
     }
     context.bindings.set(key, name);
   }
@@ -153,6 +198,79 @@ function javaSelect(step, context, indent) {
   return lines.concat(`${indent}};`);
 }
 
+function tsSelect(step, context, indent) {
+  armTags(step, context);
+  const inner = indent + "  ";
+  const name = `_subject_${step.let}`;
+  const subject = step.match;
+  const value = "compare" in subject
+    ? `((${place(subject.left, context)}) ${subject.compare === "==" || subject.compare === "!=" ? subject.compare + "=" : subject.compare} (${place(subject.right, context)}) ? { $tag: "holds" } : { $tag: "fails" })`
+    : expression(subject, context);
+  const lines = [`${indent}const ${step.let}: ${step.type} = ((): ${step.type} => {`,
+    `${inner}const ${name} = (${value}) as ${subject.type};`, `${inner}switch (${name}.$tag) {`];
+  const scoped = branchContext(step, context, name);
+  for (const arm of step.arms) {
+    lines.push(`${inner}  case ${JSON.stringify(arm.tag)}: {`,
+      ...block(arm.steps, arm.result, scoped, inner + "    ", (value) => `return ${value};`),
+      `${inner}  }`);
+  }
+  return lines.concat(`${inner}}`, `${inner}throw new Error("No arm for the matched tag");`, `${indent}})();`);
+}
+
+const switches = { go: goSelect, java: javaSelect, typescript: tsSelect };
+
+function renderFold(step, context, indent) {
+  const { target, program } = context;
+  const collectionType = step.for.type;
+  cover(type(program, collectionType).list === step.itemType, "expected a list fold with its declared item type");
+  const collection = expression(step.for, context);
+  const initial = expression(step.initial, context);
+  const inner = indent + indentBy[target];
+  const name = step.let;
+  const rust = target === "rust";
+  const item = rust ? snake(step.item) : step.item;
+  const accumulator = rust ? (step.accumulator === "result" ? "result_" : snake(step.accumulator)) : step.accumulator;
+  const values = rust ? "_items" : `_collection_${name}`;
+  const state = rust ? "_state" : `_state_${name}`;
+  const bindings = new Map(context.bindings).set(`local:${step.item}`, item)
+    .set(`local:${step.accumulator}`, accumulator);
+  const scoped = { ...context, bindings };
+  const loop = (depth, end) => block(step.steps, step.result, scoped, depth, end, true);
+
+  if (target === "go") {
+    const body = inner + "\t";
+    return [`${indent}var ${name} = func() ${step.type} {`, `${inner}${values} := ${collection}`,
+      `${inner}${state} := ${initial}`, `${inner}for _, ${item} := range ${values} {`,
+      `${body}${accumulator} := ${state}`, `${body}_ = ${item}`, `${body}_ = ${accumulator}`,
+      ...loop(body, (value) => `${state} = ${value}`),
+      `${inner}}`, `${inner}return ${state}`, `${indent}}()`];
+  }
+  if (target === "java") {
+    return [`${indent}final ${collectionType} ${values} = ${collection};`,
+      `${indent}${step.type} ${state} = ${initial};`,
+      `${indent}for (${step.itemType} ${item} : ${values}.value()) {`,
+      `${inner}final ${step.type} ${accumulator} = ${state};`,
+      ...loop(inner, (value) => `${state} = ${value};`),
+      `${indent}}`, `${indent}final ${step.type} ${name} = ${state};`];
+  }
+  if (target === "typescript") {
+    const body = inner + "  ";
+    return [`${indent}const ${name}: ${step.type} = ((): ${step.type} => {`,
+      `${inner}const ${values} = ${collection};`, `${inner}let ${state}: ${step.type} = ${initial};`,
+      `${inner}for (const ${item} of ${values}) {`, `${body}const ${accumulator} = ${state};`,
+      ...loop(body, (value) => `${state} = ${value};`),
+      `${inner}}`, `${inner}return ${state};`, `${indent}})();`];
+  }
+  const body = inner + "    ";
+  cover(references(step, `local:${step.item}`) && references(step, `local:${step.accumulator}`),
+    "expected both the item and accumulator to be read in the Rust loop");
+  return [`${indent}{`, `${inner}let ${values} = ${collection};`,
+    `${inner}let mut ${state} = ${initial};`, `${inner}for ${item} in ${values}.0 {`,
+    `${body}let ${accumulator} = ${state};`,
+    ...loop(body, (value) => `${state} = ${value};`),
+    `${inner}}`, `${inner}${state}`, `${indent}}`];
+}
+
 function projectedFields(value, subject, fields = new Set()) {
   if (value && typeof value === "object") {
     if (value.of?.ref === subject.ref && value.of?.kind === subject.kind) fields.add(value.part);
@@ -211,18 +329,23 @@ const targets = {
     param: ({ name, type }) => `${type} ${name}`,
     header: (name, params, result) => `  public static ${result} ${name}(${params}) {`,
     ending: (value) => `return ${value};`, namespace: "  " },
+  typescript: {
+    param: ({ name, type }) => `${name}: ${type}`,
+    header: (name, params, result) => `export function ${name}(${params}): ${result} {`,
+    ending: (value) => `return ${value};`, namespace: "" },
   rust: {
     param: ({ name, type }) => `${snake(name)}: ${type}`,
     header: (name, params, result) => `pub fn ${snake(name)}(${params}) -> ${result} {`,
     ending: (value) => value, namespace: "" },
 };
 
-function referenceFunction(target, program, fn) {
-  cover(!fn.entry && !fn.method && fn.needs.length === 0 && fn.steps.at(-1)?.match,
-    "expected a pure function ending in a selection");
+function referenceFunction(target, program, fn, fold) {
+  const final = fn.steps.at(-1);
+  cover(!fn.entry && !fn.method && fn.needs.length === 0 && (fold ? final?.for : final?.match),
+    fold ? "expected a pure function ending in a fold" : "expected a pure function ending in a selection");
   const { param, header, ending, namespace } = targets[target];
   const names = new Map(fn.params.map(({ name }) => [`param:${name}`, target === "rust" ? snake(name) : name]));
-  const context = { target, program, bindings: names, fields: new Map(), switches: { count: 0 } };
+  const context = { target, program, fn, fold, bindings: names, fields: new Map(), switches: { count: 0 } };
   return [
     header(fn.name, fn.params.map(param).join(", "), fn.result),
     ...block(fn.steps, fn.returnValue, context, namespace + indentBy[target], ending),
@@ -344,24 +467,30 @@ const declarations = {
     file: (program, fn) => program.files?.length ? `${fn.file?.replaceAll(".", "_") || "builtin"}.go` : "buttermilk.go" },
   java: { ordinary: ordinaryJavaNames, name: (name) => name,
     file: (program, fn) => `${javaOwner(program, fn)}.java` },
+  typescript: { ordinary: () => true, name: (name) => name,
+    file: (program, fn) => program.files?.length ? `${fn.file?.replaceAll(".", "_") || "builtin"}.ts` : "index.ts" },
   rust: { ordinary: ordinaryRustNames, name: snake,
     file: (_program, fn) => `src/${fn.file ? rustModule(fn.file) : "builtin"}.rs` },
 };
 
 export function referenceMatches(target, program, required) {
   const description = declarations[target];
+  const requirements = new Map(required.map((name) =>
+    name.startsWith("fold:") ? [name.slice(5), "fold"] : [name, "match"]));
   const matches = [];
   for (const fn of program.functions) {
     try {
       cover(description.ordinary(program, fn), `expected names that need no ${target} renaming`);
-      const source = referenceFunction(target, program, fn);
+      const fold = requirements.get(fn.name) === "fold";
+      if (target === "typescript" && !fold) continue;
+      const source = referenceFunction(target, program, fn, fold);
       matches.push({ file: description.file(program, fn), name: description.name(fn.name), irName: fn.name, source });
     } catch (error) {
-      if (!(error instanceof UnsupportedMatch) || required.includes(fn.name)) throw error;
+      if (!(error instanceof UnsupportedMatch) || requirements.has(fn.name)) throw error;
     }
   }
-  for (const name of required) {
-    assert.ok(matches.some(({ irName }) => irName === name), `missing required match ${name} in the IR`);
+  for (const name of requirements.keys()) {
+    assert.ok(matches.some(({ irName }) => irName === name), `missing required control flow function ${name} in the IR`);
   }
   return matches;
 }

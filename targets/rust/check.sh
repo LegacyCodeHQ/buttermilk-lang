@@ -61,6 +61,7 @@ for path in "$conformance"/{examples,Reporter}/*.bm; do
   case "$example" in
     Reporter/import_lease.bm) args+=(liveLease) ;;
     Reporter/import_checkpoint.bm) args+=(compareHistory) ;;
+    Reporter/deduplicate_commits.bm) args+=(fold:deduplicate) ;;
   esac
   if ! node "$conformance/rust-match-check.mjs" "${args[@]}"; then
     failed=1

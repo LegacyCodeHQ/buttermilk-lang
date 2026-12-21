@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import { API } from "typescript/unstable/sync";
 import { NodeFlags, SyntaxKind } from "typescript/unstable/ast";
 import * as ast from "typescript/unstable/ast/is";
+import { createScanner } from "typescript/unstable/ast/scanner";
 import { createVirtualFileSystem } from "typescript/unstable/fs";
+import { referenceMatches } from "../conformance/match-reference.mjs";
 
 function describeValue(expr, bindings) {
   const ref = `${expr.kind}:${expr.ref}`;
@@ -250,8 +252,7 @@ function checkFunction(fn, expected) {
 
 // Parse the generated modules instead of relying on the emitter's whitespace
 // or temporary identifiers. TypeScript's API is already part of the target gate.
-export function checkMatches(program, readGenerated) {
-  const matches = program.functions.map((fn) => describeMatch(program, fn)).filter(Boolean);
+function checkDeclarations(matches, readGenerated, compare) {
   if (matches.length === 0) return [];
   const paths = [...new Set(matches.map(({ file }) => file))];
   const config = "/tsconfig.json";
@@ -272,7 +273,7 @@ export function checkMatches(program, readGenerated) {
         const candidates = modules.get(expected.file).filter((fn) =>
           fn.name?.text === expected.name || fn.name?.text === `${expected.name}_`);
         assert.equal(candidates.length, 1, "expected exactly one generated function");
-        checkFunction(candidates[0], expected);
+        compare(candidates[0], expected);
       } catch (error) {
         throw new Error(`${expected.file}:${expected.name}: ${error.message}`, { cause: error });
       }
@@ -281,4 +282,43 @@ export function checkMatches(program, readGenerated) {
   } finally {
     api.close();
   }
+}
+
+export function checkMatches(program, readGenerated) {
+  const matches = program.functions.map((fn) => describeMatch(program, fn)).filter(Boolean);
+  return checkDeclarations(matches, readGenerated, checkFunction);
+}
+
+function treeShape(node) {
+  const children = [];
+  node.forEachChild((child) => { children.push(treeShape(child)); });
+  return [node.kind, children];
+}
+
+function tokens(text) {
+  const scanner = createScanner(true, undefined, text);
+  const result = [];
+  for (let kind = scanner.scan(); kind !== SyntaxKind.EndOfFile; kind = scanner.scan()) {
+    result.push(scanner.getTokenText());
+  }
+  return result;
+}
+
+export function checkFolds(program, readGenerated, required) {
+  const matches = referenceMatches("typescript", program, required.map((name) => `fold:${name}`));
+  const references = new Map();
+  const declarations = matches.flatMap((match, index) => {
+    const file = `__fold_reference_${index}.ts`;
+    references.set(file, match.source);
+    return [{ ...match, file, isReference: true }, match];
+  });
+  const expected = new Map();
+  checkDeclarations(declarations, (file) => references.get(file) ?? readGenerated(file), (node, match) => {
+    // Also check the tree so that a newline that changes a statement through
+    // automatic semicolon insertion cannot be mistaken for trivia.
+    const shape = { tree: treeShape(node), tokens: tokens(node.getText()) };
+    if (match.isReference) expected.set(match.name, shape);
+    else assert.deepEqual(shape, expected.get(match.name), "fold declaration differs from IR");
+  });
+  return matches.map(({ name }) => name);
 }

@@ -95,6 +95,18 @@ results. The Go, Java, and Rust checks ignore spacing and comments and
 also require coverage of Reporter's nested `compareHistory` match. The
 conformance harnesses compile and run all the emitted Reporter tests.
 
+## Checking an emitted list fold
+
+The four target gates check the emitted pure list fold in Reporter's
+`deduplicate` function against its checked IR. The reference follows
+the input list, initial accumulator, selected loop body, update, and
+returned accumulator. The body may use pure helpers and append to a list.
+
+The generated programs also run the deduplication tests for an empty
+list, first-appearance order, duplicate commits, and conflicting
+timestamps. These checks cover the list fold. The range and platform-call
+fold examples continue to run through conformance.
+
 ## Generated and agent code
 
 A target writes a program into two folders, each owned by one writer:
