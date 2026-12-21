@@ -7,6 +7,9 @@ import Buttermilk.Symbolic
 import Buttermilk.Membership
 import Buttermilk.Selective
 import Buttermilk.Maps
+import Buttermilk.NestedEdit
+import Buttermilk.NestedChange
+import Buttermilk.LastLookup
 import Buttermilk.Division
 import Buttermilk.DivisionCheck
 import Buttermilk.Conversion

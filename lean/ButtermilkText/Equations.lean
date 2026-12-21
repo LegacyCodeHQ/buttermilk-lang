@@ -1,3 +1,4 @@
+import ButtermilkText.Nested
 import Buttermilk.Maps
 import Lean.Data.Json
 import Buttermilk.Selective
@@ -100,23 +101,11 @@ private def checkMaps (p : IR.Program) (bindings : Env) (name : String)
   if v.val.value != (← read expected) || v.val.events != (← events scope calls) then
     throw "unexpected map result or calls"
 
-/-- A row pattern must span the whole item type. Literal filters and
-repeated variables could silently restrict the list covered by induction. -/
-private def variables (p : IR.Program) (keyType : String) :
-    Nat → String → Result → Except String (List String)
-  | 0, _, _ => .error "membership nesting limit"
-  | _ + 1, ty, .text v => do
-    if v == "$key" && ty != keyType then throw "membership key type mismatch"
-    return [v]
-  | fuel + 1, ty, .parts fields => do
-    let some decl := p.types.find? (·.name == ty) | throw s!"unknown item type {ty}"
-    let .parts parts := decl.body | throw s!"expected record {ty}"
-    if fields.map Prod.fst != parts.map Prod.fst then throw s!"incomplete row for {ty}"
-    let mut names := []
-    for ((_, val), (_, fieldType)) in fields.zip parts do
-      names := names ++ (← variables p keyType fuel fieldType val)
-    return names
-  | _, _, _ => .error "expected an unrestricted membership pattern"
+private def variables (p : IR.Program) (keyType : String) (fuel : Nat) (ty : String)
+    (pattern : Result) : Except String (List String) := do
+  let fields ← Nested.cells p fuel ty pattern
+  if fields.any (fun (v, t) => v == "$key" && t != keyType) then throw "membership key type mismatch"
+  return fields.map Prod.fst
 
 private def validateSearch (p : IR.Program) (f : IR.Function) (pattern : Result)
     (hit miss : String) : Except String Unit := do
@@ -165,6 +154,12 @@ def verify (file : File) (text : String) : Except String String := do
       | .ok _ => checked := label :: checked
       | .error e => throw s!"{label}: {e}"
     | .str kind :: .str fn :: pattern :: tail =>
+      if kind == "lastLookup" || kind == "nestedChange" || kind == "nestedEdit" then
+        let child :: spec := tail | throw "missing child pattern"
+        match Nested.check p kind fn (← template bindings 64 pattern) (← template bindings 64 child) spec with
+        | .error e => throw s!"{fn}: {e}"
+        | .ok _ => checked := (kind ++ " " ++ fn) :: checked
+        continue
       let some f := p.functions.find? (·.name == fn) | throw s!"unknown edit {fn}"
       let (_, collection) :: (_, key) :: extra := f.params | throw "expected collection and key"
       let some list := p.types.find? (·.name == collection) | throw "missing collection type"

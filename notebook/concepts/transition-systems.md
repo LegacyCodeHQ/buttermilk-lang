@@ -247,3 +247,44 @@ A guarded map checks both outcomes of text equality. A nested map can
 use a different accumulator and row shape. Prove the relation for any
 number of iterations, with the enclosing environment and platform answers
 fixed. Reject unexpected calls, changes to the seed or an extra append.
+
+### Nested equation inputs (Decided)
+
+Use the existing JSON equation file to describe a parent row and a child
+row. Each has a text `$key`. The parent's `$children` is a list. The
+child's `$value` names the field inspected or replaced. All other fields
+are independent variables. Check every field against the program's type
+declarations before accepting an equation. A repeated variable would
+exclude rows in which the two fields differ.
+
+For a conditional change, list each possible value tag once with a Boolean
+saying whether it triggers a change. Instantiate its payload fields with
+independent variables so a particular payload cannot restrict the proof.
+Reject missing or duplicate cases. This leaves the source language alone.
+
+### Membership in the last matching row (Decided)
+
+When several outer rows have the same key, only the last matching row's
+children determine the result. A later empty list therefore cancels an
+earlier hit. No matching row yields the miss tag. Certify the inner
+membership function first, then prove that the outer lowered loop replaces
+its answer on equality and carries it forward on inequality. Induction
+over both lists covers duplicates and arbitrary lengths.
+
+### An existential test across nested lists (Decided)
+
+When both text keys match, a tag classifier can turn a negative answer
+positive. A positive answer must survive every later row, including an
+unchanged duplicate. Check the lowered comparisons, the helper on every
+declared tag template, and both seeds. Prove the result by induction on
+each list. Testing short lists alone cannot justify the duplicate rule.
+
+### Updating a field under two keys (Decided)
+
+A keyed edit on a list of parents and their lists of children visits every
+match, including duplicates. It replaces only the selected field of a child
+when both text keys match. Empty lists, order, other parents, sibling rows,
+and arbitrary payloads must survive. Check both comparisons and both folds
+on the lowered program. Induct over each list and instantiate independent
+row templates with arbitrary field values. The inner iteration captures the
+outer environment separately so names reused across templates cannot alias.
