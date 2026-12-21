@@ -11,10 +11,12 @@ type RepositoryPresence: absent | present
 type DiscoveryRepository: (repositoryId: RepositoryId, installationId: InstallationId, monitoring: Monitoring)
 
 platform ReporterInstallation {
-  in out type AccessPhase: active | suspended | awaitingVerification
   in type InstallationEvent: suspendAccess | restoreAccess | verifyAccess
-  in out type Monitoring: monitored | unmonitored
+
   out type RemovalDecision: keepRepository | removeRepository(repositoryId: RepositoryId, installationId: InstallationId)
+
+  in out type AccessPhase: active | suspended | awaitingVerification
+  in out type Monitoring: monitored | unmonitored
 }
 
 fn phaseAfter(event: InstallationEvent, phase: AccessPhase): AccessPhase {

@@ -13,11 +13,13 @@ type ResetTime: noResetHint | resetAt(time: UnixSeconds)
 
 platform ReporterRecovery {
   in type AccessObservation: tokenRejected | replacementIssued | renewalFailed | permissionDenied | readSucceeded
-  in out type AccessPhase: accessReady | renewalPending | retryWithReplacement | operatorAction
-  out type PauseUpdate: pauseRecorded(pause: InstallationPause) | pauseDeadlineOutsideRange
-  in out type OutageMonitor: quiet(lastRun: LastSlot) | blockedOn(slot: HourlySlot) | openIncident(openedAt: HourlySlot, elapsedSlots: HourlySlot)
-  out type OutageObservation: updatedMonitor(monitor: OutageMonitor) | openedIncident(monitor: OutageMonitor, alertSlot: HourlySlot)
   in type OutageOutcome: githubBlockedPendingWork | githubWorkRecovered | noRecoveryEvidence
+
+  out type PauseUpdate: pauseRecorded(pause: InstallationPause) | pauseDeadlineOutsideRange
+  out type OutageObservation: updatedMonitor(monitor: OutageMonitor) | openedIncident(monitor: OutageMonitor, alertSlot: HourlySlot)
+
+  in out type AccessPhase: accessReady | renewalPending | retryWithReplacement | operatorAction
+  in out type OutageMonitor: quiet(lastRun: LastSlot) | blockedOn(slot: HourlySlot) | openIncident(openedAt: HourlySlot, elapsedSlots: HourlySlot)
 }
 
 type LastSlot: noPreviousRun | ranAt(slot: HourlySlot)

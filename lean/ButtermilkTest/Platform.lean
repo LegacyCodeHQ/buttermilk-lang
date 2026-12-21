@@ -128,7 +128,7 @@ private def incomingReply : String :=
 
 -- The layout: each item on its own line, one space between the keywords.
 #guard formatsAs (base ++ "platform Http{   in   out type  Session:(user:Body) fn ping(): unit}")
-  (base ++ "\nplatform Http {\n  in out type Session: (user: Body)\n  fn ping(): unit\n}\n")
+  (base ++ "\nplatform Http {\n  in out type Session: (user: Body)\n\n  fn ping(): unit\n}\n")
 
 -- The IR says which types are the platform's, and which way they go.
 #guard (match parseProgram (base ++ http ++ echo) with

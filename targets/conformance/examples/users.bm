@@ -9,6 +9,7 @@ platform Users {
 
 platform Http {
   in type Request: (id: UserId)
+
   out type Response: (status: Status, body: Name)
 }
 

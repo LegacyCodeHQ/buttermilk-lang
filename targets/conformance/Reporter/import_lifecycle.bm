@@ -23,6 +23,7 @@ op CommitCount: >
 
 platform ReporterImportLifecycle {
   in type TipRecovery: unconfirmed | confirmedMissing(tip: CommitSha, firstUrl: PageUrl)
+
   out type LifecycleWrite: unchanged | updated(state: ImportLifecycle) | revisionExhausted
   out type DisconnectionDecision: retainRepository | disconnectRepository(state: ImportLifecycle, removedImport: JobSelection)
 }

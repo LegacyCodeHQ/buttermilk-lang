@@ -26,13 +26,15 @@ type ScopeMatch: sameScope | differentScope
 type PageMembership: urlAbsent | urlPresent
 
 platform ReporterCheckpoint {
-  in out type FetchMode: replacement | incremental(baseTip: CommitSha, baseCutoff: UnixSeconds)
   in type TipLookup: pinnedTip(sha: CommitSha) | confirmedEmptyBranch | unavailableTip
-  out type ScopeDecision: scopePinned(scope: BackfillScope) | emptyBranch | tipUnavailable
   in type CommitObservation: validCommit(commit: Commit) | invalidCommit
   in type Continuation: morePages(url: PageUrl) | lastPage | invalidContinuation
-  in out type PageObservation: noPage | observedPage(page: ImportPage)
+
+  out type ScopeDecision: scopePinned(scope: BackfillScope) | emptyBranch | tipUnavailable
   out type ImportWrite: importUnchanged | importUpdated(state: ImportState) | revisionOutsideRange
+
+  in out type FetchMode: replacement | incremental(baseTip: CommitSha, baseCutoff: UnixSeconds)
+  in out type PageObservation: noPage | observedPage(page: ImportPage)
 }
 
 type CommitObservations: list<CommitObservation>

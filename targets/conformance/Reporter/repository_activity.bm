@@ -20,6 +20,7 @@ platform ReporterRepositories {
   in type Monitoring: monitored | unmonitored
   in type PublicationCoverage: noPublishedHistory | publishedThrough(verifiedThrough: TimeCount, history: HistoryStart)
   in type DatabaseActivityRow: (repositoryId: RepositoryId, repository: RepositoryName, monitoring: Monitoring, publication: PublicationCoverage, dailyCount: DatabaseDayCount)
+
   out type RepositoryActivity: (repositoryId: RepositoryId, repository: RepositoryName, monitoring: Monitoring, activity: Activity)
   out type RepositoryActivityResponse: (window: ActivityDateWindow, repositories: RepositoryActivities)
 }

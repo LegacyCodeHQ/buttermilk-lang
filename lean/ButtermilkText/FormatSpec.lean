@@ -1,4 +1,5 @@
 import ButtermilkText.Parse
+import ButtermilkText.PlatformOrder
 
 /-!
 # What formatting promises
@@ -25,11 +26,12 @@ def SameAst {Cst : Type} (read : String → Except Error Cst) (toAst : Cst → F
   ∀ text, (read text).map toAst = parse text
 
 /-- Meaning kept: formatted text reads, and means what the original meant, apart
-from positions. -/
+from positions and the order of a platform's members: once each platform's
+members are in groups, the two are the same. -/
 def MeaningKept (format : String → Except Error String) : Prop :=
   ∀ text formatted, format text = .ok formatted →
     ∃ before after, parse text = .ok before ∧ parse formatted = .ok after ∧
-      after.erase = before.erase
+      after.erase.grouped = before.erase.grouped
 
 /-- Idempotent: formatting formatted text changes nothing. -/
 def Idempotent (format : String → Except Error String) : Prop :=

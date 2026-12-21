@@ -2,7 +2,9 @@ type Body: string
 
 platform Gateway {
   in type Request: missing | received(body: Body)
+
   in out type Exchange: awaiting | sent(body: Body) | external(reference: Body)
+
   fn read(): Request
 }
 

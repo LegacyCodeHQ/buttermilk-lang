@@ -25,9 +25,22 @@ def notes (syncFailed : String := "    promises current(path) == showing(outcome
 
 -- Promises and assumptions are read, checked and formatted.
 #guard firstLine "notes.bm" (notes) == "ok"
-#guard formatsAs (notes) (notes)
+-- Formatted, the platform's members are in groups (notebook: reference/formatting, F7).
+def notesLaidOut : String :=
+  (notes).replace
+    ("  fn current(path: Path): Shown\n  fn syncFailed(path: Path, outcome: Outcome): unit\n" ++
+      "    promises current(path) == showing(outcome = outcome)\n" ++
+      "    assumes \"the system replaces a notification with the same identifier\"\n" ++
+      "  fn clear(path: Path): unit\n    promises current(path) == nothing\n")
+    ("  fn current(path: Path): Shown\n\n  fn clear(path: Path): unit\n    promises current(path) == nothing\n\n" ++
+      "  fn syncFailed(path: Path, outcome: Outcome): unit\n" ++
+      "    promises current(path) == showing(outcome = outcome)\n" ++
+      "    assumes \"the system replaces a notification with the same identifier\"\n")
+#guard notesLaidOut != notes
+#guard formatsAs (notes) notesLaidOut
+#guard formatsAs notesLaidOut notesLaidOut
 #guard formatsAs ((notes).replace "\n    promises current(path) == nothing\n" " promises current(path) == nothing\n")
-  (notes)
+  notesLaidOut
 
 -- A promise reads only the operation's parameters, its platform's queries, and the
 -- choices of what it is compared with (C7).

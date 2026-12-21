@@ -27,6 +27,7 @@ type Body: string
 
 platform Http {
   in type Request: (body: Body)
+
   out type Response: (status: Status, body: Body)
 }
 

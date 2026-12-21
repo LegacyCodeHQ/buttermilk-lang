@@ -7,6 +7,7 @@ op DailyCommitCount: +
 
 platform ReporterActivityBoundary {
   in type TipVerification: unverified | verified(tip: CommitSha, checkedAt: TimeCount)
+
   out type Activity: unavailable(dailyCounts: ActivityDays) | available(verifiedThrough: TimeCount, dailyCounts: ActivityDays)
 }
 

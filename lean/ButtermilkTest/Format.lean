@@ -17,12 +17,13 @@ def formatsAs (text formatted : String) : Bool :=
   | .ok out => out == formatted
   | .error _ => false
 
-/-- Formatting the text keeps its meaning and formatting it again changes nothing. -/
+/-- Formatting the text keeps its meaning, apart from the order of a platform's
+members, and formatting it again changes nothing. -/
 def promisesHold (text : String) : Bool :=
   match format text, parse text with
   | .ok out, .ok before =>
     (match parse out with
-     | .ok after => toString (repr after.erase) == toString (repr before.erase)
+     | .ok after => decide (after.erase.grouped = before.erase.grouped)
      | .error _ => false) &&
     (match format out with
      | .ok again => again == out
@@ -147,5 +148,34 @@ def blockRecord := "type N: int\ntype P: (n: N)\ntype Mode: on | off\n\nplatform
    "    low => {\n      let c: N = a if c < b {\n        low\n      } else {\n        high\n      }\n    }\n    high => high\n  }\n}\n")
   ("type N: int\nop N: <\n\ntype Pick: low | high\n\nfn f(a: N, b: N): Pick {\n  return match low {\n" ++
    "    low => {\n      let c: N = a\n      if c < b {\n        low\n      } else {\n        high\n      }\n    }\n    high => high\n  }\n}\n")
+
+-- A platform's members in groups: `in`, `out` and `in out` types, then functions with
+-- no clause, with `assumes` alone, with `promises` alone, and with both. Each group
+-- keeps the order it was written in; a blank line comes between groups and before
+-- each function with a clause.
+def platformGit :=
+  "type P: string\n\nplatform Git {\n  in type Remote: string\n  in type Hint: string\n\n" ++
+  "  out type Mode: on | off\n\n  in out type Ref: string\n\n" ++
+  "  fn inspect(path: P): Mode\n  fn local(path: P): Mode\n\n" ++
+  "  fn fetch(path: P): Mode\n    assumes \"a\"\n\n  fn push(path: P): Mode\n    assumes \"b\"\n}\n"
+#guard formatsAs platformGit platformGit
+#guard formatsAs
+  ("type P: string\nplatform Git {\n  fn inspect(path: P): Mode\n  in out type Ref: string\n" ++
+   "  fn fetch(path: P): Mode\n    assumes \"a\"\n  out type Mode: on | off\n  in type Remote: string\n" ++
+   "  fn push(path: P): Mode\n    assumes \"b\"\n  fn local(path: P): Mode\n  in type Hint: string\n}\n")
+  platformGit
+#guard promisesHold platformGit
+
+def platformPromises :=
+  "type Path: string\ntype Shown: nothing | shown\n\nplatform Notifications {\n  fn current(path: Path): Shown\n\n" ++
+  "  fn clear(path: Path): unit\n    promises current(path) == nothing\n\n" ++
+  "  fn fail(path: Path): unit\n    promises current(path) == shown\n    assumes \"replaced\"\n}\n"
+#guard formatsAs platformPromises platformPromises
+#guard formatsAs
+  ("type Path: string\ntype Shown: nothing | shown\nplatform Notifications {\n" ++
+   "  fn fail(path: Path): unit\n    promises current(path) == shown\n    assumes \"replaced\"\n" ++
+   "  fn clear(path: Path): unit\n    promises current(path) == nothing\n  fn current(path: Path): Shown\n}\n")
+  platformPromises
+#guard promisesHold platformPromises
 
 end ButtermilkTest.Format

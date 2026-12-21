@@ -15,12 +15,14 @@ type FirstBackfills: list<RepositoryId>
 op FirstBackfills: append
 
 platform ReporterOnboarding {
-  in out type RepositorySettings: (branch: BranchSelection, history: ImportHistory)
   in type RegistrationAttempt: committed(access: RepositoryAccess) | rolledBack(access: RepositoryAccess)
+
   out type Registration: alreadyRegistered | inserted(repo: RegisteredRepository)
   out type CatalogUpdate: catalogUpdated(repositories: RepositoryCatalog) | refreshRequestExhausted
   out type DeliveryDisposition: acknowledgeDelivery | retryDelivery
   out type DeliveryResult: (repositories: RepositoryCatalog, firstBackfills: FirstBackfills, failedRegistrations: FirstBackfills, disposition: DeliveryDisposition)
+
+  in out type RepositorySettings: (branch: BranchSelection, history: ImportHistory)
 }
 
 type RegistrationAttempts: list<RegistrationAttempt>

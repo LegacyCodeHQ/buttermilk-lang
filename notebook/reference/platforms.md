@@ -22,11 +22,13 @@ platform Console {
 
 platform Http {
   in type Request: (body: Body)
+
   out type Response: (status: Status, body: Body)
 }
 
 platform Store {
   out type Record: (id: Id, body: Body)
+
   fn save(record: Record): unit
 }
 ```

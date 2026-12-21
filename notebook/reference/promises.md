@@ -22,11 +22,13 @@ type Shown: nothing | showing(outcome: Outcome)
 
 platform Notifications {
   fn current(path: Path): Shown
+
+  fn clear(path: Path): unit
+    promises current(path) == nothing
+
   fn syncFailed(path: Path, outcome: Outcome): unit
     promises current(path) == showing(outcome = outcome)
     assumes "the system replaces a notification with the same identifier"
-  fn clear(path: Path): unit
-    promises current(path) == nothing
 }
 ```
 

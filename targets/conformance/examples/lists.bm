@@ -11,6 +11,7 @@ op Words: first, count
 
 platform Process {
   in type Arguments: list<Name>
+
   out type ExitCode: int
 }
 

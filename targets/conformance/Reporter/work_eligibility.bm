@@ -11,8 +11,9 @@ type RefreshCounterValidity: validRefreshCounters | completedExceedsRequested
 
 platform ReporterWorkEligibility {
   in type DiscoveryMembership: observedInScan | missingFromScan
-  out type ScanAction: keepConnected | disconnectMissing
   in type QueueSendOutcome: sent | sendFailed
+
+  out type ScanAction: keepConnected | disconnectMissing
   out type SendDecision: countedSend(total: DispatchCount) | reportSendFailure(total: DispatchCount)
 }
 

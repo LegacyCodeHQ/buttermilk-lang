@@ -87,9 +87,11 @@ type PublishedTip: noPublishedTip | published(sha: CommitSha)
 type RepositoryRefresh: (repositoryId: RepositoryId, branch: TrackedBranch, requested: RefreshRequest, completed: RefreshRequest, checked: LastUtcCheck, verification: LastVerification)
 
 platform ReporterRefresh {
-  in out type LastVerification: noVerification | verified(sha: CommitSha, checkedAt: UnixSeconds)
   in type TipObservation: tipCheckFailed | observedTip(sha: CommitSha)
+
   out type RefreshUpdate: stateUpdated(state: RepositoryRefresh) | requestOutsideRange
+
+  in out type LastVerification: noVerification | verified(sha: CommitSha, checkedAt: UnixSeconds)
 }
 
 fn refreshState(current: RepositoryRefresh, requested: RefreshRequest, checked: LastUtcCheck, verification: LastVerification): RepositoryRefresh {

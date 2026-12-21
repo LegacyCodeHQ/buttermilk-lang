@@ -3,27 +3,28 @@ import import_checkpoint { BackfillScope, ImportHistory, ScopeMatch, compareScop
 
 platform ReporterWorkerDispatch {
   in type ClaimObservation: claimUnavailable | leaseWithoutJob | leaseWithJob
-  out type ClaimAction: acknowledgeClaim | resolveInitialTip | resumeCheckpoint
   in type WorkKind: tipCheck | refresh
   in type PriorScope: noPriorScope | publishedScope(scope: BackfillScope)
-  out type PinAction: recordTip | startFullHistory | comparePublished(tip: CommitSha)
   in type ReaderAccess: initialReader | replacementReader
   in type ReadFailure: rateLimited | tokenRejected | transientRead | otherReadFailure
-  out type FailureAction: recordPause | requestReplacement | waitToRetry | stopRead
   in type PageReadObservation: fetchedPage | missingPinnedTip | stoppedBeforePage
   in type ImportBase: replacementHistory | incrementalHistory
-  out type PageAction: saveFetchedPage | recoverMissingTip | acknowledgePage
   in type CheckpointState: noCheckpoint | paging | readyToPublish
-  out type CheckpointAction: publishCheckpoint | acknowledgeCheckpoint
   in type DeliveryObservation: durableProgress | noWork | retryImport | unexpectedFailure | invalidTask | exhaustedDelivery
-  out type DeliveryAction: acknowledgeDelivery | retryDelivery(delaySeconds: DelaySeconds)
   in type RegistrationObservation: newRegistration | existingRegistration | rejectedRegistration
-  out type RegistrationAction: enqueueFirstBackfill | ignoreRegistration | retryWebhook
   in type QueueBinding: queueBound | queueMissing
-  out type HourlyAction: dispatchPending | reportMissingQueue
   in type QueueIdentity: configuredWorkQueue | configuredDeadLetterQueue | unconfiguredQueue
-  out type QueueAction: runBackfillBatch | acknowledgeDeadLetters | rejectBatch
   in type WebhookDelivery: webhookCommitted | webhookFailed
+
+  out type ClaimAction: acknowledgeClaim | resolveInitialTip | resumeCheckpoint
+  out type PinAction: recordTip | startFullHistory | comparePublished(tip: CommitSha)
+  out type FailureAction: recordPause | requestReplacement | waitToRetry | stopRead
+  out type PageAction: saveFetchedPage | recoverMissingTip | acknowledgePage
+  out type CheckpointAction: publishCheckpoint | acknowledgeCheckpoint
+  out type DeliveryAction: acknowledgeDelivery | retryDelivery(delaySeconds: DelaySeconds)
+  out type RegistrationAction: enqueueFirstBackfill | ignoreRegistration | retryWebhook
+  out type HourlyAction: dispatchPending | reportMissingQueue
+  out type QueueAction: runBackfillBatch | acknowledgeDeadLetters | rejectBatch
   out type WebhookStatus: webhookAcknowledged | webhookUnavailable
 }
 

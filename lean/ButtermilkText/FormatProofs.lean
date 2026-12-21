@@ -360,11 +360,19 @@ private theorem lineBreak_whitespace (n : Nat) :
     subst c
     decide
 
-private theorem gap_whitespace (ctx : FmtCtx) (p n : Tok) (f : Option Tok) :
+private theorem gap_whitespace (ctx : FmtCtx) (p n : Tok) (f : List Tok) :
     ∀ c ∈ (gap ctx p n f).toList, LexKind.of c = .whitespace := by
   unfold gap
   cases gapKind ctx p n f with
   | line depth => exact lineBreak_whitespace depth
+  | blankIn depth =>
+    intro c member
+    simp only [Gap.text, String.toList_append, List.mem_append] at member
+    rcases member with member | member
+    · simp at member
+      subst member
+      decide
+    · exact lineBreak_whitespace depth c member
   | none | space | blankLine => decide
 
 /-- A token as a run. -/
@@ -378,7 +386,7 @@ def gapRuns (g : String) : List (LexKind × List Char) :=
 def afterRuns : FmtCtx → Tok → List Tok → List (LexKind × List Char)
   | _, _, [] => [(.whitespace, ['\n'])]
   | c, prev, next :: rest =>
-    gapRuns (gap c prev next rest.head?) ++ tokRun next :: afterRuns (c.step prev next) next rest
+    gapRuns (gap c prev next rest) ++ tokRun next :: afterRuns (c.step prev next) next rest
 
 /-- The runs of tokens in the layout. -/
 def printRuns : List Tok → List (LexKind × List Char)
@@ -487,7 +495,7 @@ theorem runs_good : ∀ rs, Good rs → runs (rs.map (·.2)).flatten = rs
         rw [runs_single c hcq (by rw [hc]; exact hk), hc, runs_good rest hgood]
 
 /-- With the previous token a word and the gap empty, the next token is no word. -/
-theorem gap_empty_kind (c : FmtCtx) (prev next : Tok) (f : Option Tok) (hp : prev.1 = .word)
+theorem gap_empty_kind (c : FmtCtx) (prev next : Tok) (f : List Tok) (hp : prev.1 = .word)
     (h : gap c prev next f = "") :
     next.1 ≠ .word := by
   intro hn
@@ -519,10 +527,10 @@ theorem good_afterRuns : ∀ (c : FmtCtx) (prev : Tok) (ts : List Tok), TokGood 
         simp only [tokRun] at hs
         have h1 := hp.1
         cases h : prev.1 <;> simp_all [LexKind.single]
-      simpa [tokRun, hw] using gap_empty_kind c prev next rest.head? hw hg
+      simpa [tokRun, hw] using gap_empty_kind c prev next rest hw hg
     · rename_i hg
       simp only [List.cons_append, List.nil_append]
-      have hws := gap_whitespace c prev next rest.head?
+      have hws := gap_whitespace c prev next rest
       refine ⟨hp.2, ?_, .inr ⟨by simp, by simpa using hg, hws, by simp [LexKind.single]⟩, ?_, ih⟩
       · intro _ r hr; simp at hr; subst hr; exact fun h => hp.1 h.symm
       · intro _ r hr; simp [tokRun] at hr; subst hr; exact hn.1
@@ -586,8 +594,43 @@ theorem parseTokens_ok (ls : List Lexeme) (e : Position) (g : File)
   exact ⟨_, rfl⟩
 
 theorem layout_buildCst (file : File) (ls : List Lexeme) :
-    (buildCst file ls).layout = printToks (toks ls) := by
+    (buildCst file ls).layout = printToks (arrange (toks ls)) := by
   simp [Cst.layout, tokens_buildCst, toks]
+
+/-- Arranging keeps only tokens it was given. -/
+theorem mem_arrange (ts : List Tok) (t : Tok) (h : t ∈ arrange ts) : t ∈ ts := by
+  unfold arrange at h
+  split at h
+  · exact mem_groupPlatforms ts t h
+  · exact h
+
+/-- What arranging gives: the tokens as they are, or grouped tokens that read and
+mean what they meant once both are grouped. -/
+theorem arrange_cases (ts : List Tok) :
+    arrange ts = ts ∨
+      (arrange ts = groupPlatforms ts ∧ groupPlatforms (groupPlatforms ts) = groupPlatforms ts ∧
+        ∃ a b, parseToks (groupPlatforms ts).toArray = .ok a ∧ parseToks ts.toArray = .ok b ∧
+          a.erase.grouped = b.erase.grouped) := by
+  unfold arrange
+  split
+  · rename_i h
+    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq] at h
+    obtain ⟨⟨_, hg⟩, hs⟩ := h
+    refine .inr ⟨rfl, hg, ?_⟩
+    unfold sameOnceGrouped at hs
+    split at hs
+    · rename_i a b ha hb
+      exact ⟨a, b, ha, hb, of_decide_eq_true hs⟩
+    · cases hs
+  · exact .inl rfl
+
+/-- Arranging arranged tokens changes nothing. -/
+theorem arrange_arrange (ts : List Tok) : arrange (arrange ts) = arrange ts := by
+  rcases arrange_cases ts with h | ⟨h, hg, _⟩
+  · rw [h, h]
+  · rw [h]
+    unfold arrange
+    simp [hg]
 
 -- #region lossless
 /-- Lossless: a CST read from text writes back as exactly that text. -/
@@ -631,13 +674,23 @@ theorem read_of_toks (text : String) (g : File) (h : parseToks (toks (lex text).
   unfold Cst.toAst
   rw [hr']
 
-/-- The formatted text has the same significant tokens as the text. -/
+/-- The formatted text has the text's significant tokens, arranged. -/
 theorem toks_format (text : String) (c : Cst) (h : readCst text = .ok c) :
-    toks (lex c.layout).1 = toks (lex text).1 := by
+    toks (lex c.layout).1 = arrange (toks (lex text).1) := by
   obtain ⟨⟨file, rfl⟩, g, hg⟩ := readCst_ok_inv text c h
   rw [layout_buildCst]
-  exact lex_printToks _ (lex_toks_good text fun t ht =>
-    parseToks_no_quote _ g hg t (by simpa [toks] using ht))
+  exact lex_printToks _ fun t ht => (lex_toks_good text fun t ht =>
+    parseToks_no_quote _ g hg t (by simpa [toks] using ht)) t (mem_arrange _ t ht)
+
+/-- The grammar reads the formatted text's tokens. -/
+theorem parse_arrange (text : String) (g : File) (hg : parseToks (toks (lex text).1).toArray = .ok g) :
+    ∃ a, parseToks (arrange (toks (lex text).1)).toArray = .ok a ∧ a.erase.grouped = g.erase.grouped := by
+  rcases arrange_cases (toks (lex text).1) with h | ⟨h, _, a, b, ha, hb, hab⟩
+  · rw [h]; exact ⟨g, hg, rfl⟩
+  · rw [h]
+    rw [hg] at hb
+    cases hb
+    exact ⟨a, ha, hab⟩
 
 -- #region meaning-kept
 /-- Meaning kept: formatted text reads, and means what the original meant, apart
@@ -651,13 +704,14 @@ theorem meaningKept : MeaningKept format := by
     subst h
     obtain ⟨_, g, hg⟩ := readCst_ok_inv text c hc
     obtain ⟨file, hread, r, hr⟩ := read_of_toks text g hg
-    have hg' : parseToks (toks (lex c.layout).1).toArray = .ok g := by
-      rw [toks_format text c hc]; exact hg
-    obtain ⟨file', hread', r', hr'⟩ := read_of_toks c.layout g hg'
-    refine ⟨g.mapPositions r, g.mapPositions r', ?_, ?_, ?_⟩
+    obtain ⟨a, ha, hag⟩ := parse_arrange text g hg
+    have ha' : parseToks (toks (lex c.layout).1).toArray = .ok a := by
+      rw [toks_format text c hc]; exact ha
+    obtain ⟨file', hread', r', hr'⟩ := read_of_toks c.layout a ha'
+    refine ⟨g.mapPositions r, a.mapPositions r', ?_, ?_, ?_⟩
     · simp [parse, hread, Except.map, hr]
     · simp [parse, hread', Except.map, hr']
-    · rw [File.erase_mapPositions, File.erase_mapPositions]
+    · rw [File.erase_mapPositions, File.erase_mapPositions, hag]
 -- #endregion meaning-kept
 
 -- #region idempotent
@@ -670,11 +724,12 @@ theorem idempotent : Idempotent format := by
     simp [format, hc, Except.map] at h
     subst h
     obtain ⟨⟨file, hcst⟩, g, hg⟩ := readCst_ok_inv text c hc
-    have hg' : parseToks (toks (lex c.layout).1).toArray = .ok g := by
-      rw [toks_format text c hc]; exact hg
-    obtain ⟨file', hread', _, _⟩ := read_of_toks c.layout g hg'
+    obtain ⟨a, ha, _⟩ := parse_arrange text g hg
+    have ha' : parseToks (toks (lex c.layout).1).toArray = .ok a := by
+      rw [toks_format text c hc]; exact ha
+    obtain ⟨file', hread', _, _⟩ := read_of_toks c.layout a ha'
     simp only [format, hread', Except.map, layout_buildCst]
-    rw [toks_format text c hc, hcst, layout_buildCst]
+    rw [toks_format text c hc, arrange_arrange, hcst, layout_buildCst]
 -- #endregion idempotent
 
 end ButtermilkText

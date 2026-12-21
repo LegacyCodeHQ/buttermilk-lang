@@ -5,6 +5,8 @@ import ButtermilkText.Grammar
 import ButtermilkText.ReadCst
 import ButtermilkText.ToAst
 import ButtermilkText.Parse
+import ButtermilkText.SyntaxEq
+import ButtermilkText.PlatformOrder
 import ButtermilkText.Format
 import ButtermilkText.FormatSpec
 import ButtermilkText.FormatProofs
