@@ -19,7 +19,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { checkFolds, checkMatches } from "./match-check.mjs";
+import { checkControlFlow, checkMatches } from "./match-check.mjs";
 
 const run = promisify(execFile);
 const here = new URL(".", import.meta.url).pathname;
@@ -53,10 +53,11 @@ examples.push(reversedRange);
 const out = mkdtempSync(join(tmpdir(), "buttermilk-ts-"));
 let failed = 0;
 let checkedMatches = 0;
-let checkedFolds = 0;
-const requiredFolds = new Map([
-  [join("Reporter", "deduplicate_commits.bm"), ["deduplicate"]],
-  [join("examples", "folds.bm"), ["trace", "addRange", "traceRange", "last", "advanceRange"]],
+let checkedControlFlow = 0;
+const requiredControlFlow = new Map([
+  [join("Reporter", "backfill_pages.bm"), ["afterWrite", "fold:runBackfillPages"]],
+  [join("Reporter", "deduplicate_commits.bm"), ["fold:deduplicate"]],
+  [join("examples", "folds.bm"), ["fold:trace", "fold:addRange", "fold:traceRange", "fold:last", "fold:advanceRange"]],
 ]);
 const requiredMatches = new Map([
   [join("examples", "lease_match.bm"), "readLease"],
@@ -81,8 +82,8 @@ try {
       const program = JSON.parse(ir);
       const readGenerated = (file) => readFileSync(join(dir, "generated", file), "utf8");
       const checked = checkMatches(program, readGenerated);
-      const folds = requiredFolds.get(example);
-      if (folds) checkedFolds += checkFolds(program, readGenerated, folds).length;
+      const controlFlow = requiredControlFlow.get(example);
+      if (controlFlow) checkedControlFlow += checkControlFlow(program, readGenerated, controlFlow).length;
       const required = requiredMatches.get(example);
       if (required && !checked.includes(required)) throw new Error(`required match ${required} was outside checker coverage`);
       checkedMatches += checked.length;
@@ -106,7 +107,7 @@ try {
         ...(promised ? [files(["generated", "agent"]).concat(promises)] : [])] });
   }
 
-  for (const example of [...requiredMatches.keys(), ...requiredFolds.keys()]) {
+  for (const example of [...requiredMatches.keys(), ...requiredControlFlow.keys()]) {
     if (!examples.includes(example)) {
       console.error(`✗ ${example}: missing required control flow fixture`);
       failed++;
@@ -176,5 +177,5 @@ try {
 }
 
 if (failed > 0) process.exit(1);
-console.log(`checked ${checkedMatches} emitted TypeScript matches and ${checkedFolds} folds against their IR`);
+console.log(`checked ${checkedMatches} emitted TypeScript matches and ${checkedControlFlow} required control flow declarations against their IR`);
 console.log(`tsc accepts every program; on ${examples.length} examples, each records the calls buttermilk-reference records`);

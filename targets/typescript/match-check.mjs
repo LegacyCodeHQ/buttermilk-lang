@@ -289,26 +289,33 @@ export function checkMatches(program, readGenerated) {
   return checkDeclarations(matches, readGenerated, checkFunction);
 }
 
-function treeShape(node) {
+function treeShape(node, templateContinuations) {
+  if (node.kind === SyntaxKind.TemplateMiddle || node.kind === SyntaxKind.TemplateTail) {
+    templateContinuations.add(node.getStart());
+  }
   const children = [];
-  node.forEachChild((child) => { children.push(treeShape(child)); });
+  node.forEachChild((child) => { children.push(treeShape(child, templateContinuations)); });
   return [node.kind, children];
 }
 
-function tokens(text) {
-  const scanner = createScanner(true, undefined, text);
+function tokens(node, templateContinuations) {
+  const start = node.getStart();
+  const scanner = createScanner(true, undefined, node.getText());
   const result = [];
   for (let kind = scanner.scan(); kind !== SyntaxKind.EndOfFile; kind = scanner.scan()) {
+    // After an interpolation, scan from its closing brace to the next
+    // interpolation or the end of the string, as the parser did.
+    if (templateContinuations.has(start + scanner.getTokenStart())) scanner.reScanTemplateToken(false);
     result.push(scanner.getTokenText());
   }
   return result;
 }
 
-export function checkFolds(program, readGenerated, required) {
-  const matches = referenceMatches("typescript", program, required.map((name) => `fold:${name}`));
+export function checkControlFlow(program, readGenerated, required) {
+  const matches = referenceMatches("typescript", program, required);
   const references = new Map();
   const declarations = matches.flatMap((match, index) => {
-    const file = `__fold_reference_${index}.ts`;
+    const file = `__flow_reference_${index}.ts`;
     references.set(file, match.source);
     return [{ ...match, file, isReference: true }, match];
   });
@@ -316,9 +323,11 @@ export function checkFolds(program, readGenerated, required) {
   checkDeclarations(declarations, (file) => references.get(file) ?? readGenerated(file), (node, match) => {
     // Also check the tree so that a newline that changes a statement through
     // automatic semicolon insertion cannot be mistaken for trivia.
-    const shape = { tree: treeShape(node), tokens: tokens(node.getText()) };
+    const templateContinuations = new Set();
+    const tree = treeShape(node, templateContinuations);
+    const shape = { tree, tokens: tokens(node, templateContinuations) };
     if (match.isReference) expected.set(match.name, shape);
-    else assert.deepEqual(shape, expected.get(match.name), "fold declaration differs from IR");
+    else assert.deepEqual(shape, expected.get(match.name), "declaration differs from IR");
   });
   return matches.map(({ name }) => name);
 }

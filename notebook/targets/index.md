@@ -138,6 +138,15 @@ local into the accumulator update. The generated tests use a different
 answer on each iteration and observe it as the accumulator in the next
 call. For an empty range, they observe no calls and the original seed.
 
+Reporter's `runBackfillPages` uses the result of a page fetch to choose
+whether to save the checkpoint, recover the pinned tip, or stop making
+calls inside the loop. `afterWrite` turns a successful write into the
+lease for the next iteration and a rejected write into a retry outcome.
+The four target gates check both declarations against the IR, including
+the match arms that contain the calls and the publication after the
+loop. The generated tests compare the call sequence and final outcome
+with the Lean evaluator, including retries and a budget of zero.
+
 ## Generated and agent code
 
 A target writes a program into two folders, each owned by one writer:

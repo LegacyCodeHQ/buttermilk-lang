@@ -49,6 +49,9 @@
   Reporter deduplication fold and the list and range folds in `folds.bm`
   with their IR. Conformance tests run the emitted code, including the
   range endpoints, empty ranges, and runtime rejection of reversed endpoints.
+  All four also check Reporter's backfill entry point and its write-result
+  helper against IR, following platform results through the selected arms
+  into the next iteration.
   [TypeScript](../notebook/targets/typescript.md#exact-integer-addition) ·
   [Go](../notebook/targets/go.md#exact-integer-addition) ·
   [Java](../notebook/targets/java.md#exact-integer-addition) ·

@@ -6,6 +6,13 @@ const indentBy = { go: "\t", java: "  ", rust: "    ", typescript: "  " };
 const upper = (name) => name[0].toUpperCase() + name.slice(1);
 const snake = (name) => name.replace(/([A-Z])([A-Z][a-z])/g, "$1_$2")
   .replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+const localName = (target, name) => {
+  if (target === "rust") {
+    const normalized = snake(name);
+    return normalized === "final" || normalized === "result" ? normalized + "_" : normalized;
+  }
+  return target === "java" && name === "final" ? "final_" : name;
+};
 const refKey = (value) => `${value.kind}:${value.ref}`;
 
 class UnsupportedMatch extends Error {}
@@ -45,10 +52,35 @@ function place(value, context) {
   return `${base}.${context.target === "rust" ? snake(value.part) : value.part}`;
 }
 
+function rangeExpression(value, context) {
+  const { target, program } = context;
+  const { type: name, range, at } = value;
+  const item = type(program, name).range;
+  cover(item && name === range && value.start.type === item && value.end.type === item &&
+    Number.isInteger(at?.line) && Number.isInteger(at?.column), "expected two range bounds of the declared item type");
+  const start = expression(value.start, context);
+  const end = expression(value.end, context);
+  const { line, column } = at;
+  if (target === "go") {
+    return `BmRange_(${start}, ${end}, ${line}, ${column}, func(start, end ${item}) ${name} { return ${name}{Start: start, End: end} })`;
+  }
+  if (target === "java") {
+    return `Show.range(${start}, ${end}, ${line}, ${column}, ${item}::value, ${name}::new)`;
+  }
+  const diagnostic = `line ${line}, column ${column}: cannot create range: start`;
+  if (target === "rust") {
+    return `{ let (_start, _end) = (${start}, ${end}); if _start > _end { panic!("${diagnostic} {} is greater than end {}", _start.0, _end.0) } ${name} { start: _start, end: _end } }`;
+  }
+  return `((start: ${item}, end: ${item}) => {
+    if (start > end) throw new globalThis.RangeError(\`${diagnostic} \${start} is greater than end \${end}\`);
+    return { start, end };
+  })(${start}, ${end})`;
+}
+
 function expression(value, context) {
   const { target, program, fn } = context;
   if ("tag" in value) {
-    cover(context.fold || value.parts.length === 0, "expected a tag without fields");
+    cover(context.explicit || value.parts.length === 0, "expected a tag without fields");
     let fields = value.parts;
     if (target === "java" && fields.length) {
       const choice = type(program, value.type).choices?.find(({ tag }) => tag === value.tag);
@@ -85,6 +117,7 @@ function expression(value, context) {
     if (target === "rust") return `${value.type}(Vec::new())`;
     return `[] as readonly ${item}[] as ${value.type}`;
   }
+  if (context.fold && "range" in value) return rangeExpression(value, context);
   if (context.fold && "apply" in value) {
     const helper = program.functions.find(({ name }) => name === value.apply);
     cover(helper && !helper.entry && !helper.method && helper.needs.length === 0 && helper.file === fn.file,
@@ -166,9 +199,10 @@ function block(steps, result, outer, indent, ending, inLoop = false) {
       lines.push(`${indent}${call}${context.target === "go" ? "" : ";"}`);
       continue;
     }
-    const name = context.target === "rust" ? snake(step.let) : step.let;
+    cover(step.let, "expected an IR binding");
+    const name = localName(context.target, step.let);
     const key = `local:${step.let}`;
-    cover(step.let && !context.bindings.has(key), "expected a fresh IR binding");
+    cover(!context.bindings.has(key), "expected a fresh IR binding");
     if ("value" in step || call) {
       const value = call ?? expression(step.value, context);
       switch (context.target) {
@@ -288,8 +322,8 @@ function renderFold(step, context, indent) {
   const inner = indent + indentBy[target];
   const name = step.let;
   const rust = target === "rust";
-  const item = rust ? snake(step.item) : step.item;
-  const accumulator = rust ? (step.accumulator === "result" ? "result_" : snake(step.accumulator)) : step.accumulator;
+  const item = localName(target, step.item);
+  const accumulator = localName(target, step.accumulator);
   const values = rust ? "_items" : `_collection_${name}`;
   const state = rust ? "_state" : `_state_${name}`;
   const cursor = `_cursor_${name}`;
@@ -415,14 +449,16 @@ const targets = {
     ending: (value) => value, namespace: "" },
 };
 
-function referenceFunction(target, program, fn, fold) {
+function referenceFunction(target, program, fn, requirement) {
+  const fold = requirement === "fold";
   const final = fn.steps.at(-1);
-  cover(!fn.method && (fold ? final?.for && (fn.entry || fn.needs.length === 0)
+  cover(!fn.method && (fold ? fn.steps.some((step) => step.for) && (fn.entry || fn.needs.length === 0)
     : !fn.entry && fn.needs.length === 0 && final?.match),
-    fold ? "expected a standalone function ending in a fold" : "expected a pure function ending in a selection");
+    fold ? "expected a standalone function with a fold" : "expected a pure function ending in a selection");
   const { param, header, ending, namespace } = targets[target];
   const names = new Map(fn.params.map(({ name }) => [`param:${name}`, target === "rust" ? snake(name) : name]));
-  const context = { target, program, fn, fold, bindings: names, fields: new Map(), switches: { count: 0 } };
+  const context = { target, program, fn, fold, explicit: Boolean(requirement),
+    bindings: names, fields: new Map(), switches: { count: 0 } };
   const parameters = [...fn.needs.map((name) => contractParameter(target, name)), ...fn.params.map(param)];
   return [
     header(fn.name, parameters.join(", "), fn.result),
@@ -514,7 +550,8 @@ function ordinaryJavaNames(program, fn) {
 
   function visit(value) {
     if (!value || typeof value !== "object") return true;
-    if ([value.let, value.part, value.ref].some(reserved)) return false;
+    if ((value.let !== "final" && reserved(value.let)) || reserved(value.part) ||
+      (!(value.kind === "local" && value.ref === "final") && reserved(value.ref))) return false;
     if (value.type && (["int", "long"].includes(value.type) || implementationNames.has(value.type))) return false;
     return Object.values(value).every(visit);
   }
@@ -533,7 +570,8 @@ function ordinaryRustNames(program, fn) {
 
   function visit(value) {
     if (!value || typeof value !== "object") return true;
-    if ([value.let, value.part].some((name) => name && rustReserved.has(snake(name)))) return false;
+    if ((value.let && rustReserved.has(localName("rust", value.let))) ||
+      (value.part && rustReserved.has(snake(value.part)))) return false;
     if (value.tag === "self" || (value.type && rustReservedTypes.has(value.type))) return false;
     return Object.values(value).every(visit);
   }
@@ -559,9 +597,9 @@ export function referenceMatches(target, program, required) {
   for (const fn of program.functions) {
     try {
       cover(description.ordinary(program, fn), `expected names that need no ${target} renaming`);
-      const fold = requirements.get(fn.name) === "fold";
-      if (target === "typescript" && !fold) continue;
-      const source = referenceFunction(target, program, fn, fold);
+      const requirement = requirements.get(fn.name);
+      if (target === "typescript" && !requirement) continue;
+      const source = referenceFunction(target, program, fn, requirement);
       matches.push({ file: description.file(program, fn), name: description.name(fn.name), irName: fn.name, source });
     } catch (error) {
       if (!(error instanceof UnsupportedMatch) || requirements.has(fn.name)) throw error;

@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stripTypeScriptTypes } from "node:module";
 import { agentFiles, implFile, testRunner, typescript } from "./buttermilk-ts.ts";
-import { checkFolds, checkMatches } from "./match-check.mjs";
+import { checkControlFlow, checkMatches } from "./match-check.mjs";
 
 const at = { line: 1, column: 1 };
 const meters = { name: "Meters", builtin: false, at, stored: "int" };
@@ -168,14 +168,14 @@ test("checks the seed, update, and result of an emitted list fold", () => {
     }],
   });
   const emitted = typescript(ir);
-  const check = (source: string) => checkFolds(ir, () => source, ["lastItem"]);
+  const check = (source: string) => checkControlFlow(ir, () => source, ["fold:lastItem"]);
   assert.deepEqual(check(emitted), ["lastItem"]);
   for (const changed of [
     emitted.replace("let _state_folded: Meters = seed;", "let _state_folded: Meters = 0 as Meters;"),
     emitted.replace("_state_folded = item;", "_state_folded = previous;"),
     emitted.replace("return _state_folded;", "return\n    _state_folded;"),
   ]) {
-    assert.throws(() => check(changed), /fold declaration differs from IR/);
+    assert.throws(() => check(changed), /declaration differs from IR/);
   }
 });
 
@@ -196,7 +196,7 @@ test("checks the platform call before the update in a generated fold", () => {
     }],
   });
   const emitted = typescript(ir);
-  const check = (source: string) => checkFolds(ir, () => source, ["traceItems"]);
+  const check = (source: string) => checkControlFlow(ir, () => source, ["fold:traceItems"]);
   assert.deepEqual(check(emitted), ["traceItems"]);
   const call = "Console.print(item);";
   const update = "_state_folded = item;";
@@ -206,7 +206,7 @@ test("checks the platform call before the update in a generated fold", () => {
     emitted.replace(call, `${call} ${call}`),
     emitted.replace(call, "").replace(update, `${update} ${call}`),
   ]) {
-    assert.throws(() => check(changed), /fold declaration differs from IR/);
+    assert.throws(() => check(changed), /declaration differs from IR/);
   }
 });
 

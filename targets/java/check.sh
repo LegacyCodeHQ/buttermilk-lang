@@ -58,6 +58,7 @@ for path in "$conformance"/{examples,Reporter}/*.bm "$conformance/failures/rever
   case "$example" in
     Reporter/import_lease.bm) args+=(liveLease) ;;
     Reporter/import_checkpoint.bm) args+=(compareHistory) ;;
+    Reporter/backfill_pages.bm) args+=(afterWrite fold:runBackfillPages) ;;
     Reporter/deduplicate_commits.bm) args+=(fold:deduplicate) ;;
     examples/folds.bm) args+=(fold:trace fold:addRange fold:traceRange fold:last fold:advanceRange) ;;
   esac
