@@ -393,4 +393,13 @@ def acceptPreparedAfterDependentCall (minimum : String) :=
 #guard ids (acceptPreparedAfterDependentCall "1") == []
 #guard ids (acceptPreparedAfterDependentCall "2") == ["K4"]
 
+def acceptPreparedWithPlainInt (minimum : String) :=
+  (acceptPreparedAfterDependentCall minimum).replace "type Meters: int in 0..<100" "type Meters: int"
+
+#guard ids (acceptPreparedWithPlainInt "1") == []
+#guard (errors (acceptPreparedWithPlainInt "2")).map (·.message) ==
+  ["cannot establish `square.side >= 2` for `Square.acceptPositive`: the known lower bound is 1"]
+#guard ids ((acceptPreparedWithPlainInt "1").replace "prepare(): Square requires square.side >= 1"
+  "prepare(): Square requires square.side >= 2") == ["K4"]
+
 end ButtermilkTest.FieldRanges

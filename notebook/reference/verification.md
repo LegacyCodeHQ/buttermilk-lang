@@ -750,7 +750,10 @@ A previously proved field bound can discharge a receiver requirement in
 that chain. If the next method's result bound can be derived without using
 that requirement inside its body, the caller can keep both checks connected.
 A method that returns its receiver unchanged can also preserve the bound
-that came in on the receiver.
+that came in on the receiver. The same holds when the method builds a record
+and copies the field unchanged, such as `return (side = square.side)`.
+Copying the field carries its lower bound even when the field has no
+declared upper bound.
 
 When a field's declared range supplies one endpoint and an earlier call
 proves the other, a later method can use both to establish its requirements.
