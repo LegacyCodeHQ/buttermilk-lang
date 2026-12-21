@@ -67,6 +67,10 @@ for path in "$conformance"/{examples,Reporter}/*.bm "$conformance/failures/rever
     Reporter/deduplicate_commits.bm) args+=(fold:deduplicate) ;;
     Reporter/page_retry.bm) args+=(retryAction fold:fetchPageWithRetry) ;;
     Reporter/sort_commits.bm) args+=(fold:sortCommits) ;;
+    Reporter/installation_access.bm) args+=(module:installation_access) ;;
+    Reporter/repository_onboarding.bm) args+=(module:repository_onboarding) ;;
+    Reporter/work_eligibility.bm) args+=(module:work_eligibility) ;;
+    Reporter/worker_dispatch.bm) args+=(module:worker_dispatch) ;;
     examples/folds.bm) args+=(fold:trace fold:addRange fold:traceRange fold:last fold:advanceRange) ;;
   esac
   if ! node "$conformance/rust-match-check.mjs" "${args[@]}"; then

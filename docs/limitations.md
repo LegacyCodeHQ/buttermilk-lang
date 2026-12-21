@@ -57,6 +57,8 @@
   the wait deadline, and the retry state carried into the next attempt.
   All four targets check the lease, checkpoint, lifecycle, and publication
   modules against their IR, including their helper functions.
+  The same check covers worker dispatch, onboarding, installation access,
+  and work eligibility.
   [TypeScript](../notebook/targets/typescript.md#exact-integer-addition) ·
   [Go](../notebook/targets/go.md#exact-integer-addition) ·
   [Java](../notebook/targets/java.md#exact-integer-addition) ·

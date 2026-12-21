@@ -63,6 +63,10 @@ const requiredControlFlow = new Map([
   [join("Reporter", "import_lifecycle.bm"), ["module:import_lifecycle"]],
   [join("Reporter", "page_retry.bm"), ["retryAction", "fold:fetchPageWithRetry"]],
   [join("Reporter", "sort_commits.bm"), ["fold:sortCommits"]],
+  [join("Reporter", "installation_access.bm"), ["module:installation_access"]],
+  [join("Reporter", "repository_onboarding.bm"), ["module:repository_onboarding"]],
+  [join("Reporter", "work_eligibility.bm"), ["module:work_eligibility"]],
+  [join("Reporter", "worker_dispatch.bm"), ["module:worker_dispatch"]],
   [join("examples", "folds.bm"), ["fold:trace", "fold:addRange", "fold:traceRange", "fold:last", "fold:advanceRange"]],
 ]);
 const requiredMatches = new Map([

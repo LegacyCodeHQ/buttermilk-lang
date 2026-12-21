@@ -183,6 +183,17 @@ The conformance tests run the generated programs at the expiry boundary
 and exercise stale guards and rejected writes. The D1 adapter's transaction
 and concurrency behavior is exercised in Reporter.
 
+### Checking Reporter's dispatch and access decisions
+
+The four targets check the worker dispatch, repository onboarding,
+installation access, and work eligibility modules against their IR.
+The references follow the choice each function returns, including queue
+routing, retry and acknowledgement, and which repositories are eligible
+for work. They also follow the catalog update and installation status
+carried into later decisions. A type and entry point can have the same
+name in the source. The Go and Java references use the target spelling
+of the type when that happens.
+
 ## Generated and agent code
 
 A target writes a program into two folders, each owned by one writer:

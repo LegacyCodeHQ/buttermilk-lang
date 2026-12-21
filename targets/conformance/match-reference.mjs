@@ -77,9 +77,10 @@ function recordExpression(value, context) {
   return `{ ${fields.map(([name, value]) => `${name}: ${value}`).join(", ")} }`;
 }
 
-function tag(target, name, variant, fields = []) {
+function tag(context, name, variant, fields = []) {
+  const { target, program } = context;
   if (target === "go") return `${name}_${upper(variant)}{${fields.map(([field, value]) => `${upper(field)}: ${value}`).join(", ")}}`;
-  if (target === "java") return `new ${name}.${upper(variant)}(${fields.map(([, value]) => value).join(", ")})`;
+  if (target === "java") return `new ${name}.${javaChoiceName(program, variant)}(${fields.map(([, value]) => value).join(", ")})`;
   if (target === "typescript") {
     return `{ ${[`$tag: ${JSON.stringify(variant)}`, ...fields.map(([field, value]) => `${field}: ${value}`)].join(", ")} }`;
   }
@@ -137,7 +138,7 @@ function expression(value, context) {
       cover(choice, "expected a declared choice");
       fields = choice.parts.map(({ name }) => fields.find((part) => part.name === name));
     }
-    return tag(target, value.type, value.tag, fields.map(({ name, value }) => [name, expression(value, context)]));
+    return tag(context, value.type, value.tag, fields.map(({ name, value }) => [name, expression(value, context)]));
   }
   if (context.explicit && "parts" in value) return recordExpression(value, context);
   if (context.explicit && value.kind === "value" && "ref" in value) return globalValue(value, context);
@@ -323,8 +324,8 @@ function goSelect(step, context, indent) {
   if ("compare" in subject) {
     lines.push(`${start}func() ${subject.type} {`,
       `${body}if ${comparison(subject, context)} {`,
-      `${body}\treturn ${tag("go", subject.type, "holds")}`,
-      `${body}}`, `${body}return ${tag("go", subject.type, "fails")}`, `${inner}}()).(type) {`);
+      `${body}\treturn ${tag(context, subject.type, "holds")}`,
+      `${body}}`, `${body}return ${tag(context, subject.type, "fails")}`, `${inner}}()).(type) {`);
   } else {
     lines.push(`${start}${expression(subject, context)}).(type) {`);
   }
@@ -343,13 +344,13 @@ function javaSelect(step, context, indent) {
   const name = `_subject_${step.let}`;
   const subject = step.match;
   const value = "compare" in subject
-    ? `(${comparison(subject, context)} ? ${tag("java", subject.type, "holds")} : ${tag("java", subject.type, "fails")})`
+    ? `(${comparison(subject, context)} ? ${tag(context, subject.type, "holds")} : ${tag(context, subject.type, "fails")})`
     : expression(subject, context);
   const lines = [`${indent}final ${subject.type} ${name} = ${value};`,
     `${indent}final ${step.type} ${step.let} = switch (${name}) {`];
   const scoped = branchContext(step, context, matched);
   for (const arm of step.arms) {
-    lines.push(`${inner}case ${subject.type}.${upper(arm.tag)} ${matched} -> {`,
+    lines.push(`${inner}case ${subject.type}.${javaChoiceName(context.program, arm.tag)} ${matched} -> {`,
       ...block(arm.steps, arm.result, scoped, inner + "  ", (value) => `yield ${value};`), `${inner}}`);
   }
   return lines.concat(`${indent}};`);
@@ -603,6 +604,13 @@ function javaImplementationNames(program) {
     "Program", "Show", "BoundaryError"]);
 }
 
+function javaChoiceName(program, tag) {
+  const occupied = new Set([...program.types, ...program.contracts].map(({ name }) => name));
+  let name = upper(tag);
+  while (occupied.has(name)) name += "_";
+  return name;
+}
+
 function javaOwner(program, fn) {
   if (!program.files?.length || !fn.file) return "Program";
   const reserved = javaImplementationNames(program);
@@ -662,7 +670,33 @@ const declarations = {
     file: (_program, fn) => `src/${fn.file ? rustModule(fn.file) : "builtin"}.rs` },
 };
 
-export function referenceMatches(target, program, required) {
+// Only type occurrences take the new spelling. Source-level function and
+// value names stay available for local/import lookup and requirement checks.
+function withTargetTypeNames(target, program) {
+  if (target !== "go" && target !== "java") return program;
+  const reserved = target === "go" ? new Set(goImplementationNames(program)) : javaImplementationNames(program);
+  const renamed = new Map();
+  for (const { name } of program.types) {
+    let emitted = name;
+    while (reserved.has(emitted)) emitted += "_";
+    if (emitted !== name) renamed.set(name, emitted);
+  }
+  if (!renamed.size) return program;
+  const typeKeys = new Set(["type", "itemType", "list", "range", "result", "returns"]);
+  const renameType = (name) => renamed.get(name) ?? name;
+  function visit(value) {
+    if (Array.isArray(value)) return value.map(visit);
+    if (!value || typeof value !== "object") return value;
+    return Object.fromEntries(Object.entries(value).map(([key, field]) => [key,
+      typeKeys.has(key) && typeof field === "string" ? renameType(field) : visit(field)]));
+  }
+  const mapped = visit(program);
+  mapped.types = mapped.types.map((declaration) => ({ ...declaration, name: renameType(declaration.name) }));
+  return mapped;
+}
+
+export function referenceMatches(target, ir, required) {
+  const program = withTargetTypeNames(target, ir);
   const description = declarations[target];
   const requirements = new Map();
   for (const name of required) {
