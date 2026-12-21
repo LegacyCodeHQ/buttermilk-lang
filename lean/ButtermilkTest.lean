@@ -58,6 +58,7 @@ import ButtermilkTest.ReporterPlan
 import ButtermilkTest.ReporterLiveLease
 import ButtermilkTest.ReporterRetry
 import ButtermilkTest.ReporterBackfillPages
+import ButtermilkTest.ReporterBackfillOrder
 import ButtermilkTest.ReporterDeduplication
 import ButtermilkTest.ReporterShaSort
 import ButtermilkTest.Platform
