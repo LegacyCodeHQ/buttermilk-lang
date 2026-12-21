@@ -54,4 +54,54 @@ private def endsAfterSave := workflow.replace "Access.write(output.ticket)" ""
 #guard ids endsAfterSave == ["K5"]
 #guard ids (endsAfterSave.replace "onlyRemainingCall" "nextCallOrEnd") == []
 
+private def quietHandoff :=
+  workflow.replace "  return match output {" "  let carried: State = for item in items with previous = output { previous }\n  return match carried {"
+    |>.replace "vacant => output" "vacant => carried"
+    |>.replace "output.ticket" "carried.ticket"
+    |>.replace "output.audit" "carried.audit"
+
+#guard ids quietHandoff == []
+#guard ids (quietHandoff.replace "with previous = output { previous }"
+  "with previous = output { ready(ticket = fallback, audit = fallback) }") == ["K5"]
+
+private def writesInLoop :=
+  workflow.replace "items: Tickets, fallback:" "items: Tickets, recipients: Tickets, fallback:"
+    |>.replace "  return match output {"
+      "  let published: State = for recipient in recipients with last = output {\n    match last {"
+    |>.replace "vacant => output" "vacant => last"
+    |>.replace "output.ticket" "last.ticket"
+    |>.replace "output.audit" "last.audit"
+    |>.replace "    }\n  }\n}" "    }\n    }\n  }\n  return published\n}"
+
+#guard ids (writesInLoop.replace "onlyRemainingCall" "nextCallOrEnd") == []
+#guard ids writesInLoop == ["K5"]
+
+private def callsAfterLoop (source : String) :=
+  source.replace "  return published" "  Access.write(fallback)\n  return published"
+
+#guard ids (callsAfterLoop (writesInLoop.replace "onlyRemainingCall" "nextCallOrEnd")) == ["K5"]
+
+private def writesOnce :=
+  writesInLoop.replace ", recipients: Tickets" ""
+    |>.replace "  let published: State" "  let recipients: Tickets = [fallback]\n  let published: State"
+
+#guard ids writesOnce == []
+#guard ids (writesOnce.replace "Access.write(last.ticket)" "Access.write(fallback)") == ["K5"]
+#guard ids (writesOnce.replace "[fallback]" "[]") == ["K5"]
+#guard ids (writesOnce.replace "[fallback]" "[fallback, fallback]") == ["K5"]
+#guard ids (callsAfterLoop writesOnce) == ["K5"]
+
+private def capturesInSecondLoop :=
+  workflow.replace "  let output: State = for item in items"
+    "  let candidates: Tickets = for item in items with rest = items { rest }\n  let output: State = for item in candidates"
+
+#guard ids capturesInSecondLoop == []
+
+private def capturesInNestedLoop :=
+  workflow.replace "for item in items with state = vacant {"
+    "for outerItem in items with previous = vacant {\n    for item in items with state = previous {"
+    |>.replace "  }\n  return match output" "    }\n  }\n  return match output"
+
+#guard ids capturesInNestedLoop == []
+
 end ButtermilkTest.ReplyHandoffs

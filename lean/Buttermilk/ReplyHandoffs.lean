@@ -101,6 +101,7 @@ private def checkCall (p : Program) (rule : Rule) (scope : Scope) (fuel : Nat)
 private inductive First where
   | empty (value : ReplyFlow.Value)
   | called
+  deriving DecidableEq
 
 private def First.sound (rule : Rule) (reply : Result) (calls : List Call) (result : Result) : First → Prop
   | .empty value => calls = [] ∧ Models reply value result
@@ -125,6 +126,106 @@ private theorem selectRun {p answers ret env name type location subject arms res
     rw [chosen] at found
     cases found
     exact ⟨_, _, _, rfl, branch, tail⟩
+
+private def iterationScope (scope : Scope) (item acc : String) (template : ReplyFlow.Value) : Scope :=
+  (acc, template) :: (item, .unknown) :: scope
+
+private theorem iterationModel {reply scope env template state item acc value}
+    (context : ScopeModels reply scope env) (model : Models reply template state) :
+    ScopeModels reply (iterationScope scope item acc template) ((acc, state) :: (item, value) :: env) :=
+  (context.bind item .unknown).bind acc model
+
+private theorem repeatQuiet {p answers env item acc steps ret cursor state calls result template reply scope}
+    (run : RunsFoldIR p answers env item acc steps ret cursor state calls result)
+    (context : ScopeModels reply scope env) (model : Models reply template state)
+    (quiet : ∀ {current value calls result},
+      ScopeModels reply (iterationScope scope item acc template) ((acc, current) :: (item, value) :: env) →
+      RunsBodyIR p answers ret ((acc, current) :: (item, value) :: env) steps calls result →
+      calls = [] ∧ Models reply template result) :
+    calls = [] ∧ Models reply template result := by
+  suffices ∀ limit, cursor.remaining ≤ limit → calls = [] ∧ Models reply template result from this _ (Nat.le_refl _)
+  intro limit fitsLimit
+  induction limit generalizing cursor state calls result with
+  | zero =>
+    cases run with
+    | done _ => exact ⟨rfl, model⟩
+    | next advanced _ _ => have smaller := ForCursor.advance_decreases advanced; omega
+  | succ limit ih =>
+    cases run with
+    | done _ => exact ⟨rfl, model⟩
+    | next advanced step rest =>
+      obtain ⟨rfl, nextModel⟩ := quiet (iterationModel context model) step
+      have smaller := ForCursor.advance_decreases advanced
+      exact ih rest nextModel (by omega)
+
+private theorem singletonCursor {reply values cursor}
+    (modeled : Models reply (.listSize 1) values)
+    (valid : ForCursor.ofResult values = some cursor) :
+    ∃ item, cursor = .items [item] := by
+  cases modeled with
+  | listSize length =>
+    rename_i items
+    cases items with
+    | nil => contradiction
+    | cons head tail =>
+      cases tail with
+      | nil =>
+        simp [ForCursor.ofResult] at valid
+        exact ⟨head, valid.symm⟩
+      | cons _ _ => simp at length
+
+private theorem oneIteration {p answers env item acc steps ret only state calls result}
+    (run : RunsFoldIR p answers env item acc steps ret (.items [only]) state calls result) :
+    RunsBodyIR p answers ret ((acc, state) :: (item, only) :: env) steps calls result := by
+  cases run with
+  | done h => contradiction
+  | next advanced step rest =>
+    simp [ForCursor.advance] at advanced
+    obtain ⟨rfl, rfl⟩ := advanced
+    cases rest with
+    | done _ => simpa using step
+    | next h _ _ => contradiction
+
+private abbrev FoldInspection (p : Program) (rule : Rule) (scope : Scope)
+    (collection initial : Expr) (item acc : String) (body : List IR.Step) (stepValue : Expr) :=
+  Option { first : First // ∀ {reply env answers values cursor state calls result},
+    ReplyFlow.Fits rule.tags reply → ScopeModels reply scope env →
+    EvalIR p env collection values → ForCursor.ofResult values = some cursor →
+    EvalIR p env initial state →
+    RunsFoldIR p answers env item acc body stepValue cursor state calls result →
+    first.sound rule reply calls result }
+
+-- A quiet fold preserves the modeled accumulator. A consuming fold has
+-- an unconditional first call only when it is known to run one iteration.
+private def inspectFold (p : Program) (rule : Rule) (scope : Scope) (fuel : Nat)
+    (collection initial : Expr) (item acc : String) (body : List IR.Step) (stepValue : Expr)
+    (inspection : Inspection p rule
+      (iterationScope scope item acc (expr p rule.tags scope fuel initial)) body stepValue) :
+    FoldInspection p rule scope collection initial item acc body stepValue := do
+  let initialValue := expr p rule.tags scope fuel initial
+  let one ← inspection
+  match found : one.val with
+  | .empty next =>
+    if same : next = initialValue then
+      return ⟨.empty initialValue, by
+        intro reply env answers values cursor state calls result fits context _ _ seed run
+        exact repeatQuiet run context (expr_sound fuel fits context seed) (by
+          intro current value calls result modeled step
+          have checked := one.property fits modeled step
+          rw [found, same] at checked
+          exact checked)⟩
+    else none
+  | .called =>
+    if same : exprWithListSize p rule.tags scope fuel collection = .listSize 1 then
+      return ⟨.called, by
+        intro reply env answers values cursor state calls result fits context valuesRun canIterate seed run
+        have cardinality := exprWithListSize_sound fuel fits context valuesRun
+        rw [same] at cardinality
+        obtain ⟨only, rfl⟩ := singletonCursor cardinality canIterate
+        have checked := one.property fits (iterationModel context (expr_sound fuel fits context seed))
+          (oneIteration run)
+        rwa [found] at checked⟩
+    else none
 
 private def inspect (p : Program) (rule : Rule) : (fuel : Nat) → (scope : Scope) →
     (steps : List IR.Step) → (ret : Expr) → Inspection p rule scope steps ret
@@ -180,7 +281,29 @@ private def inspect (p : Program) (rule : Rule) : (fuel : Nat) → (scope : Scop
             have checked := front.property fits model first
             rw [known] at checked
             exact Follows.append checked (fun only => quiet.property only tail)⟩
-  | _ + 1, _, .fold .. :: _, _ => none
+  | fuel + 1, scope, .fold output _ _ collection item _ acc initial body stepValue :: rest, ret => do
+    let loop ← inspectFold p rule scope fuel collection initial item acc body stepValue
+      (inspect p rule fuel (iterationScope scope item acc (expr p rule.tags scope fuel initial)) body stepValue)
+    match found : loop.val with
+    | .empty template =>
+      let tail ← inspect p rule fuel ((output, template) :: scope) rest ret
+      return ⟨tail.val, by
+        intro reply env answers calls result fits model run
+        cases run with
+        | fold values cursor initial iterations continues =>
+          have checked := loop.property fits model values cursor initial iterations
+          rw [found] at checked
+          obtain ⟨rfl, nextModel⟩ := checked
+          exact tail.property fits (model.bind output nextModel) continues⟩
+    | .called =>
+      let quiet ← silentIfOnly rule.mode rest
+      return ⟨.called, by
+        intro reply env answers calls result fits model run
+        cases run with
+        | fold values cursor initial iterations continues =>
+          have checked := loop.property fits model values cursor initial iterations
+          rw [found] at checked
+          exact Follows.append checked (fun only => quiet.property only continues)⟩
 termination_by fuel => fuel
 
 private abbrev QuietResult (p : Program) (rule : Rule) (scope : Scope) (steps : List IR.Step) (ret : Expr) :=
@@ -294,6 +417,65 @@ private def carryArm (p : Program) (rule : Rule) (fuel : Nat) (name : String) (s
     obtain ⟨quiet, output, found, h⟩ := follows selected.2.2 modeled tail
     exact ⟨quiet, output, included output found, h⟩⟩
 
+-- Split at the end of the iteration containing this selected call.
+-- The remaining iterations start with the accumulator modeled by capture.
+private theorem capturedSuffix {p rule item acc body stepValue outputs}
+    (captured : Captures p rule body stepValue outputs)
+    {answers env cursor state calls final}
+    (run : RunsFoldIR p answers env item acc body stepValue cursor state calls final) :
+    ∀ {before call after reply}, calls = before ++ call :: after → Selected rule answers call reply →
+      ∃ template ∈ outputs, ∃ remaining seed,
+        Models reply template seed ∧
+        RunsFoldIR p answers env item acc body stepValue remaining seed after final := by
+  suffices ∀ limit, cursor.remaining ≤ limit →
+      ∀ {before call after reply}, calls = before ++ call :: after → Selected rule answers call reply →
+        ∃ template ∈ outputs, ∃ remaining seed,
+          Models reply template seed ∧
+          RunsFoldIR p answers env item acc body stepValue remaining seed after final from by
+    intro before call after reply atCall chosen
+    exact this _ (Nat.le_refl _) atCall chosen
+  intro limit fits
+  induction limit generalizing cursor state calls with
+  | zero =>
+    intro before call after reply split selected
+    cases run with
+    | done _ => cases before <;> contradiction
+    | next advanced _ _ => have smaller := ForCursor.advance_decreases advanced; omega
+  | succ limit ih =>
+    intro before call after reply split selected
+    cases run with
+    | done _ => cases before <;> contradiction
+    | next advanced first later =>
+      rcases locate split with ⟨prior, leftover, atCall, following⟩ | ⟨prior, atCall⟩
+      · obtain ⟨rfl, template, found, model⟩ := captured first atCall selected
+        exact ⟨template, found, _, _, model, by simpa [following] using later⟩
+      · have smaller := ForCursor.advance_decreases advanced
+        exact ih later (by omega) atCall selected
+
+private def CarriesThroughFold (p : Program) (rule : Rule) (output item acc : String)
+    (body : List IR.Step) (stepValue : Expr) (rest : List IR.Step) (ret : Expr)
+    (template : ReplyFlow.Value) (outputs : List ReplyFlow.Value) : Prop :=
+  ∀ {reply env answers cursor state calls final tailCalls result},
+    ReplyFlow.Fits rule.tags reply → Models reply template state →
+    RunsFoldIR p answers env item acc body stepValue cursor state calls final →
+    RunsBodyIR p answers ret ((output, final) :: env) rest tailCalls result →
+    calls = [] ∧ tailCalls = [] ∧ ∃ output ∈ outputs, Models reply output result
+
+private def carryThroughFold (p : Program) (rule : Rule) (fuel : Nat) (output item acc : String)
+    (body : List IR.Step) (stepValue : Expr) (rest : List IR.Step) (ret : Expr) (template : ReplyFlow.Value) :
+    Option { outputs : List ReplyFlow.Value // CarriesThroughFold p rule output item acc body stepValue rest ret template outputs } := do
+  let one ← quietResult p rule fuel (iterationScope [] item acc template) body stepValue
+  if preserved : one.val = template then
+    let tail ← carry p rule fuel output rest ret template
+    return ⟨tail.val, by
+      intro reply env answers cursor state calls final tailCalls result fits model loop continues
+      obtain ⟨quiet, finalModel⟩ := repeatQuiet loop ScopeModels.empty model (by
+        intro current value calls result context step
+        have checked := one.property fits context step
+        rwa [preserved] at checked)
+      exact ⟨quiet, tail.property fits finalModel continues⟩⟩
+  else none
+
 private def capture (p : Program) (rule : Rule) : (fuel : Nat) → (steps : List IR.Step) →
     (ret : Expr) → Capture p rule steps ret
   | 0, _, _ => none
@@ -358,53 +540,130 @@ private def capture (p : Program) (rule : Rule) : (fuel : Nat) → (steps : List
           exact ⟨following, value, List.mem_append_left _ (included value member), model⟩
         · obtain ⟨quiet, value, member, model⟩ := tail.property continues split selected
           exact ⟨quiet, value, List.mem_append_right _ member, model⟩⟩
-  | _ + 1, .fold .. :: _, _ => none
+  | fuel + 1, .fold output _ _ _ item _ acc _ body stepValue :: rest, ret => do
+    let inner ← capture p rule fuel body stepValue
+    let continuations ← gather (carryThroughFold p rule fuel output item acc body stepValue rest ret) inner.val
+    let tail ← capture p rule fuel rest ret
+    return ⟨continuations.val ++ tail.val, by
+      intro env answers calls result before call after reply run atCall selected
+      cases run with
+      | fold _ _ _ loop continues =>
+        rcases locate atCall with ⟨prior, later, split, following⟩ | ⟨prior, split⟩
+        · obtain ⟨template, member, _, _, modeled, iterations⟩ := capturedSuffix inner.property loop split selected
+          obtain ⟨outputs, checked, included⟩ := continuations.property template member
+          obtain ⟨rfl, rfl, value, found, model⟩ := checked selected.2.2 modeled iterations continues
+          exact ⟨following, value, List.mem_append_left _ (included value found), model⟩
+        · obtain ⟨quiet, value, member, model⟩ := tail.property continues split selected
+          exact ⟨quiet, value, List.mem_append_right _ member, model⟩⟩
 termination_by fuel => fuel
 
-private theorem repeatQuiet {p answers env item acc steps ret cursor state calls result template reply}
-    (run : RunsFoldIR p answers env item acc steps ret cursor state calls result)
-    (model : Models reply template state)
-    (quiet : ∀ {current value calls result}, ScopeModels reply [(acc, template)] ((acc, current) :: (item, value) :: env) →
-      RunsBodyIR p answers ret ((acc, current) :: (item, value) :: env) steps calls result →
-      calls = [] ∧ Models reply template result) :
-    calls = [] ∧ Models reply template result := by
-  suffices ∀ limit, cursor.remaining ≤ limit → calls = [] ∧ Models reply template result from this _ (Nat.le_refl _)
-  intro limit fitsLimit
-  induction limit generalizing cursor state calls result with
-  | zero =>
-    cases run with
-    | done _ => exact ⟨rfl, model⟩
-    | next advanced _ _ => have smaller := ForCursor.advance_decreases advanced; omega
-  | succ limit ih =>
-    cases run with
-    | done _ => exact ⟨rfl, model⟩
-    | next advanced step rest =>
-      obtain ⟨rfl, nextModel⟩ := quiet (ScopeModels.empty.bind acc model) step
-      have smaller := ForCursor.advance_decreases advanced
-      exact ih rest nextModel (by omega)
+private abbrev CheckedFinish (p : Program) (rule : Rule) (scope : Scope) (steps : List IR.Step) (ret : Expr) :=
+  Option { _u : Unit // ∀ {reply env answers calls result}, ReplyFlow.Fits rule.tags reply →
+    ScopeModels reply scope env → RunsBodyIR p answers ret env steps calls result → Accepted rule reply calls }
 
-private def Finish (p : Program) (rule : Rule) (output : String) (value : ReplyFlow.Value)
-    (steps : List IR.Step) (ret : Expr) : Prop :=
-  ∀ {reply state env answers calls result}, ReplyFlow.Fits rule.tags reply → Models reply value state →
-    RunsBodyIR p answers ret ((output, state) :: env) steps calls result → Accepted rule reply calls
-
-private def checkFinish (p : Program) (rule : Rule) (fuel : Nat) (output : String) (value : ReplyFlow.Value)
-    (steps : List IR.Step) (ret : Expr) : Option { _u : Unit // Finish p rule output value steps ret } := do
-  let inspected ← inspect p rule fuel [(output, value)] steps ret
+private def finishInspection {p rule scope steps ret}
+    (inspection : Inspection p rule scope steps ret) : CheckedFinish p rule scope steps ret := do
+  let inspected ← inspection
   match found : inspected.val with
   | .called => return ⟨(), by
-      intro reply state env answers calls result fits model run
-      have checked := inspected.property fits (ScopeModels.empty.bind output model) run
+      intro reply env answers calls result fits model run
+      have checked := inspected.property fits model run
       rw [found] at checked
       exact Or.inr checked⟩
   | .empty _ =>
     if optional : rule.mode = .nextOrEnd then
       return ⟨(), by
-        intro reply state env answers calls result fits model run
-        have checked := inspected.property fits (ScopeModels.empty.bind output model) run
+        intro reply env answers calls result fits model run
+        have checked := inspected.property fits model run
         rw [found] at checked
         exact Or.inl ⟨optional, checked.1⟩⟩
     else none
+
+-- Follow a pending obligation through the rest of the entry point, including
+-- folds that may either make the first call or have no items to visit.
+private def checkFinish (p : Program) (rule : Rule) : (fuel : Nat) → (scope : Scope) →
+    (steps : List IR.Step) → (ret : Expr) → CheckedFinish p rule scope steps ret
+  | 0, _, _, _ => none
+  | fuel + 1, scope, .bind name _ _ bound :: rest, ret => do
+    let tail ← checkFinish p rule fuel ((name, exprWithListSize p rule.tags scope fuel bound) :: scope) rest ret
+    return ⟨(), by
+      intro reply env answers calls result fits model run
+      cases run with
+      | bind value continues => exact tail.property fits (model.bind name (exprWithListSize_sound fuel fits model value)) continues⟩
+  | fuel + 1, scope, .select name _ _ subject arms :: rest, ret => do
+    match tagged : knownTag rule.tags (expr p rule.tags scope fuel subject) with
+    | none => none
+    | some tag =>
+      match picked : arms.find? (·.1 == tag) with
+      | none => none
+      | some arm =>
+        let front ← inspect p rule fuel scope arm.2.1 arm.2.2
+        match known : front.val with
+        | .empty returned =>
+          let endOfBlock ← checkFinish p rule fuel ((name, returned) :: scope) rest ret
+          return ⟨(), by
+            intro reply env answers calls result fits model run
+            obtain ⟨_, _, _, rfl, first, tail⟩ := selectRun run
+              (fun _ ev => knownTag_sound fits (expr_sound fuel fits model ev) tagged) picked
+            have modeled := front.property fits model first
+            rw [known] at modeled
+            obtain ⟨rfl, modeled⟩ := modeled
+            exact endOfBlock.property fits (model.bind name modeled) tail⟩
+        | .called =>
+          let quiet ← silentIfOnly rule.mode rest
+          return ⟨(), by
+            intro reply env answers calls result fits model run
+            obtain ⟨_, _, _, rfl, first, tail⟩ := selectRun run
+              (fun _ ev => knownTag_sound fits (expr_sound fuel fits model ev) tagged) picked
+            have checked := front.property fits model first
+            rw [known] at checked
+            exact Or.inr (Follows.append checked (fun only => quiet.property only tail))⟩
+  | fuel + 1, scope, .fold output _ _ collection item _ acc initial body stepValue :: rest, ret => do
+    let seed := expr p rule.tags scope fuel initial
+    let one ← inspect p rule fuel (iterationScope scope item acc seed) body stepValue
+    match inspectFold p rule scope fuel collection initial item acc body stepValue (some one) with
+    | some loop =>
+      match found : loop.val with
+      | .empty template =>
+        let tail ← checkFinish p rule fuel ((output, template) :: scope) rest ret
+        return ⟨(), by
+          intro reply env answers calls result fits model run
+          cases run with
+          | fold values cursor initial iterations continues =>
+            have checked := loop.property fits model values cursor initial iterations
+            rw [found] at checked
+            obtain ⟨rfl, nextModel⟩ := checked
+            exact tail.property fits (model.bind output nextModel) continues⟩
+      | .called =>
+        let quiet ← silentIfOnly rule.mode rest
+        return ⟨(), by
+          intro reply env answers calls result fits model run
+          cases run with
+          | fold values cursor initial iterations continues =>
+            have checked := loop.property fits model values cursor initial iterations
+            rw [found] at checked
+            exact Or.inr (Follows.append checked (fun only => quiet.property only continues))⟩
+    | none =>
+      if optional : rule.mode = .nextOrEnd then
+        if called : one.val = .called then
+          let empty ← checkFinish p rule fuel ((output, seed) :: scope) rest ret
+          return ⟨(), by
+            intro reply env answers calls result fits model run
+            cases run with
+            | fold _ _ initialRun iterations continues =>
+              have initialModel := expr_sound fuel fits model initialRun
+              cases iterations with
+              | done _ => exact empty.property fits (model.bind output initialModel) continues
+              | next _ first _ =>
+                have checked := one.property fits (iterationModel model initialModel) first
+                rw [called] at checked
+                apply Or.inr
+                rw [List.append_assoc]
+                exact Follows.append checked (fun only => by simp [optional] at only)⟩
+        else none
+      else none
+  | fuel + 1, scope, steps, ret => finishInspection (inspect p rule fuel scope steps ret)
+termination_by fuel => fuel
 
 private def Continuation (p : Program) (rule : Rule) (output item acc : String)
     (body : List IR.Step) (stepValue : Expr) (rest : List IR.Step) (ret : Expr)
@@ -420,17 +679,17 @@ private def Continuation (p : Program) (rule : Rule) (output item acc : String)
 private def checkContinuation (p : Program) (rule : Rule) (fuel : Nat) (output item acc : String)
     (body : List IR.Step) (stepValue : Expr) (rest : List IR.Step) (ret : Expr) (template : ReplyFlow.Value) :
     Option { _u : Unit // Continuation p rule output item acc body stepValue rest ret template } := do
-  let finish ← checkFinish p rule fuel output template rest ret
-  let one ← inspect p rule fuel [(acc, template)] body stepValue
+  let finish ← checkFinish p rule fuel [(output, template)] rest ret
+  let one ← inspect p rule fuel (iterationScope [] item acc template) body stepValue
   match found : one.val with
   | .called =>
     if optional : rule.mode = .nextOrEnd then
       return ⟨(), by
         intro reply env answers cursor state calls final tailCalls result fits model run tail
         cases run with
-        | done _ => exact finish.property fits model tail
+        | done _ => exact finish.property fits (ScopeModels.empty.bind output model) tail
         | next _ step _ =>
-          have checked := one.property fits (ScopeModels.empty.bind acc model) step
+          have checked := one.property fits (iterationModel ScopeModels.empty model) step
           rw [found] at checked
           apply Or.inr
           rw [List.append_assoc]
@@ -440,45 +699,13 @@ private def checkContinuation (p : Program) (rule : Rule) (fuel : Nat) (output i
     if same : next = template then
       return ⟨(), by
         intro reply env answers cursor state calls final tailCalls result fits model run tail
-        obtain ⟨rfl, preserved⟩ := repeatQuiet run model (by
+        obtain ⟨rfl, preserved⟩ := repeatQuiet run ScopeModels.empty model (by
           intro current value calls result modeled step
           have checked := one.property fits modeled step
           rw [found, same] at checked
           exact checked)
-        exact finish.property fits preserved tail⟩
+        exact finish.property fits (ScopeModels.empty.bind output preserved) tail⟩
     else none
-
-private theorem foldSites {p rule output item acc body stepValue rest ret outputs}
-    (captured : Captures p rule body stepValue outputs)
-    (next : ∀ template ∈ outputs, Continuation p rule output item acc body stepValue rest ret template)
-    {answers env cursor state calls final tailCalls result}
-    (run : RunsFoldIR p answers env item acc body stepValue cursor state calls final)
-    (finish : RunsBodyIR p answers ret ((output, final) :: env) rest tailCalls result) :
-    ∀ {before call after reply}, calls = before ++ call :: after → Selected rule answers call reply →
-      Accepted rule reply (after ++ tailCalls) := by
-  suffices ∀ limit, cursor.remaining ≤ limit →
-      ∀ {before call after reply}, calls = before ++ call :: after → Selected rule answers call reply →
-        Accepted rule reply (after ++ tailCalls) from by
-    intro before call after reply atCall chosen
-    exact this _ (Nat.le_refl _) atCall chosen
-  intro limit fits
-  induction limit generalizing cursor state calls final with
-  | zero =>
-    intro before call after reply split selected
-    cases run with
-    | done _ => cases before <;> contradiction
-    | next advanced _ _ => have smaller := ForCursor.advance_decreases advanced; omega
-  | succ limit ih =>
-    intro before call after reply split selected
-    cases run with
-    | done _ => cases before <;> contradiction
-    | next advanced first later =>
-      rcases locate split with ⟨prior, leftover, atCall, following⟩ | ⟨prior, atCall⟩
-      · obtain ⟨rfl, template, found, model⟩ := captured first atCall selected
-        rw [following]
-        exact next template found selected.2.2 model later finish
-      · have smaller := ForCursor.advance_decreases advanced
-        exact ih later finish (by omega) atCall selected
 
 private def NoTrigger (rule : Rule) (steps : List IR.Step) : Prop :=
   ∀ {p answers ret env calls result call reply}, RunsBodyIR p answers ret env steps calls result →
@@ -519,18 +746,22 @@ private def checkBody (p : Program) (rule : Rule) : (fuel : Nat) → (steps : Li
       (fun value => do
         let checked ← checkContinuation p rule fuel output item acc body stepValue rest ret value
         return ⟨[], checked.property⟩) captured.val
-    let quiet ← excludeTrigger rule rest
+    let tail ← checkBody p rule fuel rest ret
     return ⟨(), by
       intro answers env calls result run before call after reply atCall selected
       cases run with
       | fold _ _ _ iterations finish =>
         rcases locate atCall with ⟨prior, later, split, following⟩ | ⟨prior, split⟩
-        · rw [following]
-          exact foldSites captured.property
-            (fun template member => (continuations.property template member).choose_spec.1)
-            iterations finish split selected
-        · exact False.elim (quiet.property finish (by rw [split]; simp) selected)⟩
-  | _ + 1, _, _ => none
+        · obtain ⟨template, member, _, _, modeled, suffix⟩ :=
+            capturedSuffix captured.property iterations split selected
+          rw [following]
+          exact (continuations.property template member).choose_spec.1 selected.2.2 modeled suffix finish
+        · exact tail.property finish prior call after reply split selected⟩
+  | _ + 1, steps, _ => do
+    let quiet ← excludeTrigger rule steps
+    return ⟨(), by
+      intro answers env calls result run before call after reply split selected
+      exact False.elim (quiet.property run (by rw [split]; simp) selected)⟩
 termination_by fuel => fuel
 
 private def operation (file : File) (f : FnDecl) (platform name : Name) : Option ContractOpDecl := do

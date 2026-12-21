@@ -30,12 +30,15 @@ inductive Value where
   | origin (path : Path)
   | record (fields : List (String × Value))
   | choice (tag : String) (fields : List (String × Value))
+  | listSize (count : Nat)
   deriving Repr
 
 mutual
 private def Value.decEq : (a b : Value) → Decidable (a = b)
   | .unknown, .unknown => isTrue rfl
   | .origin a, .origin b =>
+    if h : a = b then isTrue (h ▸ rfl) else isFalse fun eq => by cases eq; exact h rfl
+  | .listSize a, .listSize b =>
     if h : a = b then isTrue (h ▸ rfl) else isFalse fun eq => by cases eq; exact h rfl
   | .record a, .record b =>
     match Value.fieldsEq a b with
@@ -50,7 +53,9 @@ private def Value.decEq : (a b : Value) → Decidable (a = b)
   | .unknown, .origin _ | .unknown, .record _ | .unknown, .choice .. |
     .origin _, .unknown | .origin _, .record _ | .origin _, .choice .. |
     .record _, .unknown | .record _, .origin _ | .record _, .choice .. |
-    .choice .., .unknown | .choice .., .origin _ | .choice .., .record _ =>
+    .choice .., .unknown | .choice .., .origin _ | .choice .., .record _ |
+    .listSize _, .unknown | .listSize _, .origin _ | .listSize _, .record _ | .listSize _, .choice .. |
+    .unknown, .listSize _ | .origin _, .listSize _ | .record _, .listSize _ | .choice .., .listSize _ =>
     isFalse fun eq => by cases eq
 
 private def Value.fieldsEq : (a b : List (String × Value)) → Decidable (a = b)
@@ -76,6 +81,7 @@ inductive Models (reply : Result) : Value → Result → Prop where
   | origin : project reply path = some r → Models reply (.origin path) r
   | record : FieldsModel reply fields values → Models reply (.record fields) (.parts values)
   | choice : FieldsModel reply fields values → Models reply (.choice tag fields) (.tag tag values)
+  | listSize : items.length = count → Models reply (.listSize count) (.list items)
 
 inductive FieldsModel (reply : Result) : List (String × Value) → List (String × Result) → Prop where
   | nil : FieldsModel reply [] []
@@ -113,7 +119,7 @@ private theorem project_append (value : Result) (a b : Path) :
 
 private def field (v : Value) (key : String) : Value :=
   match v with
-  | .unknown => .unknown
+  | .unknown | .listSize _ => .unknown
   | .origin path => .origin (path ++ [key])
   | .record fields | .choice _ fields => (fields.lookup key).getD .unknown
 
@@ -143,6 +149,7 @@ private theorem field_sound {reply v value key r}
     simp [project, read]
   | record matching => exact fieldsLookup matching read
   | choice matching => exact fieldsLookup matching read
+  | listSize _ => exact .unknown
 
 def knownTag (tags : Tags) : Value → Option String
   | .choice tag _ => some tag
@@ -228,6 +235,12 @@ private theorem bindRef_sound {reply scope} {env : Env} {name r}
     cases found
     exact model
 
+private theorem evalArgs_length {p env} :
+    ∀ {items values}, EvalArgsIR p env items values → values.length = items.length
+  | _, _, .nil => rfl
+  | _, _, .cons _ rest => congrArg Nat.succ (evalArgs_length rest)
+termination_by structural _ _ proof => proof
+
 mutual
 theorem expr_sound (fuel : Nat) {p tags reply scope env e r}
     (fits : Fits tags reply) (scopeModel : ScopeModels reply scope env) (ev : EvalIR p env e r) :
@@ -292,6 +305,21 @@ private theorem pureBody_sound (fuel : Nat) {p tags reply scope env steps ret r}
     | fold _ _ _ _ _ => simp only [pureBody]; exact .unknown
 termination_by fuel
 end
+
+-- Cardinality is needed when checking whether a later fold runs once.
+-- Ordinary reply expressions still abstract unrelated collection contents.
+def exprWithListSize (p : Program) (tags : Tags) (scope : Scope) (fuel : Nat) : Expr → Value
+  | .list _ items => .listSize items.length
+  | e => expr p tags scope fuel e
+
+theorem exprWithListSize_sound (fuel : Nat) {p tags reply scope env e r}
+    (fits : Fits tags reply) (model : ScopeModels reply scope env) (run : EvalIR p env e r) :
+    Models reply (exprWithListSize p tags scope fuel e) r := by
+  cases e with
+  | list _ _ =>
+    cases run with
+    | list values => exact .listSize (evalArgs_length values)
+  | _ => exact expr_sound fuel fits model run
 
 inductive ArgsModel (reply : Result) : List Value → List Result → Prop where
   | nil : ArgsModel reply [] []

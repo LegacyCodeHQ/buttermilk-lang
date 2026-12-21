@@ -855,12 +855,19 @@ selects a successful save whose checkpoint has another page. Expected
 arguments are paths from that same reply. The rule applies to each
 matching call occurrence, including repeated calls to the same operation.
 
-The checker supports a selected query inside a fold. It follows the answer
-through local bindings, a matching arm, and pure helpers. It checks the
-resulting accumulator against another iteration and against the entry
-point's continuation after the fold. A quiet iteration can repeat when it
-preserves the facts about the accumulator needed for the next call.
-Unrecognized control flow leaves the guarantee unproved.
+The checker follows a selected reply through local bindings, a matching
+arm, pure helpers, and a sequence of folds. Any fold in the sequence can
+supply the reply. For a reply inside a nested fold, the checker also
+checks the remaining inner iterations and the rest of the outer iteration.
+A quiet fold can pass the reply on when each iteration preserves the
+facts needed from its accumulator.
+
+A later fold under `nextCallOrEnd` can make the expected call on its first
+iteration. The continuation still has to satisfy the rule if that fold
+has no items. Under `onlyRemainingCall`, a later fold over a one-element
+list can make the required call when the checker also establishes that
+the rest of the delivery stays quiet. Unrecognized control flow leaves
+the guarantee unproved.
 
 An entry point may also return the answer to a query immediately after
 a command on the same platform. For parameterless operations, reuse an
