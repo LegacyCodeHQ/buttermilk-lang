@@ -1,3 +1,4 @@
+import ButtermilkTest.Intervals
 import ButtermilkTest.Dispatch
 import ButtermilkTest.Rebuild
 import ButtermilkTest.TransitionSystem

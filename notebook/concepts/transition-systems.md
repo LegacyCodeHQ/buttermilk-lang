@@ -327,3 +327,23 @@ empty tag, populated tag, list field and cases. A case contributes
 that group's contribution appended, for every incoming batch. Verify
 that premise with a second equation for the helper. The checker does
 not infer coverage or automatically discharge helper premises.
+
+### Numeric branches and finite tables (Decided)
+
+An equation may assume the result of a strict or inclusive numeric
+comparison. Check its operator, operand templates and truth value against
+the actual conditional. A conditional proof only applies where those
+premises hold. Cover the remaining cases separately.
+
+For a finite table, fix all but the last argument and give successive
+exclusive upper bounds and constant results starting at zero. Require
+nonempty adjacent intervals. Evaluate every index in the lowered program
+and use evaluator soundness to prove the indicated result throughout
+each interval. The caller must cover every fixed argument and the full
+domain. No claim is made about values beyond the last bound.
+
+Use `["<","$previous","$current",true]` or
+`["<=","$current","$previous",false]` as a premise of `prove`.
+For example, `["table","before",[1],[[2,"no"],[4,"yes"]]]` checks
+`before(1,i)` for 0 through 3. Fixed arguments and results are concrete
+values. Bounds are limited to 65536 to bound work per table.

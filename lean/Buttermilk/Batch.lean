@@ -89,7 +89,7 @@ def verifyStep (env : Env) (item acc : String) (steps : List IR.Step) (ret : Exp
             exact ev
           | cons y ys =>
             have pre : Premise p (Collect.context r) σ := by
-              refine ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, ?_⟩
+              refine ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, ?_⟩
               simp [Collect.context, he, inst, ha, hz, appendItem]
             have ev := (f.property σ pre).2 (by rw [ok.2])
             rw [ok.2] at ev

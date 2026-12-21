@@ -1,3 +1,4 @@
+import Buttermilk.Intervals
 import Buttermilk.Batch
 import Buttermilk.SafeDeadline
 import Buttermilk.Collect
@@ -58,6 +59,14 @@ private def assumptions (p : IR.Program) (bindings : Env) (rest : List Json) : E
       let key := (fn, ← args.toList.mapM read)
       if (ctx.given.lookup key).isSome then throw s!"duplicate helper premise {fn}"
       ctx := { ctx with given := (key, ← read result) :: ctx.given }
+    | [.str op, x, y, .bool b] =>
+      let cmp ← match op with
+        | "<" => pure Op.less
+        | "<=" => pure Op.lessEqual
+        | _ => throw "expected < or <="
+      let key := (cmp, ← read x, ← read y)
+      if (ctx.numeric.lookup key).isSome then throw "duplicate comparison"
+      ctx := { ctx with numeric := (key, b) :: ctx.numeric }
     | [.str "append", before, item, .str after] =>
       if ctx.append.isSome || !after.startsWith "$" then throw "invalid append premise"
       ctx := { ctx with append := some (← read before, ← read item, .text after) }
@@ -156,6 +165,19 @@ def verify (file : File) (text : String) : Except String String := do
       match rule p bindings spec with
       | .ok _ => checked := label :: checked
       | .error e => throw s!"{label}: {e}"
+    | [.str "table", .str fn, .arr inputs, .arr ranges] =>
+      let some f := p.functions.find? (·.name == fn) | throw s!"unknown table {fn}"
+      if inputs.size + 1 != f.params.length || ranges.isEmpty || !f.needs.isEmpty then
+        throw s!"invalid table {fn}"
+      let args ← inputs.toList.mapM (template bindings 64)
+      let mut lo := 0
+      for range in ranges do
+        let [bound, expected] := (← range.getArr?).toList | throw "expected bound and result"
+        let hi ← bound.getNat?
+        if hi <= lo || hi > 65536 then throw "expected increasing bounds up to 65536"
+        discard <| Intervals.certify p f args lo hi (← template bindings 64 expected)
+        lo := hi
+      checked := ("table " ++ fn) :: checked
     | [.str "deadline", .str fn, .arr inputs, delay, yes, no] =>
       let read := template bindings 64
       discard <| deadline p fn (← inputs.toList.mapM read) (← delay.getInt?) (← read yes) (← read no)
@@ -174,7 +196,7 @@ def verify (file : File) (text : String) : Except String String := do
       for row in cases do
         let item :: contribution :: rest := (← row.getArr?).toList | throw "expected row, contribution"
         let ctx ← assumptions p bindings rest
-        if ctx.answer.isSome || ctx.append.isSome then throw "expected only helper premises"
+        if ctx.answer.isSome || ctx.append.isSome || !ctx.numeric.isEmpty then throw "expected only helper premises"
         let value ← match contribution with
           | .str "group" => do
             let [((_, args), .text "$after")] := ctx.given | throw "expected a group helper result"
@@ -198,7 +220,7 @@ def verify (file : File) (text : String) : Except String String := do
       for row in cases do
         let item :: .arr emitted :: rest := (← row.getArr?).toList | throw "expected row, output"
         let ctx ← assumptions p bindings rest
-        if emitted.size > 1 || ctx.answer.isSome || ctx.append.isSome then
+        if emitted.size > 1 || ctx.answer.isSome || ctx.append.isSome || !ctx.numeric.isEmpty then
           throw "expected zero or one contribution and only helper premises"
         let value ← emitted[0]?.mapM read
         rules := (⟨← read item, value, ctx.given⟩ : Collect.Rule) :: rules

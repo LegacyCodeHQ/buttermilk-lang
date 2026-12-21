@@ -1,3 +1,4 @@
+import Buttermilk.Intervals
 import Buttermilk.Batch
 import Buttermilk.SafeDeadline
 import Buttermilk.Collect
