@@ -37,8 +37,23 @@ test negativeRange {
   addRange(-1..<1)
 }
 
+entry fn traceRange(input: Span, initial: Item): Item needs { Console } {
+  return for item in input with acc = initial {
+    Console.print(item)
+    acc + item
+  }
+}
+
+test visitsThreeItems {
+  traceRange(2..<5, 7)
+}
+
+test stopsBeforeEnd {
+  traceRange(2..<4, 7)
+}
+
 test emptyRange {
-  addRange(2..<2)
+  traceRange(2..<2, 7)
 }
 
 entry fn trace(input: Items): Item needs { Console } {
@@ -67,4 +82,8 @@ entry fn last(input: Ticks, initial: Tick): Tick {
 
 test stopsAtLargestEndpoint {
   last(9223372036854775806..<9223372036854775807, 0)
+}
+
+test skipsEmptyRangeAtLargestEndpoint {
+  last(9223372036854775807..<9223372036854775807, 7)
 }

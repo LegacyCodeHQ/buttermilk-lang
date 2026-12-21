@@ -20,7 +20,7 @@ if (!buttermilk) {
 
 const schema = JSON.parse(readFileSync(join(here, "..", "ir.schema.json"), "utf8"));
 const validate = new Ajv({ allErrors: true, strict: true, strictRequired: false }).compile(schema);
-const examples = ["examples", "Reporter"].flatMap((folder) =>
+const examples = ["examples", "Reporter", "failures"].flatMap((folder) =>
   readdirSync(join(here, folder)).filter((file) => file.endsWith(".bm")).sort()
     .map((file) => join(folder, file)));
 let failed = 0;

@@ -1,0 +1,18 @@
+platform Console {
+  fn print(value: any): unit
+}
+
+type Item: int
+type Span: range<Item>
+
+entry fn visitRange(start: Item, end: Item): Item needs { Console } {
+  let items: Span = start..<end
+  return for item in items with previous = start {
+    Console.print(item)
+    item
+  }
+}
+
+test rejectsReversedRange {
+  visitRange(4, 2)
+}

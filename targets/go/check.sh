@@ -27,7 +27,7 @@ go build -o "$out/buttermilk-go" .
 go build -o "$out/check-match" ./cmd/check-match
 
 failed=0
-for path in "$conformance"/{examples,Reporter}/*.bm; do
+for path in "$conformance"/{examples,Reporter}/*.bm "$conformance/failures/reversed_range.bm"; do
   example=${path#"$conformance/"}
   dir="$out/${example%.bm}"
   mkdir -p "$dir"
@@ -38,7 +38,7 @@ for path in "$conformance"/{examples,Reporter}/*.bm; do
     Reporter/import_lease.bm) args+=(liveLease) ;;
     Reporter/import_checkpoint.bm) args+=(compareHistory) ;;
     Reporter/deduplicate_commits.bm) args+=(fold:deduplicate) ;;
-    examples/folds.bm) args+=(fold:trace) ;;
+    examples/folds.bm) args+=(fold:trace fold:addRange fold:traceRange fold:last) ;;
   esac
   if ! node "$conformance/match-references.mjs" go "${args[@]}" ||
       ! "$out/check-match" "$dir/generated" "$dir/references.json"; then
@@ -49,6 +49,13 @@ for path in "$conformance"/{examples,Reporter}/*.bm; do
     failed=1
   fi
   (cd "$dir" && go vet ./... && go build -o program ./tests)
+
+  if [ "$example" = failures/reversed_range.bm ]; then
+    if ! node "$conformance/check-reversed-range.mjs" "$reference" "$path" "$dir/program"; then
+      failed=1
+    fi
+    continue
+  fi
 
   rcode=0; "$reference" "$path" > "$dir/expected.txt" || rcode=$?
   echo "exit $rcode" >> "$dir/expected.txt"

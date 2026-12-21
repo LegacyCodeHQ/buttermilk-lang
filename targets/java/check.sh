@@ -48,7 +48,7 @@ mkdir -p "$out/match-check"
 "$javac" -Xlint:all -Werror -d "$out/match-check" "$here/check-match/MatchCheck.java"
 
 failed=0
-for path in "$conformance"/{examples,Reporter}/*.bm; do
+for path in "$conformance"/{examples,Reporter}/*.bm "$conformance/failures/reversed_range.bm"; do
   example=${path#"$conformance/"}
   dir="$out/${example%.bm}"
   mkdir -p "$dir/classes" "$dir/agent-classes"
@@ -59,7 +59,7 @@ for path in "$conformance"/{examples,Reporter}/*.bm; do
     Reporter/import_lease.bm) args+=(liveLease) ;;
     Reporter/import_checkpoint.bm) args+=(compareHistory) ;;
     Reporter/deduplicate_commits.bm) args+=(fold:deduplicate) ;;
-    examples/folds.bm) args+=(fold:trace) ;;
+    examples/folds.bm) args+=(fold:trace fold:addRange fold:traceRange fold:last) ;;
   esac
   if ! node "$conformance/match-references.mjs" java "${args[@]}"; then
     failed=1
@@ -73,6 +73,13 @@ for path in "$conformance"/{examples,Reporter}/*.bm; do
   fi
   "$javac" -Xlint:all -Werror -d "$dir/classes" "$dir/generated"/*.java "$dir/tests"/*.java
   "$javac" -Xlint:all -Werror -d "$dir/agent-classes" "$dir/generated"/*.java "$dir/agent"/*.java
+
+  if [ "$example" = failures/reversed_range.bm ]; then
+    if ! node "$conformance/check-reversed-range.mjs" "$reference" "$path" "$java" -cp "$dir/classes" tests.TestRunner; then
+      failed=1
+    fi
+    continue
+  fi
 
   rcode=0; "$reference" "$path" > "$dir/expected.txt" || rcode=$?
   echo "exit $rcode" >> "$dir/expected.txt"

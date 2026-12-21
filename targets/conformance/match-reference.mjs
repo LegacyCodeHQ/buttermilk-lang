@@ -1,4 +1,4 @@
-// Reference rendering for matches and list folds in checked IR.
+// Reference rendering for matches and folds in checked IR.
 // The native conformance checks also compile and run each emitted program.
 import assert from "node:assert/strict";
 
@@ -158,7 +158,7 @@ function block(steps, result, outer, indent, ending, inLoop = false) {
   const lines = [];
   for (const [index, step] of steps.entries()) {
     if ("contract" in step) {
-      cover(context.fold && inLoop, "expected platform calls directly inside an effectful list fold");
+      cover(context.fold && inLoop, "expected platform calls directly inside an effectful fold");
       lines.push(`${indent}${platformCall(step, context)}`);
       continue;
     }
@@ -174,7 +174,7 @@ function block(steps, result, outer, indent, ending, inLoop = false) {
         case "typescript": lines.push(`${indent}const ${name}: ${step.type} = ${value};`); break;
       }
     } else {
-      cover(step.match || (context.fold && step.for), "expected an immutable binding, selection, or list fold");
+      cover(step.match || (context.fold && step.for), "expected an immutable binding, selection, or fold");
       if (context.target === "rust") {
         const value = step.match ? rustSelect(step, context, indent) : renderFold(step, context, indent);
         const tail = !inLoop && index === steps.length - 1 && refKey(result) === key;
@@ -277,7 +277,8 @@ const switches = { go: goSelect, java: javaSelect, typescript: tsSelect };
 function renderFold(step, context, indent) {
   const { target, program } = context;
   const collectionType = step.for.type;
-  cover(type(program, collectionType).list === step.itemType, "expected a list fold with its declared item type");
+  const { list, range } = type(program, collectionType);
+  cover((list ?? range) === step.itemType, "expected a list or range fold with its declared item type");
   const collection = expression(step.for, context);
   const initial = expression(step.initial, context);
   const inner = indent + indentBy[target];
@@ -287,6 +288,7 @@ function renderFold(step, context, indent) {
   const accumulator = rust ? (step.accumulator === "result" ? "result_" : snake(step.accumulator)) : step.accumulator;
   const values = rust ? "_items" : `_collection_${name}`;
   const state = rust ? "_state" : `_state_${name}`;
+  const cursor = `_cursor_${name}`;
   const bindings = new Map(context.bindings).set(`local:${step.item}`, item)
     .set(`local:${step.accumulator}`, accumulator);
   const scoped = { ...context, bindings };
@@ -294,34 +296,49 @@ function renderFold(step, context, indent) {
 
   if (target === "go") {
     const body = inner + "\t";
+    const iteration = range
+      ? [`${inner}for ${cursor} := ${values}.Start; ${cursor} < ${values}.End; ${cursor}++ {`, `${body}${item} := ${cursor}`]
+      : [`${inner}for _, ${item} := range ${values} {`];
     return [`${indent}var ${name} = func() ${step.type} {`, `${inner}${values} := ${collection}`,
-      `${inner}${state} := ${initial}`, `${inner}for _, ${item} := range ${values} {`,
+      `${inner}${state} := ${initial}`, ...iteration,
       `${body}${accumulator} := ${state}`, `${body}_ = ${item}`, `${body}_ = ${accumulator}`,
       ...loop(body, (value) => `${state} = ${value}`),
       `${inner}}`, `${inner}return ${state}`, `${indent}}()`];
   }
   if (target === "java") {
+    const storage = range && type(program, step.itemType).stored;
+    cover(!range || storage === "int" || storage === "long", "expected a signed integer range");
+    const iteration = range
+      ? [`${indent}for (${storage} ${cursor} = ${values}.start().value(); ${cursor} < ${values}.end().value(); ${cursor}++) {`,
+        `${inner}final ${step.itemType} ${item} = new ${step.itemType}(${cursor});`]
+      : [`${indent}for (${step.itemType} ${item} : ${values}.value()) {`];
     return [`${indent}final ${collectionType} ${values} = ${collection};`,
-      `${indent}${step.type} ${state} = ${initial};`,
-      `${indent}for (${step.itemType} ${item} : ${values}.value()) {`,
+      `${indent}${step.type} ${state} = ${initial};`, ...iteration,
       `${inner}final ${step.type} ${accumulator} = ${state};`,
       ...loop(inner, (value) => `${state} = ${value};`),
       `${indent}}`, `${indent}final ${step.type} ${name} = ${state};`];
   }
   if (target === "typescript") {
     const body = inner + "  ";
+    const iteration = range
+      ? [`${inner}for (let ${cursor} = ${values}.start; ${cursor} < ${values}.end; ${cursor}++) {`,
+        `${body}const ${item} = ${cursor};`]
+      : [`${inner}for (const ${item} of ${values}) {`];
     return [`${indent}const ${name}: ${step.type} = ((): ${step.type} => {`,
       `${inner}const ${values} = ${collection};`, `${inner}let ${state}: ${step.type} = ${initial};`,
-      `${inner}for (const ${item} of ${values}) {`, `${body}const ${accumulator} = ${state};`,
+      ...iteration, `${body}const ${accumulator} = ${state};`,
       ...loop(body, (value) => `${state} = ${value};`),
       `${inner}}`, `${inner}return ${state};`, `${indent}})();`];
   }
   const body = inner + "    ";
-  cover(references(step, `local:${step.item}`) && references(step, `local:${step.accumulator}`),
-    "expected both the item and accumulator to be read in the Rust loop");
+  const itemUsed = references(step, `local:${step.item}`);
+  const iteration = range
+    ? [`${inner}for ${itemUsed ? "_cursor" : "_"} in ${values}.start.0..${values}.end.0 {`,
+      ...(itemUsed ? [`${body}let ${item} = ${step.itemType}(_cursor);`] : [])]
+    : [`${inner}for ${itemUsed ? item : "_"} in ${values}.0 {`];
+  const seed = references(step, `local:${step.accumulator}`) ? [`${body}let ${accumulator} = ${state};`] : [];
   return [`${indent}{`, `${inner}let ${values} = ${collection};`,
-    `${inner}let mut ${state} = ${initial};`, `${inner}for ${item} in ${values}.0 {`,
-    `${body}let ${accumulator} = ${state};`,
+    `${inner}let mut ${state} = ${initial};`, ...iteration, ...seed,
     ...loop(body, (value) => `${state} = ${value};`),
     `${inner}}`, `${inner}${state}`, `${indent}}`];
 }

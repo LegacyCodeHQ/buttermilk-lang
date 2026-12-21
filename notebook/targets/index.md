@@ -110,8 +110,24 @@ The `trace` list fold in `folds.bm` checks a void platform call in a
 loop. Each target's reference fixes the call inside the loop, passes the
 current item, and places the call before the accumulator update. The
 runtime tests check calls with `3`, `1`, and `2` in order and result `6`.
-An empty list makes zero calls and returns the seed. Range fold examples
-continue to run through conformance.
+An empty list makes zero calls and returns the seed.
+
+## Checking an emitted range fold
+
+The four target gates compare the emitted range folds in `folds.bm`
+with references from their checked IR. The loop takes the collection
+and seed once, starts at the first endpoint, advances by one, and stops
+before the end. The check follows the current item, the accumulator
+update, the final result, and the platform call inside the trace.
+
+The generated tests observe `2..<5` visiting `2`, `3`, and `4`, and
+`2..<4` visiting just `2` and `3`. An equal pair makes no calls and
+returns a nonzero seed. Near the largest signed 64-bit endpoint the
+tests check both a one-item range and an empty range.
+
+A separate runtime failure fixture supplies reversed endpoints to an
+entry point. Each generated program stops with the range diagnostic
+before making any call from the loop body.
 
 ## Generated and agent code
 

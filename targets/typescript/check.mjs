@@ -37,24 +37,26 @@ if (!buttermilk || !reference) {
 // What a program prints, and its exit code, whether or not it exits with 0.
 async function outcome(file, args) {
   try {
-    const { stdout } = await run(file, args);
-    return { stdout, code: 0 };
+    const { stdout, stderr } = await run(file, args);
+    return { stdout, stderr, code: 0 };
   } catch (e) {
     if (typeof e.code !== "number") throw e;
-    return { stdout: e.stdout, code: e.code };
+    return { stdout: e.stdout, stderr: e.stderr, code: e.code };
   }
 }
 
 const examples = ["examples", "Reporter"].flatMap((folder) =>
   readdirSync(join(conformance, folder)).filter((file) => file.endsWith(".bm")).sort()
     .map((file) => join(folder, file)));
+const reversedRange = join("failures", "reversed_range.bm");
+examples.push(reversedRange);
 const out = mkdtempSync(join(tmpdir(), "buttermilk-ts-"));
 let failed = 0;
 let checkedMatches = 0;
 let checkedFolds = 0;
 const requiredFolds = new Map([
-  [join("Reporter", "deduplicate_commits.bm"), "deduplicate"],
-  [join("examples", "folds.bm"), "trace"],
+  [join("Reporter", "deduplicate_commits.bm"), ["deduplicate"]],
+  [join("examples", "folds.bm"), ["trace", "addRange", "traceRange", "last"]],
 ]);
 const requiredMatches = new Map([
   [join("examples", "lease_match.bm"), "readLease"],
@@ -79,8 +81,8 @@ try {
       const program = JSON.parse(ir);
       const readGenerated = (file) => readFileSync(join(dir, "generated", file), "utf8");
       const checked = checkMatches(program, readGenerated);
-      const fold = requiredFolds.get(example);
-      if (fold) checkedFolds += checkFolds(program, readGenerated, [fold]).length;
+      const folds = requiredFolds.get(example);
+      if (folds) checkedFolds += checkFolds(program, readGenerated, folds).length;
       const required = requiredMatches.get(example);
       if (required && !checked.includes(required)) throw new Error(`required match ${required} was outside checker coverage`);
       checkedMatches += checked.length;
@@ -128,6 +130,14 @@ try {
   }
 
   for (const { example, path, program } of programs) {
+    if (example === reversedRange) {
+      const check = await outcome(process.execPath,
+        [join(conformance, "check-reversed-range.mjs"), reference, path, process.execPath, program]);
+      process.stdout.write(check.stdout);
+      process.stderr.write(check.stderr);
+      if (check.code !== 0) failed++;
+      continue;
+    }
     const expected = await outcome(reference, [path]);
     const actual = await outcome(process.execPath, [program]);
     const recorded = `${actual.stdout}exit ${actual.code}\n`;
@@ -166,5 +176,5 @@ try {
 }
 
 if (failed > 0) process.exit(1);
-console.log(`checked ${checkedMatches} emitted TypeScript matches and ${checkedFolds} list folds against their IR`);
+console.log(`checked ${checkedMatches} emitted TypeScript matches and ${checkedFolds} folds against their IR`);
 console.log(`tsc accepts every program; on ${examples.length} examples, each records the calls buttermilk-reference records`);

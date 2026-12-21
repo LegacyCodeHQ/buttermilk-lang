@@ -49,7 +49,7 @@ promises_test() {
 }
 
 failed=0
-for path in "$conformance"/{examples,Reporter}/*.bm; do
+for path in "$conformance"/{examples,Reporter}/*.bm "$conformance/failures/reversed_range.bm"; do
   example=${path#"$conformance/"}
   dir="$out/${example%.bm}"
   # The program's name, as its packages start: long_values.bm's is long-values.
@@ -62,13 +62,20 @@ for path in "$conformance"/{examples,Reporter}/*.bm; do
     Reporter/import_lease.bm) args+=(liveLease) ;;
     Reporter/import_checkpoint.bm) args+=(compareHistory) ;;
     Reporter/deduplicate_commits.bm) args+=(fold:deduplicate) ;;
-    examples/folds.bm) args+=(fold:trace) ;;
+    examples/folds.bm) args+=(fold:trace fold:addRange fold:traceRange fold:last) ;;
   esac
   if ! node "$conformance/rust-match-check.mjs" "${args[@]}"; then
     failed=1
   fi
   (cd "$dir" && cargo build -q --workspace --all-targets)
   if [ "$clippy" = 1 ]; then (cd "$dir" && cargo clippy -q --workspace --all-targets); fi
+
+  if [ "$example" = failures/reversed_range.bm ]; then
+    if ! node "$conformance/check-reversed-range.mjs" "$reference" "$path" "$CARGO_TARGET_DIR/debug/$program-tests"; then
+      failed=1
+    fi
+    continue
+  fi
 
   rcode=0; "$reference" "$path" > "$dir/expected.txt" || rcode=$?
   echo "exit $rcode" >> "$dir/expected.txt"
