@@ -59,6 +59,7 @@ for path in "$conformance"/{examples,Reporter}/*.bm; do
     Reporter/import_lease.bm) args+=(liveLease) ;;
     Reporter/import_checkpoint.bm) args+=(compareHistory) ;;
     Reporter/deduplicate_commits.bm) args+=(fold:deduplicate) ;;
+    examples/folds.bm) args+=(fold:trace) ;;
   esac
   if ! node "$conformance/match-references.mjs" java "${args[@]}"; then
     failed=1

@@ -46,7 +46,8 @@
   nested guards against their IR. All four targets check the emitted
   `liveLease` function. Go, Java, and Rust also check other supported pure
   matches against IR-derived references. All four compare the generated
-  Reporter deduplication fold with its IR. Conformance tests run the emitted code.
+  Reporter deduplication fold and the effectful list fold in \`trace\` with
+  their IR. Conformance tests run the emitted code.
   [TypeScript](../notebook/targets/typescript.md#exact-integer-addition) ·
   [Go](../notebook/targets/go.md#exact-integer-addition) ·
   [Java](../notebook/targets/java.md#exact-integer-addition) ·

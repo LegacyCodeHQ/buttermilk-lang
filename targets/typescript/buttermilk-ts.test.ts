@@ -179,6 +179,37 @@ test("checks the seed, update, and result of an emitted list fold", () => {
   }
 });
 
+test("checks the platform call before the update in a generated fold", () => {
+  const ir = program({
+    types: [meters, { name: "Items", builtin: false, at, list: "Meters", nonEmpty: false }],
+    operations: [],
+    functions: [{
+      name: "traceItems", entry: true, at,
+      params: [{ name: "items", type: "Items" }, { name: "seed", type: "Meters" }],
+      result: "Meters", needs: ["Console"],
+      steps: [{
+        let: "folded", type: "Meters", at, for: ref("items", "param", "Items"),
+        item: "item", itemType: "Meters", accumulator: "previous", initial: ref("seed", "param"),
+        steps: [print(ref("item", "local"))], result: ref("item", "local"),
+      }],
+      returnValue: ref("folded", "local"),
+    }],
+  });
+  const emitted = typescript(ir);
+  const check = (source: string) => checkFolds(ir, () => source, ["traceItems"]);
+  assert.deepEqual(check(emitted), ["traceItems"]);
+  const call = "Console.print(item);";
+  const update = "_state_folded = item;";
+  for (const changed of [
+    emitted.replace(call, "Console.print(previous);"),
+    emitted.replace(call, ""),
+    emitted.replace(call, `${call} ${call}`),
+    emitted.replace(call, "").replace(update, `${update} ${call}`),
+  ]) {
+    assert.throws(() => check(changed), /fold declaration differs from IR/);
+  }
+});
+
 test("a whole program: its type, operation, values and main", () => {
   const out = typescript(program({
     values: [

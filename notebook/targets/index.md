@@ -104,8 +104,14 @@ returned accumulator. The body may use pure helpers and append to a list.
 
 The generated programs also run the deduplication tests for an empty
 list, first-appearance order, duplicate commits, and conflicting
-timestamps. These checks cover the list fold. The range and platform-call
-fold examples continue to run through conformance.
+timestamps.
+
+The `trace` list fold in `folds.bm` checks a void platform call in a
+loop. Each target's reference fixes the call inside the loop, passes the
+current item, and places the call before the accumulator update. The
+runtime tests check calls with `3`, `1`, and `2` in order and result `6`.
+An empty list makes zero calls and returns the seed. Range fold examples
+continue to run through conformance.
 
 ## Generated and agent code
 

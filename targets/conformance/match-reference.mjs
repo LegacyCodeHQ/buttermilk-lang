@@ -1,4 +1,4 @@
-// Reference rendering for pure matches in checked IR.
+// Reference rendering for matches and list folds in checked IR.
 // The native conformance checks also compile and run each emitted program.
 import assert from "node:assert/strict";
 
@@ -57,6 +57,26 @@ function expression(value, context) {
     }
     return tag(target, value.type, value.tag, fields.map(({ name, value }) => [name, expression(value, context)]));
   }
+  if (context.fold && "number" in value) {
+    cover(type(program, value.type).stored === "int" &&
+      Number.isInteger(value.number) && value.number >= -2147483648 && value.number <= 2147483647,
+      "expected a signed 32-bit literal");
+    if (target === "go") return String(value.number);
+    if (target === "java") return `new ${value.type}(${value.number})`;
+    if (target === "rust") return `${value.type}(${value.number})`;
+    return `${value.number} as ${value.type}`;
+  }
+  if (context.fold && "call" in value) {
+    cover(value.kind === "primitive" && value.call === "+" && type(program, value.type).stored === "int" &&
+      value.left.type === value.type && value.right.type === value.type,
+      "expected primitive int addition");
+    const left = expression(value.left, context);
+    const right = expression(value.right, context);
+    if (target === "go") return `${left}.Plus(${right})`;
+    if (target === "java") return `${left}.plus(${right})`;
+    if (target === "rust") return `${left} + ${right}`;
+    return `plus${value.type}(${left}, ${right})`;
+  }
   if (context.fold && "list" in value) {
     const item = type(program, value.type).list;
     cover(item && value.list.length === 0, "expected an empty list initializer");
@@ -103,10 +123,45 @@ function comparison(subject, context) {
   return `${a} ${compare} ${b}`;
 }
 
+function contractBinding(target, name) {
+  if (target === "typescript") return name;
+  if (target === "rust") return snake(name);
+  return name[0].toLowerCase() + name.slice(1);
+}
+
+function contractParameter(target, name) {
+  const binding = contractBinding(target, name);
+  if (target === "go") return `${binding} ${name}`;
+  if (target === "java") return `${name} ${binding}`;
+  if (target === "rust") return `${binding}: &mut dyn ${name}`;
+  return `${binding}: ${name}`;
+}
+
+function platformCall(step, context) {
+  const { target, program, fn } = context;
+  const contract = program.contracts.find(({ name }) => name === step.contract);
+  const operation = contract?.operations.find(({ name }) => name === step.operation);
+  cover(fn.needs.includes(step.contract) && operation?.returns === "unit" && !step.let &&
+    operation.params.length === step.arguments.length, "expected a void call to a declared platform dependency");
+  const args = step.arguments.map((arg, index) => {
+    const parameter = operation.params[index];
+    cover(parameter.type === "any" || parameter.type === arg.type, "platform argument type differs from IR");
+    if (target === "rust" && parameter.type === "any") return `&${place(arg, context)}`;
+    return expression(arg, context);
+  });
+  const method = target === "go" ? upper(step.operation) : target === "rust" ? snake(step.operation) : step.operation;
+  return `${contractBinding(target, step.contract)}.${method}(${args.join(", ")})${target === "go" ? "" : ";"}`;
+}
+
 function block(steps, result, outer, indent, ending, inLoop = false) {
   const context = { ...outer, bindings: new Map(outer.bindings) };
   const lines = [];
   for (const [index, step] of steps.entries()) {
+    if ("contract" in step) {
+      cover(context.fold && inLoop, "expected platform calls directly inside an effectful list fold");
+      lines.push(`${indent}${platformCall(step, context)}`);
+      continue;
+    }
     const name = context.target === "rust" ? snake(step.let) : step.let;
     const key = `local:${step.let}`;
     cover(step.let && !context.bindings.has(key), "expected a fresh IR binding");
@@ -341,13 +396,15 @@ const targets = {
 
 function referenceFunction(target, program, fn, fold) {
   const final = fn.steps.at(-1);
-  cover(!fn.entry && !fn.method && fn.needs.length === 0 && (fold ? final?.for : final?.match),
-    fold ? "expected a pure function ending in a fold" : "expected a pure function ending in a selection");
+  cover(!fn.method && (fold ? final?.for && (fn.entry || fn.needs.length === 0)
+    : !fn.entry && fn.needs.length === 0 && final?.match),
+    fold ? "expected a standalone function ending in a fold" : "expected a pure function ending in a selection");
   const { param, header, ending, namespace } = targets[target];
   const names = new Map(fn.params.map(({ name }) => [`param:${name}`, target === "rust" ? snake(name) : name]));
   const context = { target, program, fn, fold, bindings: names, fields: new Map(), switches: { count: 0 } };
+  const parameters = [...fn.needs.map((name) => contractParameter(target, name)), ...fn.params.map(param)];
   return [
-    header(fn.name, fn.params.map(param).join(", "), fn.result),
+    header(fn.name, parameters.join(", "), fn.result),
     ...block(fn.steps, fn.returnValue, context, namespace + indentBy[target], ending),
     `${namespace}}`,
   ].join("\n");
@@ -366,7 +423,7 @@ function ordinaryGoNames(program, fn) {
   const implementationNames = [...program.contracts.map(({ name }) => name + "Impl"),
     ...program.functions.filter(({ entry }) => entry).map(({ name }) => upper(name)),
     "Show", "BoundaryError"];
-  if (occupied.has(upper(fn.name)) || implementationNames.includes(upper(fn.name))) return false;
+  if (occupied.has(upper(fn.name)) || (!fn.entry && implementationNames.includes(upper(fn.name)))) return false;
   const contractParameters = program.contracts.map(({ name }) => name[0].toLowerCase() + name.slice(1));
   if (fn.params.some(({ name }) => goReserved.has(name) || contractParameters.includes(name))) return false;
 

@@ -52,6 +52,10 @@ const out = mkdtempSync(join(tmpdir(), "buttermilk-ts-"));
 let failed = 0;
 let checkedMatches = 0;
 let checkedFolds = 0;
+const requiredFolds = new Map([
+  [join("Reporter", "deduplicate_commits.bm"), "deduplicate"],
+  [join("examples", "folds.bm"), "trace"],
+]);
 const requiredMatches = new Map([
   [join("examples", "lease_match.bm"), "readLease"],
   [join("examples", "delivery_match.bm"), "deliveryText"],
@@ -75,9 +79,8 @@ try {
       const program = JSON.parse(ir);
       const readGenerated = (file) => readFileSync(join(dir, "generated", file), "utf8");
       const checked = checkMatches(program, readGenerated);
-      if (example === join("Reporter", "deduplicate_commits.bm")) {
-        checkedFolds += checkFolds(program, readGenerated, ["deduplicate"]).length;
-      }
+      const fold = requiredFolds.get(example);
+      if (fold) checkedFolds += checkFolds(program, readGenerated, [fold]).length;
       const required = requiredMatches.get(example);
       if (required && !checked.includes(required)) throw new Error(`required match ${required} was outside checker coverage`);
       checkedMatches += checked.length;
@@ -101,16 +104,11 @@ try {
         ...(promised ? [files(["generated", "agent"]).concat(promises)] : [])] });
   }
 
-  for (const example of requiredMatches.keys()) {
+  for (const example of [...requiredMatches.keys(), ...requiredFolds.keys()]) {
     if (!examples.includes(example)) {
-      console.error(`✗ ${example}: missing required match fixture`);
+      console.error(`✗ ${example}: missing required control flow fixture`);
       failed++;
     }
-  }
-
-  if (!checkedFolds) {
-    console.error("✗ Reporter/deduplicate_commits.bm: missing required fold check");
-    failed++;
   }
 
   // Every program, with its implementations, type-checks with the strictest settings,
