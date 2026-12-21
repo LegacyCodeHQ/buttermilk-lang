@@ -13,7 +13,8 @@
 (precondition addend: (name) @variable.parameter.reference)
 (precondition parameter: (name) @variable.parameter.reference)
 (precondition parameter_field: (name) @property)
-(precondition [">" "<" "=" "!"] @operator)
+(precondition bound: (name) @constructor)
+(precondition [">" "<" "=" "!" "==" "!="] @operator)
 (postcondition [">" "<" "=" "!"] @operator)
 
 ; Types: the one declared, what it is stored as, a part's type, a value's type.
