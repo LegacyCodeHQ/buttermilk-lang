@@ -1428,13 +1428,15 @@ field, use both. A failed requirement reports the available endpoint.
 A built-in shift by a literal can carry a field's bound to the returned
 field or scalar when the known endpoint in the direction of the shift
 establishes that the arithmetic fits. Use the same rule for a named
-receiver and a receiver returned by another call.
+receiver and a receiver returned by another call. Each call in a chain
+can carry the bound on to the next call.
 
 For a field stored as `long`, a numeric field read must fit signed 64-bit
-storage. A subtraction by a nonnegative literal can then use the input's
-known lower bound to show the result stays above the storage minimum. Its
-upper bound follows from the input fitting its storage. For example, a
-helper that guarantees `side >= 1` gives the next helper enough information
-to carry `side >= 0` through `side - 1`. The storage limits do not appear as
-new contract facts. If the known lower bound leaves room for underflow,
-the verifier cannot use the shift to establish a later requirement.
+storage. For one built-in addition or subtraction by a literal, use the
+known upper bound when the shift increases the value and the known lower
+bound when it decreases the value. The field's storage supplies the
+opposite endpoint. A zero shift preserves the known bounds. This applies
+to a returned record field and to returning the arithmetic result
+directly. The storage limits do not appear as new contract facts. If the
+known endpoint leaves room for overflow or underflow, the verifier
+cannot use the shift to establish a guarantee or a later requirement.

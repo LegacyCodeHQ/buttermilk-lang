@@ -500,4 +500,70 @@ def longShiftAtMinimum (lower : String) :=
 #guard ids (longShiftAtMinimum "-9223372036854775807") == []
 #guard ids (longShiftAtMinimum "-9223372036854775808") == ["K4", "K6"]
 
+def growCappedLong (limit : String) :=
+  (growCapped limit).replace "Meters: int" "Meters: long"
+
+#guard ids (growCappedLong "100") == []
+#guard ids (growCappedLong "99") == ["K4"]
+#guard ids ((growCappedLong "100").replace
+  "let capped: Square = square.cap() let grown: Square = capped.grow()"
+  "let grown: Square = square.cap().grow()") == []
+
+def growAtMaximum (upper : String) :=
+  (growCappedLong "9223372036854775807").replace "99" upper
+    |>.replace "ensures result.side <= 100" "ensures result.side <= 9223372036854775807"
+
+#guard ids (growAtMaximum "9223372036854775806") == []
+#guard ids (growAtMaximum "9223372036854775807") == ["K4", "K6"]
+
+def scalarLong (helper : String) (cap : String) (comparison : String) (limit : String) (shift : String) :=
+  helper.replace "type Square" ("op Meters: " ++ (shift.splitOn " ").head! ++ " type Square") ++
+  " fn measure(square: Square): Meters ensures result " ++ comparison ++ " " ++ limit ++
+  " { let adjusted: Square = square." ++ cap ++ "() return adjusted.side " ++ shift ++ " } " ++
+  "entry fn run(square: Square): Meters { return measure(square) }"
+
+def upperLong (upper : String) :=
+  "type Meters: long op Meters: <= type Square: (side: Meters) " ++
+  "fn (square: Square) cap(): Square ensures result.side <= " ++ upper ++
+  " { return if square.side <= " ++ upper ++ " { square } else { (side = " ++ upper ++ ") } }"
+
+def lowerLong (lower : String) :=
+  "type Meters: long op Meters: < type Square: (side: Meters) " ++
+  "fn (square: Square) floor(): Square ensures result.side >= " ++ lower ++
+  " { return if square.side < " ++ lower ++ " { (side = " ++ lower ++ ") } else { square } }"
+
+#guard ids (scalarLong (upperLong "99") "cap" "<=" "100" "+ 1") == []
+#guard ids (scalarLong (upperLong "99") "cap" "<=" "100" "- -1") == []
+#guard ids (scalarLong (upperLong "99") "cap" "<=" "99" "+ 1") == ["K5"]
+#guard ids (scalarLong (lowerLong "1") "floor" ">=" "0" "- 1") == []
+#guard ids (scalarLong (lowerLong "1") "floor" ">=" "0" "+ -1") == []
+#guard ids (scalarLong (lowerLong "1") "floor" ">=" "1" "- 1") == ["K5"]
+#guard ids (scalarLong (upperLong "9223372036854775806") "cap" "<=" "9223372036854775807" "+ 1") == []
+#guard ids (scalarLong (upperLong "9223372036854775807") "cap" "<=" "9223372036854775807" "+ 1") == ["K5"]
+#guard ids (scalarLong (lowerLong "-9223372036854775807") "floor" ">=" "-9223372036854775808" "- 1") == []
+#guard ids (scalarLong (lowerLong "-9223372036854775808") "floor" ">=" "-9223372036854775808" "- 1") == ["K5"]
+
+def growTwice :=
+  (growCappedLong "101").replace "fn accept"
+    ("fn (square: Square) growAgain(): Square requires square.side <= 100 " ++
+    "ensures result.side <= 101 { return (side = square.side + 1) } fn accept")
+  |>.replace "let capped: Square = square.cap() let grown: Square = capped.grow()"
+    "let grown: Square = square.cap().grow().growAgain()"
+
+#guard ids growTwice == []
+#guard ids (growTwice.replace "let grown: Square = square.cap().grow().growAgain() return accept(grown)"
+  "return accept(square.cap().grow().growAgain())") == []
+#guard ids (growTwice.replace "fn accept(square: Square): Meters requires square.side <= 101"
+  "fn accept(square: Square): Meters requires square.side <= 100") == ["K4"]
+
+def chainedScalar :=
+  growTwice.replace
+    "fn accept(square: Square): Meters requires square.side <= 101 { return square.side } entry fn run(square: Square): Meters { let grown: Square = square.cap().grow().growAgain() return accept(grown) }"
+    ("fn measure(square: Square): Meters ensures result <= 102 " ++
+     "{ let grown: Square = square.cap().grow().growAgain() return grown.side + 1 } " ++
+     "entry fn run(square: Square): Meters { return measure(square) }")
+
+#guard ids chainedScalar == []
+#guard ids (chainedScalar.replace "ensures result <= 102" "ensures result <= 101") == ["K5"]
+
 end ButtermilkTest.FieldRanges

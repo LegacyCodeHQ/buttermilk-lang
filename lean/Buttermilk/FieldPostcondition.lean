@@ -175,21 +175,21 @@ theorem fieldSubtraction_sound {file : File} {f : FnDecl} {withMatch : Bool} {en
     (fun lookup h step => fieldValueSubtraction_sound _ h step lookup) passed ev bound
   exact ⟨v, hv, inputValue⟩
 
-private def longValueSubtraction (file : File) (root input ty : String) : Value → Option Int
+def longValueShift (file : File) (root input ty : String) : Value → Option Int
   | .binary op (.path name [field]) (.number digits _) =>
     if file.storedPrimitive ty == "long" && (file.definedOp? ty op.op).isNone &&
-        op.op == .minus && name.text == root && field.text == input && decide (0 ≤ digits.toInt!) then
-      some digits.toInt!
+        (op.op == .plus || op.op == .minus) && name.text == root && field.text == input then
+      some (if op.op = .plus then -digits.toInt! else digits.toInt!)
     else none
   | _ => none
 
-private theorem longValueSubtraction_sound {file : File} {withMatch : Bool} {env : Env}
+theorem longValueShift_sound {file : File} {withMatch : Bool} {env : Env}
     {ty root : String} {input : Name} {original value : Result} {v : Value} {amount : Int}
     (bound : env.lookup root = some original)
-    (checked : longValueSubtraction file root input.text ty v = some amount)
+    (checked : longValueShift file root input.text ty v = some amount)
     (ev : SourceEvaluates file withMatch env v ty value) :
     ∃ x, original.project [input] = some (.number x) ∧ InSignedLong x ∧
-      0 ≤ amount ∧ value = .number (wrapInteger true (x - amount)) := by
+      value = .number (wrapInteger true (x - amount)) := by
   cases v <;> try contradiction
   case binary op left right =>
     cases left <;> try contradiction
@@ -202,11 +202,11 @@ private theorem longValueSubtraction_sound {file : File} {withMatch : Bool} {env
         | nil =>
           cases right <;> try contradiction
           case number digits pos =>
-            simp only [longValueSubtraction] at checked
+            simp only [longValueShift] at checked
             split at checked <;> try contradiction
             rename_i matched
-            simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none, decide_eq_true_eq] at matched
-            obtain ⟨⟨⟨⟨⟨storage, builtIn⟩, minus⟩, rootName⟩, fieldName⟩, nonnegative⟩ := matched
+            simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at matched
+            obtain ⟨⟨⟨⟨storage, builtIn⟩, arithmetic⟩, rootName⟩, fieldName⟩ := matched
             cases checked
             have lookup : env.lookup name.text = some original := by simpa [rootName] using bound
             cases ev with
@@ -224,26 +224,29 @@ private theorem longValueSubtraction_sound {file : File} {withMatch : Bool} {env
                   simp only [admitsResult, found, stored, storedNumberAdmitted, wide, bne_self_eq_false,
                     Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at admitted
                   exact admitted.2
-                exact ⟨_, by cases original <;> simpa [Result.project, fieldName] using projected,
-                  fits, nonnegative, by simp [minus, Op.arithmetic, machine]⟩
+                refine ⟨_, by cases original <;> simpa [Result.project, fieldName] using projected,
+                  fits, ?_⟩
+                rcases arithmetic with add | sub
+                · simp [add, Op.arithmetic, machine]
+                · simp [sub, Op.arithmetic, machine]
               | value _ missing _ _ _ _ => rw [lookup] at missing; contradiction
             | defined found _ _ _ => rw [builtIn] at found; contradiction
             | unwrapped _ _ missing _ _ _ _ => simp [File.storedPrimitive, missing] at storage
 
-/-- Recognize subtraction of a nonnegative literal from a stored long field. -/
-def longFieldSubtraction (file : File) (f : FnDecl) (out root input : String) : Option Int :=
-  fieldTransform file f out root (longValueSubtraction file root input)
+/-- Recognize a stored long field shifted by a literal, as an amount subtracted. -/
+def longFieldShift (file : File) (f : FnDecl) (out root input : String) : Option Int :=
+  fieldTransform file f out root (longValueShift file root input)
 
-theorem longFieldSubtraction_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : Env}
+theorem longFieldShift_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : Env}
     {out input : Name} {root : String} {original r : Result} {amount : Int}
-    (passed : longFieldSubtraction file f out.text root input.text = some amount)
+    (passed : longFieldShift file f out.text root input.text = some amount)
     (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r)
     (bound : env.lookup root = some original) :
-    ∃ x, original.project [input] = some (.number x) ∧ InSignedLong x ∧ 0 ≤ amount ∧
+    ∃ x, original.project [input] = some (.number x) ∧ InSignedLong x ∧
       r.project [out] = some (.number (wrapInteger true (x - amount))) := by
-  obtain ⟨_, projected, x, inputValue, fits, nonnegative, rfl⟩ :=
-    fieldTransform_sound (fun lookup h step => longValueSubtraction_sound lookup h step) passed ev bound
-  exact ⟨x, inputValue, fits, nonnegative, projected⟩
+  obtain ⟨_, projected, x, inputValue, fits, rfl⟩ :=
+    fieldTransform_sound (fun lookup h step => longValueShift_sound lookup h step) passed ev bound
+  exact ⟨x, inputValue, fits, projected⟩
 
 def fieldCopies (file : File) (f : FnDecl) (out root input : String) : Bool :=
   fieldSubtraction file f out root input == some 0
