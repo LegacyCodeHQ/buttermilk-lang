@@ -50,6 +50,101 @@ theorem paramFields_sound {file : File} {f : FnDecl} {env : Env} (h : FieldArgsA
       subst hn
       exact ⟨record, x, found, projected, lo, hi⟩
 
+theorem projectNames {r : Result} {a b : List Name} (same : a.map Name.text = b.map Name.text) :
+    r.project a = r.project b := by
+  induction a generalizing b r with
+  | nil => cases b <;> simp_all
+  | cons first rest ih =>
+    cases b with
+    | nil => simp at same
+    | cons other tail =>
+      simp only [List.map_cons, List.cons.injEq] at same
+      have tailEq : ∀ value : Result, value.project rest = value.project tail := fun _ => ih same.2
+      cases r <;> simp [Result.project, same.1, tailEq]
+      all_goals
+        repeat' split <;> simp_all only [tailEq]
+
+private theorem shapedParameter {file : File} {root : String} :
+    ∀ {params args p}, ShapeArgs file args params →
+      params.find? (·.name.text == root) = some p →
+      ∃ r, (bindParams params args).lookup root = some r ∧ HasShape file r p.type.text
+  | _, _, _, .nil, found => by simp at found
+  | _, _, _, @ShapeArgs.cons _ _ _ param _ head tail, found => by
+    simp only [List.find?_cons] at found
+    split at found
+    · rename_i same
+      cases found
+      exact ⟨_, by simpa [bindParams, beq_iff_eq.mp same], head⟩
+    · rename_i different
+      obtain ⟨r, lookup, shape⟩ := shapedParameter tail found
+      have skipped : (root == param.name.text) = false := by simpa [BEq.comm] using different
+      exact ⟨r, by simpa [bindParams, List.lookup_cons, skipped] using lookup, shape⟩
+
+private def longParameterFields (file : File) (params : List ParamDecl) : FieldScope :=
+  fun root path => do
+    let p ← params.find? (·.name.text == root)
+    let ty ← followParts file p.type.text (path.map fun text => ⟨text, ⟨0, 0⟩⟩)
+    if file.storedPrimitive ty == "long" then some ⟨longMin, longMax⟩ else none
+
+private theorem longParameterFields_sound {file : File} {params : List ParamDecl} {args : List Result}
+    (listOK : ListOK file) (shapes : ShapeArgs file args params) :
+    FieldModels (longParameterFields file params) (bindParams params args) := by
+  intro root path b known
+  unfold longParameterFields at known
+  obtain ⟨p, found, known⟩ := Option.bind_eq_some_iff.mp known
+  obtain ⟨ty, follows, known⟩ := Option.bind_eq_some_iff.mp known
+  split at known <;> try contradiction
+  rename_i stored
+  cases known
+  obtain ⟨record, lookup, shape⟩ := shapedParameter shapes found
+  obtain ⟨value, projected, typed⟩ :=
+    project_shape file listOK _ record p.type.text ty shape follows
+  have source : ∃ t rep, file.typeNamed? ty = some t ∧ t.body = .stored rep ∧ rep.text = "long" := by
+    unfold File.storedPrimitive at stored
+    split at stored <;> simp_all
+  obtain ⟨t, rep, named, representation, long⟩ := source
+  have number : ∃ x, value = .number x ∧ InSignedLong x := by
+    cases typed <;> simp_all [File.rangeItem?, storedNumberAdmitted]
+    obtain ⟨label, body, limits⟩ := t
+    cases body <;> simp_all
+  obtain ⟨x, rfl, fits⟩ := number
+  exact ⟨record, x, lookup, fun _ same =>
+    (projectNames (same.trans (by simp [Function.comp_def]))).trans projected, fits.1, fits.2⟩
+
+def unknownParamScope (params : List ParamDecl) : Scope :=
+  params.map fun p => (p.name.text, none)
+
+theorem unknownParamScope_sound {file : File} :
+    ∀ {params : List ParamDecl} {args : List Result},
+      ShapeArgs file args params → Models (unknownParamScope params) (bindParams params args)
+  | [], [], .nil => empty_models
+  | _ :: _, _ :: _, .cons _ rest =>
+    (unknownParamScope_sound rest).bind _ (by intro b hb; contradiction)
+
+private def hasLongFieldGuard (file : File) : Value → Bool
+  | .ifValue op left right ty .. =>
+    op.op.isOrdering && file.storedPrimitive ty == "long" &&
+      match left, right with
+      | .path _ (_ :: _), .number .. | .number .., .path _ (_ :: _) => true
+      | _, _ => false
+  | _ => false
+
+/-- Start a guarded long field estimate from the parameter representation. -/
+def estimateGuardedLongField (file : File) (f : FnDecl) : Estimate :=
+  if hasLongFieldGuard file f.returnValue then
+    estimateCallBodyIn file f.result.text f.returnValue (longParameterFields file f.params) (unknownParamScope f.params) f.steps
+  else .unknown
+
+theorem estimateGuardedLongField_sound {file : File} {f : FnDecl} {args : List Result}
+    {withMatch : Bool} {r : Result} {b : Bounds}
+    (listOK : ListOK file) (shapes : ShapeArgs file args f.params)
+    (known : estimateGuardedLongField file f = .known b)
+    (ev : SourceEvaluatesBody file withMatch (bindParams f.params args)
+      f.steps f.returnValue f.result.text r) : b.contains r := by
+  unfold estimateGuardedLongField at known
+  split at known <;> try contradiction
+  exact estimateCallBodyIn_sound (unknownParamScope_sound shapes) (longParameterFields_sound listOK shapes) known ev
+
 /-- The range of a record type's field, when the field's type has one. -/
 def recordFieldRange (file : File) (ty field : String) : Option Bounds :=
   match file.typeNamed? ty with

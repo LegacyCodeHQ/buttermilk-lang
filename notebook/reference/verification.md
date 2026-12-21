@@ -1450,3 +1450,18 @@ to a returned record field and to returning the arithmetic result
 directly. The storage limits do not appear as new contract facts. If the
 known endpoint leaves room for overflow or underflow, the verifier
 cannot use the shift to establish a guarantee or a later requirement.
+
+## Ordering guards on record fields
+
+An ordering comparison between a field and a literal narrows that field
+inside each branch. For example, in the first branch of
+`if square.side < 9223372036854775807`, the verifier knows the side is at
+most 9223372036854775806. It checks each arithmetic step against the
+range known on that path. Using `<=` instead still allows the maximum and
+cannot justify adding one.
+
+A field's existing interval supplies the other endpoint. For a numeric
+guarantee on a conditional return that compares a parameter's `long`
+field, the parameter's signed storage range supplies the starting
+interval even without a written requirement. These bounds are local to
+the branch and are forgotten when its record name is rebound.

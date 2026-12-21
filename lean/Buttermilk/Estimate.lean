@@ -242,8 +242,8 @@ def estimateIn (file : File) (s : Scope) (fields : FieldScope) (ty : String) : V
   | .matchValue _ arms _ => estimateArmsIn file s fields ty arms
   | .ifValue op left right operandType ⟨yesSteps, yes⟩ ⟨noSteps, no⟩ _ =>
     hull
-      (estimateBodyIn file ty yes fields (refineBranch file s operandType op.op true left right) (yesSteps.getD []))
-      (estimateBodyIn file ty no fields (refineBranch file s operandType op.op false left right) (noSteps.getD []))
+      (estimateBodyIn file ty yes (refineBranchFields fields op.op true left right) (refineBranch file s operandType op.op true left right) (yesSteps.getD []))
+      (estimateBodyIn file ty no (refineBranchFields fields op.op false left right) (refineBranch file s operandType op.op false left right) (noSteps.getD []))
   | v => narrowToType file ty v (match atom file s fields file.values.length v ty with
     | some b => .known b
     | none => .unknown)
@@ -307,18 +307,20 @@ theorem estimateIn_sound {file : File} {s : Scope} {fields : FieldScope} {env : 
       dsimp only at body
       let yesScope := refineBranch file s operandType op.op true left right
       let noScope := refineBranch file s operandType op.op false left right
-      change hull (estimateBodyIn file ty yesValue fields yesScope (yesSteps.getD []))
-        (estimateBodyIn file ty noValue fields noScope (noSteps.getD [])) = .known b at hb
-      cases yesBound : estimateBodyIn file ty yesValue fields yesScope (yesSteps.getD []) <;>
-        cases noBound : estimateBodyIn file ty noValue fields noScope (noSteps.getD []) <;>
+      let yesFields := refineBranchFields fields op.op true left right
+      let noFields := refineBranchFields fields op.op false left right
+      change hull (estimateBodyIn file ty yesValue yesFields yesScope (yesSteps.getD []))
+        (estimateBodyIn file ty noValue noFields noScope (noSteps.getD [])) = .known b at hb
+      cases yesBound : estimateBodyIn file ty yesValue yesFields yesScope (yesSteps.getD []) <;>
+        cases noBound : estimateBodyIn file ty noValue noFields noScope (noSteps.getD []) <;>
         rw [yesBound, noBound] at hb <;> try contradiction
       split at body
       · rename_i taken
         have model := refineBranch_sound hs first second taken
-        exact hull_contains hb (.inl ⟨_, rfl, estimateBodyIn_sound model hf yesBound body⟩)
+        exact hull_contains hb (.inl ⟨_, rfl, estimateBodyIn_sound model (refineBranchFields_sound hf first second taken) yesBound body⟩)
       · rename_i skipped
         have model := refineBranch_sound hs first second (by simpa using skipped)
-        exact hull_contains hb (.inr ⟨_, rfl, estimateBodyIn_sound model hf noBound body⟩)
+        exact hull_contains hb (.inr ⟨_, rfl, estimateBodyIn_sound model (refineBranchFields_sound hf first second (by simpa using skipped)) noBound body⟩)
   case matchValue subject arms position =>
     cases he with
     | matchLocal _ _ selected body | matchGlobal _ _ _ _ selected body =>

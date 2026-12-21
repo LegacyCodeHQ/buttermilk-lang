@@ -45,20 +45,6 @@ theorem Result.project_text {r : Result} {a b : Name} (same : a.text = b.text) :
     r.project [a] = r.project [b] := by
   cases r <;> simp [Result.project, same]
 
-private theorem projectNames {r : Result} {a b : List Name} (same : a.map Name.text = b.map Name.text) :
-    r.project a = r.project b := by
-  induction a generalizing b r with
-  | nil => cases b <;> simp_all
-  | cons first rest ih =>
-    cases b with
-    | nil => simp at same
-    | cons other tail =>
-      simp only [List.map_cons, List.cons.injEq] at same
-      have tailEq : ∀ value : Result, value.project rest = value.project tail := fun _ => ih same.2
-      cases r <;> simp [Result.project, same.1, tailEq]
-      all_goals
-        repeat' split <;> simp_all only [tailEq]
-
 /-- The known fields of records, as field ranges for estimates. -/
 def recordFields (records : RecordScope) : FieldScope := fun root path =>
   match records.interval root (path.map fun part => ⟨part, ⟨0, 0⟩⟩) with
@@ -1382,16 +1368,6 @@ private theorem projectedFieldEvidence_sound {file : File} {root field : Name} {
       (bindRecordWithEvidence_sound (rangeFieldEvidence_sound listOK) hs hr facts value) known body
   | _, _, _, .call .. :: _, _, _, _, known, _ => by simp [projectedFieldEvidence] at known
   | _, _, _, .ask .. :: _, _, _, _, known, _ => by simp [projectedFieldEvidence] at known
-
-private def unknownParamScope (params : List ParamDecl) : Scope :=
-  params.map fun p => (p.name.text, none)
-
-private theorem unknownParamScope_sound {file : File} :
-    ∀ {params : List ParamDecl} {args : List Result},
-      ShapeArgs file args params → Models (unknownParamScope params) (bindParams params args)
-  | [], [], .nil => empty_models
-  | _ :: _, _ :: _, .cons _ rest =>
-    (unknownParamScope_sound rest).bind _ (by intro b hb; contradiction)
 
 private def projectionRoot : Value → Option (Name × Name)
   | .path root [field] => some (root, field)

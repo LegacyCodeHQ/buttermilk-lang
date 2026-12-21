@@ -489,12 +489,58 @@ private def finiteOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
             else bad s!"for {argsText f args} the result is {r.show}, but the comparison or guard could not be evaluated"
           | none => bad s!"for {argsText f args} evaluation produced no result within the verifier’s limit"
 
+private def guardedFieldEvidence (file : File) (f : FnDecl) : Option Evidence :=
+  match estimateGuardedLongField file f with
+  | .known b => some b.evidence
+  | _ => none
+
+private theorem guardedFieldEvidence_sound {file : File} {f : FnDecl} {e : Evidence}
+    {args : List Result} {x : Int} (listOK : ListOK file)
+    (known : guardedFieldEvidence file f = some e) (shapes : ShapeArgs file args f.params)
+    (ev : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text (.number x)) :
+    e.contains x := by
+  unfold guardedFieldEvidence at known
+  split at known <;> try contradiction
+  rename_i b estimated
+  cases known
+  obtain ⟨y, same, lo, hi⟩ := estimateGuardedLongField_sound listOK shapes estimated ev
+  cases same
+  exact Bounds.evidence_contains lo hi
+
+private def numericClaimFieldEvidence (file : File) (f : FnDecl) : Option Evidence :=
+  (returnedProjectionEvidence file f).orElse fun _ => guardedFieldEvidence file f
+
+private theorem numericClaimFieldEvidence_sound {file : File} {f : FnDecl} {e : Evidence}
+    {args : List Result} {x : Int} (listOK : ListOK file)
+    (known : numericClaimFieldEvidence file f = some e) (shapes : ShapeArgs file args f.params)
+    (ev : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text (.number x)) :
+    e.contains x := by
+  cases projected : returnedProjectionEvidence file f with
+  | none => exact guardedFieldEvidence_sound listOK (by simpa [numericClaimFieldEvidence, projected] using known) shapes ev
+  | some bound =>
+    simp [numericClaimFieldEvidence, projected] at known
+    subst bound
+    exact returnedProjectionEvidence_sound listOK projected shapes ev
+
+private def guardedFieldOverflow (file : File) (f : FnDecl) (c : Claim) : Option Error :=
+  match c.given, c.holds with
+  | none, .compare (.path subject []) _ (.number ..) =>
+    if subject.text == "result" then
+      match estimateGuardedLongField file f with
+      | .overflow op rep => some {
+          id := .K6, position := op.position, found := .text op.op.symbol
+          message := s!"`{op.op.symbol}` in `{f.name.text}` may exceed the range of `{rep}`"
+          fix := "restrict the inputs or change the arithmetic" }
+      | _ => none
+    else none
+  | _, _ => none
+
 /-- A numeric comparison of the result can use a bound on the returned field. -/
 private def projectionClaimEvidence (file : File) (f : FnDecl) (c : Claim) : Option Evidence :=
   match c.given, c.holds with
   | none, .compare (.path subject []) cmp (.number literal pos) =>
     if subject.text == "result" && literal.toInt?.isSome && intBacked file f.result.text then
-      (returnedProjectionEvidence file f).filter fun e =>
+      (numericClaimFieldEvidence file f).filter fun e =>
         e.proves { subject, comparison := cmp, literal, position := pos }
     else none
   | _, _ => none
@@ -513,12 +559,12 @@ private theorem projectionClaimEvidence_sound {file : File} {f : FnDecl} {c : Cl
   simp only [Bool.and_eq_true, beq_iff_eq] at selected
   obtain ⟨⟨subjectName, parsed⟩, numeric⟩ := selected
   obtain ⟨x, rfl⟩ := integerShape numeric shape
-  cases evidence : returnedProjectionEvidence file f with
+  cases evidence : numericClaimFieldEvidence file f with
   | none => simp [evidence] at known
   | some bound =>
     simp [evidence, Option.filter] at known
     obtain ⟨proved, rfl⟩ := known
-    have holdsNumber := Evidence.proves_sound proved (returnedProjectionEvidence_sound listOK evidence shapes ev)
+    have holdsNumber := Evidence.proves_sound proved (numericClaimFieldEvidence_sound listOK evidence shapes ev)
     cases digits : literal.toInt? with
     | none => simp [digits] at parsed
     | some n =>
@@ -536,12 +582,15 @@ def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
     match projectionClaimEvidence file f c with
     | some e => .proved e
     | none =>
-      if keptFold? file f c then .proved { lo := none, hi := none }
-      else if keptFoldShape f c then .failed {
-        id := .K9, position := c.keyword, found := .text "ensures"
-        message := s!"cannot prove that the fold in `{f.name.text}` keeps the tag its guarantee names"
-        fix := "start the fold from the guarded parameter and return the accumulator or that tag from every branch of its body" }
-      else finiteOutcome file f c
+      match guardedFieldOverflow file f c with
+      | some error => .failed error
+      | none =>
+        if keptFold? file f c then .proved { lo := none, hi := none }
+        else if keptFoldShape f c then .failed {
+          id := .K9, position := c.keyword, found := .text "ensures"
+          message := s!"cannot prove that the fold in `{f.name.text}` keeps the tag its guarantee names"
+          fix := "start the fold from the guarded parameter and return the accumulator or that tag from every branch of its body" }
+        else finiteOutcome file f c
   | some q =>
     if f.entry || !q.valid file f then .failed {
       id := .K2, position := c.keyword, found := .text "ensures"
@@ -603,6 +652,8 @@ theorem claimOutcome_sound {file : File} (hv : Valid file) {f : FnDecl} {c : Cla
   · rename_i e known
     simp only [claimTrue, plain]
     exact projectionClaimEvidence_sound (valid_listOK file hv) known shapes shape he
+  split at ok
+  · contradiction
   split at ok
   · rename_i kept
     exact (keptFold_unevaluated kept he).elim

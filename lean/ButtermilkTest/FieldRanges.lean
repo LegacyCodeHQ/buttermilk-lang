@@ -566,4 +566,31 @@ def chainedScalar :=
 #guard ids chainedScalar == []
 #guard ids (chainedScalar.replace "ensures result <= 102" "ensures result <= 101") == ["K5"]
 
+def guardedLongField (operator limit arithmetic : String) (swapped : Bool := false)
+    (requirement : String := "") :=
+  "type Side: long op Side: + op Side: - op Side: " ++ operator ++
+  " type Square: (side: Side) fn restore(square: Square): Side " ++ requirement ++
+  " ensures result >= -9223372036854775808 ensures result <= 9223372036854775807 { return if " ++
+  (if swapped then limit ++ " " ++ operator ++ " square.side" else "square.side " ++ operator ++ " " ++ limit) ++
+  " { " ++ arithmetic ++ " } else { square.side } } " ++
+  "entry fn run(side: Side): Side { let square: Square = (side = side) return restore(square) }"
+
+#guard ids (guardedLongField "<" "9223372036854775807" "square.side + 1 - 1") == []
+#guard ids (guardedLongField "<=" "9223372036854775807" "square.side + 1 - 1") == ["K6", "K6"]
+#guard ids (guardedLongField ">" "-9223372036854775808" "square.side - 1 + 1") == []
+#guard ids (guardedLongField ">=" "-9223372036854775808" "square.side - 1 + 1") == ["K6", "K6"]
+#guard ids (guardedLongField ">" "9223372036854775807" "square.side + 1 - 1" true) == []
+#guard ids (guardedLongField "<" "9223372036854775807" "square.side + 1 - 1" false
+  "requires square.side >= -9223372036854775808") == []
+#guard ids ((guardedLongField ">=" "9223372036854775807" "square.side + 1 - 1")
+  |>.replace "{ square.side + 1 - 1 } else { square.side }"
+    "{ square.side } else { square.side + 1 - 1 }") == []
+#guard ids ((guardedLongField "<" "9223372036854775807" "square.other + 1 - 1")
+  |>.replace "type Square: (side: Side)" "type Square: (side: Side, other: Side)"
+  |>.replace "(side = side)" "(side = side, other = side)") == ["K6", "K6"]
+#guard ids ((guardedLongField "<" "9223372036854775807" "square.side + 1 - 1")
+  |>.replace "type Square: (side: Side)" "type Size: (side: Side) type Square: (size: Size)"
+  |>.replace "square.side" "square.size.side"
+  |>.replace "(side = side)" "(size = (side = side))") == []
+
 end ButtermilkTest.FieldRanges

@@ -109,4 +109,64 @@ theorem refineBranch_sound {file : File} {scope : Scope} {env : Env} {type : Str
       simpa [refineName, reversed_ordering, noOrder] using models
   · exact models
 
+private def refineField (fields : FieldScope) (name : Name) (parts : List Name)
+    (op : Op) (taken : Bool) (digits : String) : FieldScope :=
+  fun root path =>
+    if root = name.text ∧ path = parts.map Name.text then
+      (fields root path).map fun b => narrow b op taken digits.toInt!
+    else fields root path
+
+/-- Narrow a record field for the branch selected by an ordering comparison. -/
+def refineBranchFields (fields : FieldScope) (op : Op) (taken : Bool)
+    (left right : Value) : FieldScope :=
+  match left, right with
+  | .path name (field :: rest), .number digits _ =>
+    if op.isOrdering then refineField fields name (field :: rest) op taken digits else fields
+  | .number digits _, .path name (field :: rest) =>
+    if op.isOrdering then refineField fields name (field :: rest) (reversed op) taken digits else fields
+  | _, _ => fields
+
+private theorem refineField_sound {file : File} {fields : FieldScope} {env : Env} {name : Name}
+    {field : Name} {rest : List Name} {type : String} {op : Op} {taken : Bool}
+    {digits : String} {pos : Position} {withMatch : Bool} {a b : Result}
+    (models : FieldModels fields env)
+    (first : SourceEvaluates file withMatch env (.path name (field :: rest)) type a)
+    (second : SourceEvaluates file withMatch env (.number digits pos) type b)
+    (decision : op.test a b = taken) :
+    FieldModels (refineField fields name (field :: rest) op taken digits) env := by
+  intro root path bounds known
+  unfold refineField at known
+  split at known
+  · rename_i same
+    obtain ⟨rfl, rfl⟩ := same
+    obtain ⟨prior, found, rfl⟩ := Option.map_eq_some_iff.mp known
+    obtain ⟨record, x, lookup, projected, lo, hi⟩ := models _ _ _ found
+    have evaluated : a = .number x := by
+      cases first with
+      | param _ seen actual _ =>
+        rw [lookup] at seen
+        cases seen
+        exact Option.some.inj (actual.symm.trans (projected _ rfl))
+      | value _ missing _ _ _ _ => rw [lookup] at missing; contradiction
+    cases second
+    obtain ⟨y, same, lower, upper⟩ := narrow_contains lo hi (evaluated ▸ decision)
+    cases same
+    exact ⟨record, x, lookup, projected, lower, upper⟩
+  · exact models _ _ _ known
+
+theorem refineBranchFields_sound {file : File} {fields : FieldScope} {env : Env} {type : String}
+    {op : Op} {taken : Bool} {left right : Value} {withMatch : Bool} {a b : Result}
+    (models : FieldModels fields env) (first : SourceEvaluates file withMatch env left type a)
+    (second : SourceEvaluates file withMatch env right type b) (decision : op.test a b = taken) :
+    FieldModels (refineBranchFields fields op taken left right) env := by
+  unfold refineBranchFields
+  split
+  · split
+    · exact refineField_sound models first second decision
+    · exact models
+  · split
+    · exact refineField_sound models second first ((reversed_test (by assumption) a b).trans decision)
+    · exact models
+  · exact models
+
 end Buttermilk.Verification
