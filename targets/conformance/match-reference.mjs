@@ -6,10 +6,16 @@ const indentBy = { go: "\t", java: "  ", rust: "    ", typescript: "  " };
 const upper = (name) => name[0].toUpperCase() + name.slice(1);
 const snake = (name) => name.replace(/([A-Z])([A-Z][a-z])/g, "$1_$2")
   .replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
-const localName = (target, name) => {
+const rustFieldName = (name) => {
+  const normalized = snake(name);
+  return rustReserved.has(normalized) ? normalized + "_" : normalized;
+};
+const localName = (target, name, program) => {
   if (target === "rust") {
-    const normalized = snake(name);
-    return normalized === "final" || normalized === "result" ? normalized + "_" : normalized;
+    let normalized = rustFieldName(name);
+    while (normalized === "result" || normalized === "answers" ||
+      program.functions.some((fn) => !fn.method && snake(fn.name) === normalized)) normalized += "_";
+    return normalized;
   }
   return target === "java" && name === "final" ? "final_" : name;
 };
@@ -37,6 +43,24 @@ function globalValue(value, context) {
   return value.ref;
 }
 
+function integerLiteral(value, context) {
+  const { type: name } = value;
+  const { target, program } = context;
+  const long = "long" in value;
+  const stored = type(program, name).stored;
+  cover(long ? stored === "long" && /^-?\d+$/.test(value.long)
+    : stored === "int" && Number.isInteger(value.number) && value.number >= -2147483648 && value.number <= 2147483647,
+  "expected a signed integer literal");
+  const digits = long ? value.long : String(value.number);
+  if (target === "go") return digits;
+  if (target === "java") return `new ${name}(${digits}${long ? "L" : ""})`;
+  if (target === "rust") {
+    const minimum = long ? "-9223372036854775808" : "-2147483648";
+    return `${name}(${digits === minimum ? `${long ? "i64" : "i32"}::MIN` : digits})`;
+  }
+  return `${digits}${long ? "n" : ""} as ${name}`;
+}
+
 function recordExpression(value, context) {
   const { program, target } = context;
   const declared = type(program, value.type).parts;
@@ -49,7 +73,7 @@ function recordExpression(value, context) {
     return `new ${value.type}(${args.join(", ")})`;
   }
   if (target === "go") return `${value.type}{${fields.map(([name, value]) => `${upper(name)}: ${value}`).join(", ")}}`;
-  if (target === "rust") return `${value.type} { ${fields.map(([name, value]) => `${snake(name)}: ${value}`).join(", ")} }`;
+  if (target === "rust") return `${value.type} { ${fields.map(([name, value]) => `${rustFieldName(name)}: ${value}`).join(", ")} }`;
   return `{ ${fields.map(([name, value]) => `${name}: ${value}`).join(", ")} }`;
 }
 
@@ -60,7 +84,7 @@ function tag(target, name, variant, fields = []) {
     return `{ ${[`$tag: ${JSON.stringify(variant)}`, ...fields.map(([field, value]) => `${field}: ${value}`)].join(", ")} }`;
   }
   const prefix = `${name}::${upper(variant)}`;
-  return fields.length ? `${prefix} { ${fields.map(([field, value]) => `${snake(field)}: ${value}`).join(", ")} }` : prefix;
+  return fields.length ? `${prefix} { ${fields.map(([field, value]) => `${rustFieldName(field)}: ${value}`).join(", ")} }` : prefix;
 }
 
 function place(value, context) {
@@ -75,7 +99,7 @@ function place(value, context) {
   const base = place(value.of, context);
   if (context.target === "go") return `${base}.${upper(value.part)}`;
   if (context.target === "java") return `${base}.${value.part}()`;
-  return `${base}.${context.target === "rust" ? snake(value.part) : value.part}`;
+  return `${base}.${context.target === "rust" ? rustFieldName(value.part) : value.part}`;
 }
 
 function rangeExpression(value, context) {
@@ -116,44 +140,41 @@ function expression(value, context) {
     return tag(target, value.type, value.tag, fields.map(({ name, value }) => [name, expression(value, context)]));
   }
   if (context.explicit && "parts" in value) return recordExpression(value, context);
-  if (context.fold && value.kind === "value" && "ref" in value) return globalValue(value, context);
-  if (context.fold && "number" in value) {
-    cover(type(program, value.type).stored === "int" &&
-      Number.isInteger(value.number) && value.number >= -2147483648 && value.number <= 2147483647,
-      "expected a signed 32-bit literal");
-    if (target === "go") return String(value.number);
-    if (target === "java") return `new ${value.type}(${value.number})`;
-    if (target === "rust") return `${value.type}(${value.number})`;
-    return `${value.number} as ${value.type}`;
-  }
-  if (context.fold && "call" in value) {
-    cover(value.kind === "primitive" && value.call === "+" && type(program, value.type).stored === "int" &&
+  if (context.explicit && value.kind === "value" && "ref" in value) return globalValue(value, context);
+  if (context.explicit && ("number" in value || "long" in value)) return integerLiteral(value, context);
+  if (context.explicit && "call" in value) {
+    const method = { "+": "plus", "-": "minus" }[value.call];
+    cover(value.kind === "primitive" && method && ["int", "long"].includes(type(program, value.type).stored) &&
       value.left.type === value.type && value.right.type === value.type,
-      "expected primitive int addition");
+      "expected addition or subtraction on a declared integer type");
     const left = expression(value.left, context);
     const right = expression(value.right, context);
-    if (target === "go") return `${left}.Plus(${right})`;
-    if (target === "java") return `${left}.plus(${right})`;
-    if (target === "rust") return `${left} + ${right}`;
-    return `plus${value.type}(${left}, ${right})`;
+    if (target === "go") {
+      const receiver = "number" in value.left || "long" in value.left ? `${value.type}(${left})` : left;
+      return `${receiver}.${upper(method)}(${right})`;
+    }
+    if (target === "java") return `${left}.${method}(${right})`;
+    if (target === "rust") return `${left} ${value.call} ${right}`;
+    return `${method}${value.type}(${left}, ${right})`;
   }
-  if (context.fold && "list" in value) {
+  if (context.explicit && "list" in value) {
     const item = type(program, value.type).list;
-    cover(item && value.list.length === 0, "expected an empty list initializer");
-    if (target === "go") return `${value.type}{}`;
-    if (target === "java") return `new ${value.type}(java.util.List.of())`;
-    if (target === "rust") return `${value.type}(Vec::new())`;
-    return `[] as readonly ${item}[] as ${value.type}`;
+    cover(item && value.list.every((element) => element.type === item), "expected the declared list item type");
+    const elements = value.list.map((element) => expression(element, context)).join(", ");
+    if (target === "go") return `${value.type}{${elements}}`;
+    if (target === "java") return `new ${value.type}(java.util.List.of(${elements}))`;
+    if (target === "rust") return `${value.type}(${value.list.length ? `vec![${elements}]` : "Vec::new()"})`;
+    return `[${elements}] as readonly ${item}[] as ${value.type}`;
   }
-  if (context.fold && "range" in value) return rangeExpression(value, context);
-  if (context.fold && "apply" in value) {
+  if (context.explicit && "range" in value) return rangeExpression(value, context);
+  if (context.explicit && "apply" in value) {
     const helper = program.functions.find(({ name }) => name === value.apply);
-    cover(helper && !helper.entry && !helper.method && helper.needs.length === 0 && helper.file === fn.file,
-      "expected a pure helper in the same module");
-    const name = declarations[target].name(program, helper);
+    cover(helper && !helper.entry && !helper.method && helper.needs.length === 0, "expected a pure helper");
+    const prefix = target === "java" && helper.file !== fn.file ? `${javaOwner(program, helper)}.` : "";
+    const name = prefix + declarations[target].name(program, helper);
     return `${name}(${value.arguments.map((arg) => expression(arg, context)).join(", ")})`;
   }
-  if (context.fold && "append" in value) {
+  if (context.explicit && "append" in value) {
     const item = type(program, value.type).list;
     cover(item, "expected a list append");
     const list = expression(value.append, context);
@@ -178,7 +199,7 @@ function comparison(subject, context) {
     if (context.target === "java") return `${compare === "!=" ? "!" : ""}${a}.equals(${b})`;
   } else {
     cover(["<", "<=", ">", ">="].includes(compare), "unsupported ordering predicate");
-    cover(stored === "long", "expected a signed long comparison");
+    cover(stored === "long" || (context.explicit && stored === "int"), "expected a signed integer comparison");
     if (context.target === "java") return `${a}.value() ${compare} ${b}.value()`;
   }
   return `${a} ${compare} ${b}`;
@@ -234,20 +255,21 @@ function block(steps, result, outer, indent, ending, inLoop = false) {
   const lines = [];
   for (const [index, step] of steps.entries()) {
     const isCall = "contract" in step;
-    cover(!isCall || (context.fold && context.fn.entry), "expected platform calls in an entry function with a fold");
+    cover(!isCall || (context.explicit && context.fn.entry), "expected platform calls in a required entry function");
     const call = isCall ? platformCall(step, context) : null;
     if (call && !step.let) {
       lines.push(`${indent}${call}${context.target === "go" ? "" : ";"}`);
       continue;
     }
     cover(step.let, "expected an IR binding");
-    const name = localName(context.target, step.let);
+    const name = localName(context.target, step.let, context.program);
     const key = `local:${step.let}`;
     cover(!context.bindings.has(key), "expected a fresh IR binding");
     const rustTail = context.target === "rust" && !inLoop && index === steps.length - 1 && refKey(result) === key;
     if (call && rustTail) return lines.concat(`${indent}${ending(call)}`);
     if ("value" in step || call) {
       const value = call ?? expression(step.value, context);
+      if (rustTail && context.explicit) return lines.concat(`${indent}${ending(value)}`);
       switch (context.target) {
         case "go": lines.push(`${indent}var ${name} ${step.type} = ${value}`); break;
         case "java": lines.push(`${indent}final ${step.type} ${name} = ${value};`); break;
@@ -255,11 +277,11 @@ function block(steps, result, outer, indent, ending, inLoop = false) {
         case "typescript": lines.push(`${indent}const ${name}: ${step.type} = ${value};`); break;
       }
     } else {
-      cover(step.match || (context.fold && step.for), "expected an immutable binding, selection, or fold");
+      cover(step.match || (context.explicit && step.for), "expected an immutable binding, selection, or fold");
       if (context.target === "rust") {
         const value = step.match ? rustSelect(step, context, indent) : renderFold(step, context, indent);
         if (rustTail) return lines.concat(value);
-        cover(context.fold, "expected Rust's selection in tail position");
+        cover(context.explicit, "expected Rust's selection in tail position");
         value[0] = `${indent}let ${name}: ${step.type} = ${value[0].slice(indent.length)}`;
         value[value.length - 1] += ";";
         lines.push(...value);
@@ -364,8 +386,8 @@ function renderFold(step, context, indent) {
   const inner = indent + indentBy[target];
   const name = step.let;
   const rust = target === "rust";
-  const item = localName(target, step.item);
-  const accumulator = localName(target, step.accumulator);
+  const item = localName(target, step.item, program);
+  const accumulator = localName(target, step.accumulator, program);
   const values = rust ? "_items" : `_collection_${name}`;
   const state = rust ? "_state" : `_state_${name}`;
   const cursor = `_cursor_${name}`;
@@ -453,7 +475,7 @@ function rustSelect(step, context, indent) {
     const parts = choices.find(({ tag }) => tag === arm.tag).parts;
     const used = projectedFields(arm, subject);
     const pattern = parts.filter(({ name }) => used.has(name)).map(({ name }) => {
-      const field = snake(name);
+      const field = rustFieldName(name);
       const binding = `_m${id}_${field}`;
       fields.set(`${refKey(subject)}:${name}`, binding);
       return `${field}: ${binding}`;
@@ -486,22 +508,22 @@ const targets = {
     header: (name, params, result) => `export function ${name}(${params}): ${result} {`,
     ending: (value) => `return ${value};`, namespace: "" },
   rust: {
-    param: ({ name, type }) => `${snake(name)}: ${type}`,
+    param: ({ name, type }) => `${name}: ${type}`,
     header: (name, params, result) => `pub fn ${name}(${params}) -> ${result} {`,
     ending: (value) => value, namespace: "" },
 };
 
 function referenceFunction(target, program, fn, requirement) {
-  const fold = requirement === "fold";
   const final = fn.steps.at(-1);
-  cover(!fn.method && (fold ? fn.steps.some((step) => step.for) && (fn.entry || fn.needs.length === 0)
-    : !fn.entry && fn.needs.length === 0 && final?.match),
-    fold ? "expected a standalone function with a fold" : "expected a pure function ending in a selection");
+  cover(!fn.method && (fn.entry || fn.needs.length === 0), "expected a standalone function");
+  if (requirement === "fold") cover(fn.steps.some((step) => step.for), "expected a function with a fold");
+  else if (requirement !== "function") cover(!fn.entry && final?.match, "expected a pure function ending in a selection");
   const { param, header, ending, namespace } = targets[target];
-  const names = new Map(fn.params.map(({ name }) => [`param:${name}`, target === "rust" ? snake(name) : name]));
-  const context = { target, program, fn, fold, explicit: Boolean(requirement),
+  const names = new Map(fn.params.map(({ name }) => [`param:${name}`, localName(target, name, program)]));
+  const context = { target, program, fn, explicit: Boolean(requirement),
     bindings: names, fields: new Map(), switches: { count: 0 } };
-  const parameters = [...fn.needs.map((name) => contractParameter(target, name)), ...fn.params.map(param)];
+  const parameters = [...fn.needs.map((name) => contractParameter(target, name)),
+    ...fn.params.map((part) => param({ ...part, name: names.get(`param:${part.name}`) }))];
   return [
     header(declarations[target].name(program, fn), parameters.join(", "), fn.result),
     ...block(fn.steps, fn.returnValue, context, namespace + indentBy[target], ending),
@@ -623,8 +645,6 @@ function ordinaryRustNames(program, fn) {
 
   function visit(value) {
     if (!value || typeof value !== "object") return true;
-    if ((value.let && rustReserved.has(localName("rust", value.let))) ||
-      (value.part && rustReserved.has(snake(value.part)))) return false;
     if (value.tag === "self" || (value.type && rustReservedTypes.has(value.type))) return false;
     return Object.values(value).every(visit);
   }
@@ -644,8 +664,19 @@ const declarations = {
 
 export function referenceMatches(target, program, required) {
   const description = declarations[target];
-  const requirements = new Map(required.map((name) =>
-    name.startsWith("fold:") ? [name.slice(5), "fold"] : [name, "match"]));
+  const requirements = new Map();
+  for (const name of required) {
+    if (name.startsWith("module:")) {
+      const module = name.slice(7);
+      const functions = program.functions.filter((fn) => fn.file === module);
+      assert.ok(functions.length, `missing required module ${module} in the IR`);
+      for (const fn of functions) requirements.set(fn.name, "function");
+    } else if (name.startsWith("fold:")) {
+      requirements.set(name.slice(5), "fold");
+    } else {
+      requirements.set(name, "match");
+    }
+  }
   const matches = [];
   for (const fn of program.functions) {
     try {

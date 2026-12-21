@@ -55,6 +55,8 @@
   list loops and the comparison call inside the pending insertion arm.
   The emitted retry loop check follows the access and renewal decisions,
   the wait deadline, and the retry state carried into the next attempt.
+  All four targets check the lease, checkpoint, lifecycle, and publication
+  modules against their IR, including their helper functions.
   [TypeScript](../notebook/targets/typescript.md#exact-integer-addition) ·
   [Go](../notebook/targets/go.md#exact-integer-addition) ·
   [Java](../notebook/targets/java.md#exact-integer-addition) ·
@@ -95,12 +97,9 @@
   Collect real collision and binding examples before deciding how to
   extend imports or patterns. [Imports](../notebook/reference/imports.md) ·
   [Match](../notebook/reference/match.md#deferred)
-- [ ] **Adapters and release checks still need review.** Reporter’s
-  three-way parity tests found differences at queue acknowledgement and
-  atomic publication. Its standard CI does not yet enforce reproducible
-  generation or run the three-way parity command. Add those gates and keep
-  reviewing the value conversions and transaction boundaries.
+- [ ] **Adapters still need review.** Reporter’s three-way parity tests cover
+  queue claims and publication guards. Reporter now pins the compiler and
+  enforces reproducible generation and three-way parity in its CI workflow.
+  The value conversions, transaction boundaries, and longer concurrent
+  histories still need review and coverage.
   [Generated and agent code](../notebook/targets/index.md#generated-and-agent-code)
-
-For Reporter, the first integration priority is checking regeneration and
-Lean, Buttermilk, and D1 parity in CI.

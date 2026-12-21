@@ -173,6 +173,16 @@ The generated tests compare the full call traces with the Lean evaluator.
 They observe waits from `100` to `105` and from `105` to `135`, and check
 that a blocked request or rejected renewal skips the fetch.
 
+### Checking Reporter's lease, checkpoint, and publication decisions
+
+The four targets check the emitted lease decisions, checkpoint writes,
+and import lifecycle decisions against their IR. The checks follow the
+current lease and revision into the write guard, and follow the returned
+checkpoint or publication into the state that the entry point returns.
+The conformance tests run the generated programs at the expiry boundary
+and exercise stale guards and rejected writes. The D1 adapter's transaction
+and concurrency behavior is exercised in Reporter.
+
 ## Generated and agent code
 
 A target writes a program into two folders, each owned by one writer:

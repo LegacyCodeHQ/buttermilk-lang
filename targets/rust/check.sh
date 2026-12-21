@@ -59,8 +59,10 @@ for path in "$conformance"/{examples,Reporter}/*.bm "$conformance/failures/rever
   "$generator" "$dir/program.json" "$dir"
   args=("$dir/program.json" "$dir/generated")
   case "$example" in
-    Reporter/import_lease.bm) args+=(liveLease) ;;
-    Reporter/import_checkpoint.bm) args+=(compareHistory) ;;
+    Reporter/finish_import.bm) args+=(module:finish_import) ;;
+    Reporter/import_lease.bm) args+=(module:import_lease) ;;
+    Reporter/import_checkpoint.bm) args+=(module:import_checkpoint) ;;
+    Reporter/import_lifecycle.bm) args+=(module:import_lifecycle) ;;
     Reporter/backfill_pages.bm) args+=(afterWrite fold:runBackfillPages) ;;
     Reporter/deduplicate_commits.bm) args+=(fold:deduplicate) ;;
     Reporter/page_retry.bm) args+=(retryAction fold:fetchPageWithRetry) ;;
