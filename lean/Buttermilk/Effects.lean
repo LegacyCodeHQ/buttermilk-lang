@@ -1,4 +1,4 @@
-import Buttermilk.MatchRun
+import Buttermilk.PlatformCallLimits
 import Buttermilk.VerificationCheck
 
 /-! Entry point contracts refer to a source run's ordered platform calls.
@@ -139,18 +139,6 @@ private theorem quiet_sound {file answers depth env v ty calls r}
   | parts fields | tag fields => exact fieldsQuiet h fields
   | _ => first | rfl | contradiction
 
-structure Counter where
-  platform : String
-  operation : Option String
-  expected : Nat
-
-def Counter.hit (c : Counter) (p op : String) : Nat :=
-  if c.platform == p && c.operation.all (· == op) then 1 else 0
-
-def Counter.count (c : Counter) : List Call → Nat
-  | [] => 0
-  | x :: xs => c.hit x.contract x.operation + c.count xs
-
 structure Observation where
   comparison : Comparison
   tag : String
@@ -219,11 +207,11 @@ private theorem observes_sound {file answers depth env steps v ty calls r obs}
             exact honors _ _ _ _ _ _ promised (by simp [platform]) answer
           | «global» missing _ _ => simp [name] at missing
 
-inductive Goal where
+inductive PathGoal where
   | count (counter : Counter) (seen : Nat)
   | observe (obs : Observation)
 
-def Goal.holds (g : Goal) (file : File) (answers : List Answer) (calls : List Call) (r : Result) : Prop :=
+def PathGoal.holds (g : PathGoal) (file : File) (answers : List Answer) (calls : List Call) (r : Result) : Prop :=
   match g with
   | .count c seen => seen + c.count calls = c.expected
   | .observe obs => Honors file answers calls → obs.holds r
@@ -231,7 +219,7 @@ def Goal.holds (g : Goal) (file : File) (answers : List Answer) (calls : List Ca
 private def compatible (k : Known) (subject tag : Name) : Bool :=
   (k subject.text []).all (· == tag.text)
 
-private def check (file : File) (ty : String) : Nat → Goal → Known → List Step → Value → Bool
+private def check (file : File) (ty : String) : Nat → PathGoal → Known → List Step → Value → Bool
   | 0, _, _, _, _ => false
   | fuel + 1, goal, k, [], .matchValue subject arms _ =>
     arms.all fun arm => !compatible k subject arm.tag ||
@@ -285,7 +273,7 @@ private theorem check_sound {file answers depth env steps v ty calls r k goal fu
           exact ih passed matchesEnv branch
       · simp only [Bool.and_eq_true, beq_iff_eq] at ok
         rw [quiet_sound ok.1 value]
-        simp [Goal.holds, Counter.count, ok.2]
+        simp [PathGoal.holds, Counter.count, ok.2]
     | bind _ value tail =>
       simp only [check, Bool.and_eq_true] at ok
       rw [quiet_sound ok.1.1 value, List.nil_append]
@@ -300,7 +288,7 @@ private theorem check_sound {file answers depth env steps v ty calls r k goal fu
       | count c seen =>
         simp only [check] at ok
         have recStep := ih ok matchesEnv tail
-        simpa only [Goal.holds, Counter.count, Nat.add_assoc] using recStep
+        simpa only [PathGoal.holds, Counter.count, Nat.add_assoc] using recStep
       | observe obs =>
         exact observes_sound (by simpa only [check] using ok) (.call args tail)
     | ask valid args answer tail =>
@@ -309,30 +297,44 @@ private theorem check_sound {file answers depth env steps v ty calls r k goal fu
         simp only [check] at ok
         have recStep := ih ok (extend_sound (file := file) (answers := answers) (depth := depth)
           matchesEnv (by intros; contradiction)) tail
-        simpa only [Goal.holds, Counter.count, Nat.add_assoc] using recStep
+        simpa only [PathGoal.holds, Counter.count, Nat.add_assoc] using recStep
       | observe obs => contradiction
 
-private def countGoal (file : File) (f : FnDecl) (platform : Name) (parts : List Name)
-    (digits : String) : Option Goal := do
+inductive Goal where
+  | path (goal : PathGoal)
+  | atMost (counter : Counter)
+
+def Goal.holds (g : Goal) (file : File) (answers : List Answer) (calls : List Call) (r : Result) : Prop :=
+  match g with
+  | .path goal => goal.holds file answers calls r
+  | .atMost c => c.count calls ≤ c.expected
+
+private def counterFor (file : File) (f : FnDecl) (platform : Name) (parts : List Name)
+    (digits : String) : Option Counter := do
   guard (f.needs.any (·.text == platform.text))
   let contract ← file.contractNamed? platform.text
   let n ← digits.toNat?
   match parts with
-  | [] => return .count ⟨platform.text, none, n⟩ 0
+  | [] => return ⟨platform.text, none, n⟩
   | [op] =>
     let _ ← contract.opNamed? op.text
-    return .count ⟨platform.text, some op.text, n⟩ 0
+    return ⟨platform.text, some op.text, n⟩
   | _ => none
 
 private def goalFor (file : File) (f : FnDecl) : Condition → Option Goal
-  | .compare (.call name [.path p parts]) .eq (.number digits _) =>
-    if name.text == "calls" then countGoal file f p parts digits else none
+  | .compare (.call name [.path p parts]) cmp (.number digits _) => do
+    guard (name.text == "calls")
+    let counter ← counterFor file f p parts digits
+    match cmp with
+    | .eq => return .path (.count counter 0)
+    | .le => return .atMost counter
+    | _ => none
   | .compare (.path result []) cmp (.path tag []) => do
     guard (result.text == "result" && (decide (cmp = .eq) || decide (cmp = .ne)))
     guard (!f.params.any (·.name.text == tag.text))
     let choice ← choiceOf? file f.result.text tag.text
     guard choice.parts.isEmpty
-    return .observe ⟨cmp, tag.text⟩
+    return .path (.observe ⟨cmp, tag.text⟩)
   | _ => none
 
 def contract (file : File) (f : FnDecl) (c : Claim) : Option (List Fact × Goal) := do
@@ -341,7 +343,11 @@ def contract (file : File) (f : FnDecl) (c : Claim) : Option (List Fact × Goal)
     | none => some []
   return (facts, ← goalFor file f c.holds)
 
-/-- Each step or decision consumes fuel. Exhaustion never establishes a claim. -/
+private def passes (file : File) (f : FnDecl) (facts : List Fact) : Goal → Bool
+  | .path goal => check file f.result.text 256 goal (known facts) f.steps f.returnValue
+  | .atMost counter => withinBound file f counter
+
+/-- The path and upper-bound checks both reject exhausted checking budgets. -/
 def outcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
   match contract file f c with
   | none => .failed {
@@ -349,22 +355,27 @@ def outcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
     message := s!"invalid platform guarantee for `{f.name.text}`"
     fix := "name a needed platform or operation and a valid input choice, or compare the returned status with a choice" }
   | some (facts, goal) =>
-    if check file f.result.text 256 goal (known facts) f.steps f.returnValue then
+    if passes file f facts goal then
       .proved { lo := none, hi := none }
     else .failed {
       id := .K5, position := c.keyword, found := .text "ensures"
       message := s!"cannot prove this platform guarantee of `{f.name.text}`"
-      fix := "check each matching path's call count or return the query immediately after the command that promises it" }
+      fix := match goal with
+        | .atMost _ => "check the call count of each branch and use collections with a known size in for expressions"
+        | .path _ => "check each matching path's call count or return the query immediately after the command that promises it" }
 
 theorem outcome_sound {file : File} {f : FnDecl} {c : Claim} {facts goal}
     (accepted : (outcome file f c).error? = none)
     (parsed : contract file f c = some (facts, goal))
-    {answers depth env calls r} (guarded : Matches (known facts) env)
-    (run : RunBody file answers depth env f.steps f.returnValue f.result.text calls r) :
+    {answers depth args calls r} (guarded : Matches (known facts) (bindParams f.params args))
+    (run : RunBody file answers depth (bindParams f.params args) f.steps f.returnValue f.result.text calls r) :
     goal.holds file answers calls r := by
   simp only [outcome, parsed] at accepted
   split at accepted
-  · exact check_sound (by assumption) guarded run
+  · rename_i ok
+    cases goal with
+    | path goal => exact check_sound ok guarded run
+    | atMost c => exact withinBound_sound ok run
   · contradiction
 
 end Buttermilk.Verification.Effects

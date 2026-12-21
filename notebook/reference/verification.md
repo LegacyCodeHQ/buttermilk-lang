@@ -789,8 +789,8 @@ that covers all arms.
 a named platform or operation in the ordered trace. For example,
 `ensures calls(Git) == 0 when action == cancelDialog` excludes every
 Git operation. `ensures calls(Git.inspect) == 1` counts only inspections.
-The verifier checks all compatible arms of a match, including nested
-matches. A choice name in a guard selects a tag regardless of payload.
+For exact counts, the verifier checks all compatible arms of a match,
+including nested matches. A choice name in a guard selects a tag regardless of payload.
 A guard may also name one tagged part, as in
 `configuration.onboarding == onboardingAt(step = repositoryStep)`.
 Conjoin guards on distinct parameters with `and`. A missing projection
@@ -798,6 +798,22 @@ does not satisfy a guard. Pure path reads and pure helper calls with
 path arguments contribute no calls. The check visits up to 256 steps and
 decisions per path, including the return. It rejects longer paths, loops,
 and unsupported expressions.
+
+Use `ensures calls(PageRequests.fetchOnce) <= 3` to allow up to three
+calls on each completed execution. The upper-bound check adds the counts
+of expressions and steps that run in sequence. For a decision, it uses
+the largest bound of any arm. It may count every arm as possible even
+when the guarantee has an input guard.
+
+A `for` expression contributes the calls in its collection and initial
+value once. It adds the maximum calls per iteration multiplied by a
+known bound on the number of items. The checker can read the size of a
+list literal or a half-open range with literal endpoints, including
+a top-level value defined with either literal. Local bindings preserve
+known sizes when they name these collections. Parameters, loop bindings,
+and platform answers do not supply size bounds. A local name takes
+precedence over a top-level value of the same name. An unknown collection
+size or exhausted checking budget leaves the guarantee unproved.
 
 An entry point may also return the answer to a query immediately after
 a command on the same platform. For parameterless operations, reuse an

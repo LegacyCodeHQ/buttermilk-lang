@@ -89,7 +89,9 @@ fn retryAction(phase: RetryPhase): RetryAction {
   }
 }
 
-entry fn fetchPageWithRetry(url: PageUrl, slot: HourlySlot, startedAt: UnixSeconds): PageResponse needs { PageRequests } {
+entry fn fetchPageWithRetry(url: PageUrl, slot: HourlySlot, startedAt: UnixSeconds): PageResponse needs { PageRequests }
+  ensures calls(PageRequests.fetchOnce) <= 3
+{
   let initial: FetchRun = pending(retry = (slot = slot, phase = ready, earliestAttempt = startedAt))
   let run: FetchRun = for attempt in fetchAttempts with progress = initial {
     match progress {
