@@ -10,60 +10,6 @@ of the arguments supplied by a program or its tests. -/
 
 namespace Buttermilk.Verification
 
-/-- A bare returned local can use the field facts gathered as each binding is evaluated. -/
-private def returnedLocalEvidence (file : File) (ty : String) (field : Name) (ret : Value) :
-    Scope → RecordScope → List Step → Option Evidence
-  | s, records, [] =>
-    match ret with
-    | .path _ [] => initializerFieldEvidence file s records ty field ret
-    | _ => none
-  | s, records, .bind n t v :: rest =>
-    returnedLocalEvidence file ty field ret (bindLocal file s n t v) (bindRecord file s records n t v) rest
-  | _, _, _ => none
-
-private theorem returnedLocalEvidence_sound {file : File} {ty : String} {field : Name} {ret : Value}
-    {e : Evidence} {r : Result} {withMatch : Bool} (listOK : ListOK file) (shape : HasShape file r ty) :
-    ∀ {s : Scope} {records : RecordScope} {env : Env} {steps : List Step},
-      Models s env → RecordModels records env → RecordEvidenceModels file records env →
-      returnedLocalEvidence file ty field ret s records steps = some e →
-      SourceEvaluatesBody file withMatch env steps ret ty r →
-      ∃ x, r.project [field] = some (.number x) ∧ e.contains x
-  | _, _, _, [], hs, hr, facts, known, .ret ev => by
-    cases ret <;> try simp [returnedLocalEvidence] at known
-    case path root parts =>
-      cases parts with
-      | cons => simp [returnedLocalEvidence] at known
-      | nil =>
-        exact initializerFieldEvidence_sound listOK hs hr facts
-          (by simpa only [returnedLocalEvidence] using known) ev shape
-  | _, _, _, .bind _ _ _ :: _, hs, hr, facts, known, .bind value body =>
-    returnedLocalEvidence_sound listOK shape (bindLocal_sound hs value) (bindRecord_sound hs hr value)
-      (bindRecordEvidence_sound listOK hs hr facts value) known body
-  | _, _, _, .call .. :: _, _, _, _, known, _ => by simp [returnedLocalEvidence] at known
-  | _, _, _, .ask .. :: _, _, _, _, known, _ => by simp [returnedLocalEvidence] at known
-
-private def rangeFieldEvidence (file : File) (f : FnDecl) (field : Name) : Option Evidence :=
-  (conditionalFieldEvidence file f field).orElse fun _ =>
-    returnedLocalEvidence file f.result.text field f.returnValue (contractScope file f) (paramRecords file f) f.steps
-
-private theorem rangeFieldEvidence_sound {file : File} {f : FnDecl} {field : Name}
-    {e : Evidence} {args : List Result} {r : Result} {withMatch : Bool}
-    (known : rangeFieldEvidence file f field = some e)
-    (listOK : ListOK file) (shapes : ShapeArgs file args f.params) (shape : HasShape file r f.result.text)
-    (hargs : ArgsAdmitted file f f.params args)
-    (hfields : FieldArgsAdmitted file f (bindParams f.params args))
-    (he : SourceEvaluatesBody file withMatch (bindParams f.params args) f.steps f.returnValue f.result.text r) :
-    ∃ x, r.project [field] = some (.number x) ∧ e.contains x := by
-  cases candidate : conditionalFieldEvidence file f field with
-  | some fact =>
-    simp [rangeFieldEvidence, candidate] at known
-    subst fact
-    exact conditionalFieldEvidence_sound candidate listOK (.inl shapes) hargs hfields he
-  | none =>
-    exact returnedLocalEvidence_sound listOK shape (contractScope_sound hargs) (paramRecords_sound hfields)
-      (by simp [RecordEvidenceModels, paramRecords])
-      (by simpa [rangeFieldEvidence, candidate] using known) he
-
 /-- Check a guarantee of a function with field ranges against every admitted input. -/
 def rangeOutcome (file : File) (f : FnDecl) (c : Predicate) : Outcome :=
   let bad := fun (why : String) => Outcome.failed {
@@ -97,7 +43,7 @@ def rangeCheck (file : File) (f : FnDecl) (c : Predicate) : Check :=
 given arguments that meet the function's requirements. -/
 theorem rangeCheck_field_sound {withMatch : Bool} {file : File} {f : FnDecl} {c : Predicate} {field : Name}
     (ok : (rangeCheck file f c).error? = none) (hc : c.field = some field)
-    (listOK : ListOK file) {args : List Result} (shapes : ShapeArgs file args f.params)
+    (listOK : ListOK file) {args : List Result}
     (hargs : ArgsAdmitted file f f.params args)
     (hfields : FieldArgsAdmitted file f (bindParams f.params args)) {r : Result}
     (shape : HasShape file r f.result.text)
@@ -112,7 +58,7 @@ theorem rangeCheck_field_sound {withMatch : Bool} {file : File} {f : FnDecl} {c 
     split at ok <;> try contradiction
     · rename_i proves
       obtain ⟨x, projected, contains⟩ :=
-        rangeFieldEvidence_sound known listOK shapes shape hargs hfields he
+        rangeFieldEvidence_sound listOK known shape hargs hfields he
       exact ⟨x, projected, Evidence.proves_sound proves contains⟩
     · split at ok <;> contradiction
   · contradiction

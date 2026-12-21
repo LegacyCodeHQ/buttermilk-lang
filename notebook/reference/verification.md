@@ -727,6 +727,11 @@ example, after `let adjusted: Square = square.atLeastOne()`,
 `return adjusted` meets `ensures result.side >= 1`. That lower bound alone
 does not establish `result.side >= 2`.
 
+A caller can use that proved field bound after checking the method's
+requirements. For example, `let prepared: Square = square.prepare()`
+lets `prepared.acceptPositive()` meet `requires square.side >= 1`.
+Each method in the chain must establish its own guarantee from its body.
+
 More general conditional and match returns remain future slices.
 
 ### Entry point guarantees about calls

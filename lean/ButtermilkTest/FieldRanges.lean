@@ -175,4 +175,21 @@ def prepareAdjusted (minimum : String) :=
 #guard ids (prepareAdjusted "1") == []
 #guard ids (prepareAdjusted "2") == ["K5"]
 
+def acceptPrepared (minimum : String) :=
+  (prepareAdjusted "1").replace "entry fn run"
+    ("fn (square: Square) acceptPositive(): Meters requires square.side >= " ++ minimum ++
+      " { return square.side } entry fn run")
+    |>.replace "return result.side" "return result.acceptPositive()"
+
+#guard ids (acceptPrepared "1") == []
+#guard (errors (acceptPrepared "2")).map (·.message) ==
+  ["cannot establish `square.side >= 2` for `Square.acceptPositive`: the known lower bound is 1"]
+#guard ids ((acceptPrepared "1").replace "ensures result.side >= 1 { let adjusted"
+  "ensures result.side >= 2 { let adjusted") == ["K4", "K5"]
+
+#guard ids ((acceptPrepared "1").replace "ensures result.side >= 1 { let adjusted"
+  "{ let adjusted") == ["K4"]
+#guard ids ((acceptPrepared "1").replace "prepare(): Square ensures"
+  "prepare(): Square requires square.side >= 1 ensures") == ["K4", "K4"]
+
 end ButtermilkTest.FieldRanges
