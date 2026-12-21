@@ -94,7 +94,7 @@ theorem verified_calls {withMatch : Bool} {file : File} (ok : verify file = [])
 
 /-- Every accepted call with a requirement on a field of its argument meets it
 (notebook: reference/verification, "A field's range"). -/
-theorem verified_field_calls {withMatch : Bool} {file : File} (ok : verify file = [])
+theorem verified_field_calls {withMatch : Bool} {file : File} (ok : verify file = []) (valid : Valid file)
     (o : Obligation) (mem : o ∈ obligations file) (ordinary : o.receiver = none) {field : Name}
     (onField : o.field = some field) {env : Env} {r : Result}
     (hs : Models o.scope env) (records : RecordModels o.records env)
@@ -103,7 +103,7 @@ theorem verified_field_calls {withMatch : Bool} {file : File} (ok : verify file 
     ∃ x, r.project [field] = some (.number x) ∧ Holds o.pre x :=
   fieldArgumentCheck_sound file o
     (obligation_passed file (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).1 o mem)
-    ordinary onField hs records facts shape he
+    ordinary onField hs records facts shape (valid_listOK file valid) he
 
 private theorem rangeCheckPassed {file : File} (ok : verify file = []) {f : FnDecl} (mem : f ∈ file.fns)
     (ranges : usesFieldRanges file f = true) {c : Predicate} (hc : c ∈ f.post) :

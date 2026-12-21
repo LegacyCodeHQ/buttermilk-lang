@@ -192,4 +192,16 @@ def acceptPrepared (minimum : String) :=
 #guard ids ((acceptPrepared "1").replace "prepare(): Square ensures"
   "prepare(): Square requires square.side >= 1 ensures") == ["K4", "K4"]
 
+def acceptPreparedDirectly (minimum : String) :=
+  (acceptPrepared minimum).replace "fn (square: Square) acceptPositive()"
+    "fn acceptPositive(square: Square)"
+    |>.replace "let result: Square = square.prepare() return result.acceptPositive()"
+      "return acceptPositive(square.prepare())"
+
+#guard ids (acceptPreparedDirectly "1") == []
+#guard (errors (acceptPreparedDirectly "2")).map (·.message) ==
+  ["cannot establish `square.side >= 2` for `acceptPositive`: the known lower bound is 1"]
+#guard ids ((acceptPreparedDirectly "1").replace "prepare(): Square ensures"
+  "prepare(): Square requires square.side >= 1 ensures") == ["K4", "K4"]
+
 end ButtermilkTest.FieldRanges

@@ -731,6 +731,9 @@ A caller can use that proved field bound after checking the method's
 requirements. For example, `let prepared: Square = square.prepare()`
 lets `prepared.acceptPositive()` meet `requires square.side >= 1`.
 Each method in the chain must establish its own guarantee from its body.
+The caller can also write `acceptPositive(square.prepare())` when
+`acceptPositive` takes a `Square` argument. The same field bound is available
+without first naming the result of `prepare()`.
 
 More general conditional and match returns remain future slices.
 

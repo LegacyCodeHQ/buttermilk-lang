@@ -1022,40 +1022,23 @@ private theorem forwardedEvidence_sound {file : File} {o : Obligation} {evidence
           cases original <;> simpa [Result.project, fieldEq] using projected
 
 private def fieldEvidenceFor (file : File) (o : Obligation) : Option Evidence :=
-  match o.receiver, o.field, o.arg with
-  | none, some field, .path root [] =>
-    match o.records.evidence root.text field with
-    | some (ty, e) =>
-      if ty == o.type && (choiceOf? file o.type root.text).isNone then some e else none
-    | none => none
-  | _, _, _ => none
+  match o.receiver, o.field with
+  | none, some field =>
+    initializerFieldEvidence (rangeFieldEvidence file) file o.scope o.records o.type field o.arg
+  | _, _ => none
 
 private theorem fieldEvidenceFor_sound {file : File} {o : Obligation} {field : Name}
     {e : Evidence} {env : Env} {r : Result} {withMatch : Bool}
     (known : fieldEvidenceFor file o = some e) (ordinary : o.receiver = none)
     (onField : o.field = some field) (proves : e.proves o.pre = true)
+    (listOK : ListOK file) (hs : Models o.scope env) (records : RecordModels o.records env)
     (facts : RecordEvidenceModels file o.records env)
     (ev : SourceEvaluates file withMatch env o.arg o.type r) (shape : HasShape file r o.type) :
     ∃ x, r.project [field] = some (.number x) ∧ Holds o.pre x := by
-  cases arg : o.arg <;> try simp [fieldEvidenceFor, ordinary, onField, arg] at known
-  case path root parts =>
-    cases parts with
-    | cons => simp [fieldEvidenceFor, ordinary, onField, arg] at known
-    | nil =>
-      simp only [fieldEvidenceFor, ordinary, onField, arg] at known
-      cases bound : o.records.evidence root.text field with
-      | none => simp [bound, Bind.bind, Option.bind] at known
-      | some pair =>
-        obtain ⟨ty, evidence⟩ := pair
-        by_cases checked : ty = o.type ∧ choiceOf? file o.type root.text = none
-        · simp [bound, checked] at known
-          cases known
-          obtain ⟨record, lookup, sound⟩ := facts root.text field ty e bound
-          have same := evaluatedBoundName checked.2 lookup (arg ▸ ev)
-          cases same
-          obtain ⟨x, projected, holds⟩ := sound (by simpa [checked.1] using shape)
-          exact ⟨x, projected, Evidence.proves_sound proves holds⟩
-        · simp [bound, checked] at known
+  obtain ⟨x, projected, contains⟩ :=
+    initializerFieldEvidence_sound (rangeFieldEvidence_sound listOK) hs records facts
+      (by simpa only [fieldEvidenceFor, ordinary, onField] using known) ev shape
+  exact ⟨x, projected, Evidence.proves_sound proves contains⟩
 
 /-- No proof is a compile-time failure, distinct from a known false comparison. -/
 def argumentOutcome (file : File) (o : Obligation) : Outcome :=
@@ -1120,6 +1103,7 @@ theorem fieldArgumentCheck_sound {withMatch : Bool} (file : File) (o : Obligatio
     (onField : o.field = some field) {env : Env} {r : Result}
     (hs : Models o.scope env) (records : RecordModels o.records env)
     (facts : RecordEvidenceModels file o.records env) (shape : HasShape file r o.type)
+    (listOK : ListOK file)
     (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r.project [field] = some (.number x) ∧ Holds o.pre x := by
   change (argumentOutcome file o).error? = none at h
@@ -1127,7 +1111,7 @@ theorem fieldArgumentCheck_sound {withMatch : Bool} (file : File) (o : Obligatio
   split at h
   · split at h <;> try contradiction
     split at h <;> try contradiction
-    exact fieldEvidenceFor_sound (by assumption) ordinary onField (by assumption) facts he shape
+    exact fieldEvidenceFor_sound (by assumption) ordinary onField (by assumption) listOK hs records facts he shape
   · contradiction
   · rename_i b ha
     split at h
