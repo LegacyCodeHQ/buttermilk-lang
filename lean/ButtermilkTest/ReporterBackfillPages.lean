@@ -10,6 +10,13 @@ private def source : String := include_str "../../targets/conformance/Reporter/b
 
 #guard (checkCommand "backfill_pages.bm" source).exit == 0
 
+#guard ids (source.replace "calls(Backfill) == 0 when initial.checkpoint == missingCheckpoint"
+  "calls(Backfill) == 1 when initial.checkpoint == missingCheckpoint") == ["K5"]
+#guard ids (source.replace "calls(Backfill.publishImport) == 1 when initial.checkpoint == readyToPublish"
+  "calls(Backfill.publishImport) == 0 when initial.checkpoint == readyToPublish") == ["K5"]
+#guard ids (source.replace "calls(Backfill) == 1 when initial.checkpoint == readyToPublish"
+  "calls(Backfill) == 0 when initial.checkpoint == readyToPublish") == ["K5"]
+
 #guard (checkCommand "backfill_pages.bm" (source.replace
   "Backfill.fetchCommitPage(reply.updated, reply.updated.checkpoint.next)"
   "Backfill.fetchCommitPage(reply.updated, reply.updated.checkpoint.unwritten)")).exit != 0

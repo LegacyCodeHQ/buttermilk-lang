@@ -873,7 +873,9 @@ The rule applies to each matching call occurrence, including repeated
 calls to the same operation.
 
 The checker follows a selected reply through local bindings, a matching
-arm, pure helpers, and a sequence of folds. Any fold in the sequence can
+arm, pure helpers, and a sequence of folds. When an entry point returns
+a match directly, each arm can establish its own reply guarantees,
+including guarantees that span several iterations of a fold in that arm. Any fold in the sequence can
 supply the reply. For a reply inside a nested fold, the checker also
 checks the remaining inner iterations and the rest of the outer iteration.
 A quiet fold can pass the reply on when each iteration preserves the

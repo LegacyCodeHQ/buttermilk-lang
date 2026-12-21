@@ -893,6 +893,26 @@ private def terminal (rule : Rule) (first : First) :
     let returned ← checkReturn rule value
     return ⟨(), fun checked => Or.inl ⟨checked.1, returned.property checked.2⟩⟩
 
+private def checkFlatBody (p : Program) (rule : Rule) (fuel : Nat) (steps : List IR.Step)
+    (ret : Expr) : CheckedBody p rule steps ret := do
+  match excludeTrigger rule steps with
+  | some quiet =>
+    return ⟨(), by
+      intro answers env calls result run before call after reply split selected
+      exact False.elim (quiet.property run (by rw [split]; simp) selected)⟩
+  | none =>
+    let captured ← capture p rule fuel steps ret
+    let finished ← gather
+      (Sound := fun state (_ : List Unit) =>
+        ∀ {reply calls result}, state.sound rule reply calls result → Accepted rule reply calls result)
+      (fun state => do
+        let checked ← terminal rule state
+        return ⟨[], checked.property⟩) captured.val
+    return ⟨(), by
+      intro answers env calls result run before call after reply split selected
+      obtain ⟨state, member, model⟩ := captured.property run split selected
+      exact (finished.property state member).choose_spec.1 model⟩
+
 private def checkBody (p : Program) (rule : Rule) : (fuel : Nat) → (steps : List IR.Step) →
     (ret : Expr) → CheckedBody p rule steps ret
   | 0, _, _ => none
@@ -923,24 +943,29 @@ private def checkBody (p : Program) (rule : Rule) : (fuel : Nat) → (steps : Li
           · exact (continuations.property template (waiting_mem member)).choose_spec.1
               selected.2.2 modeled suffix finish
         · exact tail.property finish prior call after reply split selected⟩
-  | fuel + 1, steps, ret => do
-    match excludeTrigger rule steps with
-    | some quiet =>
+  | fuel + 1, .select output ty at_ subject arms :: [], .ref .local returned returnType => do
+    if same : returned = output then
+      let chosen ← gather
+        (Sound := fun arm (_ : List Unit) => ∀ {answers env calls result},
+          RunsBodyIR p answers arm.2.2 env arm.2.1 calls result → Holds rule answers calls result)
+        (fun arm => do
+          let checked ← checkBody p rule fuel arm.2.1 arm.2.2
+          return ⟨[], checked.property⟩) arms
       return ⟨(), by
-        intro answers env calls result run before call after reply split selected
-        exact False.elim (quiet.property run (by rw [split]; simp) selected)⟩
-    | none =>
-      let captured ← capture p rule fuel steps ret
-      let finished ← gather
-        (Sound := fun state (_ : List Unit) =>
-          ∀ {reply calls result}, state.sound rule reply calls result → Accepted rule reply calls result)
-        (fun state => do
-          let checked ← terminal rule state
-          return ⟨[], checked.property⟩) captured.val
-      return ⟨(), by
-        intro answers env calls result run before call after reply split selected
-        obtain ⟨state, member, model⟩ := captured.property run split selected
-        exact (finished.property state member).choose_spec.1 model⟩
+        subst returned
+        intro answers env calls result run
+        cases run with
+        | select _ picked branch tail =>
+          cases tail with
+          | nil evaluation =>
+            cases evaluation with
+            | «scoped» _ lookup =>
+              simp at lookup
+              subst result
+              simp only [List.append_nil]
+              exact (chosen.property _ (List.mem_of_find?_eq_some picked)).choose_spec.1 branch⟩
+    else checkFlatBody p rule fuel [.select output ty at_ subject arms] (.ref .local returned returnType)
+  | fuel + 1, steps, ret => checkFlatBody p rule fuel steps ret
 termination_by fuel => fuel
 
 private def operation (file : File) (f : FnDecl) (platform name : Name) : Option ContractOpDecl := do

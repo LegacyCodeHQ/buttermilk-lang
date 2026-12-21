@@ -39,7 +39,7 @@ for path in "$conformance"/{examples,Reporter}/*.bm "$conformance"/failures/*.bm
     Reporter/import_lease.bm) args+=(module:import_lease) ;;
     Reporter/import_checkpoint.bm) args+=(module:import_checkpoint) ;;
     Reporter/import_lifecycle.bm) args+=(module:import_lifecycle) ;;
-    Reporter/backfill_pages.bm) args+=(afterWrite fold:runBackfillPages) ;;
+    Reporter/backfill_pages.bm) args+=(afterWrite afterPublish fold:runBackfillPages) ;;
     Reporter/deduplicate_commits.bm) args+=(module:deduplicate_commits) ;;
     Reporter/activity_days.bm) args+=(module:activity_days) ;;
     Reporter/calendar_activity.bm) args+=(module:calendar_activity) ;;

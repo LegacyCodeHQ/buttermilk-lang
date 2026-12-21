@@ -29,8 +29,18 @@ fn afterWrite(write: LeaseWrite, onReject: Disposition): PageRun {
   }
 }
 
+fn afterPublish(result: PublishWrite): Disposition {
+  return match result {
+    published => acknowledge
+    publishRejected => retryPublish
+  }
+}
+
 entry fn runBackfillPages(initial: Lease, budget: PageCount): Disposition needs { Backfill }
   ensures calls(Backfill.fetchCommitPage) <= budget
+  ensures calls(Backfill) == 0 when initial.checkpoint == missingCheckpoint
+  ensures calls(Backfill.publishImport) == 1 when initial.checkpoint == readyToPublish
+  ensures calls(Backfill) == 1 when initial.checkpoint == readyToPublish
   ensures nextCallOrEnd(Backfill.saveCheckpoint) == Backfill.fetchCommitPage(reply.updated, reply.updated.checkpoint.next) when reply == leaseSaved and reply.updated.checkpoint == paging
   ensures onlyRemainingCall(Backfill.saveCheckpoint) == Backfill.publishImport(reply.updated) when reply == leaseSaved and reply.updated.checkpoint == readyToPublish
   ensures remainingCalls(Backfill.saveCheckpoint) == 0 and result == retrySave when reply == leaseRejected
@@ -46,36 +56,46 @@ entry fn runBackfillPages(initial: Lease, budget: PageCount): Disposition needs 
   ensures nextCall(Backfill.fetchCommitPage) == Backfill.recoverPinnedTip(request.lease) when reply == tipUnavailable and request.lease.base == fullHistory
   ensures nextCall(Backfill.recoverPinnedTip) == Backfill.restartImport(request.lease, reply.pin) when reply == tipRecovered
 {
-  let attempts: PageAttempts = 0..<budget
-  let start: PageRun = active(lease = initial)
-  let final: PageRun = for attempt in attempts with run = start {
-    match run {
-      finished => run
-      active => {
-        let lease: Lease = run.lease
-        let checkpoint: Checkpoint = lease.checkpoint
-        match checkpoint {
-          missingCheckpoint => run
-          readyToPublish => run
-          paging => {
-            let fetched: PageRead = Backfill.fetchCommitPage(lease, checkpoint.next)
-            match fetched {
-              pageFetched => {
-                let saved: LeaseWrite = Backfill.saveCheckpoint(lease, fetched.page)
-                afterWrite(saved, retrySave)
-              }
-              readStopped => finished(disposition = acknowledge)
-              tipUnavailable => {
-                let base: ImportBase = lease.base
-                match base {
-                  incrementalHistory => finished(disposition = acknowledge)
-                  fullHistory => {
-                    let recovered: PinRead = Backfill.recoverPinnedTip(lease)
-                    match recovered {
-                      recoveryStopped => finished(disposition = acknowledge)
-                      tipRecovered => {
-                        let restarted: LeaseWrite = Backfill.restartImport(lease, recovered.pin)
-                        afterWrite(restarted, retryRestart)
+  let initialCheckpoint: Checkpoint = initial.checkpoint
+  return match initialCheckpoint {
+    missingCheckpoint => acknowledge
+    readyToPublish => {
+      let result: PublishWrite = Backfill.publishImport(initial)
+      afterPublish(result)
+    }
+    paging => {
+      let attempts: PageAttempts = 0..<budget
+      let start: PageRun = active(lease = initial)
+      let final: PageRun = for attempt in attempts with run = start {
+        match run {
+          finished => run
+          active => {
+            let lease: Lease = run.lease
+            let checkpoint: Checkpoint = lease.checkpoint
+            match checkpoint {
+              missingCheckpoint => run
+              readyToPublish => run
+              paging => {
+                let fetched: PageRead = Backfill.fetchCommitPage(lease, checkpoint.next)
+                match fetched {
+                  pageFetched => {
+                    let saved: LeaseWrite = Backfill.saveCheckpoint(lease, fetched.page)
+                    afterWrite(saved, retrySave)
+                  }
+                  readStopped => finished(disposition = acknowledge)
+                  tipUnavailable => {
+                    let base: ImportBase = lease.base
+                    match base {
+                      incrementalHistory => finished(disposition = acknowledge)
+                      fullHistory => {
+                        let recovered: PinRead = Backfill.recoverPinnedTip(lease)
+                        match recovered {
+                          recoveryStopped => finished(disposition = acknowledge)
+                          tipRecovered => {
+                            let restarted: LeaseWrite = Backfill.restartImport(lease, recovered.pin)
+                            afterWrite(restarted, retryRestart)
+                          }
+                        }
                       }
                     }
                   }
@@ -85,21 +105,18 @@ entry fn runBackfillPages(initial: Lease, budget: PageCount): Disposition needs 
           }
         }
       }
-    }
-  }
-  return match final {
-    finished => final.disposition
-    active => {
-      let lease: Lease = final.lease
-      let checkpoint: Checkpoint = lease.checkpoint
-      match checkpoint {
-        missingCheckpoint => acknowledge
-        paging => acknowledge
-        readyToPublish => {
-          let result: PublishWrite = Backfill.publishImport(lease)
-          match result {
-            published => acknowledge
-            publishRejected => retryPublish
+      match final {
+        finished => final.disposition
+        active => {
+          let lease: Lease = final.lease
+          let checkpoint: Checkpoint = lease.checkpoint
+          match checkpoint {
+            missingCheckpoint => acknowledge
+            paging => acknowledge
+            readyToPublish => {
+              let result: PublishWrite = Backfill.publishImport(lease)
+              afterPublish(result)
+            }
           }
         }
       }

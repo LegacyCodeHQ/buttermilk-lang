@@ -614,11 +614,15 @@ const targets = {
     ending: (value) => value, namespace: "" },
 };
 
+function hasFold(steps) {
+  return steps.some((step) => step.for || step.arms?.some((arm) => hasFold(arm.steps)));
+}
+
 function referenceFunction(target, program, fn, requirement) {
   const final = fn.steps.at(-1);
   cover((!fn.method || requirement === "function") && (fn.entry || fn.needs.length === 0),
     "expected a standalone function or a required method");
-  if (requirement === "fold") cover(fn.steps.some((step) => step.for), "expected a function with a fold");
+  if (requirement === "fold") cover(hasFold(fn.steps), "expected a function with a fold");
   else if (requirement !== "function") cover(!fn.entry && final?.match, "expected a pure function ending in a selection");
   const { param, header, ending, namespace } = targets[target];
   const names = new Map(fn.params.map(({ name }) => [`param:${name}`, localName(target, name, program)]));
