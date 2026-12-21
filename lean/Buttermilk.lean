@@ -48,6 +48,8 @@ import Buttermilk.Precondition
 import Buttermilk.Relations
 import Buttermilk.FieldPostcondition
 import Buttermilk.TaggedClaim
+import Buttermilk.StickyFold
+import Buttermilk.StickyFoldClaim
 import Buttermilk.FieldAddition
 import Buttermilk.FieldRanges
 import Buttermilk.RelativeBounds

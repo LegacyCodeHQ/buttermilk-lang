@@ -40,6 +40,7 @@ guarantee at one, even if every call in the file passes five.
 | K6 | Each addition or subtraction used to prove a postcondition must stay in range, including intermediate results. |
 | K7 | A guarantee `result == C when …` must not name a value `C` the function's own body returns in a `match` arm or `if` branch: it would restate the body. See [Contracts as expressions](#contracts-as-expressions). |
 | K8 | A conversion into a type with a range must land in it for every permitted input. See [Conversions](./conversions). |
+| K9 | A guarantee `result == T when start == T` about a fold must have a fold that starts from the parameter `start`, and every branch of its body must return the accumulator or `T`. See [A tag a fold keeps](#a-tag-a-fold-keeps). |
 
 `requires` and `ensures` are reserved. Only the subject of `ensures` gives
 `result` its special meaning. Comparisons belong to the verifier. They need
@@ -894,6 +895,63 @@ After `let saved: Square = adjusted`, a call can use the same lower bound for
 `saved.side` that it could use for `adjusted.side`. A one-sided bound still
 has only its original endpoint.
 
+### A tag a fold keeps
+
+**Status:** Decided. A fold can promise that a tag, once reached, stays.
+
+```bm
+type DailyCount: long
+op DailyCount: <=
+
+type ActivityDay: (count: DailyCount)
+type ActivityDays: list<ActivityDay>
+type MonthMembership: keptRepository | omittedRepository
+
+fn stillKept(days: ActivityDays, start: MonthMembership): MonthMembership
+  ensures result == keptRepository when start == keptRepository
+{
+  return for day in days with membership = start {
+    if day.count <= 0 {
+      membership
+    } else {
+      keptRepository
+    }
+  }
+}
+```
+
+The fold starts from `start`. Every branch of its body returns either the
+accumulator unchanged or `keptRepository`. So once the accumulator is
+`keptRepository`, each later step keeps it, and a fold that starts there ends
+there. Lean proves this by induction over the items the fold visits, for any
+number of items, so the verifier does not run the function.
+
+The verifier accepts the guarantee when all of these hold (K9):
+
+- The function is pure and its body is a single `for` expression whose
+  initial value is a parameter of the result's type.
+- The guarantee is `result == T when start == T`, where `start` is that
+  parameter and `T` is a tag of the result's type without parts.
+- Every branch of the loop body, through `if` and `match`, returns the
+  accumulator or `T`, with no steps of its own.
+
+A body that can return another tag, or a value it computes, breaks the
+promise. So does a fold that starts from anything but the guarded parameter:
+the guard would then say nothing about where the fold starts.
+
+In Lean, `fold_keeps` proves that a fold whose body keeps `T`, and that starts
+with `T`, ends with `T`. `keptFold_claim_sound` proves that a guarantee K9
+accepts holds on every run of the function, on arguments of its parameters'
+shapes. Both read runs through the source semantics, which runs a `for`. The
+evaluator behind `claimOutcome_sound` does not, so that theorem covers a K9
+claim only vacuously. The example runs in
+`targets/conformance/examples/kept_fold.bm`.
+
+The guarantee says nothing about the items yet. Saying that a fold reaches
+`T` when some item meets a condition needs a way to mention the items, which
+is not decided. Until then no Reporter fold uses K9: each starts from a fixed
+tag, not a parameter.
+
 ### Contracts as expressions
 
 **Status:** Decided. Built for guarantees; built so far is listed at the end.
@@ -1299,7 +1357,8 @@ proving the generator sound remain open.
    calls itself (O8). In a [`for` expression](./for), the verifier checks
    each call in the body, but knows nothing about the item or the
    accumulator, so a requirement that depends on one fails. The loop's
-   result has no bound either.
+   result has no bound either. The one exception is
+   [a tag a fold keeps](#a-tag-a-fold-keeps).
 4. Prove soundness and try Lean's own arithmetic automation first. Consider
    an external solver later if needed. Expose `buttermilk verify file.bm`
    after the existing `check` succeeds. Follow in the grammar and editors.

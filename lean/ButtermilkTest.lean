@@ -78,6 +78,7 @@ import ButtermilkTest.Effects
 import ButtermilkTest.PlatformCallLimits
 import ButtermilkTest.ReplyHandoffs
 import ButtermilkTest.TaggedClaim
+import ButtermilkTest.StickyFold
 import ButtermilkTest.RangedTypes
 import ButtermilkTest.FieldRanges
 import ButtermilkTest.Axioms

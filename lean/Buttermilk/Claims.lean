@@ -3,6 +3,7 @@ import Buttermilk.Precondition
 import Buttermilk.Determinism
 import Buttermilk.VerificationCheck
 import Buttermilk.TaggedClaim
+import Buttermilk.StickyFold
 import Buttermilk.Effects
 
 /-!
@@ -107,7 +108,7 @@ def conditionValue (file : File) (env : List (String × Result)) : Condition →
 /-- Whether a claim holds in an environment: where its `when` condition holds, or it
 has none, what it guarantees holds. A comparison without an answer fails it, even in
 a condition, so no input escapes the guarantee because a side has no value. -/
-private def expressionTrue (file : File) (env : List (String × Result)) (c : Claim) : Bool :=
+def expressionTrue (file : File) (env : List (String × Result)) (c : Claim) : Bool :=
   match c.given.map (conditionValue file env) with
   | some (some false) => conditionValue file env c.holds |>.isSome
   | some none => false
@@ -533,7 +534,13 @@ def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
   | none =>
     match projectionClaimEvidence file f c with
     | some e => .proved e
-    | none => finiteOutcome file f c
+    | none =>
+      if keptFold? file f c then .proved { lo := none, hi := none }
+      else if keptFoldShape f c then .failed {
+        id := .K9, position := c.keyword, found := .text "ensures"
+        message := s!"cannot prove that the fold in `{f.name.text}` keeps the tag its guarantee names"
+        fix := "start the fold from the guarded parameter and return the accumulator or that tag from every branch of its body" }
+      else finiteOutcome file f c
   | some q =>
     if f.entry || !q.valid file f then .failed {
       id := .K2, position := c.keyword, found := .text "ensures"
@@ -555,6 +562,21 @@ def checkedClaim (file : File) (f : FnDecl) (c : Claim) : Outcome :=
 /-- The errors of every claim of every function. -/
 def claimErrors (file : File) : List Error :=
   file.fns.flatMap fun f => f.claims.filterMap fun c => (checkedClaim file f c).error?
+
+/-- A fold K9 accepts has no derivation in this evaluator, which does not run a
+`for`; `keptFold_claim_sound` proves its claim against the source semantics. -/
+private theorem keptFold_unevaluated {file : File} {f : FnDecl} {c : Claim}
+    (k : keptFold? file f c = true) {env : List (String × Result)} {type : String} {r : Result}
+    (he : SourceEvaluatesBody file true env f.steps f.returnValue type r) : False := by
+  unfold keptFold? at k
+  split at k
+  · rename_i heq _ _
+    simp only [Bool.and_eq_true, List.isEmpty_iff] at k
+    have steps := k.1.1.1.1.1.1.1.1.1.1.1.1.1.2
+    rw [steps, heq] at he
+    cases he with
+    | ret h => cases h
+  · contradiction
 
 /-- A checked claim holds for every result the function can give on arguments of
 its parameters' shapes that meet its requirements. -/
@@ -580,6 +602,11 @@ theorem claimOutcome_sound {file : File} (hv : Valid file) {f : FnDecl} {c : Cla
   · rename_i e known
     simp only [claimTrue, plain]
     exact projectionClaimEvidence_sound (valid_listOK file hv) known shapes shape he
+  split at ok
+  · rename_i kept
+    exact (keptFold_unevaluated kept he).elim
+  split at ok
+  · simp [Outcome.error?] at ok
   unfold finiteOutcome at ok
   dsimp only at ok
   split at ok

@@ -121,6 +121,8 @@ inductive ErrorId where
   | K7
   /-- A conversion into a type with a range is not proved to land in it. -/
   | K8
+  /-- A fold does not keep the tag its guarantee says it keeps. -/
+  | K9
   /-- The representation must be a primitive. -/
   | T1
   /-- A type name starts with an uppercase ASCII letter, then has only ASCII letters
@@ -396,6 +398,7 @@ def ErrorId.code : ErrorId → String
   | .K6 => "K6"
   | .K7 => "K7"
   | .K8 => "K8"
+  | .K9 => "K9"
   | .T1 => "T1"
   | .T3 => "T3"
   | .T4 => "T4"

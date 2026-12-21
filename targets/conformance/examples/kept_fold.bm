@@ -1,0 +1,38 @@
+type DailyCount: long
+op DailyCount: <=
+
+type ActivityDay: (count: DailyCount)
+type ActivityDays: list<ActivityDay>
+type MonthMembership: keptRepository | omittedRepository
+
+fn stillKept(days: ActivityDays, start: MonthMembership): MonthMembership
+  ensures result == keptRepository when start == keptRepository
+{
+  return for day in days with membership = start {
+    if day.count <= 0 {
+      membership
+    } else {
+      keptRepository
+    }
+  }
+}
+
+entry fn membership(days: ActivityDays, start: MonthMembership): MonthMembership {
+  return stillKept(days, start)
+}
+
+test keptWithoutDays {
+  membership([], keptRepository)
+}
+
+test keptThroughQuietDays {
+  membership([(count = 0), (count = 0)], keptRepository)
+}
+
+test omittedWhileQuiet {
+  membership([(count = 0)], omittedRepository)
+}
+
+test keptAfterACommit {
+  membership([(count = 0), (count = 2), (count = 0)], omittedRepository)
+}
