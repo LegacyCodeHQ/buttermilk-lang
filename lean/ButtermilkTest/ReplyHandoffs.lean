@@ -123,4 +123,22 @@ private def rejectsAndStops :=
 #guard ids (rejectsAndStops.replace "== 0 and result" "== 1 and result") == ["K2"]
 #guard ids (rejectsAndStops.replace "stopped => output" "stopped => { Access.write(fallback) output }") == ["K5"]
 
+private def publishWithoutLoop := "
+type Publication: published | publishRejected
+type Decision: acknowledge | retryPublish
+platform Store { fn publish(): Publication }
+entry fn run(): Decision needs { Store }
+  ensures remainingCalls(Store.publish) == 0 and result == acknowledge when reply == published
+  ensures remainingCalls(Store.publish) == 0 and result == retryPublish when reply == publishRejected
+{
+  let outcome: Publication = Store.publish()
+  return match outcome {
+    published => acknowledge
+    publishRejected => retryPublish
+  }
+}"
+
+#guard ids publishWithoutLoop == []
+#guard ids (publishWithoutLoop.replace "result == retryPublish" "result == acknowledge") == ["K5"]
+
 end ButtermilkTest.ReplyHandoffs

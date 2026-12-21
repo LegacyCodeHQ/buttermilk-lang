@@ -793,11 +793,24 @@ private def checkBody (p : Program) (rule : Rule) : (fuel : Nat) → (steps : Li
           rw [following]
           exact (continuations.property template member).choose_spec.1 selected.2.2 modeled suffix finish
         · exact tail.property finish prior call after reply split selected⟩
-  | _ + 1, steps, _ => do
-    let quiet ← excludeTrigger rule steps
-    return ⟨(), by
-      intro answers env calls result run before call after reply split selected
-      exact False.elim (quiet.property run (by rw [split]; simp) selected)⟩
+  | fuel + 1, steps, ret => do
+    match excludeTrigger rule steps with
+    | some quiet =>
+      return ⟨(), by
+        intro answers env calls result run before call after reply split selected
+        exact False.elim (quiet.property run (by rw [split]; simp) selected)⟩
+    | none =>
+      let captured ← capture p rule fuel steps ret
+      let returns ← gather
+        (Sound := fun value (_ : List Unit) =>
+          ∀ {reply result}, Models reply value result → rule.acceptsResult result)
+        (fun value => do
+          let checked ← checkReturn rule value
+          return ⟨[], checked.property⟩) captured.val
+      return ⟨(), by
+        intro answers env calls result run before call after reply split selected
+        obtain ⟨quiet, template, member, model⟩ := captured.property run split selected
+        exact Or.inl ⟨quiet, (returns.property template member).choose_spec.1 model⟩⟩
 termination_by fuel => fuel
 
 private def operation (file : File) (f : FnDecl) (platform name : Name) : Option ContractOpDecl := do

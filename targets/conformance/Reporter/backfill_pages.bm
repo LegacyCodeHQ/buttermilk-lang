@@ -39,6 +39,8 @@ entry fn runBackfillPages(initial: Lease, budget: PageCount): Disposition needs 
   ensures remainingCalls(Backfill.restartImport) == 0 and result == retryRestart when reply == leaseRejected
   ensures remainingCalls(Backfill.fetchCommitPage) == 0 and result == acknowledge when reply == readStopped
   ensures remainingCalls(Backfill.recoverPinnedTip) == 0 and result == acknowledge when reply == recoveryStopped
+  ensures remainingCalls(Backfill.publishImport) == 0 and result == acknowledge when reply == published
+  ensures remainingCalls(Backfill.publishImport) == 0 and result == retryPublish when reply == publishRejected
 {
   let attempts: PageAttempts = 0..<budget
   let start: PageRun = active(lease = initial)
