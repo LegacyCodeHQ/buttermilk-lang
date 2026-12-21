@@ -301,3 +301,29 @@ under stated helper results. For any length, including zero, the output is
 the seed followed by those contributions in order. Every row must fit a
 declared case. This conditional guarantee does not prove the helper results
 or exhaustiveness of a caller's cases. Check those separately.
+
+### Guarded deadlines and notification batches (Decided)
+
+For nonnegative delays, check the latest safe start before adding. If
+the deadline exceeds the largest signed long, no representable clock can
+reach it. On every representable input the guarded answer must coincide
+with mathematical addition, including equality at the last minute.
+
+A batch has an empty tag or a tag with a nonempty list. Check skipping,
+starting and extending the batch, then carrying it through a list of groups.
+For arbitrary input lengths the result contains the seed followed by the
+declared contributions in order. Group contributions depend on separately
+verified helper results, just as ordered collection depends on predicates.
+
+In an equations file, `safeDeadline` takes the same arguments as
+`deadline`. It checks three paths, including the out-of-range path
+where adding would wrap. The result is proved in `SafeDeadline.lean`.
+
+A `batch` equation names the function, argument templates, source, seed,
+empty tag, populated tag, list field and cases. A case contributes
+`[]` or a singleton under its helper premises. A `group` case passes
+`$before` to a helper and takes `$after` as its result. The induction in
+`Batch.lean` assumes each group helper returns the incoming batch with
+that group's contribution appended, for every incoming batch. Verify
+that premise with a second equation for the helper. The checker does
+not infer coverage or automatically discharge helper premises.

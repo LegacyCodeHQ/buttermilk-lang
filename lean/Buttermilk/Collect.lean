@@ -59,7 +59,7 @@ theorem fold (env actual : Env) (item acc : String) (steps : List IR.Step) (ret 
     obtain ⟨σ, he, hi, ho, ha, hz, hg⟩ := fits a
     subst actual
     have pre : Premise p (context r) σ := by
-      refine ⟨hg.1, hg.2.1, hg.2.2.1, ?_⟩
+      refine ⟨hg.1, hg.2.1, hg.2.2.1, hg.2.2.2.1, ?_⟩
       rw [← ho] at hz
       cases h : r.emit <;> simp [context, h, inst, ha, hz, appendItem]
     have ev := step r hr σ pre

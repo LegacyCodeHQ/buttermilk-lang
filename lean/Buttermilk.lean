@@ -1,3 +1,5 @@
+import Buttermilk.Batch
+import Buttermilk.SafeDeadline
 import Buttermilk.Collect
 import Buttermilk.Dispatch
 import Buttermilk.Rebuild

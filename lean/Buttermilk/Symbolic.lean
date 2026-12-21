@@ -48,6 +48,7 @@ theorem bindInst (σ : Sub) (params : List (String × String)) (vs : List Result
 
 structure Context where
   given : List ((String × List Result) × Result) := []
+  limit : Option (Int × Bool) := none
   timing : Option (Int × Bool) := none
   comparison : Option Bool := none
   append : Option (Result × Result × Result) := none
@@ -69,6 +70,8 @@ def Premise (p : Program) (c : Context) (σ : Sub) : Prop :=
     ∃ start clock : Int, σ "$start" = .number start ∧ σ "$clock" = .number clock ∧
       σ "#deadline" = .number (wrapInteger true (start + d)) ∧
       decide (wrapInteger true (start + d) ≤ clock) = b) ∧
+  (∀ n b, c.limit = some (n, b) →
+    ∃ a : Int, σ "$start" = .number a ∧ decide (a ≤ n) = b) ∧
   (∀ xs x out, c.append = some (xs, x, out) →
     ∃ items, inst σ xs = .list items ∧ inst σ out = .list (appendItem items (inst σ x)))
 
@@ -133,6 +136,13 @@ def expr : (fuel : Nat) → (env : Env) → (e : Expr) →
   | fuel + 1, env, .comparison .lessEqual left right => do
     let x ← expr fuel env left
     let y ← expr fuel env right
+    if let some (n, pass) := c.limit then
+      if ok : c.limit = some (n, pass) ∧ x.val = .text "$start" ∧ y.val = .number n then
+        return ⟨.tag (if pass then "holds" else "fails") [], fun σ h => by
+          obtain ⟨a, ha, hb⟩ := h.2.2.2.1 n pass ok.1
+          have ev := EvalIR.comparison (operator := .lessEqual) (x.property σ h) (y.property σ h)
+          rw [ok.2.1, ok.2.2, inst, inst, ha, conditionTag, Op.test, hb] at ev
+          exact ev⟩
     let some (d, b) := c.timing | throw "expected a deadline comparison"
     if ok : c.timing = some (d, b) ∧ x.val = .text "#deadline" ∧ y.val = .text "$clock" then
       return ⟨.tag (if b then "holds" else "fails") [], fun σ h => by
@@ -159,7 +169,7 @@ def expr : (fuel : Nat) → (env : Env) → (e : Expr) →
     if let some (_, _, out) := c.append then
       if eq : c.append = some (xs.val, x.val, out) then
         return ⟨out, fun σ h => by
-          obtain ⟨items, before, after⟩ := h.2.2.2 _ _ _ eq
+          obtain ⟨items, before, after⟩ := h.2.2.2.2 _ _ _ eq
           have list := xs.property σ h
           dsimp only at list ⊢
           rw [before] at list

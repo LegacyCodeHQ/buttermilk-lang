@@ -1,3 +1,5 @@
+import Buttermilk.Batch
+import Buttermilk.SafeDeadline
 import Buttermilk.Collect
 import ButtermilkText.Nested
 import Buttermilk.Maps
@@ -156,10 +158,37 @@ def verify (file : File) (text : String) : Except String String := do
       | .error e => throw s!"{label}: {e}"
     | [.str "deadline", .str fn, .arr inputs, delay, yes, no] =>
       let read := template bindings 64
-      let args ← inputs.toList.mapM read
-      let d ← delay.getInt?
-      discard <| deadline p fn args d (← read yes) (← read no)
+      discard <| deadline p fn (← inputs.toList.mapM read) (← delay.getInt?) (← read yes) (← read no)
       checked := ("deadline " ++ fn) :: checked
+    | [.str "safeDeadline", .str fn, .arr inputs, delay, yes, no] =>
+      let read := template bindings 64
+      discard <| safeDeadline p fn (← inputs.toList.mapM read) (← delay.getInt?) (← read yes) (← read no)
+      checked := ("safeDeadline " ++ fn) :: checked
+    | [.str "batch", .str fn, .arr inputs, source, seed, .str empty, .str full, .str field, .arr cases] =>
+      if empty == full then throw "batch tags must differ"
+      let some f := p.functions.find? (·.name == fn) | throw s!"unknown function {fn}"
+      if cases.isEmpty || inputs.size != f.params.length || !f.needs.isEmpty then
+        throw s!"invalid batch {fn}"
+      let read := template bindings 64
+      let mut rules := []
+      for row in cases do
+        let item :: contribution :: rest := (← row.getArr?).toList | throw "expected row, contribution"
+        let ctx ← assumptions p bindings rest
+        if ctx.answer.isSome || ctx.append.isSome then throw "expected only helper premises"
+        let value ← match contribution with
+          | .str "group" => do
+            let [((_, args), .text "$after")] := ctx.given | throw "expected a group helper result"
+            if !args.contains (.text "$before") then throw "missing group seed"
+            pure (some (.text "#group"))
+          | .arr xs => do
+            if xs.size > 1 then throw "expected at most one item"
+            xs[0]?.mapM read
+          | _ => throw "expected a group or item list"
+        rules := (⟨← read item, value, ctx.given⟩ : Collect.Rule) :: rules
+      match Batch.certify p ⟨empty, full, field⟩ f.params (← inputs.toList.mapM read)
+          (← read source) (← read seed) rules f.steps f.returnValue with
+      | .error e => throw s!"{fn}: {e}"
+      | .ok _ => checked := ("batch " ++ fn) :: checked
     | [.str "collect", .str fn, .arr inputs, source, seed, .arr cases] =>
       let some f := p.functions.find? (·.name == fn) | throw s!"unknown function {fn}"
       if cases.isEmpty || inputs.size != f.params.length || !f.needs.isEmpty then
