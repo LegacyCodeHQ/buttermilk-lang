@@ -34,12 +34,20 @@ function rustTokens(source) {
   return tokens;
 }
 
-function functionTokens(tokens, name) {
+function functionTokens(tokens, name, receiver) {
   let depth = 0;
+  let inReceiver = false;
   let body;
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
-    if (depth === 0 && token === "pub" && tokens[i + 1] === "fn" && tokens[i + 2] === name) {
+    if (receiver && depth === 0 && token === "impl" && tokens[i + 1] === receiver && tokens[i + 2] === "{") {
+      inReceiver = true;
+      depth++;
+      i += 2;
+      continue;
+    }
+    const inScope = receiver ? inReceiver && depth === 1 : depth === 0;
+    if (inScope && token === "pub" && tokens[i + 1] === "fn" && tokens[i + 2] === name) {
       assert.ok(!body, `duplicate Rust function ${name}`);
       const open = tokens.indexOf("{", i + 3);
       assert.ok(open !== -1, `missing body for ${name}`);
@@ -56,6 +64,7 @@ function functionTokens(tokens, name) {
       depth++;
     } else if (token === "}" || token === ")" || token === "]") {
       depth--;
+      if (depth === 0) inReceiver = false;
     }
   }
   assert.ok(body, `missing Rust function ${name}`);
@@ -67,7 +76,7 @@ export function checkRustMatches(program, readGenerated, required = []) {
   const files = new Map();
   for (const ref of matches) {
     if (!files.has(ref.file)) files.set(ref.file, rustTokens(readGenerated(ref.file)));
-    const got = functionTokens(files.get(ref.file), ref.name);
+    const got = functionTokens(files.get(ref.file), ref.name, ref.receiver);
     const expected = rustTokens(ref.source);
     let i = 0;
     while (i < expected.length && got[i] === expected[i]) i++;
@@ -83,7 +92,7 @@ if (import.meta.main) {
   try {
     const program = JSON.parse(readFileSync(path, "utf8"));
     const count = checkRustMatches(program, (file) => readFileSync(join(directory, file), "utf8"), required);
-    if (count) console.log(`checked ${count} emitted Rust matches against IR`);
+    if (count) console.log(`checked ${count} emitted Rust declarations against IR`);
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

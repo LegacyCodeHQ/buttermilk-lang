@@ -29,3 +29,22 @@ func TestCheckFunction(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckMethodUsesDeclaredReceiver(t *testing.T) {
+	const expected = "func (timestamp UnixSeconds) UtcDay() int { return 1 }"
+	const other = "func (timestamp OtherTime) UtcDay() int { return 1 }"
+	path := filepath.Join(t.TempDir(), "example.go")
+	ref := reference{File: filepath.Base(path), Name: "UtcDay", Receiver: "UnixSeconds", Source: expected}
+	if err := os.WriteFile(path, []byte("package generated\n"+other+"\n"+expected), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(filepath.Dir(path), []reference{ref}); err != nil {
+		t.Fatalf("check could not find the method on its receiver: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("package generated\n"+other), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(filepath.Dir(path), []reference{ref}); err == nil {
+		t.Fatal("check accepted a method on a different receiver")
+	}
+}

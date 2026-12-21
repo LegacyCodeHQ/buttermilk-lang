@@ -13,9 +13,10 @@ import (
 )
 
 type reference struct {
-	File   string
-	Name   string
-	Source string
+	File     string
+	Name     string
+	Receiver string
+	Source   string
 }
 
 type lexeme struct {
@@ -83,12 +84,26 @@ func check(directory string, refs []reference) error {
 		var match *ast.FuncDecl
 		for _, statement := range file.Decls {
 			f, ok := statement.(*ast.FuncDecl)
-			if ok && f.Recv == nil && f.Name.Name == ref.Name {
-				if match != nil {
-					return fmt.Errorf("%s:%s has multiple declarations", ref.File, ref.Name)
-				}
-				match = f
+			if !ok || f.Name.Name != ref.Name {
+				continue
 			}
+			if f.Recv == nil {
+				if ref.Receiver != "" {
+					continue
+				}
+			} else {
+				if len(f.Recv.List) != 1 {
+					continue
+				}
+				receiver, ok := f.Recv.List[0].Type.(*ast.Ident)
+				if !ok || receiver.Name != ref.Receiver {
+					continue
+				}
+			}
+			if match != nil {
+				return fmt.Errorf("%s:%s has multiple declarations", ref.File, ref.Name)
+			}
+			match = f
 		}
 		if match == nil || match.Body == nil {
 			return fmt.Errorf("%s:%s is missing a function body", ref.File, ref.Name)
@@ -117,7 +132,7 @@ func run(args []string) error {
 		return err
 	}
 	if len(refs) != 0 {
-		fmt.Printf("checked %d emitted Go matches against IR\n", len(refs))
+		fmt.Printf("checked %d emitted Go declarations against IR\n", len(refs))
 	}
 	return nil
 }

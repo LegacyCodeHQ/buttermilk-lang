@@ -64,7 +64,13 @@ for path in "$conformance"/{examples,Reporter}/*.bm "$conformance/failures/rever
     Reporter/import_checkpoint.bm) args+=(module:import_checkpoint) ;;
     Reporter/import_lifecycle.bm) args+=(module:import_lifecycle) ;;
     Reporter/backfill_pages.bm) args+=(afterWrite fold:runBackfillPages) ;;
-    Reporter/deduplicate_commits.bm) args+=(fold:deduplicate) ;;
+    Reporter/deduplicate_commits.bm) args+=(module:deduplicate_commits) ;;
+    Reporter/activity_days.bm) args+=(module:activity_days) ;;
+    Reporter/calendar_activity.bm) args+=(module:calendar_activity) ;;
+    Reporter/filter_commit_history.bm) args+=(module:filter_commit_history) ;;
+    Reporter/read_activity.bm) args+=(module:read_activity) ;;
+    Reporter/repository_activity.bm) args+=(module:repository_activity) ;;
+    Reporter/utc_day.bm) args+=(module:utc_day) ;;
     Reporter/page_retry.bm) args+=(module:page_retry) ;;
     Reporter/complete_refresh.bm) args+=(module:complete_refresh) ;;
     Reporter/guarded_retry.bm) args+=(module:guarded_retry) ;;

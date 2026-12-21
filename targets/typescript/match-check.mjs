@@ -252,6 +252,23 @@ function checkFunction(fn, expected) {
 
 // Parse the generated modules instead of relying on the emitter's whitespace
 // or temporary identifiers. TypeScript's API is already part of the target gate.
+function namedDeclarations(source, { name, receiver }) {
+  if (!receiver) {
+    return source.statements.filter((fn) => ast.isFunctionDeclaration(fn) &&
+      (fn.name?.text === name || fn.name?.text === `${name}_`));
+  }
+  return source.statements.flatMap((statement) => {
+    if (!ast.isVariableStatement(statement) ||
+      !statement.modifiers?.some((modifier) => modifier.kind === SyntaxKind.ExportKeyword)) return [];
+    return statement.declarationList.declarations.flatMap((declaration) =>
+      ast.isIdentifier(declaration.name) && declaration.name.text === receiver &&
+      declaration.initializer && ast.isObjectLiteralExpression(declaration.initializer)
+        ? declaration.initializer.properties.filter((member) => ast.isMethodDeclaration(member) &&
+          ast.isIdentifier(member.name) && member.name.text === name)
+        : []);
+  });
+}
+
 function checkDeclarations(matches, readGenerated, compare) {
   if (matches.length === 0) return [];
   const paths = [...new Set(matches.map(({ file }) => file))];
@@ -266,13 +283,12 @@ function checkDeclarations(matches, readGenerated, compare) {
       const path = `/${file}`;
       assert.equal(project.program.getSyntacticDiagnostics(path).length, 0, `${file}: invalid TypeScript`);
       const source = project.program.getSourceFile(path);
-      return [file, [...source.statements].filter(ast.isFunctionDeclaration)];
+      return [file, source];
     }));
     for (const expected of matches) {
       try {
-        const candidates = modules.get(expected.file).filter((fn) =>
-          fn.name?.text === expected.name || fn.name?.text === `${expected.name}_`);
-        assert.equal(candidates.length, 1, "expected exactly one generated function");
+        const candidates = namedDeclarations(modules.get(expected.file), expected);
+        assert.equal(candidates.length, 1, "expected exactly one generated declaration");
         compare(candidates[0], expected);
       } catch (error) {
         throw new Error(`${expected.file}:${expected.name}: ${error.message}`, { cause: error });
@@ -326,8 +342,9 @@ export function checkControlFlow(program, readGenerated, required) {
     const templateContinuations = new Set();
     const tree = treeShape(node, templateContinuations);
     const shape = { tree, tokens: tokens(node, templateContinuations) };
-    if (match.isReference) expected.set(match.name, shape);
-    else assert.deepEqual(shape, expected.get(match.name), "declaration differs from IR");
+    const key = match.irName;
+    if (match.isReference) expected.set(key, shape);
+    else assert.deepEqual(shape, expected.get(key), "declaration differs from IR");
   });
-  return matches.map(({ name }) => name);
+  return matches.map(({ irName }) => irName);
 }

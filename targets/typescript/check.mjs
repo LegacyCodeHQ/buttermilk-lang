@@ -56,7 +56,13 @@ let checkedMatches = 0;
 let checkedControlFlow = 0;
 const requiredControlFlow = new Map([
   [join("Reporter", "backfill_pages.bm"), ["afterWrite", "fold:runBackfillPages"]],
-  [join("Reporter", "deduplicate_commits.bm"), ["fold:deduplicate"]],
+  [join("Reporter", "deduplicate_commits.bm"), ["module:deduplicate_commits"]],
+  [join("Reporter", "activity_days.bm"), ["module:activity_days"]],
+  [join("Reporter", "calendar_activity.bm"), ["module:calendar_activity"]],
+  [join("Reporter", "filter_commit_history.bm"), ["module:filter_commit_history"]],
+  [join("Reporter", "read_activity.bm"), ["module:read_activity"]],
+  [join("Reporter", "repository_activity.bm"), ["module:repository_activity"]],
+  [join("Reporter", "utc_day.bm"), ["module:utc_day"]],
   [join("Reporter", "finish_import.bm"), ["module:finish_import"]],
   [join("Reporter", "import_checkpoint.bm"), ["module:import_checkpoint"]],
   [join("Reporter", "import_lease.bm"), ["module:import_lease"]],

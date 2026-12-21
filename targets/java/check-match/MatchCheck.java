@@ -51,6 +51,6 @@ public final class MatchCheck {
       var reference = method(references.resolve(fields[2]), name);
       if (!source.equals(reference)) throw new IOException(fields[0] + ":" + name + " differs from IR");
     }
-    if (!rows.isEmpty()) System.out.println("checked " + rows.size() + " emitted Java matches against IR");
+    if (!rows.isEmpty()) System.out.println("checked " + rows.size() + " emitted Java declarations against IR");
   }
 }

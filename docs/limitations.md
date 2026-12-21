@@ -61,6 +61,8 @@
   and work eligibility.
   Refresh planning and completion, scheduling, recovery, and retry deadline
   arithmetic also have required checks in all four target gates.
+  With history filtering, activity aggregation, and UTC day conversion,
+  every Reporter fixture now has required checks of its emitted functions.
   [TypeScript](../notebook/targets/typescript.md#exact-integer-addition) ·
   [Go](../notebook/targets/go.md#exact-integer-addition) ·
   [Java](../notebook/targets/java.md#exact-integer-addition) ·

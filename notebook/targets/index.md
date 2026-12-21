@@ -202,6 +202,15 @@ IR. The scheduling check follows the call to the UTC day method and the
 arithmetic that forms the next schedule. The retry checks follow the
 cutoff comparison, the selected delay, and the returned deadline.
 
+### Checking Reporter's history and activity
+
+The four target gates check the history filter, deduplication, calendar
+windows, activity aggregation, and UTC day conversion against the IR.
+The UTC conversion check covers both the call and the method that divides
+seconds by the day length. The reference checks the method in its
+declaring type, where the targets place its receiver. The generated
+tests include a commit just before midnight, at midnight, and after it.
+
 ## Generated and agent code
 
 A target writes a program into two folders, each owned by one writer:

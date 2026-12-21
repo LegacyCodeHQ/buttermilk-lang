@@ -128,6 +128,11 @@ function rangeExpression(value, context) {
   })(${start}, ${end})`;
 }
 
+function methodName(target, method) {
+  if (target === "go") return upper(method) + (["plus", "minus", "divide"].includes(method) ? "_" : "");
+  return target === "rust" ? snake(method) : method;
+}
+
 function helperCall(value, context) {
   const { target, program, fn } = context;
   const helper = program.functions.find(({ name }) => name === value.apply);
@@ -135,13 +140,10 @@ function helperCall(value, context) {
   const args = value.arguments.map((arg) => expression(arg, context));
   if (helper.method) {
     const [owner, method] = helper.name.split(".");
-    cover(method && value.arguments[0]?.type === owner, "expected the declared method receiver");
+    cover(method && value.arguments[0]?.type === helper.params[0]?.type, "expected the declared method receiver");
     if (target === "typescript") return `${owner}.${method}(${args.join(", ")})`;
-    const name = target === "go"
-      ? upper(method) + (["plus", "minus", "divide"].includes(method) ? "_" : "")
-      : target === "rust" ? snake(method) : method;
     const [receiver, ...rest] = args;
-    return `${receiver}.${name}(${rest.join(", ")})`;
+    return `${receiver}.${methodName(target, method)}(${rest.join(", ")})`;
   }
   const prefix = target === "java" && helper.file !== fn.file ? `${javaOwner(program, helper)}.` : "";
   const name = prefix + declarations[target].name(program, helper);
@@ -164,10 +166,10 @@ function expression(value, context) {
   if (context.explicit && value.kind === "value" && "ref" in value) return globalValue(value, context);
   if (context.explicit && ("number" in value || "long" in value)) return integerLiteral(value, context);
   if (context.explicit && "call" in value) {
-    const method = { "+": "plus", "-": "minus", "*": "times" }[value.call];
+    const method = { "+": "plus", "-": "minus", "*": "times", "/": "divide" }[value.call];
     cover(value.kind === "primitive" && method && ["int", "long"].includes(type(program, value.type).stored) &&
       value.left.type === value.type && value.right.type === value.type,
-      "expected addition, subtraction, or multiplication on a declared integer type");
+      "expected arithmetic on a declared integer type");
     const left = expression(value.left, context);
     const right = expression(value.right, context);
     if (target === "go") {
@@ -530,20 +532,44 @@ const targets = {
 
 function referenceFunction(target, program, fn, requirement) {
   const final = fn.steps.at(-1);
-  cover(!fn.method && (fn.entry || fn.needs.length === 0), "expected a standalone function");
+  cover((!fn.method || requirement === "function") && (fn.entry || fn.needs.length === 0),
+    "expected a standalone function or a required method");
   if (requirement === "fold") cover(fn.steps.some((step) => step.for), "expected a function with a fold");
   else if (requirement !== "function") cover(!fn.entry && final?.match, "expected a pure function ending in a selection");
   const { param, header, ending, namespace } = targets[target];
   const names = new Map(fn.params.map(({ name }) => [`param:${name}`, localName(target, name, program)]));
   const context = { target, program, fn, explicit: Boolean(requirement),
     bindings: names, fields: new Map(), switches: { count: 0 } };
-  const parameters = [...fn.needs.map((name) => contractParameter(target, name)),
-    ...fn.params.map((part) => param({ ...part, name: names.get(`param:${part.name}`) }))];
+  const explicitParameters = fn.params.map((part) => param({ ...part, name: names.get(`param:${part.name}`) }));
+  const parameters = [...fn.needs.map((name) => contractParameter(target, name)), ...explicitParameters];
+  if (fn.method) return referenceMethod(context, explicitParameters, ending);
   return [
     header(declarations[target].name(program, fn), parameters.join(", "), fn.result),
     ...block(fn.steps, fn.returnValue, context, namespace + indentBy[target], ending),
     `${namespace}}`,
   ].join("\n");
+}
+
+function referenceMethod(context, [receiver, ...parameters], ending) {
+  const { target, fn, bindings } = context;
+  const name = methodName(target, fn.name.split(".")[1]);
+  const { type: owner, name: sourceBinding } = fn.params[0];
+  const binding = bindings.get(`param:${sourceBinding}`);
+  const params = parameters.join(", ");
+  if (target === "go") {
+    return [`func (${receiver}) ${name}(${params}) ${fn.result} {`,
+      ...block(fn.steps, fn.returnValue, context, "\t", ending), "}"].join("\n");
+  }
+  if (target === "java") {
+    return [`public ${fn.result} ${name}(${params}) {`, `  final ${owner} ${binding} = this;`,
+      ...block(fn.steps, fn.returnValue, context, "  ", ending), "}"].join("\n");
+  }
+  if (target === "rust") {
+    return [`pub fn ${name}(${["self", ...parameters].join(", ")}) -> ${fn.result} {`, `    let ${binding} = self;`,
+      ...block(fn.steps, fn.returnValue, context, "    ", ending), "}"].join("\n");
+  }
+  return [`export const ${owner} = {`, `  ${name}(${[receiver, ...parameters].join(", ")}): ${fn.result} {`,
+    ...block(fn.steps, fn.returnValue, context, "    ", ending), "  },", "};"].join("\n");
 }
 
 // Go's reserved identifiers and the extra names taken by the writer.
@@ -731,7 +757,10 @@ export function referenceMatches(target, ir, required) {
       const requirement = requirements.get(fn.name);
       if (target === "typescript" && !requirement) continue;
       const source = referenceFunction(target, program, fn, requirement);
-      matches.push({ file: description.file(program, fn), name: description.name(program, fn), irName: fn.name, source });
+      const receiver = fn.method ? fn.params[0].type : undefined;
+      const name = receiver ? methodName(target, fn.name.split(".")[1]) : description.name(program, fn);
+      const file = receiver && target === "java" ? `${receiver}.java` : description.file(program, fn);
+      matches.push({ file, name, receiver, irName: fn.name, source });
     } catch (error) {
       if (!(error instanceof UnsupportedMatch) || requirements.has(fn.name)) throw error;
     }
