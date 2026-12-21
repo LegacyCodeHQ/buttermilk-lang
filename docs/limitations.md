@@ -59,6 +59,8 @@
   modules against their IR, including their helper functions.
   The same check covers worker dispatch, onboarding, installation access,
   and work eligibility.
+  Refresh planning and completion, scheduling, recovery, and retry deadline
+  arithmetic also have required checks in all four target gates.
   [TypeScript](../notebook/targets/typescript.md#exact-integer-addition) ·
   [Go](../notebook/targets/go.md#exact-integer-addition) ·
   [Java](../notebook/targets/java.md#exact-integer-addition) ·

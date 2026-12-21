@@ -128,8 +128,28 @@ function rangeExpression(value, context) {
   })(${start}, ${end})`;
 }
 
-function expression(value, context) {
+function helperCall(value, context) {
   const { target, program, fn } = context;
+  const helper = program.functions.find(({ name }) => name === value.apply);
+  cover(helper && !helper.entry && helper.needs.length === 0, "expected a pure helper");
+  const args = value.arguments.map((arg) => expression(arg, context));
+  if (helper.method) {
+    const [owner, method] = helper.name.split(".");
+    cover(method && value.arguments[0]?.type === owner, "expected the declared method receiver");
+    if (target === "typescript") return `${owner}.${method}(${args.join(", ")})`;
+    const name = target === "go"
+      ? upper(method) + (["plus", "minus", "divide"].includes(method) ? "_" : "")
+      : target === "rust" ? snake(method) : method;
+    const [receiver, ...rest] = args;
+    return `${receiver}.${name}(${rest.join(", ")})`;
+  }
+  const prefix = target === "java" && helper.file !== fn.file ? `${javaOwner(program, helper)}.` : "";
+  const name = prefix + declarations[target].name(program, helper);
+  return `${name}(${args.join(", ")})`;
+}
+
+function expression(value, context) {
+  const { target, program } = context;
   if ("tag" in value) {
     cover(context.explicit || value.parts.length === 0, "expected a tag without fields");
     let fields = value.parts;
@@ -144,10 +164,10 @@ function expression(value, context) {
   if (context.explicit && value.kind === "value" && "ref" in value) return globalValue(value, context);
   if (context.explicit && ("number" in value || "long" in value)) return integerLiteral(value, context);
   if (context.explicit && "call" in value) {
-    const method = { "+": "plus", "-": "minus" }[value.call];
+    const method = { "+": "plus", "-": "minus", "*": "times" }[value.call];
     cover(value.kind === "primitive" && method && ["int", "long"].includes(type(program, value.type).stored) &&
       value.left.type === value.type && value.right.type === value.type,
-      "expected addition or subtraction on a declared integer type");
+      "expected addition, subtraction, or multiplication on a declared integer type");
     const left = expression(value.left, context);
     const right = expression(value.right, context);
     if (target === "go") {
@@ -168,13 +188,7 @@ function expression(value, context) {
     return `[${elements}] as readonly ${item}[] as ${value.type}`;
   }
   if (context.explicit && "range" in value) return rangeExpression(value, context);
-  if (context.explicit && "apply" in value) {
-    const helper = program.functions.find(({ name }) => name === value.apply);
-    cover(helper && !helper.entry && !helper.method && helper.needs.length === 0, "expected a pure helper");
-    const prefix = target === "java" && helper.file !== fn.file ? `${javaOwner(program, helper)}.` : "";
-    const name = prefix + declarations[target].name(program, helper);
-    return `${name}(${value.arguments.map((arg) => expression(arg, context)).join(", ")})`;
-  }
+  if (context.explicit && "apply" in value) return helperCall(value, context);
   if (context.explicit && "append" in value) {
     const item = type(program, value.type).list;
     cover(item, "expected a list append");
@@ -648,8 +662,7 @@ function ordinaryRustNames(program, fn) {
   }
   const module = fn.file && rustModule(fn.file);
   if (module && rustReserved.has(module)) return false;
-  if (fn.params.some((param) =>
-    rustReserved.has(snake(param.name)) || !references(fn, `param:${param.name}`))) return false;
+  if (fn.params.some((param) => !references(fn, `param:${param.name}`))) return false;
 
   function visit(value) {
     if (!value || typeof value !== "object") return true;

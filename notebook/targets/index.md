@@ -194,6 +194,14 @@ carried into later decisions. A type and entry point can have the same
 name in the source. The Go and Java references use the target spelling
 of the type when that happens.
 
+### Checking scheduling and recovery policies
+
+The four target gates check refresh planning and completion, refresh
+scheduling, recovery policy, and the retry deadline functions against the
+IR. The scheduling check follows the call to the UTC day method and the
+arithmetic that forms the next schedule. The retry checks follow the
+cutoff comparison, the selected delay, and the returned deadline.
+
 ## Generated and agent code
 
 A target writes a program into two folders, each owned by one writer:
