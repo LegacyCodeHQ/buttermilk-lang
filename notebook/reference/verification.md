@@ -618,15 +618,20 @@ goes in a clause.** Everything the number rules allow, a field gets: the six
 comparisons, a literal on the right, literal arithmetic on the left.
 
 - **Which fields.** A field of a parameter, `square.side`, in `requires`; a
-  field of the result, `result.side`, in `ensures`. One level only:
-  `order.total.amount` waits.
+  field of the result, `result.side`, in `ensures`. A nested numerical
+  requirement such as `requires order.stock.count >= 1` can be checked at a
+  call using a nested record literal or the final field's declared type range.
+  Nested requirements do not yet add ranges for nested field reads in the body.
 - **Which types, first.** The field's type is backed by `int` or `long`, as a
   number parameter's is, and a literal must fit the field's own type (K3).
   Numbers come first because ranges and arithmetic carry straight over; nothing
   rules other fields out. Expression guarantees can compare a text or choice
   field for equality or inequality, such as `result.currency == "EUR"`.
   Expression guarantees can also follow a nested field. These comparisons
-  use the expression verifier and its existing input-domain limits.
+  use the expression verifier and its existing input-domain limits. A
+  requirement can also compare a text field with a text literal or a choice
+  field with a named choice that has no payload. A record literal at a call
+  can establish either requirement.
 
 A numerical guarantee on the return value can also use a checked bound on
 the field it reads. For example, after `let adjusted: Square = square.prepare()`,
@@ -740,6 +745,8 @@ Each method in the chain must establish its own guarantee from its body.
 A previously proved field bound can discharge a receiver requirement in
 that chain. If the next method's result bound can be derived without using
 that requirement inside its body, the caller can keep both checks connected.
+A method that returns its receiver unchanged can also preserve the bound
+that came in on the receiver.
 The caller can also write `acceptPositive(square.prepare())` when
 `acceptPositive` takes a `Square` argument. The same field bound is available
 without first naming the result of `prepare()`. Ordinary calls such as

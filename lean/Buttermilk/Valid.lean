@@ -817,16 +817,33 @@ def usesFieldRanges (file : File) (f : FnDecl) : Bool :=
 /-- The integer type of the parameter field a requirement bounds. -/
 def requirementFieldType (file : File) (ps : List ParamDecl) (c : Predicate) : Option String :=
   c.field.bind fun field => (ps.find? (·.name.text == c.subject.text)).bind fun p =>
-    (followParts file p.type.text [field]).filter (intBacked file)
+    (followParts file p.type.text (field :: c.fieldTail)).filter (intBacked file)
 
 /-- The integer type of the result field a guarantee bounds. -/
 def guaranteeFieldType (file : File) (f : FnDecl) (c : Predicate) : Option String :=
   c.field.bind fun field => (followParts file f.result.text [field]).filter (intBacked file)
 
+def fieldLiteralType (file : File) (f : FnDecl) (c : Predicate) : Option String := do
+  let p ← f.params.find? (·.name.text == c.subject.text)
+  let field ← c.field
+  followParts file p.type.text (field :: c.fieldTail)
+
+def fieldLiteralOK (file : File) (f : FnDecl) (c : Predicate) (literal : FieldLiteral) : Bool :=
+  (c.comparison == .eq || c.comparison == .ne) &&
+    (fieldLiteralType file f c).any fun ty =>
+      match literal with
+      | .text _ =>
+        (file.typeNamed? ty).any fun t =>
+          match t.body with
+          | .stored rep => rep.text == "string"
+          | _ => false
+      | .choice name => (choiceOf? file ty name.text).any (·.parts.isEmpty)
+
 /-- In a function with field ranges, a requirement bounds an integer field of a
 parameter, or an integer parameter itself. -/
 def ValidRangeRequirement (file : File) (f : FnDecl) (c : Predicate) : Prop :=
   if c.sumField.isSome then sumClauseOK file f c = true
+  else if let some literal := c.fieldLiteral then fieldLiteralOK file f c literal = true
   else match c.field with
     | some _ =>
       match requirementFieldType file f.params c with

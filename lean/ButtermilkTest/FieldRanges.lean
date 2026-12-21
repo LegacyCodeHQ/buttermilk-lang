@@ -308,4 +308,40 @@ def acceptPreparedAfterCheckedReceiver (minimum : String) :=
 #guard ids (acceptPreparedAfterCheckedReceiver "1") == []
 #guard ids (acceptPreparedAfterCheckedReceiver "2") == ["K4"]
 
+def nestedRequirement (argument : String) (range : String := "") :=
+  "type Count: int" ++ range ++ " type Stock: (count: Count) type Order: (stock: Stock) " ++
+  "fn accept(order: Order): Count requires order.stock.count >= 1 { return order.stock.count } " ++
+  "entry fn run(): Count { return accept((stock = (count = " ++ argument ++ "))) }"
+
+#guard ids (nestedRequirement "1") == []
+#guard ids (nestedRequirement "0") == ["K4"]
+#guard ids ((nestedRequirement "1" " in 1..<10").replace
+  "run(): Count { return accept((stock = (count = 1))) }"
+  "run(order: Order): Count { return accept(order) }") == []
+
+def textFieldRequirement (name : String) :=
+  "type Name: string type User: (name: Name) " ++
+  "fn accept(user: User): Name requires user.name == \"Ada\" { return user.name } " ++
+  "entry fn run(): Name { return accept((name = \"" ++ name ++ "\")) }"
+
+#guard ids (textFieldRequirement "Ada") == []
+#guard ids (textFieldRequirement "Grace") == ["K4"]
+#guard ids ((textFieldRequirement "Grace").replace "== \"Ada\"" "!= \"Ada\"") == []
+
+def choiceFieldRequirement (currency : String) :=
+  "type Currency: eur | usd type Money: (currency: Currency) " ++
+  "fn accept(money: Money): Currency requires money.currency == eur { return money.currency } " ++
+  "entry fn run(): Currency { return accept((currency = " ++ currency ++ ")) } " ++
+  "entry fn other(): Currency { return " ++ (if currency == "eur" then "usd" else "eur") ++ " }"
+
+#guard ids (choiceFieldRequirement "eur") == []
+#guard ids (choiceFieldRequirement "usd") == ["K4"]
+
+def acceptPreparedAfterIdentity (minimum : String) :=
+  (acceptPreparedAfterCheckedReceiver minimum).replace
+    "let adjusted: Square = square.atLeastOne() return adjusted" "return square"
+
+#guard ids (acceptPreparedAfterIdentity "1") == []
+#guard ids (acceptPreparedAfterIdentity "2") == ["K4"]
+
 end ButtermilkTest.FieldRanges

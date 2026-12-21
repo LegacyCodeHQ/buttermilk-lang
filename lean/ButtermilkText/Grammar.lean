@@ -837,19 +837,20 @@ def clauseAt (keyword : String) (i : Nat) : Except Error (Option Predicate × Na
       else pure (none, k)
     return (some { subject, comparison := .eq, literal := "", position := input.position,
                    parameter := some parameter, fields := some (out, input), addend }, k)
-  let (sumField, addend, field, j) ←
-    if let some (out, k) := rangedField then pure (none, none, some out, k)
+  let (sumField, addend, field, fieldTail, j) ←
+    if let some (out, k) := rangedField then pure (none, none, some out, [], k)
     else if keyword == "requires" && isAt ts .dot j then do
       let (field, k) ← nameAt ts .P31 "expected an input field" fix (j + 1)
       -- `requires money.amount + tip <= …` adds a parameter; a number after `+`,
       -- or no `+`, makes `requires square.side >= 0`, a field compared with a literal.
-      let sum := isAt ts .plus k &&
+      let (tail, k) ← pathAt ts ts.size k []
+      let sum := tail.isEmpty && isAt ts .plus k &&
         (match ts[k + 1]? with | some (.word, n) => !isNumber n | _ => false)
       if sum then
         let (name, k) ← nameAt ts .P31 "expected the input parameter" fix (k + 1)
-        pure (some field, some (FieldAddend.parameter name), none, k)
-      else pure (none, none, some field, k)
-    else pure (none, none, none, j)
+        pure (some field, some (FieldAddend.parameter name), none, [], k)
+      else pure (none, none, some field, tail, k)
+    else pure (none, none, none, [], j)
   let (offsets, j) ← if sumField.isSome then pure ([], j) else offsetsAt ts fix ts.size j
   let inclusive := isAt ts .equals (j + 1)
   let cmp ←
@@ -875,9 +876,24 @@ def clauseAt (keyword : String) (i : Nat) : Except Error (Option Predicate × Na
         let (parameter, k) ← nameAt ts .P31 "expected the input parameter" fix j
         return (some { subject, comparison := cmp, literal := "", position := indexPos j,
                        offsets, parameter := some parameter }, k)
+  if keyword == "requires" && field.isSome && offsets.isEmpty then
+    if cmp == .eq || cmp == .ne then
+      match ts[j]? with
+      | some (.text, token) =>
+        match textOf? token with
+        | some text =>
+          return (some { subject, comparison := cmp, literal := "", position := indexPos j,
+                         field, fieldTail, fieldLiteral := some (.text text) }, j + 1)
+        | none => throw (errorAt ts .P24 "invalid escape in text" "use a text literal" j)
+      | some (.word, name) =>
+        if !isNumber name then
+          let (choice, k) ← nameAt ts .P31 "expected a choice name" fix j
+          return (some { subject, comparison := cmp, literal := "", position := choice.position,
+                         field, fieldTail, fieldLiteral := some (.choice choice) }, k)
+      | _ => pure ()
   let (n, k) ← clauseNumberAt ts fix j
   return (some { subject, comparison := cmp, literal := n.text, position := n.position,
-                 offsets, sumField, addend, field }, k)
+                 offsets, sumField, addend, field, fieldTail }, k)
 
 private def clausesAt (keyword : String) : Nat → Nat → Except Error (List Predicate × Nat)
   | 0, i => pure ([], i)

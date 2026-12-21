@@ -1547,12 +1547,17 @@ private def mixedRequirementErrors (file : File) (f : FnDecl) (c : Predicate) : 
 an integer, or an integer parameter, compared with a literal. -/
 def rangeRequirementErrors (file : File) (f : FnDecl) (c : Predicate) : List Error :=
   if c.sumField.isSome then mixedRequirementErrors file f c
+  else if let some literal := c.fieldLiteral then
+    if fieldLiteralOK file f c literal then [] else
+      [{ id := .K2, position := c.position, found := .text c.subject.text,
+         message := "expected a text literal or a choice without a payload matching the field's type",
+         fix := "compare the field with a value of its declared type" }]
   else match c.field with
   | some field =>
     match requirementFieldType file f.params c with
     | some ty => clauseErrors (file.integerStorage ty) c.subject.text none (some c)
     | none =>
-      let written := c.subject.text ++ "." ++ field.text
+      let written := String.intercalate "." (c.subject.text :: (field :: c.fieldTail).map (·.text))
       [{ id := .K2, position := field.position, found := .text written,
          message := s!"`{written}` is not a field stored as an integer of a parameter of `{f.name.text}`",
          fix := "name a parameter's field stored as `int` or `long`" }]
@@ -3468,10 +3473,13 @@ private theorem rangeRequirementErrors_iff (file : File) (f : FnDecl) (c : Predi
   cases hs : c.sumField with
   | some _ => simp [hs, mixedRequirementErrors_iff, ValidMixedRequirement]
   | none =>
-    cases hf : c.field with
-    | none => simp [hs, namedRequirementErrors_iff]
-    | some field =>
-      cases ht : requirementFieldType file f.params c <;> simp [hs, clauseErrors_iff]
+    cases literal : c.fieldLiteral with
+    | some value => simp [hs, literal]
+    | none =>
+      cases hf : c.field with
+      | none => simp [hs, literal, namedRequirementErrors_iff]
+      | some field =>
+        cases ht : requirementFieldType file f.params c <;> simp [hs, literal, clauseErrors_iff]
 
 private theorem rangeGuaranteeErrors_iff (file : File) (f : FnDecl) (c : Predicate) :
     rangeGuaranteeErrors file f c = [] ↔ ValidRangeGuarantee file f c := by

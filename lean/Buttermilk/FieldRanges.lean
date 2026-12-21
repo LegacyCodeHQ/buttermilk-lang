@@ -12,7 +12,7 @@ namespace Buttermilk.Verification
 
 /-- The requirements on one field of one parameter. -/
 def fieldPre (f : FnDecl) (root field : String) : List Predicate :=
-  f.pre.filter fun c => c.subject.text == root && c.field.map (·.text) == some field
+  f.pre.filter fun c => c.subject.text == root && c.fieldTail.isEmpty && c.fieldLiteral.isNone && c.field.map (·.text) == some field
 
 /-- What a function knows of its parameters' fields: the values their requirements
 admit, within the field type's range. -/
@@ -181,6 +181,70 @@ theorem fieldWithType_sound {file : File} {ty : String} {field : Name} {v : Valu
       | unknown => simp only [hr, Estimate.known.injEq] at known; subst known; exact ⟨x, hx, lo, hi⟩
       | overflow => simp [hr] at known
   all_goals (simp only [fieldWithType] at known; exact base b known)
+
+private def literalPathEstimate (file : File) (s : Scope) :
+    List Name → String → Value → Estimate
+  | [], ty, v => estimateCall file s ty v
+  | part :: rest, ty, .parts fields _ =>
+    match fieldInitializer part.text fields (file.partTypes ty) with
+    | some (fieldType, initializer) => literalPathEstimate file s rest fieldType initializer
+    | none => .unknown
+  | _ :: _, _, _ => .unknown
+
+private theorem literalPathEstimate_sound {file : File} {s : Scope} {env : Env} {withMatch : Bool}
+    (hs : Models s env) :
+    ∀ {parts ty v b r}, literalPathEstimate file s parts ty v = .known b →
+      SourceEvaluates file withMatch env v ty r →
+      ∃ x, r.project parts = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi
+  | [], _, v, _, _, known, ev => by
+    obtain ⟨x, rfl, lo, hi⟩ := estimateCall_sound hs v known ev
+    exact ⟨x, rfl, lo, hi⟩
+  | part :: rest, ty, v, b, r, known, ev => by
+    cases v <;> try contradiction
+    case parts fields _ =>
+      simp only [literalPathEstimate] at known
+      split at known <;> try contradiction
+      rename_i fieldType value found
+      cases ev with
+      | parts computed =>
+        obtain ⟨initial, lookup, evaluates⟩ := fieldInitializer_sound found computed
+        obtain ⟨x, projected, lo, hi⟩ := literalPathEstimate_sound hs known evaluates
+        exact ⟨x, by simp [Result.project, lookup, projected], lo, hi⟩
+
+/-- A nested field requirement uses the literal's actual field or the declared
+range of the field reached by the path. -/
+def nestedFieldEstimate (file : File) (s : Scope) (parts : List Name) (ty : String) (v : Value) : Estimate :=
+  match literalPathEstimate file s parts ty v with
+  | .unknown =>
+    match (followParts file ty parts).bind (typeRange file) with
+    | some b => .known b
+    | none => .unknown
+  | other => other
+
+theorem nestedFieldEstimate_sound {file : File} {s : Scope} {env : Env} {parts : List Name} {ty : String}
+    {v : Value} {b : Bounds} {r : Result} {withMatch : Bool}
+    (known : nestedFieldEstimate file s parts ty v = .known b) (hs : Models s env)
+    (he : SourceEvaluates file withMatch env v ty r) (listOK : ListOK file) (shape : HasShape file r ty) :
+    ∃ x, r.project parts = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
+  cases estimated : literalPathEstimate file s parts ty v with
+  | overflow => simp [nestedFieldEstimate, estimated] at known
+  | known x =>
+    simp [nestedFieldEstimate, estimated] at known
+    subst x
+    exact literalPathEstimate_sound hs estimated he
+  | unknown =>
+    simp only [nestedFieldEstimate, estimated] at known
+    cases type : followParts file ty parts with
+    | none => simp [type] at known
+    | some target =>
+      cases range : typeRange file target with
+      | none => simp [type, range] at known
+      | some rb =>
+        simp [type, range] at known
+        subst rb
+        obtain ⟨r', projected, actual⟩ := project_shape file listOK parts r ty target shape type
+        obtain ⟨x, rfl, lo, hi⟩ := admits_number_range (shape_admits actual) range
+        exact ⟨x, projected, lo, hi⟩
 
 /-- The range of one field of a returned record: a record literal's initializer, or
 a record whose field range is known. -/
@@ -353,5 +417,56 @@ theorem conditionalFieldEvidence_sound {file : File} {f : FnDecl} {field : Name}
             rw [returned]
             cases original <;> simpa [Result.project, sameField] using projected
           exact ⟨x, output, by simp [Evidence.contains]; omega⟩
+
+def fieldLiteralValue : FieldLiteral → Result
+  | .text text => .text text
+  | .choice name => .tag name.text []
+
+def fieldLiteralHolds (comparison : Comparison) (expected : FieldLiteral) (actual : Result) : Bool :=
+  match comparison with
+  | .eq => decide (actual = fieldLiteralValue expected)
+  | .ne => decide (actual ≠ fieldLiteralValue expected)
+  | _ => false
+
+/-- The written nonnumeric value at a path through a record literal. -/
+def literalRecordValue (file : File) : List Name → String → Value → Option Result
+  | [], _, .text text _ => some (.text text)
+  | [], ty, .path name [] =>
+    if (choiceOf? file ty name.text).isSome then some (.tag name.text []) else none
+  | part :: rest, ty, .parts fields _ => do
+    let (type, value) ← fieldInitializer part.text fields (file.partTypes ty)
+    literalRecordValue file rest type value
+  | _, _, _ => none
+
+theorem literalRecordValue_sound {file : File} {env : Env} {withMatch : Bool} :
+    ∀ {parts ty v actual r}, literalRecordValue file parts ty v = some actual →
+      SourceEvaluates file withMatch env v ty r → r.project parts = some actual
+  | [], ty, v, actual, r, known, ev => by
+    cases v <;> try contradiction
+    case text =>
+      cases ev
+      exact known
+    case path name parts =>
+      cases parts with
+      | cons => contradiction
+      | nil =>
+        simp only [literalRecordValue] at known
+        split at known <;> try contradiction
+        rename_i tag
+        cases known
+        cases ev with
+        | tagAlone => rfl
+        | param noTag _ _ _ => simp [noTag rfl] at tag
+        | value noTag _ _ _ _ => simp [noTag rfl] at tag
+  | part :: rest, ty, v, actual, r, known, ev => by
+    cases v <;> try contradiction
+    case parts fields _ =>
+      simp only [literalRecordValue, Option.bind_eq_bind, Option.bind_eq_some_iff] at known
+      obtain ⟨⟨fieldType, value⟩, found, candidate⟩ := known
+      cases ev with
+      | parts evaluated =>
+        obtain ⟨r, lookup, evaluation⟩ := fieldInitializer_sound found evaluated
+        have projected := literalRecordValue_sound candidate evaluation
+        simpa [Result.project, lookup] using projected
 
 end Buttermilk.Verification

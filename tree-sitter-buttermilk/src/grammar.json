@@ -861,23 +861,43 @@
               "type": "SEQ",
               "members": [
                 {
+                  "type": "STRING",
+                  "value": "."
+                },
+                {
+                  "type": "FIELD",
+                  "name": "input_field",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "name"
+                  }
+                },
+                {
+                  "type": "REPEAT",
+                  "content": {
+                    "type": "SEQ",
+                    "members": [
+                      {
+                        "type": "STRING",
+                        "value": "."
+                      },
+                      {
+                        "type": "FIELD",
+                        "name": "input_field",
+                        "content": {
+                          "type": "SYMBOL",
+                          "name": "name"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
                   "type": "CHOICE",
                   "members": [
                     {
                       "type": "SEQ",
                       "members": [
-                        {
-                          "type": "STRING",
-                          "value": "."
-                        },
-                        {
-                          "type": "FIELD",
-                          "name": "input_field",
-                          "content": {
-                            "type": "SYMBOL",
-                            "name": "name"
-                          }
-                        },
                         {
                           "type": "CHOICE",
                           "members": [
@@ -906,17 +926,69 @@
                               }
                             }
                           ]
+                        },
+                        {
+                          "type": "SYMBOL",
+                          "name": "_comparison"
+                        },
+                        {
+                          "type": "FIELD",
+                          "name": "bound",
+                          "content": {
+                            "type": "SYMBOL",
+                            "name": "_clause_number"
+                          }
                         }
                       ]
                     },
                     {
-                      "type": "REPEAT1",
-                      "content": {
-                        "type": "SYMBOL",
-                        "name": "_clause_offset"
-                      }
+                      "type": "SEQ",
+                      "members": [
+                        {
+                          "type": "CHOICE",
+                          "members": [
+                            {
+                              "type": "STRING",
+                              "value": "=="
+                            },
+                            {
+                              "type": "STRING",
+                              "value": "!="
+                            }
+                          ]
+                        },
+                        {
+                          "type": "FIELD",
+                          "name": "bound",
+                          "content": {
+                            "type": "CHOICE",
+                            "members": [
+                              {
+                                "type": "SYMBOL",
+                                "name": "text"
+                              },
+                              {
+                                "type": "SYMBOL",
+                                "name": "name"
+                              }
+                            ]
+                          }
+                        }
+                      ]
                     }
                   ]
+                }
+              ]
+            },
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "REPEAT1",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_clause_offset"
+                  }
                 },
                 {
                   "type": "SYMBOL",

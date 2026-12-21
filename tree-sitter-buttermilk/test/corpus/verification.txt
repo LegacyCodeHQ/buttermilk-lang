@@ -349,3 +349,45 @@ fn slotStart(minute: Minute, length: SlotLength): Minute
               (name)
               (name))
             (name)))))))
+
+================================================================================
+Nested and literal record field requirements
+================================================================================
+
+fn accept(order: Order): Count
+  requires order.stock.count >= 1
+  requires order.label == "ready"
+  requires order.status != cancelled
+{
+  return order.stock.count
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (fn_decl
+    (name)
+    (params
+      (param
+        (name)
+        (name)))
+    (name)
+    (precondition
+      (name)
+      (name)
+      (name)
+      (number))
+    (precondition
+      (name)
+      (name)
+      (text))
+    (precondition
+      (name)
+      (name)
+      (name))
+    (body
+      (return_step
+        (path
+          (name)
+          (name)
+          (name))))))

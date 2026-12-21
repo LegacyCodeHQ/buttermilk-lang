@@ -2535,11 +2535,15 @@
           {
             "type": "number",
             "named": true
+          },
+          {
+            "type": "text",
+            "named": true
           }
         ]
       },
       "input_field": {
-        "multiple": false,
+        "multiple": true,
         "required": false,
         "types": [
           {
@@ -3279,6 +3283,10 @@
     "named": false
   },
   {
+    "type": "!=",
+    "named": false
+  },
+  {
     "type": "\"",
     "named": false
   },
@@ -3324,6 +3332,10 @@
   },
   {
     "type": "=",
+    "named": false
+  },
+  {
+    "type": "==",
     "named": false
   },
   {

@@ -38,11 +38,15 @@ def describe (c : Predicate) : String :=
     let subject := match c.sumField, c.addend with
       | some field, some (.parameter n) => s!"{c.subject.text}.{field.text} + {n.text}"
       | _, _ => match c.field with
-        | some field => c.subject.text ++ "." ++ field.text
+        | some field => String.intercalate "." (c.subject.text :: (field :: c.fieldTail).map (·.text))
         | none => c.subject.text
     let left := c.offsets.foldl (fun s o =>
       s ++ (if o.subtract then " - " else " + ") ++ o.amount.text) subject
-    s!"{left} {op} {(c.parameter.map (·.text)).getD c.literal}"
+    let right : String := match c.fieldLiteral with
+      | some (.text text) => reprStr text
+      | some (.choice name) => name.text
+      | none => (c.parameter.map (·.text)).getD c.literal
+    s!"{left} {op} {right}"
 
 structure Bounds where
   lo : Int

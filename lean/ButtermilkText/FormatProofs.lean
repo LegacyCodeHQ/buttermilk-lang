@@ -115,7 +115,7 @@ theorem Decl.mapPositions_comp (g h : Position → Position) (d : Decl) :
     cases form <;> simp [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp,
       Function.comp_def]
   | fn m =>
-    simp only [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp, List.map_map, Option.map_map, Function.comp_def, FieldAddend.mapPosition_comp, Condition.mapValues_comp]
+    simp only [Decl.mapPositions, Name.mapPosition, Value.mapPositions_comp, List.map_map, Option.map_map, Function.comp_def, FieldAddend.mapPosition_comp, FieldLiteral.mapPosition_comp, Condition.mapValues_comp]
     congr 2
     apply List.map_congr_left
     intro st _

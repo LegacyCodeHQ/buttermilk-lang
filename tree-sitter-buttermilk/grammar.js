@@ -150,11 +150,14 @@ export default grammar({
     // token after `+` tells them apart.
     precondition: ($) => seq("requires", field("subject", $.name),
       choice(
-        seq(choice(
-          seq(".", field("input_field", $.name),
-            choice(seq("+", field("addend", $.name)), repeat($._clause_offset))),
-          repeat1($._clause_offset),
-        ), $._comparison, field("bound", $._clause_number)),
+        seq(".", field("input_field", $.name),
+          repeat(seq(".", field("input_field", $.name))),
+          choice(
+            seq(choice(seq("+", field("addend", $.name)), repeat($._clause_offset)),
+              $._comparison, field("bound", $._clause_number)),
+            seq(choice("==", "!="), field("bound", choice($.text, $.name))),
+          )),
+        seq(repeat1($._clause_offset), $._comparison, field("bound", $._clause_number)),
         seq($._comparison, choice(field("bound", $._clause_number),
           seq(field("parameter", $.name), optional(seq(".", field("parameter_field", $.name)))))),
       )),
