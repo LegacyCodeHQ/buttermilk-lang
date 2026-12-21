@@ -358,6 +358,7 @@ fn accept(order: Order): Count
   requires order.stock.count >= 1
   requires order.label == "ready"
   requires order.status != cancelled
+  requires order.status == failed(code = 3)
 {
   return order.stock.count
 }
@@ -385,6 +386,15 @@ fn accept(order: Order): Count
       (name)
       (name)
       (name))
+    (precondition
+      (name)
+      (name)
+      (tag_value
+        (name)
+        (fields
+          (field
+            (name)
+            (number)))))
     (body
       (return_step
         (path

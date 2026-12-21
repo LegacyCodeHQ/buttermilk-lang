@@ -321,20 +321,6 @@ def FieldAddend.mapPosition (f : Position → Position) : FieldAddend → FieldA
     (a.mapPosition g).mapPosition h = a.mapPosition (h ∘ g) := by
   cases a <;> rfl
 
-/-- A nonnumeric literal compared with a record field. -/
-inductive FieldLiteral where
-  | text (value : String)
-  | choice (name : Name)
-  deriving DecidableEq, Repr
-
-def FieldLiteral.mapPosition (f : Position → Position) : FieldLiteral → FieldLiteral
-  | .text value => .text value
-  | .choice name => .choice { name with position := f name.position }
-
-@[simp] theorem FieldLiteral.mapPosition_comp (g h : Position → Position) (literal : FieldLiteral) :
-    (literal.mapPosition g).mapPosition h = literal.mapPosition (h ∘ g) := by
-  cases literal <;> rfl
-
 /-- A clause keeps its literal spelling and both operand positions for diagnostics. -/
 structure Predicate where
   subject : Name
@@ -350,7 +336,7 @@ structure Predicate where
   `requires square.side >= 0` or `ensures result.side >= 1`. -/
   field : Option Name := none
   fieldTail : List Name := []
-  fieldLiteral : Option FieldLiteral := none
+  fieldLiteral : Option Value := none
   deriving Repr
 
 /-- A guarantee written as comparisons of expressions, `ensures result == minute

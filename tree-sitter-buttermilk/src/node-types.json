@@ -2537,6 +2537,10 @@
             "named": true
           },
           {
+            "type": "tag_value",
+            "named": true
+          },
+          {
             "type": "text",
             "named": true
           }

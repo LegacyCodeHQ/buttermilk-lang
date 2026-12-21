@@ -970,6 +970,10 @@
                               {
                                 "type": "SYMBOL",
                                 "name": "name"
+                              },
+                              {
+                                "type": "SYMBOL",
+                                "name": "tag_value"
                               }
                             ]
                           }

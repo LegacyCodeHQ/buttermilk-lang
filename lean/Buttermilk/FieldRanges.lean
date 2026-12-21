@@ -11,8 +11,9 @@ of the result. -/
 namespace Buttermilk.Verification
 
 /-- The requirements on one field of one parameter. -/
-def fieldPre (f : FnDecl) (root field : String) : List Predicate :=
-  f.pre.filter fun c => c.subject.text == root && c.fieldTail.isEmpty && c.fieldLiteral.isNone && c.field.map (·.text) == some field
+def fieldPre (f : FnDecl) (root : String) (path : List String) : List Predicate :=
+  f.pre.filter fun c => c.subject.text == root && c.fieldLiteral.isNone &&
+    c.field.any (fun head => (head :: c.fieldTail).map Name.text == path)
 
 /-- What a function knows of its parameters' fields: the values their requirements
 admit, within the field type's range. -/
@@ -26,7 +27,7 @@ field type, in that type's range, and meets every requirement on it. -/
 def FieldArgsAdmitted (file : File) (f : FnDecl) (env : Env) : Prop :=
   ∀ root field c rest ty, fieldPre f root field = c :: rest → requirementFieldType file f.params c = some ty →
     ∃ record x, env.lookup root = some record ∧
-      (∀ part : Name, part.text = field → record.project [part] = some (.number x)) ∧
+      (∀ parts : List Name, parts.map Name.text = field → record.project parts = some (.number x)) ∧
       Admitted (file.integerStorage ty) (fieldPre f root field) x ∧ InTypeRange file ty x
 
 theorem paramFields_sound {file : File} {f : FnDecl} {env : Env} (h : FieldArgsAdmitted file f env) :
@@ -182,7 +183,7 @@ theorem fieldWithType_sound {file : File} {ty : String} {field : Name} {v : Valu
       | overflow => simp [hr] at known
   all_goals (simp only [fieldWithType] at known; exact base b known)
 
-private def literalPathEstimate (file : File) (s : Scope) :
+def literalPathEstimate (file : File) (s : Scope) :
     List Name → String → Value → Estimate
   | [], ty, v => estimateCall file s ty v
   | part :: rest, ty, .parts fields _ =>
@@ -191,7 +192,7 @@ private def literalPathEstimate (file : File) (s : Scope) :
     | none => .unknown
   | _ :: _, _, _ => .unknown
 
-private theorem literalPathEstimate_sound {file : File} {s : Scope} {env : Env} {withMatch : Bool}
+theorem literalPathEstimate_sound {file : File} {s : Scope} {env : Env} {withMatch : Bool}
     (hs : Models s env) :
     ∀ {parts ty v b r}, literalPathEstimate file s parts ty v = .known b →
       SourceEvaluates file withMatch env v ty r →
@@ -255,7 +256,7 @@ def resultField (file : File) (s : Scope) (fields : FieldScope) (ty : String) (f
     | none => .unknown
   | .path n [] =>
     if (choiceOf? file ty n.text).isNone then
-      match fields n.text field.text with
+      match fields n.text [field.text] with
       | some b => .known b
       | none => .unknown
     else .unknown
@@ -294,7 +295,7 @@ theorem resultField_sound {file : File} {s : Scope} {fields : FieldScope} {env :
         cases lookup
         simp only [Result.project, Option.some.injEq] at path
         subst path
-        exact ⟨x, projected field rfl, lo, hi⟩
+        exact ⟨x, projected [field] rfl, lo, hi⟩
 
 /-- A field of the result through the body's integer bindings. -/
 def resultFieldBody (file : File) (ty : String) (field : Name) (ret : Value) :
@@ -418,55 +419,185 @@ theorem conditionalFieldEvidence_sound {file : File} {f : FnDecl} {field : Name}
             cases original <;> simpa [Result.project, sameField] using projected
           exact ⟨x, output, by simp [Evidence.contains]; omega⟩
 
-def fieldLiteralValue : FieldLiteral → Result
-  | .text text => .text text
-  | .choice name => .tag name.text []
-
-def fieldLiteralHolds (comparison : Comparison) (expected : FieldLiteral) (actual : Result) : Bool :=
+def fieldLiteralHolds (comparison : Comparison) (expected actual : Result) : Bool :=
   match comparison with
-  | .eq => decide (actual = fieldLiteralValue expected)
-  | .ne => decide (actual ≠ fieldLiteralValue expected)
+  | .eq => decide (actual = expected)
+  | .ne => decide (actual ≠ expected)
   | _ => false
 
-/-- The written nonnumeric value at a path through a record literal. -/
-def literalRecordValue (file : File) : List Name → String → Value → Option Result
-  | [], _, .text text _ => some (.text text)
-  | [], ty, .path name [] =>
+mutual
+/-- The contents of a literal, with all payloads intact. -/
+def contractLiteralResult (file : File) (ty : String) : Value → Option Result
+  | .number digits _ => some (.number digits.toInt!)
+  | .text text _ => some (.text text)
+  | .path name [] =>
     if (choiceOf? file ty name.text).isSome then some (.tag name.text []) else none
+  | .tag name fields => (contractLiteralFields file (file.choicePartTypes ty name.text) fields).map (.tag name.text)
+  | .parts fields _ => (contractLiteralFields file (file.partTypes ty) fields).map .parts
+  | .list values _ => (contractLiteralResults file ((file.listItem? ty).getD "") values).map .list
+  | _ => none
+termination_by v => sizeOf v
+
+def contractLiteralFields (file : File) : List String → List (Name × Value) → Option (List (String × Result))
+  | _, [] => some []
+  | ty :: types, (name, value) :: rest => do
+    let r ← contractLiteralResult file ty value
+    let rs ← contractLiteralFields file types rest
+    pure ((name.text, r) :: rs)
+  | [], _ :: _ => none
+termination_by _ fields => sizeOf fields
+
+def contractLiteralResults (file : File) (ty : String) : List Value → Option (List Result)
+  | [] => some []
+  | value :: rest => do
+    let r ← contractLiteralResult file ty value
+    let rs ← contractLiteralResults file ty rest
+    pure (r :: rs)
+termination_by values => sizeOf values
+end
+
+mutual
+theorem contractLiteralResult_sound {file : File} {env : Env} {ty : String} {withMatch : Bool}
+    (v : Value) {expected actual : Result}
+    (known : contractLiteralResult file ty v = some expected)
+    (ev : SourceEvaluates file withMatch env v ty actual) : actual = expected := by
+  cases v <;> try simp only [contractLiteralResult, reduceCtorEq] at known
+  case number => cases ev; exact Option.some.inj known
+  case text => cases ev; exact Option.some.inj known
+  case path name parts =>
+    cases parts with
+    | cons => simp [contractLiteralResult] at known
+    | nil =>
+      simp only [contractLiteralResult] at known
+      split at known <;> try contradiction
+      rename_i tag
+      cases known
+      cases ev with
+      | tagAlone => rfl
+      | param noTag _ _ _ => simp [noTag rfl] at tag
+      | value noTag _ _ _ _ => simp [noTag rfl] at tag
+  case tag name fields =>
+    cases ev with
+    | tag evaluated =>
+      simp only [contractLiteralResult, Option.map_eq_some_iff] at known
+      obtain ⟨parts, found, rfl⟩ := known
+      rw [contractLiteralFields_sound fields found evaluated]
+  case parts fields pos =>
+    cases ev with
+    | parts evaluated =>
+      simp only [contractLiteralResult, Option.map_eq_some_iff] at known
+      obtain ⟨parts, found, rfl⟩ := known
+      rw [contractLiteralFields_sound fields found evaluated]
+  case list values pos =>
+    cases ev with
+    | list evaluated =>
+      simp only [contractLiteralResult, Option.map_eq_some_iff] at known
+      obtain ⟨items, found, rfl⟩ := known
+      rw [contractLiteralResults_sound values found evaluated]
+termination_by sizeOf v
+
+theorem contractLiteralFields_sound {file : File} {env : Env} {types : List String} {withMatch : Bool}
+    (fields : List (Name × Value)) {expected actual : List (String × Result)}
+    (known : contractLiteralFields file types fields = some expected)
+    (ev : SourceEvaluatesFields file withMatch env fields types actual) : actual = expected := by
+  cases ev with
+  | nil => simpa [contractLiteralFields] using known
+  | cons evaluated rest =>
+    simp only [contractLiteralFields, Option.bind_eq_bind, Option.bind_eq_some_iff,
+      Option.pure_def, Option.some.injEq] at known
+    obtain ⟨first, firstKnown, other, otherKnown, rfl⟩ := known
+    rw [contractLiteralResult_sound _ firstKnown evaluated, contractLiteralFields_sound _ otherKnown rest]
+termination_by sizeOf fields
+
+theorem contractLiteralResults_sound {file : File} {env : Env} {ty : String} {withMatch : Bool}
+    (values : List Value) {expected actual : List Result}
+    (known : contractLiteralResults file ty values = some expected)
+    (ev : SourceEvaluatesItems file withMatch env values ty actual) : actual = expected := by
+  cases ev with
+  | nil => simpa [contractLiteralResults] using known
+  | cons evaluated rest =>
+    simp only [contractLiteralResults, Option.bind_eq_bind, Option.bind_eq_some_iff,
+      Option.pure_def, Option.some.injEq] at known
+    obtain ⟨first, firstKnown, other, otherKnown, rfl⟩ := known
+    rw [contractLiteralResult_sound _ firstKnown evaluated, contractLiteralResults_sound _ otherKnown rest]
+termination_by sizeOf values
+end
+
+theorem projectAppend {r a : Result} {parts : List Name} (tail : List Name)
+    (h : r.project parts = some a) : r.project (parts ++ tail) = a.project tail := by
+  induction parts generalizing r with
+  | nil => simp [Result.project] at h; subst r; rfl
+  | cons p ps ih =>
+    cases r <;> simp only [List.cons_append, Result.project] at h ⊢ <;> try contradiction
+    all_goals
+      repeat' split at h <;> simp_all only [↓reduceIte] <;> try contradiction
+      all_goals first | rfl | apply ih; assumption
+
+abbrev LiteralFields := String → List Name → Option Result
+
+def LiteralFieldsModel (known : LiteralFields) (env : Env) : Prop :=
+  ∀ root parts value, known root parts = some value →
+    ∃ record, env.lookup root = some record ∧ record.project parts = some value
+
+/-- The nonnumeric value at a path through a literal or through a known local. -/
+def literalRecordValue (file : File) (locals : LiteralFields) : List Name → String → Value → Option Result
+  | parts, ty, .path root leading =>
+    if leading.isEmpty && (choiceOf? file ty root.text).isSome then
+      if parts.isEmpty then some (.tag root.text []) else none
+    else locals root.text (leading ++ parts)
+  | [], ty, value => contractLiteralResult file ty value
   | part :: rest, ty, .parts fields _ => do
     let (type, value) ← fieldInitializer part.text fields (file.partTypes ty)
-    literalRecordValue file rest type value
+    literalRecordValue file locals rest type value
   | _, _, _ => none
 
-theorem literalRecordValue_sound {file : File} {env : Env} {withMatch : Bool} :
-    ∀ {parts ty v actual r}, literalRecordValue file parts ty v = some actual →
+private theorem literalPathValue_sound {file : File} {locals : LiteralFields} {env : Env}
+    {withMatch : Bool} {root : Name} {leading parts : List Name} {ty : String} {actual r : Result}
+    (model : LiteralFieldsModel locals env)
+    (known : literalRecordValue file locals parts ty (.path root leading) = some actual)
+    (ev : SourceEvaluates file withMatch env (.path root leading) ty r) :
+    r.project parts = some actual := by
+  simp only [literalRecordValue] at known
+  split at known
+  · rename_i tagFound
+    simp only [Bool.and_eq_true, List.isEmpty_iff] at tagFound
+    obtain ⟨rfl, tagFound⟩ := tagFound
+    split at known <;> try contradiction
+    rename_i noParts
+    have nil : parts = [] := List.isEmpty_iff.mp noParts
+    subst parts
+    cases known
+    cases ev with
+    | tagAlone => rfl
+    | param noTag _ _ _ => simp [noTag rfl] at tagFound
+    | value noTag _ _ _ _ => simp [noTag rfl] at tagFound
+  · rename_i localOnly
+    obtain ⟨record, lookup, found⟩ := model root.text _ _ known
+    cases ev with
+    | tagAlone tag => simp [tag] at localOnly
+    | value _ absent _ _ _ => rw [absent] at lookup; contradiction
+    | param _ bound projection _ =>
+      rw [lookup] at bound
+      cases bound
+      rwa [projectAppend parts projection] at found
+
+theorem literalRecordValue_sound {file : File} {locals : LiteralFields} {env : Env} {withMatch : Bool}
+    (model : LiteralFieldsModel locals env) :
+    ∀ {parts ty v actual r}, literalRecordValue file locals parts ty v = some actual →
       SourceEvaluates file withMatch env v ty r → r.project parts = some actual
-  | [], ty, v, actual, r, known, ev => by
+  | [], _, v, _, _, known, ev => by
+    cases v <;> try exact congrArg some (contractLiteralResult_sound _ known ev)
+    case path => exact literalPathValue_sound model known ev
+  | part :: rest, _, v, _, _, known, ev => by
     cases v <;> try contradiction
-    case text =>
-      cases ev
-      exact known
-    case path name parts =>
-      cases parts with
-      | cons => contradiction
-      | nil =>
-        simp only [literalRecordValue] at known
-        split at known <;> try contradiction
-        rename_i tag
-        cases known
-        cases ev with
-        | tagAlone => rfl
-        | param noTag _ _ _ => simp [noTag rfl] at tag
-        | value noTag _ _ _ _ => simp [noTag rfl] at tag
-  | part :: rest, ty, v, actual, r, known, ev => by
-    cases v <;> try contradiction
+    case path => exact literalPathValue_sound model known ev
     case parts fields _ =>
       simp only [literalRecordValue, Option.bind_eq_bind, Option.bind_eq_some_iff] at known
       obtain ⟨⟨fieldType, value⟩, found, candidate⟩ := known
       cases ev with
       | parts evaluated =>
         obtain ⟨r, lookup, evaluation⟩ := fieldInitializer_sound found evaluated
-        have projected := literalRecordValue_sound candidate evaluation
+        have projected := literalRecordValue_sound model candidate evaluation
         simpa [Result.project, lookup] using projected
 
 end Buttermilk.Verification

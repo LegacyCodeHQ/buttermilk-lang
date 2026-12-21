@@ -168,7 +168,9 @@ def clauseShape (kind : NodeKind) : Option Predicate → List Shape
       (List.replicate (2 * (c.field.toList.length + c.fieldTail.length)) .token) ++
       c.offsets.flatMap (fun o => [.token, valueShape (.number o.amount.text o.amount.position)]) ++ [.token] ++
       (if c.comparison == .ge || c.comparison == .le || c.comparison == .eq || c.comparison == .ne then [.token] else []) ++
-      [if c.parameter.isSome then .token else valueShape (.number c.literal c.position)])]
+      [match c.fieldLiteral with
+       | some value => valueShape value
+       | none => if c.parameter.isSome then .token else valueShape (.number c.literal c.position)])]
 
 /-- A guarantee written as expressions: `ensures`, each comparison with its
 comparison's one or two tokens, `and` or `or` between them, and `when` before the

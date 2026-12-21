@@ -282,7 +282,7 @@ def Decl.mapPositions (f : Position → Position) : Decl → Decl
       sumField := c.sumField.map (·.mapPosition f)
       field := c.field.map (·.mapPosition f)
       fieldTail := c.fieldTail.map (·.mapPosition f)
-      fieldLiteral := c.fieldLiteral.map (·.mapPosition f)
+      fieldLiteral := c.fieldLiteral.map (·.mapPositions f)
       addend := c.addend.map (FieldAddend.mapPosition f) }
     .fn { entry := m.entry, name := m.name.mapPosition f,
             relations := m.relations.map locate, pre := m.pre.map locate, post := m.post.map locate,

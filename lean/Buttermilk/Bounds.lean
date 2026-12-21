@@ -23,6 +23,18 @@ def Holds (c : Predicate) (x : Int) : Prop :=
   | .eq => x = n
   | .ne => x ≠ n
 
+private def literalDescription : Nat → Value → String
+  | 0, _ => "…"
+  | _ + 1, .text text _ => reprStr text
+  | _ + 1, .number digits _ => digits
+  | _ + 1, .path name [] => name.text
+  | fuel + 1, .tag tag fields =>
+    tag.text ++ "(" ++ String.intercalate ", " (fields.map fun (n, v) => n.text ++ " = " ++ literalDescription fuel v) ++ ")"
+  | fuel + 1, .parts fields _ =>
+    "(" ++ String.intercalate ", " (fields.map fun (n, v) => n.text ++ " = " ++ literalDescription fuel v) ++ ")"
+  | fuel + 1, .list values _ => "[" ++ String.intercalate ", " (values.map (literalDescription fuel)) ++ "]"
+  | _, _ => "value"
+
 def describe (c : Predicate) : String :=
   if let some (out, input) := c.fields then
     let tail := c.addend.map (fun a => s!" + {a.written.text}") |>.getD ""
@@ -43,8 +55,7 @@ def describe (c : Predicate) : String :=
     let left := c.offsets.foldl (fun s o =>
       s ++ (if o.subtract then " - " else " + ") ++ o.amount.text) subject
     let right : String := match c.fieldLiteral with
-      | some (.text text) => reprStr text
-      | some (.choice name) => name.text
+      | some value => literalDescription 64 value
       | none => (c.parameter.map (·.text)).getD c.literal
     s!"{left} {op} {right}"
 
@@ -161,7 +172,7 @@ theorem Models.bind {s : Scope} {env : Env} (h : Models s env) (n : String)
 
 /-- Known ranges of record fields: `square.side` from 0 to 100 (notebook:
 reference/verification, "A field's range"). -/
-abbrev FieldScope := String → String → Option Bounds
+abbrev FieldScope := String → List String → Option Bounds
 
 /-- No field range is known. -/
 def noFields : FieldScope := fun _ _ => none
@@ -170,7 +181,7 @@ def noFields : FieldScope := fun _ _ => none
 def FieldModels (fields : FieldScope) (env : Env) : Prop :=
   ∀ root field b, fields root field = some b →
     ∃ record x, env.lookup root = some record ∧
-      (∀ part : Name, part.text = field → record.project [part] = some (.number x)) ∧
+      (∀ parts : List Name, parts.map Name.text = field → record.project parts = some (.number x)) ∧
       b.lo ≤ x ∧ x ≤ b.hi
 
 theorem FieldModels.nil (env : Env) : FieldModels noFields env := by
@@ -195,7 +206,7 @@ theorem FieldModels.bind {fields : FieldScope} {env : Env} (h : FieldModels fiel
 declaration of fuel and drops local bindings. Acyclic aliases need no more. -/
 def atom (file : File) (s : Scope) (fields : FieldScope) : Nat → Value → String → Option Bounds
   | _, .number text _, _ => some ⟨text.toInt!, text.toInt!⟩
-  | _, .path n [field], _ => fields n.text field.text
+  | _, .path n (field :: rest), _ => fields n.text ((field :: rest).map Name.text)
   | fuel, .path n [], ty =>
     if (choiceOf? file ty n.text).isSome then none else
     match s.lookup n.text with
@@ -223,16 +234,13 @@ theorem atom_sound {file : File} {s : Scope} {fields : FieldScope} {env : Env} {
     case param head parts a hl hn hp _ =>
       cases parts with
       | cons field rest =>
-        cases rest with
-        | cons => simp [atom] at ha
-        | nil =>
-          simp only [atom] at ha
-          obtain ⟨record, x, found, projected, lo, hi⟩ := hf _ _ _ ha
-          rw [found] at hl
-          cases hl
-          rw [projected field rfl] at hp
-          cases hp
-          exact ⟨x, rfl, lo, hi⟩
+        simp only [atom] at ha
+        obtain ⟨record, x, found, projected, lo, hi⟩ := hf _ _ _ ha
+        rw [found] at hl
+        cases hl
+        rw [projected (field :: rest) rfl] at hp
+        cases hp
+        exact ⟨x, rfl, lo, hi⟩
       | nil =>
         rw [atom.eq_def] at ha
         simp only [hn rfl, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at ha
@@ -248,13 +256,10 @@ theorem atom_sound {file : File} {s : Scope} {fields : FieldScope} {env : Env} {
     case value head parts d a hd hv hl hn hp _ =>
       cases parts with
       | cons field rest =>
-        cases rest with
-        | cons => simp [atom] at ha
-        | nil =>
-          simp only [atom] at ha
-          obtain ⟨record, x, found, _⟩ := hf _ _ _ ha
-          rw [found] at hl
-          contradiction
+        simp only [atom] at ha
+        obtain ⟨record, x, found, _⟩ := hf _ _ _ ha
+        rw [found] at hl
+        contradiction
       | nil =>
         simp [Result.project] at hp
         subst r

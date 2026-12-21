@@ -879,17 +879,12 @@ def clauseAt (keyword : String) (i : Nat) : Except Error (Option Predicate × Na
   if keyword == "requires" && field.isSome && offsets.isEmpty then
     if cmp == .eq || cmp == .ne then
       match ts[j]? with
-      | some (.text, token) =>
-        match textOf? token with
-        | some text =>
+      | some (.text, _) | some (.word, _) =>
+        let first := ts[j]?.map (·.2) |>.getD ""
+        if !isNumber first then
+          let (value, k) ← valueAt ts ts.size j
           return (some { subject, comparison := cmp, literal := "", position := indexPos j,
-                         field, fieldTail, fieldLiteral := some (.text text) }, j + 1)
-        | none => throw (errorAt ts .P24 "invalid escape in text" "use a text literal" j)
-      | some (.word, name) =>
-        if !isNumber name then
-          let (choice, k) ← nameAt ts .P31 "expected a choice name" fix j
-          return (some { subject, comparison := cmp, literal := "", position := choice.position,
-                         field, fieldTail, fieldLiteral := some (.choice choice) }, k)
+                         field, fieldTail, fieldLiteral := some value }, k)
       | _ => pure ()
   let (n, k) ← clauseNumberAt ts fix j
   return (some { subject, comparison := cmp, literal := n.text, position := n.position,

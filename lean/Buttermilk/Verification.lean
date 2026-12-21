@@ -109,14 +109,18 @@ theorem verified_field_calls {withMatch : Bool} {file : File} (ok : verify file 
 /-- Every accepted text or choice field requirement holds for its argument. -/
 theorem verified_literal_field_calls {withMatch : Bool} {file : File} (ok : verify file = [])
     (o : Obligation) (mem : o ∈ obligations file) (ordinary : o.receiver = none)
-    {field : Name} {expected : FieldLiteral} (onField : o.field = some field)
-    (literal : o.pre.fieldLiteral = some expected) {env : Env} {r : Result}
+    {field : Name} {written : Value} (onField : o.field = some field)
+    (literal : o.pre.fieldLiteral = some written) {env : Env} {r : Result}
+    (model : LiteralFieldsModel o.records.literals env)
     (ev : SourceEvaluates file withMatch env o.arg o.type r) :
-    ∃ actual, r.project (field :: o.pre.fieldTail) = some actual ∧
+    ∃ expected actual,
+      ((followParts file o.type (field :: o.pre.fieldTail)).bind fun ty => contractLiteralResult file ty written) =
+        some expected ∧
+      r.project (field :: o.pre.fieldTail) = some actual ∧
       fieldLiteralHolds o.pre.comparison expected actual = true :=
   literalFieldArgumentCheck_sound
     (obligation_passed file (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).1 o mem)
-    ordinary onField literal ev
+    ordinary onField literal model ev
 
 private theorem rangeCheckPassed {file : File} (ok : verify file = []) {f : FnDecl} (mem : f ∈ file.fns)
     (ranges : usesFieldRanges file f = true) {c : Predicate} (hc : c ∈ f.post) (plain : c.fields = none) :

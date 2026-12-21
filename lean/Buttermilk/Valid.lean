@@ -828,22 +828,35 @@ def fieldLiteralType (file : File) (f : FnDecl) (c : Predicate) : Option String 
   let field ← c.field
   followParts file p.type.text (field :: c.fieldTail)
 
-def fieldLiteralOK (file : File) (f : FnDecl) (c : Predicate) (literal : FieldLiteral) : Bool :=
-  (c.comparison == .eq || c.comparison == .ne) &&
-    (fieldLiteralType file f c).any fun ty =>
-      match literal with
-      | .text _ =>
-        (file.typeNamed? ty).any fun t =>
-          match t.body with
-          | .stored rep => rep.text == "string"
-          | _ => false
-      | .choice name => (choiceOf? file ty name.text).any (·.parts.isEmpty)
+mutual
+/-- Literal comparisons do not evaluate bindings or operations. -/
+def contractLiteral : Value → Bool
+  | .text .. | .number .. | .path _ [] => true
+  | .tag _ parts | .parts parts _ => contractLiteralParts parts
+  | .list values _ => contractLiteralItems values
+  | _ => false
+termination_by v => sizeOf v
+
+def contractLiteralParts : List (Name × Value) → Bool
+  | [] => true
+  | (_, v) :: rest => contractLiteral v && contractLiteralParts rest
+termination_by parts => sizeOf parts
+
+def contractLiteralItems : List Value → Bool
+  | [] => true
+  | v :: rest => contractLiteral v && contractLiteralItems rest
+termination_by items => sizeOf items
+end
+
+def ValidFieldLiteral (file : File) (f : FnDecl) (c : Predicate) (literal : Value) : Prop :=
+  (c.comparison == .eq || c.comparison == .ne) = true ∧ contractLiteral literal = true ∧
+    ∃ ty, fieldLiteralType file f c = some ty ∧ Fits file true [] literal ty
 
 /-- In a function with field ranges, a requirement bounds an integer field of a
 parameter, or an integer parameter itself. -/
 def ValidRangeRequirement (file : File) (f : FnDecl) (c : Predicate) : Prop :=
   if c.sumField.isSome then sumClauseOK file f c = true
-  else if let some literal := c.fieldLiteral then fieldLiteralOK file f c literal = true
+  else if let some literal := c.fieldLiteral then ValidFieldLiteral file f c literal
   else match c.field with
     | some _ =>
       match requirementFieldType file f.params c with

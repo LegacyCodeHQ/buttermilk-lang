@@ -1548,10 +1548,17 @@ an integer, or an integer parameter, compared with a literal. -/
 def rangeRequirementErrors (file : File) (f : FnDecl) (c : Predicate) : List Error :=
   if c.sumField.isSome then mixedRequirementErrors file f c
   else if let some literal := c.fieldLiteral then
-    if fieldLiteralOK file f c literal then [] else
-      [{ id := .K2, position := c.position, found := .text c.subject.text,
-         message := "expected a text literal or a choice without a payload matching the field's type",
-         fix := "compare the field with a value of its declared type" }]
+    let bad : List Error := [{
+      id := .K2
+      position := c.position
+      found := .text c.subject.text
+      message := "expected a literal matching the field's type"
+      fix := "compare the field with a text literal or a choice value of its declared type" }]
+    if (c.comparison == .eq || c.comparison == .ne) && contractLiteral literal then
+      match fieldLiteralType file f c with
+      | some ty => fitErrors file true ([] : List (String × String)) [] literal ty
+      | none => bad
+    else bad
   else match c.field with
   | some field =>
     match requirementFieldType file f.params c with
@@ -3474,7 +3481,10 @@ private theorem rangeRequirementErrors_iff (file : File) (f : FnDecl) (c : Predi
   | some _ => simp [hs, mixedRequirementErrors_iff, ValidMixedRequirement]
   | none =>
     cases literal : c.fieldLiteral with
-    | some value => simp [hs, literal]
+    | some value =>
+      cases ty : fieldLiteralType file f c <;>
+        simp [hs, literal, ValidFieldLiteral, ty, Bool.and_eq_true, fitErrors_eq_nil_iff]
+      split <;> simp_all [fitErrors_eq_nil_iff]
     | none =>
       cases hf : c.field with
       | none => simp [hs, literal, namedRequirementErrors_iff]

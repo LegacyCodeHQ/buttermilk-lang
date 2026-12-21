@@ -344,4 +344,53 @@ def acceptPreparedAfterIdentity (minimum : String) :=
 #guard ids (acceptPreparedAfterIdentity "1") == []
 #guard ids (acceptPreparedAfterIdentity "2") == ["K4"]
 
+def localTextFieldRequirement (name : String) :=
+  (textFieldRequirement name).replace ("return accept((name = \"" ++ name ++ "\"))")
+    ("let user: User = (name = \"" ++ name ++ "\") let saved: User = user return accept(saved)")
+
+#guard ids (localTextFieldRequirement "Ada") == []
+#guard ids (localTextFieldRequirement "Grace") == ["K4"]
+
+def localChoiceFieldRequirement :=
+  (choiceFieldRequirement "eur").replace "return accept((currency = eur))"
+    "let money: Money = (currency = eur) return accept(money)"
+
+#guard ids localChoiceFieldRequirement == []
+
+def checkedNestedRead (minimum : String) :=
+  "type Count: int type Stock: (count: Count) type Order: (stock: Stock) " ++
+  "fn accept(order: Order): Count requires order.stock.count >= 1 ensures result >= " ++ minimum ++
+  " { return order.stock.count } entry fn run(): Count { return accept((stock = (count = 1))) }"
+
+#guard ids (checkedNestedRead "1") == []
+#guard ids (checkedNestedRead "2") == ["K5"]
+
+def forwardNestedRequirement (minimum : String) :=
+  (checkedNestedRead "1").replace "entry fn run"
+    ("fn forward(order: Order): Count requires order.stock.count >= " ++ minimum ++
+      " { return accept(order) } entry fn run")
+    |>.replace "return accept((stock = (count = 1)))" "return forward((stock = (count = 1)))"
+
+#guard ids (forwardNestedRequirement "1") == []
+#guard ids (forwardNestedRequirement "0") == ["K4"]
+
+def choicePayloadRequirement (code : String) :=
+  "type Code: int type Status: ready | failed(code: Code) type Job: (status: Status) " ++
+  "fn accept(job: Job): Status requires job.status == failed(code = 3) { return job.status } " ++
+  "entry fn run(): Code { let job: Job = (status = failed(code = " ++ code ++
+    ")) let status: Status = accept(job) return match status { ready => 0 failed => status.code } } " ++
+  "entry fn other(): Status { return ready }"
+
+#guard ids (choicePayloadRequirement "3") == []
+#guard ids (choicePayloadRequirement "4") == ["K4"]
+#guard ids ((choicePayloadRequirement "4").replace "== failed" "!= failed") == []
+
+def acceptPreparedAfterDependentCall (minimum : String) :=
+  (acceptPreparedAfterCheckedReceiver minimum).replace "type Meters: int" "type Meters: int in 0..<100"
+    |>.replace "let adjusted: Square = square.atLeastOne() return adjusted"
+      "return (side = square.side)"
+
+#guard ids (acceptPreparedAfterDependentCall "1") == []
+#guard ids (acceptPreparedAfterDependentCall "2") == ["K4"]
+
 end ButtermilkTest.FieldRanges

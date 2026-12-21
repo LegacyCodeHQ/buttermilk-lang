@@ -155,7 +155,7 @@ export default grammar({
           choice(
             seq(choice(seq("+", field("addend", $.name)), repeat($._clause_offset)),
               $._comparison, field("bound", $._clause_number)),
-            seq(choice("==", "!="), field("bound", choice($.text, $.name))),
+            seq(choice("==", "!="), field("bound", choice($.text, $.name, $.tag_value))),
           )),
         seq(repeat1($._clause_offset), $._comparison, field("bound", $._clause_number)),
         seq($._comparison, choice(field("bound", $._clause_number),

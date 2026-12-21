@@ -620,8 +620,10 @@ comparisons, a literal on the right, literal arithmetic on the left.
 - **Which fields.** A field of a parameter, `square.side`, in `requires`; a
   field of the result, `result.side`, in `ensures`. A nested numerical
   requirement such as `requires order.stock.count >= 1` can be checked at a
-  call using a nested record literal or the final field's declared type range.
-  Nested requirements do not yet add ranges for nested field reads in the body.
+  call using a known nested field range, a nested record literal, or the final field's declared type range.
+  A nested requirement gives the function body a range for the same path.
+  Passing the same record to another function can use that range to prove
+  its nested requirement.
 - **Which types, first.** The field's type is backed by `int` or `long`, as a
   number parameter's is, and a literal must fit the field's own type (K3).
   Numbers come first because ranges and arithmetic carry straight over; nothing
@@ -630,8 +632,10 @@ comparisons, a literal on the right, literal arithmetic on the left.
   Expression guarantees can also follow a nested field. These comparisons
   use the expression verifier and its existing input-domain limits. A
   requirement can also compare a text field with a text literal or a choice
-  field with a named choice that has no payload. A record literal at a call
-  can establish either requirement.
+  field with a choice value. A comparison checks the whole choice, including
+  its payload: `failed(code = 3)` differs from `failed(code = 4)`. A record literal or a local
+  bound to one can establish either requirement. Local aliases and projections
+  retain the literal values from the binding they read.
 
 A numerical guarantee on the return value can also use a checked bound on
 the field it reads. For example, after `let adjusted: Square = square.prepare()`,
@@ -747,6 +751,13 @@ that chain. If the next method's result bound can be derived without using
 that requirement inside its body, the caller can keep both checks connected.
 A method that returns its receiver unchanged can also preserve the bound
 that came in on the receiver.
+
+When a field's declared range supplies one endpoint and an earlier call
+proves the other, a later method can use both to establish its requirements.
+Its result guarantee can then depend on those requirements. For example,
+a field of type `int in 0..<100` with a checked lower bound of 1 can enter a
+method requiring `side >= 1`, and the method can use that bound when it
+computes its result.
 The caller can also write `acceptPositive(square.prepare())` when
 `acceptPositive` takes a `Square` argument. The same field bound is available
 without first naming the result of `prepare()`. Ordinary calls such as
