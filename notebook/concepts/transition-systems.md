@@ -231,3 +231,11 @@ templates denote integers. A nonempty list literal starts with
 `"#list"` followed by its items. In Lean, `Membership.afterAppend`
 connects a certified miss to a hit on the extended list, and to
 preservation of distinct keys for the same item pattern.
+
+### Selective list edits (Decided)
+
+A filter drops every matching text key. An update replaces every match using
+the supplied value. Both copy other rows in order, even for duplicate keys.
+Check both outcomes of a symbolic iteration and lift them by induction over
+the lowered fold. A bounded sample alone would miss longer lists. The JSON
+equations describe the row and optional replacement without changing source syntax.

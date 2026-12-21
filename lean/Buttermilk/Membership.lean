@@ -87,7 +87,7 @@ theorem append_key (rows : Rows) (key : String) (value : Result)
   simp [appendItem, List.nodup_append, unique, fresh]
   exact fun a h mem eq => fresh (List.mem_map.mpr ⟨(a,h), mem, eq⟩)
 
-private def confirm (env : Env) (e : Expr) (v : Result) :
+def confirm (env : Env) (e : Expr) (v : Result) :
     Except String { _u : Unit // ∀ σ, EvalIR p (instEnv σ env) e (inst σ v) } := do
   let r ← expr p {} 64 env e
   if eq : r.val = v then

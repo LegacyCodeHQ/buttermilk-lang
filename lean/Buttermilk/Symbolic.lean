@@ -38,7 +38,7 @@ private theorem lookup {env : Env} {k : String} {r : Result}
     · simp only [instEnv, List.lookup_cons, beq_eq_false_iff_ne.mpr eq] at h ⊢
       exact ih h
 
-private theorem bindInst (σ : Sub) (params : List (String × String)) (vs : List Result) :
+theorem bindInst (σ : Sub) (params : List (String × String)) (vs : List Result) :
     instEnv σ (bindNames params vs) = bindNames params (vs.map (inst σ)) := by
   induction params generalizing vs with
   | nil => simp [bindNames, instEnv]

@@ -1,5 +1,5 @@
 import Lean.Data.Json
-import Buttermilk.Membership
+import Buttermilk.Selective
 
 namespace ButtermilkText.Equations
 open Buttermilk Buttermilk.Symbolic
@@ -124,6 +124,24 @@ def verify (file : File) (text : String) : Except String String := do
       match rule p bindings spec with
       | .ok _ => checked := label :: checked
       | .error e => throw s!"{label}: {e}"
+    | .str kind :: .str fn :: pattern :: tail =>
+      let some f := p.functions.find? (·.name == fn) | throw s!"unknown edit {fn}"
+      let (_, collection) :: (_, key) :: extra := f.params | throw "expected collection and key"
+      let some list := p.types.find? (·.name == collection) | throw "missing collection type"
+      let .list item _ := list.body | throw "expected a list"
+      let some k := p.types.find? (·.name == key) | throw "missing key type"
+      let .stored "string" := k.body | throw "expected a text key"
+      let row ← template bindings 64 pattern
+      let names ← variables p key 64 item row
+      if !names.contains "$key" || names.contains "$choice" || names.eraseDups.length != names.length then
+        throw "expected one $key and distinct payload variables"
+      let new ← match kind, extra, tail with
+        | "filter", [], [] => pure row
+        | "update", [_], [value] => template bindings 64 value
+        | _, _, _ => throw "invalid edit arguments"
+      match Selective.certify p row new (kind == "filter") f.params f.steps f.returnValue with
+      | .error e => throw s!"{fn}: {e}"
+      | .ok _ => checked := (kind ++ " " ++ fn) :: checked
     | _ => throw "invalid equation row"
   if checked.isEmpty then throw "no equations"
   return s!"{checked.length} symbolic equations verified: " ++ String.intercalate ", " checked.reverse

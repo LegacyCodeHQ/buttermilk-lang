@@ -5,6 +5,7 @@ import ButtermilkTest.Certificate
 import ButtermilkTest.ModelCheck
 import ButtermilkTest.Symbolic
 import ButtermilkTest.Membership
+import ButtermilkTest.Selective
 import ButtermilkTest.Promises
 import ButtermilkTest.Snapshots
 import ButtermilkTest.Division
