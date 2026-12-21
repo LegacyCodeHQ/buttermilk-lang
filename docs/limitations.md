@@ -51,7 +51,8 @@
   range endpoints, empty ranges, and runtime rejection of reversed endpoints.
   All four also check Reporter's backfill entry point and its write-result
   helper against IR, following platform results through the selected arms
-  into the next iteration.
+  into the next iteration. The emitted `sortCommits` check follows both
+  list loops and the comparison call inside the pending insertion arm.
   [TypeScript](../notebook/targets/typescript.md#exact-integer-addition) ·
   [Go](../notebook/targets/go.md#exact-integer-addition) ·
   [Java](../notebook/targets/java.md#exact-integer-addition) ·

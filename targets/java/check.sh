@@ -60,6 +60,7 @@ for path in "$conformance"/{examples,Reporter}/*.bm "$conformance/failures/rever
     Reporter/import_checkpoint.bm) args+=(compareHistory) ;;
     Reporter/backfill_pages.bm) args+=(afterWrite fold:runBackfillPages) ;;
     Reporter/deduplicate_commits.bm) args+=(fold:deduplicate) ;;
+    Reporter/sort_commits.bm) args+=(fold:sortCommits) ;;
     examples/folds.bm) args+=(fold:trace fold:addRange fold:traceRange fold:last fold:advanceRange) ;;
   esac
   if ! node "$conformance/match-references.mjs" java "${args[@]}"; then

@@ -112,6 +112,19 @@ current item, and places the call before the accumulator update. The
 runtime tests check calls with `3`, `1`, and `2` in order and result `6`.
 An empty list makes zero calls and returns the seed.
 
+### Checking Reporter's nested sort loops
+
+The four target gates check the emitted `sortCommits` entry point
+against its IR. For each incoming commit, the inner fold walks the
+sorted list. It compares the incoming SHA with the existing SHA only
+while insertion is pending. Once placed, the commit stays in the list
+and the rest of the inner fold copies the remaining entries. The
+outer fold carries the resulting list into the next iteration.
+
+The generated tests compare the call trace and sorted result with the
+Lean evaluator. They cover equal SHAs keeping their input order and
+the comparison calls stopping after insertion.
+
 ## Checking an emitted range fold
 
 The four target gates compare the emitted range folds in `folds.bm`
