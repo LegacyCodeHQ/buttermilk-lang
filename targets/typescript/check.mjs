@@ -78,6 +78,8 @@ const requiredControlFlow = new Map([
   [join("Reporter", "work_eligibility.bm"), ["module:work_eligibility"]],
   [join("Reporter", "worker_dispatch.bm"), ["module:worker_dispatch"]],
   [join("examples", "division.bm"), ["module:division"]],
+  [join("examples", "conversions.bm"), ["module:conversions"]],
+  [join("examples", "minutes.bm"), ["module:minutes"]],
   [join("examples", "folds.bm"), ["fold:trace", "fold:addRange", "fold:traceRange", "fold:last", "fold:advanceRange"]],
 ]);
 const requiredMatches = new Map([

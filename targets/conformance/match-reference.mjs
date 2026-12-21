@@ -33,6 +33,13 @@ function type(program, name) {
   return found;
 }
 
+const primitiveNames = {
+  int: { go: "int32", java: "int", rust: "i32", typescript: "number" },
+  long: { go: "int64", java: "long", rust: "i64", typescript: "bigint" },
+};
+const isPrimitive = (name) => name === "int" || name === "long";
+const emittedType = (target, name) => isPrimitive(name) ? primitiveNames[name][target] : name;
+
 function globalValue(value, context) {
   const { program, fn, target } = context;
   const declaration = program.values?.find(({ name }) => name === value.ref);
@@ -47,18 +54,71 @@ function integerLiteral(value, context) {
   const { type: name } = value;
   const { target, program } = context;
   const long = "long" in value;
-  const stored = type(program, name).stored;
+  const primitive = isPrimitive(name);
+  const stored = primitive ? name : type(program, name).stored;
   cover(long ? stored === "long" && /^-?\d+$/.test(value.long)
     : stored === "int" && Number.isInteger(value.number) && value.number >= -2147483648 && value.number <= 2147483647,
   "expected a signed integer literal");
   const digits = long ? value.long : String(value.number);
   if (target === "go") return digits;
-  if (target === "java") return `new ${name}(${digits}${long ? "L" : ""})`;
+  if (target === "java") {
+    const literal = digits + (long ? "L" : "");
+    return primitive ? literal : `new ${name}(${literal})`;
+  }
   if (target === "rust") {
     const minimum = long ? "-9223372036854775808" : "-2147483648";
-    return `${name}(${digits === minimum ? `${long ? "i64" : "i32"}::MIN` : digits})`;
+    const width = long ? "i64" : "i32";
+    const literal = digits === minimum ? `${width}::MIN` : digits + (primitive ? width : "");
+    return primitive ? literal : `${name}(${literal})`;
   }
-  return `${digits}${long ? "n" : ""} as ${name}`;
+  const literal = digits + (long ? "n" : "");
+  return primitive ? literal : `${literal} as ${name}`;
+}
+
+function primitiveOperand(value, width, context) {
+  const { target, program } = context;
+  const primitive = isPrimitive(value.type);
+  cover((primitive ? value.type : type(program, value.type).stored) === width,
+    "expected an operand stored at the declared width");
+  if (target === "rust" && ("ref" in value || "part" in value)) {
+    const path = place(value, context);
+    return primitive ? path : `${path}.0`;
+  }
+  const text = expression(value, context);
+  if (primitive || target === "typescript") return text;
+  if (target === "go") return `${emittedType(target, width)}(${text})`;
+  return target === "java" ? `${text}.value()` : `${text}.0`;
+}
+
+function primitiveArithmetic(value, method, context) {
+  const { target } = context;
+  const { type: width, call } = value;
+  const left = primitiveOperand(value.left, width, context);
+  const right = primitiveOperand(value.right, width, context);
+  if (target === "rust") {
+    const operation = { plus: "add", minus: "sub", times: "mul", divide: "div" }[method];
+    return `${left}.wrapping_${operation}(${right})`;
+  }
+  if (target !== "typescript") return `(${left} ${call} ${right})`;
+  if (width === "long") return `BigInt.asIntN(64, (${left}) ${call} (${right}))`;
+  if (call === "*") return `Math.imul(${left}, ${right})`;
+  if (call === "/") {
+    return `((a: number, b: number): number => { if (b === 0) throw new RangeError("division by zero"); return Math.trunc(a / b) | 0; })(${left}, ${right})`;
+  }
+  return `((${left}) ${call} (${right}))`;
+}
+
+function conversion(value, context) {
+  const { target, program } = context;
+  const width = type(program, value.type).stored;
+  cover(isPrimitive(width), "expected an integer conversion");
+  const operand = primitiveOperand(value.convert, width, context);
+  if (target === "typescript") {
+    const primitive = isPrimitive(value.convert.type) ? operand : `${operand} as ${emittedType(target, width)}`;
+    return `(${primitive} as ${value.type})`;
+  }
+  if (target === "java") return `new ${value.type}(${operand})`;
+  return `${value.type}(${operand})`;
 }
 
 function recordExpression(value, context) {
@@ -163,11 +223,14 @@ function expression(value, context) {
     return tag(context, value.type, value.tag, fields.map(({ name, value }) => [name, expression(value, context)]));
   }
   if (context.explicit && "parts" in value) return recordExpression(value, context);
+  if (context.explicit && "convert" in value) return conversion(value, context);
   if (context.explicit && value.kind === "value" && "ref" in value) return globalValue(value, context);
   if (context.explicit && ("number" in value || "long" in value)) return integerLiteral(value, context);
   if (context.explicit && "call" in value) {
     const method = { "+": "plus", "-": "minus", "*": "times", "/": "divide" }[value.call];
-    cover(value.kind === "primitive" && method && ["int", "long"].includes(type(program, value.type).stored) &&
+    cover(value.kind === "primitive" && method, "expected primitive integer arithmetic");
+    if (isPrimitive(value.type)) return primitiveArithmetic(value, method, context);
+    cover(isPrimitive(type(program, value.type).stored) &&
       value.left.type === value.type && value.right.type === value.type,
       "expected arithmetic on a declared integer type");
     const left = expression(value.left, context);
@@ -203,6 +266,12 @@ function expression(value, context) {
     if (target === "java") return `new ${value.type}(Show.appendItem(${list}.value(), ${last}))`;
     if (target === "rust") return `${list}.append(${last})`;
     return `[...${list}, ${last}] as readonly ${item}[] as ${value.type}`;
+  }
+  if (context.explicit && value.part === "first" && type(program, value.of.type).list) {
+    const base = place(value.of, context);
+    if (target === "java") return `${base}.value().get(0)`;
+    if (target === "rust") return `${base}.0[0].clone()`;
+    return `${base}[0]${target === "typescript" ? "!" : ""}`;
   }
   const path = place(value, context);
   return target === "rust" ? `${path}.clone()` : path;
@@ -251,6 +320,14 @@ function hasLimits(program, name, seen = new Set()) {
   return Boolean(limits) || children.some((child) => hasLimits(program, child, seen));
 }
 
+function boundaryCheck(target, type, binding, description) {
+  const where = JSON.stringify(description);
+  if (target === "go") return `bmCheck_${type}(${binding}, ${where})`;
+  if (target === "java") return `${type}.bmCheck_(${binding}, ${where});`;
+  if (target === "rust") return `bm_check_${snake(type)}(&${binding}, ${where});`;
+  return `$check${type}(${binding}, ${where});`;
+}
+
 function platformCall(step, context) {
   const { target, program, fn } = context;
   const contract = program.contracts.find(({ name }) => name === step.contract);
@@ -259,7 +336,6 @@ function platformCall(step, context) {
     "expected a call to a declared platform dependency");
   cover(step.let ? step.let !== "_" && step.type === operation.returns && step.type !== "unit" : operation.returns === "unit",
     "expected a bound platform result or a void operation");
-  cover(!step.let || !hasLimits(program, step.type), "expected a platform result without boundary checks");
   const args = step.arguments.map((arg, index) => {
     const parameter = operation.params[index];
     cover(parameter.type === "any" || parameter.type === arg.type, "platform argument type differs from IR");
@@ -285,17 +361,22 @@ function block(steps, result, outer, indent, ending, inLoop = false) {
     const name = localName(context.target, step.let, context.program);
     const key = `local:${step.let}`;
     cover(!context.bindings.has(key), "expected a fresh IR binding");
-    const rustTail = context.target === "rust" && !inLoop && index === steps.length - 1 && refKey(result) === key;
+    const guarded = call && hasLimits(context.program, step.type);
+    const rustTail = context.target === "rust" && !guarded && !inLoop &&
+      index === steps.length - 1 && refKey(result) === key;
     if (call && rustTail) return lines.concat(`${indent}${ending(call)}`);
     if ("value" in step || call) {
-      const value = call ?? expression(step.value, context);
+      const value = call ?? (isPrimitive(step.type)
+        ? primitiveOperand(step.value, step.type, context) : expression(step.value, context));
       if (rustTail && context.explicit) return lines.concat(`${indent}${ending(value)}`);
+      const type = emittedType(context.target, step.type);
       switch (context.target) {
-        case "go": lines.push(`${indent}var ${name} ${step.type} = ${value}`); break;
-        case "java": lines.push(`${indent}final ${step.type} ${name} = ${value};`); break;
-        case "rust": lines.push(`${indent}let ${name}: ${step.type} = ${value};`); break;
-        case "typescript": lines.push(`${indent}const ${name}: ${step.type} = ${value};`); break;
+        case "go": lines.push(`${indent}var ${name} ${type} = ${value}`); break;
+        case "java": lines.push(`${indent}final ${type} ${name} = ${value};`); break;
+        case "rust": lines.push(`${indent}let ${name}: ${type} = ${value};`); break;
+        case "typescript": lines.push(`${indent}const ${name}: ${type} = ${value};`); break;
       }
+      if (guarded) lines.push(indent + boundaryCheck(context.target, step.type, name, `${step.contract}.${step.operation}`));
     } else {
       cover(step.match || (context.explicit && step.for), "expected an immutable binding, selection, or fold");
       if (context.target === "rust") {
@@ -546,9 +627,13 @@ function referenceFunction(target, program, fn, requirement) {
   const explicitParameters = fn.params.map((part) => param({ ...part, name: names.get(`param:${part.name}`) }));
   const parameters = [...fn.needs.map((name) => contractParameter(target, name)), ...explicitParameters];
   if (fn.method) return referenceMethod(context, explicitParameters, ending);
+  const indent = namespace + indentBy[target];
+  const boundary = fn.entry ? fn.params.filter((part) => hasLimits(program, part.type)).map((part) =>
+    indent + boundaryCheck(target, part.type, names.get(`param:${part.name}`), `${fn.name}: ${part.name}`)) : [];
   return [
     header(declarations[target].name(program, fn), parameters.join(", "), fn.result),
-    ...block(fn.steps, fn.returnValue, context, namespace + indentBy[target], ending),
+    ...boundary,
+    ...block(fn.steps, fn.returnValue, context, indent, ending),
     `${namespace}}`,
   ].join("\n");
 }
@@ -606,7 +691,7 @@ function ordinaryGoNames(program, fn) {
   function visit(value) {
     if (!value || typeof value !== "object") return true;
     if (value.let && (goReserved.has(value.let) || contractParameters.includes(value.let))) return false;
-    if (value.type && (["int", "long"].includes(value.type) || implementationNames.includes(value.type))) {
+    if (value.type && implementationNames.includes(value.type)) {
       return false;
     }
     if (value.part === "plus" || value.part === "minus") return false;
@@ -678,7 +763,7 @@ function ordinaryJavaNames(program, fn) {
     if (!value || typeof value !== "object") return true;
     if ((value.let !== "final" && reserved(value.let)) || reserved(value.part) ||
       (!(value.kind === "local" && value.ref === "final") && reserved(value.ref))) return false;
-    if (value.type && (["int", "long"].includes(value.type) || implementationNames.has(value.type))) return false;
+    if (value.type && implementationNames.has(value.type)) return false;
     return Object.values(value).every(visit);
   }
   return !implementationNames.has(fn.result) && fn.params.every(({ name }) => !reserved(name)) && visit(fn);

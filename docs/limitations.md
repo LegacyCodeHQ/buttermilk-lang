@@ -66,6 +66,8 @@
   Signed division has Lean proofs for the word models and TypeScript BigInt
   model, and emitted checks and runtime success and failure cases on all four
   targets.
+  The conversion and minute fixtures check primitive unwrapping and the
+  entry and platform-result boundary guard calls in all four targets.
   [TypeScript](../notebook/targets/typescript.md#exact-integer-addition) ·
   [Go](../notebook/targets/go.md#exact-integer-addition) ·
   [Java](../notebook/targets/java.md#exact-integer-addition) ·

@@ -81,6 +81,8 @@ for path in "$conformance"/{examples,Reporter}/*.bm "$conformance"/failures/*.bm
     Reporter/work_eligibility.bm) args+=(module:work_eligibility) ;;
     Reporter/worker_dispatch.bm) args+=(module:worker_dispatch) ;;
     examples/division.bm) args+=(module:division) ;;
+    examples/conversions.bm) args+=(module:conversions) ;;
+    examples/minutes.bm) args+=(module:minutes) ;;
     examples/folds.bm) args+=(fold:trace fold:addRange fold:traceRange fold:last fold:advanceRange) ;;
   esac
   if ! node "$conformance/match-references.mjs" java "${args[@]}"; then

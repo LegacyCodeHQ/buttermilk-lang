@@ -230,6 +230,19 @@ on zero in both widths on every target.
 [BigInt division](https://tc39.es/ecma262/multipage/ecmascript-data-types-and-values.html#sec-numeric-types-bigint-divide) ·
 [BigInt.asIntN](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-bigint.asintn)
 
+## Checking numeric conversions and platform boundaries
+
+The four targets check the emitted conversion functions against their IR.
+The reference follows the stored integer through unwrapping, arithmetic,
+and construction of the new named value. It follows the operand width even
+when the arguments are reached through records or a function call.
+
+The conversion and minute fixtures also check where the generated code calls
+its boundary guards. An entry checks its ranged inputs before calling its
+body's helpers. A ranged platform answer is checked as soon as it is bound
+and before anything uses it. The target runtime tests exercise invalid
+inputs and platform answers at those boundaries.
+
 ## Generated and agent code
 
 A target writes a program into two folders, each owned by one writer:
