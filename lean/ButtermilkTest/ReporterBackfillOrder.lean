@@ -1,9 +1,8 @@
 import ButtermilkTest.ReporterLiveLease
 import Buttermilk.CallBound
 
-/-! A rejected save ends the delivery. After a successful save, backfill
-uses the returned lease and checkpoint. These proofs use the IR lowered
-from Reporter's backfill fixture. -/
+/-! A rejected checkpoint save is the final platform call of the delivery.
+The proof uses the IR lowered from Reporter's backfill fixture. -/
 
 namespace ButtermilkTest.ReporterBackfillOrder
 
@@ -42,31 +41,13 @@ private def loopCode : List IR.Step × Expr :=
   | some (IR.Step.fold _ _ _ _ _ _ _ _ steps result) => (steps, result)
   | _ => ([], .number 0 "int")
 
+private def rejected : Result := .tag "leaseRejected" []
 private def retrySave : Result := .tag "retrySave" []
 private def stopped : Result := .tag "finished" [("disposition", retrySave)]
 
-private def activeLease (lease : Result) : Result := .tag "active" [("lease", lease)]
-
-private inductive SaveOutcome where
-  | saved (updated : Result)
-  | rejected
-
-private def SaveOutcome.answer : SaveOutcome → Result
-  | .saved updated => .tag "leaseSaved" [("updated", updated)]
-  | .rejected => .tag "leaseRejected" []
-
-private def SaveOutcome.state : SaveOutcome → Result
-  | .saved updated => activeLease updated
-  | .rejected => stopped
-
-private def IsSave (call : Call) : Prop :=
-  call.contract = "Backfill" ∧ call.operation = "saveCheckpoint"
-
-private def SaveReply (answers : List Answer) (call : Call) (outcome : SaveOutcome) : Prop :=
-  IsSave call ∧ ((answers.find? (·.call == call)).map (·.result)) = some outcome.answer
-
 private def RejectedSave (answers : List Answer) (call : Call) : Prop :=
-  SaveReply answers call .rejected
+  call.contract = "Backfill" ∧ call.operation = "saveCheckpoint" ∧
+    ((answers.find? (·.call == call)).map (·.result)) = some rejected
 
 private theorem localResult {p env name type value result}
     (valueAt : List.lookup name env = some value)
@@ -105,14 +86,14 @@ private def noSave (steps : List IR.Step) : Bool :=
 
 private theorem noSave_sound {steps p answers ret env calls result call}
     (safe : noSave steps = true) (run : RunsBodyIR p answers ret env steps calls result)
-    (present : call ∈ calls) (save : IsSave call) : False := by
+    (present : call ∈ calls) (rejected : RejectedSave answers call) : False := by
   unfold noSave at safe
   split at safe <;> try contradiction
   rename_i bound _
   have count := bound.property run
   simp only [beq_iff_eq] at safe
   have selected : call ∈ calls.filter (fun c => picksSave c.contract c.operation) :=
-    List.mem_filter.mpr ⟨present, by simp [picksSave, save.1, save.2]⟩
+    List.mem_filter.mpr ⟨present, by simp [picksSave, rejected.1, rejected.2.1]⟩
   have nil : (calls.filter (fun c => picksSave c.contract c.operation)) = [] := by
     rw [CallBound.count, safe] at count
     exact List.length_eq_zero_iff.mp (Nat.eq_zero_of_le_zero count)
@@ -134,15 +115,15 @@ private theorem stoppedStep {answers env item calls result}
     subst_vars
     exact returnBinding tail
 
-private theorem saveStep {answers env item prior calls result call outcome}
+private theorem rejectedStep {answers env item prior calls result call}
     (run : RunsBodyIR program answers loopCode.2
       (("run", prior) :: ("attempt", item) :: env) loopCode.1 calls result)
-    (present : call ∈ calls) (reply : SaveReply answers call outcome) :
-    ∃ fetch, calls = [fetch, call] ∧ fetch.operation = "fetchCommitPage" ∧ result = outcome.state := by
+    (present : call ∈ calls) (rejects : RejectedSave answers call) :
+    ∃ fetch, calls = [fetch, call] ∧ fetch.operation = "fetchCommitPage" ∧ result = stopped := by
   obtain ⟨arm, member, branch⟩ := selectReturns run
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl
-  · exact False.elim (noSave_sound (by decide) branch present reply.1)
+  · exact False.elim (noSave_sound (by decide) branch present rejects)
   cases branch with
   | bind _ branch =>
     cases branch with
@@ -150,12 +131,12 @@ private theorem saveStep {answers env item prior calls result call outcome}
       obtain ⟨arm, member, branch⟩ := selectReturns branch
       simp only [List.mem_cons, List.not_mem_nil, or_false] at member
       rcases member with rfl | rfl | rfl
-      · exact False.elim (noSave_sound (by decide) branch present reply.1)
-      · exact False.elim (noSave_sound (by decide) branch present reply.1)
+      · exact False.elim (noSave_sound (by decide) branch present rejects)
+      · exact False.elim (noSave_sound (by decide) branch present rejects)
       cases branch with
       | ask _ _ branch =>
         rcases List.mem_cons.mp present with rfl | present
-        · exact False.elim ((by decide : "fetchCommitPage" ≠ "saveCheckpoint") reply.1.2)
+        · exact False.elim ((by decide : "fetchCommitPage" ≠ "saveCheckpoint") rejects.2.1)
         obtain ⟨arm, member, branch⟩ := selectReturns branch
         simp only [List.mem_cons, List.not_mem_nil, or_false] at member
         rcases member with rfl | rfl | rfl
@@ -168,34 +149,29 @@ private theorem saveStep {answers env item prior calls result call outcome}
                 cases tail with
                 | nil eval =>
                   rcases List.mem_cons.mp present with rfl | impossible
-                  · have returned := reply.2
-                    rw [answered] at returned
-                    injection returned with got
+                  · have reply := rejects.2.2
+                    rw [answered] at reply
+                    injection reply with got
                     simp only at got
                     subst_vars
-                    have savedValue := localResult (by simp) saved (value := outcome.answer)
+                    have savedValue := localResult (by simp) saved (value := rejected)
                     have dispositionValue := evalIR_det disposition (.tag .nil)
                     subst_vars
                     refine ⟨_, rfl, rfl, evalIR_det eval ?_⟩
                     apply evalExpr_sound program 16
-                    cases outcome <;>
-                      simp [evalExpr, evalArgsIR, evalFieldsIR, evalBodyIR, bindNames, program,
-                        afterWrite, SaveOutcome.answer, SaveOutcome.state, activeLease,
-                        retrySave, stopped, List.find?, List.lookup_cons]
+                    simp [evalExpr, evalArgsIR, evalFieldsIR, evalBodyIR, bindNames, program,
+                      afterWrite, rejected, retrySave, stopped, List.find?, List.lookup_cons]
                   · contradiction
-        · exact False.elim (noSave_sound (by decide) branch present reply.1)
-        · exact False.elim (noSave_sound (by decide) branch present reply.1)
+        · exact False.elim (noSave_sound (by decide) branch present rejects)
+        · exact False.elim (noSave_sound (by decide) branch present rejects)
 
 private abbrev DeliveryFold (answers : List Answer) (env : Source.Env) :=
   RunsFoldIR program answers env "attempt" "run" loopCode.1 loopCode.2
 
-private theorem quietFold {answers env cursor calls final state}
-    (run : DeliveryFold answers env cursor state calls final)
-    (keeps : ∀ {item calls result}, RunsBodyIR program answers loopCode.2
-      (("run", state) :: ("attempt", item) :: env) loopCode.1 calls result →
-      calls = [] ∧ result = state) :
-    calls = [] ∧ final = state := by
-  suffices ∀ limit, cursor.remaining ≤ limit → calls = [] ∧ final = state from this _ (Nat.le_refl _)
+private theorem stoppedFold {answers env cursor calls final}
+    (run : DeliveryFold answers env cursor stopped calls final) :
+    calls = [] ∧ final = stopped := by
+  suffices ∀ limit, cursor.remaining ≤ limit → calls = [] ∧ final = stopped from this _ (Nat.le_refl _)
   intro limit fits
   induction limit generalizing cursor calls final with
   | zero =>
@@ -206,7 +182,7 @@ private theorem quietFold {answers env cursor calls final state}
     cases run with
     | done _ => exact ⟨rfl, rfl⟩
     | next advanced step rest =>
-      obtain ⟨quiet, same⟩ := keeps step
+      obtain ⟨quiet, state⟩ := stoppedStep step
       subst_vars
       have smaller := ForCursor.advance_decreases advanced
       obtain ⟨quiet, final⟩ := ih rest (by omega)
@@ -248,11 +224,11 @@ private theorem foldEnds {answers env cursor initial calls final}
     | next advanced step rest =>
       by_cases firstRejects : hasRejected step
       · obtain ⟨call, present, rejected⟩ := firstRejects
-        obtain ⟨fetch, calls, fetchOp, state⟩ := saveStep step present (outcome := .rejected) rejected
+        obtain ⟨fetch, calls, fetchOp, state⟩ := rejectedStep step present rejected
         subst_vars
-        obtain ⟨quiet, final⟩ := quietFold rest stoppedStep
+        obtain ⟨quiet, final⟩ := stoppedFold rest
         subst_vars
-        simp [EndsAtRejection, RejectedSave, SaveReply, IsSave, SaveOutcome.state, fetchOp]
+        simp [EndsAtRejection, RejectedSave, fetchOp]
       · have smaller := ForCursor.advance_decreases advanced
         exact prependSafe (fun call present rejected => firstRejects ⟨call, present, rejected⟩)
           (ih rest (by omega))
@@ -308,7 +284,7 @@ private theorem memberOfAppend {first second before after : List Call} {call : C
     (split : first ++ second = before ++ call :: after) : call ∈ first ∨ call ∈ second :=
   List.mem_append.mp (by rw [split]; simp)
 
-/-- Any completed delivery with a rejected checkpoint save ends its trace at
+ /-- Any completed delivery with a rejected checkpoint save ends its trace at
 that save and returns `retrySave`, for any budget and platform replies. -/
 theorem rejectedSave_ends_delivery {answers args calls result before call after}
     (run : RunsBodyIR program answers backfill.returnValue
@@ -328,266 +304,6 @@ theorem rejectedSave_ends_delivery {answers args calls result before call after}
       rw [quiet, List.append_nil] at split
       rw [split] at safe
       exact ⟨(ends_after safe rejected).1, returned⟩
-    · exact False.elim (noSave_sound (by decide) tail afterLoop rejected.1)
-
-private theorem selectKnown {p answers env binder type at_ subject arms calls result tag fields arm}
-    (run : RunsBodyIR p answers (.ref .local binder type) env
-      [.select binder type at_ subject arms] calls result)
-    (value : EvalIR p env subject (.tag tag fields))
-    (selected : arms.find? (·.1 == tag) = some arm) :
-    RunsBodyIR p answers arm.2.2 env arm.2.1 calls result := by
-  cases run with
-  | select observed found branch tail =>
-    have same := evalIR_det observed value
-    cases same
-    rw [selected] at found
-    cases found
-    obtain ⟨quiet, returned⟩ := returnBinding tail
-    subst_vars
-    simpa using branch
-
-private abbrev CheckpointArm := String × (List IR.Step × Expr)
-
-private def checkpointArms (outer : List IR.Step) : List CheckpointArm :=
-  match outer with
-  | [.select _ _ _ _ arms] =>
-    match arms.lookup "active" with
-    | some (.bind .. :: .bind .. :: [.select _ _ _ _ checkpoints], _) => checkpoints
-    | _ => []
-  | _ => []
-
-private def readsCheckpoint (source : String) (leaseAt checkpointAt : At) (rest : List IR.Step) :
-    List IR.Step :=
-  .bind "lease" "Lease" leaseAt (.part (.ref .local source "PageRun") "lease" "Lease") ::
-  .bind "checkpoint" "Checkpoint" checkpointAt
-    (.part (.ref .local "lease" "Lease") "checkpoint" "Checkpoint") :: rest
-
-private theorem afterCheckpoint {source leaseAt checkpointAt rest answers ret env calls result fields checkpoint}
-    (state : env.lookup source = some (activeLease (.parts fields)))
-    (saved : fields.lookup "checkpoint" = some checkpoint)
-    (run : RunsBodyIR program answers ret env (readsCheckpoint source leaseAt checkpointAt rest) calls result) :
-    RunsBodyIR program answers ret
-      (("checkpoint", checkpoint) :: ("lease", .parts fields) :: env) rest calls result := by
-  change RunsBodyIR _ _ _ _ (.bind .. :: .bind .. :: _) _ _ at run
-  cases run with
-  | bind gotLease run =>
-    have same := evalIR_det gotLease
-      (EvalIR.choicePart (tag := "active") (fields := [("lease", .parts fields)])
-        (EvalIR.scoped (by decide) state) rfl)
-    subst_vars
-    cases run with
-    | bind gotCheckpoint tail =>
-      have same := evalIR_det gotCheckpoint (EvalIR.part (EvalIR.scoped (by decide) rfl) saved)
-      subst_vars
-      exact tail
-
-private theorem loopCheckpoint {answers env item calls result fields tag parts arm}
-    (run : RunsBodyIR program answers loopCode.2
-      (("run", activeLease (.parts fields)) :: ("attempt", item) :: env) loopCode.1 calls result)
-    (saved : fields.lookup "checkpoint" = some (.tag tag parts))
-    (selected : (checkpointArms loopCode.1).find? (·.1 == tag) = some arm) :
-    RunsBodyIR program answers arm.2.2
-      (("checkpoint", .tag tag parts) :: ("lease", .parts fields) ::
-        ("run", activeLease (.parts fields)) :: ("attempt", item) :: env) arm.2.1 calls result := by
-  have active := selectKnown run
-    (EvalIR.scoped (by decide) (by rfl) :
-      EvalIR program _ (.ref .local "run" "PageRun") (activeLease (.parts fields))) (by rfl)
-  have checkpoint := afterCheckpoint rfl saved active
-  exact selectKnown checkpoint (EvalIR.scoped (by decide) rfl) selected
-
-private theorem finalCheckpoint {answers env calls result fields tag parts arm}
-    (run : RunsBodyIR program answers backfill.returnValue
-      (("bmMatch17_", activeLease (.parts fields)) :: env) finishCode calls result)
-    (saved : fields.lookup "checkpoint" = some (.tag tag parts))
-    (selected : (checkpointArms (finishCode.drop 1)).find? (·.1 == tag) = some arm) :
-    RunsBodyIR program answers arm.2.2
-      (("checkpoint", .tag tag parts) :: ("lease", .parts fields) ::
-        ("final", activeLease (.parts fields)) :: ("bmMatch17_", activeLease (.parts fields)) :: env)
-      arm.2.1 calls result := by
-  change RunsBodyIR _ _ _ _ (.bind .. :: _) _ _ at run
-  cases run with
-  | bind reads tail =>
-    have same := localResult rfl reads (value := activeLease (.parts fields))
-    subst_vars
-    have active := selectKnown tail
-      (EvalIR.scoped (by decide) (by rfl) :
-        EvalIR program _ (.ref .local "final" "PageRun") (activeLease (.parts fields))) (by rfl)
-    have checkpoint := afterCheckpoint rfl saved active
-    exact selectKnown checkpoint (EvalIR.scoped (by decide) rfl) selected
-
-private def fetchWith (lease page : Result) : Call :=
-  ⟨"Backfill", "fetchCommitPage", [lease, page]⟩
-
-private def publishWith (lease : Result) : Call :=
-  ⟨"Backfill", "publishImport", [lease]⟩
-
-private theorem pagingStep {answers env item calls result fields parts next}
-    (run : RunsBodyIR program answers loopCode.2
-      (("run", activeLease (.parts fields)) :: ("attempt", item) :: env) loopCode.1 calls result)
-    (saved : fields.lookup "checkpoint" = some (.tag "paging" parts))
-    (nextPage : parts.lookup "next" = some next) :
-    ∃ rest, calls = fetchWith (.parts fields) next :: rest := by
-  have paging := loopCheckpoint run saved (by rfl)
-  cases paging with
-  | ask arguments _ _ =>
-    have actual := evalAllIR_det arguments
-      (.cons (.scoped (by decide) rfl)
-        (.cons (.choicePart (.scoped (by decide) rfl) nextPage) .nil))
-    subst_vars
-    exact ⟨_, rfl⟩
-
-private theorem readyStep {answers env item calls result fields parts}
-    (run : RunsBodyIR program answers loopCode.2
-      (("run", activeLease (.parts fields)) :: ("attempt", item) :: env) loopCode.1 calls result)
-    (saved : fields.lookup "checkpoint" = some (.tag "readyToPublish" parts)) :
-    calls = [] ∧ result = activeLease (.parts fields) :=
-  returnLocal rfl (loopCheckpoint run saved (by rfl))
-
-private theorem pagingReturn {answers env calls result fields parts}
-    (run : RunsBodyIR program answers backfill.returnValue
-      (("bmMatch17_", activeLease (.parts fields)) :: env) finishCode calls result)
-    (saved : fields.lookup "checkpoint" = some (.tag "paging" parts)) : calls = [] := by
-  have paging := finalCheckpoint run saved (by rfl)
-  cases paging
-  rfl
-
-private theorem readyReturn {answers env calls result fields parts}
-    (run : RunsBodyIR program answers backfill.returnValue
-      (("bmMatch17_", activeLease (.parts fields)) :: env) finishCode calls result)
-    (saved : fields.lookup "checkpoint" = some (.tag "readyToPublish" parts)) :
-    calls = [publishWith (.parts fields)] := by
-  have ready := finalCheckpoint run saved (by rfl)
-  cases ready with
-  | ask arguments _ tail =>
-    have actual := evalAllIR_det arguments (.cons (.scoped (by decide) rfl) .nil)
-    subst_vars
-    obtain ⟨arm, member, branch⟩ := selectReturns tail
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl | rfl <;> cases branch <;> rfl
-
-private inductive CheckpointIn : Result → Result → Prop where
-  | fields : fields.lookup "checkpoint" = some checkpoint → CheckpointIn (.parts fields) checkpoint
-
-private def UsesSavedLease (lease : Result) (later : List Call) : Prop :=
-  (∀ parts next, CheckpointIn lease (.tag "paging" parts) → parts.lookup "next" = some next →
-    later = [] ∨ later.head? = some (fetchWith lease next)) ∧
-  (∀ parts, CheckpointIn lease (.tag "readyToPublish" parts) →
-    later = [publishWith lease])
-
-private theorem usesSavedLease_afterFold {answers env cursor lease calls final after result}
-    (run : DeliveryFold answers env cursor (activeLease lease) calls final)
-    (finish : RunsBodyIR program answers backfill.returnValue
-      (("bmMatch17_", final) :: env) finishCode after result) :
-    UsesSavedLease lease (calls ++ after) := by
-  constructor
-  · intro parts next checkpoint nextPage
-    cases checkpoint with
-    | fields saved =>
-      cases run with
-      | done _ => exact Or.inl (pagingReturn finish saved)
-      | next _ step _ =>
-        obtain ⟨rest, found⟩ := pagingStep step saved nextPage
-        rw [found]
-        exact Or.inr rfl
-  · intro parts checkpoint
-    cases checkpoint with
-    | fields saved =>
-      obtain ⟨quiet, same⟩ := quietFold run (fun step => readyStep step saved)
-      subst_vars
-      exact readyReturn finish saved
-
-private def FollowsSaved (answers : List Answer) : List Call → Prop
-  | [] => True
-  | call :: rest =>
-    (∀ lease, SaveReply answers call (.saved lease) → UsesSavedLease lease rest) ∧
-    FollowsSaved answers rest
-
-private theorem prependWithoutSave {answers} {first rest : List Call}
-    (quiet : ∀ call ∈ first, ∀ lease, ¬SaveReply answers call (.saved lease))
-    (tail : FollowsSaved answers rest) : FollowsSaved answers (first ++ rest) := by
-  induction first with
-  | nil => exact tail
-  | cons call first ih =>
-    constructor
-    · intro lease saved
-      exact False.elim (quiet call (by simp) lease saved)
-    · exact ih (fun c mem => quiet c (by simp [mem]))
-
-private theorem finishFollowsSaved {answers env calls result}
-    (run : RunsBodyIR program answers backfill.returnValue env finishCode calls result) :
-    FollowsSaved answers calls := by
-  have quiet : ∀ call ∈ calls, ∀ lease, ¬SaveReply answers call (.saved lease) :=
-    fun call present _ saved => noSave_sound (by decide) run present saved.1
-  have tail : FollowsSaved answers [] := trivial
-  simpa using prependWithoutSave quiet tail
-
-private def hasSaved {answers ret env steps calls result}
-    (_ : RunsBodyIR program answers ret env steps calls result) : Prop :=
-  ∃ call ∈ calls, ∃ lease, SaveReply answers call (.saved lease)
-
-private theorem sameSavedLease {answers call first second}
-    (left : SaveReply answers call (.saved first)) (right : SaveReply answers call (.saved second)) :
-    first = second := by
-  have equal := left.2.symm.trans right.2
-  simp [SaveOutcome.answer] at equal
-  exact equal
-
-private theorem foldFollowsSaved {answers env cursor initial calls final finishCalls result}
-    (run : DeliveryFold answers env cursor initial calls final)
-    (finish : RunsBodyIR program answers backfill.returnValue
-      (("bmMatch17_", final) :: env) finishCode finishCalls result) :
-    FollowsSaved answers (calls ++ finishCalls) := by
-  suffices ∀ limit, cursor.remaining ≤ limit → FollowsSaved answers (calls ++ finishCalls) from
-    this _ (Nat.le_refl _)
-  intro limit fits
-  induction limit generalizing cursor initial calls final with
-  | zero =>
-    cases run with
-    | done _ => exact finishFollowsSaved finish
-    | next advanced _ _ => have smaller := ForCursor.advance_decreases advanced; omega
-  | succ limit ih =>
-    cases run with
-    | done _ => exact finishFollowsSaved finish
-    | next advanced step rest =>
-      have smaller := ForCursor.advance_decreases advanced
-      have suffix := ih rest finish (by omega)
-      by_cases successful : hasSaved step
-      · obtain ⟨call, present, lease, saved⟩ := successful
-        obtain ⟨fetch, sequence, fetchOp, state⟩ := saveStep step present saved
-        subst_vars
-        simp only [List.cons_append, List.nil_append, FollowsSaved]
-        refine ⟨?_, ?_, suffix⟩
-        · intro _ reply
-          exact False.elim ((by decide : "fetchCommitPage" ≠ "saveCheckpoint")
-            (fetchOp.symm.trans reply.1.2))
-        · intro updated reply
-          have same := sameSavedLease saved reply
-          cases same
-          exact usesSavedLease_afterFold rest finish
-      · simpa only [List.append_assoc] using
-          prependWithoutSave (fun call present lease saved => successful ⟨call, present, lease, saved⟩) suffix
-
-private theorem usesSavedLease_at {answers before call after lease}
-    (follows : FollowsSaved answers (before ++ call :: after))
-    (saved : SaveReply answers call (.saved lease)) : UsesSavedLease lease after := by
-  induction before with
-  | nil => exact follows.1 lease saved
-  | cons _ before ih => exact ih follows.2
-
-/-- For any completed delivery, a successful checkpoint save hands its
-returned lease to the next fetch or publication. The remaining budget may
-end a paging delivery immediately. A ready checkpoint makes one publication call. -/
-theorem successfulSave_uses_updated_lease {answers args calls result before call after lease}
-    (run : RunsBodyIR program answers backfill.returnValue
-      (bindNames backfill.params args) backfill.steps calls result)
-    (split : calls = before ++ call :: after) (saved : SaveReply answers call (.saved lease)) :
-    UsesSavedLease lease after := by
-  obtain ⟨_, remaining⟩ := runAfterBindings run
-  change RunsBodyIR _ _ _ _ (.fold .. :: finishCode) _ _ at remaining
-  cases remaining with
-  | fold _ _ _ loop finish =>
-    have follows := foldFollowsSaved loop finish
-    rw [split] at follows
-    exact usesSavedLease_at follows saved
+    · exact False.elim (noSave_sound (by decide) tail afterLoop rejected)
 
 end ButtermilkTest.ReporterBackfillOrder

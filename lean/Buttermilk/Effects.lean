@@ -1,4 +1,5 @@
 import Buttermilk.PlatformCallLimits
+import Buttermilk.ReplyHandoffs
 import Buttermilk.VerificationCheck
 
 /-! Entry point contracts refer to a source run's ordered platform calls.
@@ -304,6 +305,7 @@ inductive Goal where
   | path (goal : PathGoal)
   | atMost (counter : Counter)
   | budget (counter : Counter) (input : String)
+  | handoff (rule : ReplyHandoffs.Rule)
 
 def Goal.holds (g : Goal) (file : File) (answers : List Answer) (input : Env)
     (calls : List Call) (r : Result) : Prop :=
@@ -311,6 +313,7 @@ def Goal.holds (g : Goal) (file : File) (answers : List Answer) (input : Env)
   | .path goal => goal.holds file answers calls r
   | .atMost c => c.count calls ≤ c.expected
   | .budget c name => ∃ n, input.lookup name = some (.number n) ∧ (c.count calls : Int) ≤ n
+  | .handoff rule => ReplyHandoffs.Holds rule answers calls
 
 private def counterFor (file : File) (f : FnDecl) (platform : Name) (parts : List Name)
     (n : Nat) : Option Counter := do
@@ -344,6 +347,8 @@ private def goalFor (file : File) (f : FnDecl) : Condition → Option Goal
   | _ => none
 
 def contract (file : File) (f : FnDecl) (c : Claim) : Option (List Fact × Goal) := do
+  if let some rule := ReplyHandoffs.fromClaim file f c then
+    return ([], .handoff rule)
   let facts ← match c.given with
     | some condition => guards file f condition
     | none => some []
@@ -353,6 +358,7 @@ private def passes (file : File) (f : FnDecl) (facts : List Fact) : Goal → Boo
   | .path goal => check file f.result.text 256 goal (known facts) f.steps f.returnValue
   | .atMost counter => withinBound file f counter
   | .budget counter name => budgetAllowed file f.params name && withinBudget file f counter name
+  | .handoff rule => ReplyHandoffs.passes file f rule
 
 /-- The path and upper-bound checks both reject exhausted checking budgets. -/
 def outcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
@@ -360,7 +366,7 @@ def outcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
   | none => .failed {
     id := .K2, position := c.keyword, found := .text "ensures"
     message := s!"invalid platform guarantee for `{f.name.text}`"
-    fix := "name a needed platform or operation and a valid input choice, or compare the returned status with a choice" }
+    fix := "name a declared platform operation and check the types and choice tags used in the guarantee" }
   | some (facts, goal) =>
     if passes file f facts goal then
       .proved { lo := none, hi := none }
@@ -369,11 +375,17 @@ def outcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
       message := s!"cannot prove this platform guarantee of `{f.name.text}`"
       fix := match goal with
         | .atMost _ | .budget .. => "check the call count of each branch and use collections with a known size in for expressions"
-        | .path _ => "check each matching path's call count or return the query immediately after the command that promises it" }
+        | .path _ => "check each matching path's call count or return the query immediately after the command that promises it"
+        | .handoff _ => "check how the reply reaches the next call through the for accumulator" }
+
+private theorem argumentArity {file params args} (shapes : ShapeArgs file args params) :
+    params.length = args.length := by
+  induction shapes <;> simp [*]
 
 theorem outcome_sound {file : File} {f : FnDecl} {c : Claim} {facts goal}
     (accepted : (outcome file f c).error? = none)
     (parsed : contract file f c = some (facts, goal))
+    (valid : Buttermilk.check file = []) (named : file.fnNamed? f.name.text = some f)
     {answers depth args calls r} (shapes : ShapeArgs file args f.params)
     (guarded : Matches (known facts) (bindParams f.params args))
     (run : RunBody file answers depth (bindParams f.params args) f.steps f.returnValue f.result.text calls r) :
@@ -391,6 +403,7 @@ theorem outcome_sound {file : File} {f : FnDecl} {c : Claim} {facts goal}
       obtain ⟨n, read, nonnegative⟩ := budgetAllowed_sound allowed shapes
       have bound := withinBudget_sound within shapes read run
       exact ⟨n, read, by omega⟩
+    | handoff rule => exact ReplyHandoffs.passes_sound ok valid named (argumentArity shapes) run
   · contradiction
 
 end Buttermilk.Verification.Effects

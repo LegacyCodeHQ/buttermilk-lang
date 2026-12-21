@@ -31,6 +31,8 @@ fn afterWrite(write: LeaseWrite, onReject: Disposition): PageRun {
 
 entry fn runBackfillPages(initial: Lease, budget: PageCount): Disposition needs { Backfill }
   ensures calls(Backfill.fetchCommitPage) <= budget
+  ensures nextCallOrEnd(Backfill.saveCheckpoint) == Backfill.fetchCommitPage(reply.updated, reply.updated.checkpoint.next) when reply == leaseSaved and reply.updated.checkpoint == paging
+  ensures onlyRemainingCall(Backfill.saveCheckpoint) == Backfill.publishImport(reply.updated) when reply == leaseSaved and reply.updated.checkpoint == readyToPublish
 {
   let attempts: PageAttempts = 0..<budget
   let start: PageRun = active(lease = initial)

@@ -840,6 +840,27 @@ The checker tracks a fixed number of calls plus a multiple of the budget.
 It can multiply a fixed number of calls per iteration by the budget,
 or repeat a budget-dependent body a fixed number of times.
 
+A call guarantee can also compare the rest of a completed call trace
+with a platform operation. `nextCallOrEnd(Backfill.saveCheckpoint)`
+allows the trace to end at a selected save. If it continues, the very next
+platform call must match the operation and arguments on the right.
+`onlyRemainingCall(Backfill.saveCheckpoint)` requires that operation
+to run once as the entire remainder of the trace.
+
+In these guarantees, `reply` is the answer to the particular call on the
+left. Use `when` to select its tag and the tags of its named parts. For
+example, `when reply == leaseSaved and reply.updated.checkpoint == paging`
+selects a successful save whose checkpoint has another page. Expected
+arguments are paths from that same reply. The rule applies to each
+matching call occurrence, including repeated calls to the same operation.
+
+The checker supports a selected query inside a fold. It follows the answer
+through local bindings, a matching arm, and pure helpers. It checks the
+resulting accumulator against another iteration and against the entry
+point's continuation after the fold. A quiet iteration can repeat when it
+preserves the facts about the accumulator needed for the next call.
+Unrecognized control flow leaves the guarantee unproved.
+
 An entry point may also return the answer to a query immediately after
 a command on the same platform. For parameterless operations, reuse an
 explicit promise comparing that query with a nullary choice by equality

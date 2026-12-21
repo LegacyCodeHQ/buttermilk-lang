@@ -8,6 +8,17 @@ private def source : String := include_str "../../targets/conformance/Reporter/b
 
 #guard (checkCommand "backfill_pages.bm" source).exit == 0
 
+#guard (checkCommand "backfill_pages.bm" (source.replace
+  "Backfill.fetchCommitPage(reply.updated, reply.updated.checkpoint.next)"
+  "Backfill.fetchCommitPage(reply.updated, reply.updated.checkpoint.unwritten)")).exit != 0
+#guard (checkCommand "backfill_pages.bm" (source.replace
+  "Backfill.saveCheckpoint(lease, fetched.page)"
+  "Backfill.saveCheckpoint(lease, fetched.page)\n                let _: LeaseWrite = Backfill.saveCheckpoint(lease, fetched.page)")).exit != 0
+
+#guard (checkCommand "backfill_pages.bm" (source.replace
+  "when reply == leaseSaved and reply.updated.checkpoint == paging"
+  "when reply.updated.checkpoint == paging and reply == leaseSaved")).exit == 0
+
 /-- Record which lease snapshot guards each call, and the page URL or payload when present. -/
 private def effect (call : Call) : String :=
   match call.arguments with
