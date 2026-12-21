@@ -143,4 +143,16 @@ def atLeastOne (side : String) :=
 #guard (errors (atLeastOne "0")).map (·.message) ==
   ["cannot prove `result.side >= 1` for `Square.atLeastOne`: a return path admits a value outside the guarantee"]
 
+def acceptAdjusted (minimum : String) :=
+  (atLeastOne "1").replace "entry fn run"
+    ("fn (square: Square) acceptPositive(): Square requires square.side >= " ++ minimum ++
+      " { return square } entry fn run")
+    |>.replace "return result.side"
+      "let accepted: Square = result.acceptPositive() return accepted.side"
+
+#guard ids (acceptAdjusted "1") == []
+#guard (errors (acceptAdjusted "2")).map (·.message) ==
+  ["cannot establish `square.side >= 2` for `Square.acceptPositive`: the known lower bound is 1"]
+#guard ids ((acceptAdjusted "1").replace "requires square.side >= 1" "requires square.side <= 100") == ["K4"]
+
 end ButtermilkTest.FieldRanges

@@ -205,13 +205,12 @@ private def CopySearchSound (file : File) (check : CopySearch) : Prop :=
     (∃ v, original.project [input] = some v) →
     ∃ v, r.project [out] = some v ∧ original.project [input] = some v
 
-theorem returnsInput_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : Env}
+theorem returnsInput_value {file : File} {f : FnDecl} {withMatch : Bool} {env : Env}
     {out input root : Name} {original r : Result}
     (passed : returnsInput file f out root input = true)
     (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r)
-    (bound : env.lookup root.text = some original)
-    (present : ∃ v, original.project [input] = some v) :
-    ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
+    (bound : env.lookup root.text = some original) :
+    r = original ∧ out.text = input.text := by
   unfold returnsInput at passed
   split at passed <;> try contradiction
   rename_i name origin
@@ -219,6 +218,16 @@ theorem returnsInput_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : 
   obtain ⟨⟨sameField, sameName⟩, noTag⟩ := passed
   obtain ⟨_, evaluated, stillBound⟩ := copyReturn_sound origin ev bound
   have actual := evaluatedBoundName noTag (by simpa [sameName] using stillBound) evaluated
+  exact ⟨actual, sameField⟩
+
+theorem returnsInput_sound {file : File} {f : FnDecl} {withMatch : Bool} {env : Env}
+    {out input root : Name} {original r : Result}
+    (passed : returnsInput file f out root input = true)
+    (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r)
+    (bound : env.lookup root.text = some original)
+    (present : ∃ v, original.project [input] = some v) :
+    ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
+  obtain ⟨actual, sameField⟩ := returnsInput_value passed ev bound
   cases actual
   obtain ⟨v, projected⟩ := present
   refine ⟨v, ?_, projected⟩

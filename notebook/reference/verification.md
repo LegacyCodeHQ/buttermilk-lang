@@ -764,6 +764,11 @@ must agree. Keep platform operations outside these pure decisions.
 If cancellation and success share a tag, give the two operations their
 own contracts. The tag alone cannot distinguish them.
 
+A local bound to `square.atLeastOne()` also carries the checked lower bound
+on its result field. A subsequent `adjusted.acceptPositive()` can use that
+bound to establish `adjusted.side >= 1`. A requirement for `side >= 2` still
+fails. This evidence has only a lower endpoint.
+
 ### Contracts as expressions
 
 **Status:** Decided. Built for guarantees; built so far is listed at the end.

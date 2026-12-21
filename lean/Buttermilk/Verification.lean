@@ -98,11 +98,12 @@ theorem verified_field_calls {withMatch : Bool} {file : File} (ok : verify file 
     (o : Obligation) (mem : o ∈ obligations file) (ordinary : o.receiver = none) {field : Name}
     (onField : o.field = some field) {env : Env} {r : Result}
     (hs : Models o.scope env) (records : RecordModels o.records env)
+    (facts : RecordEvidenceModels file o.records env) (shape : HasShape file r o.type)
     (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r.project [field] = some (.number x) ∧ Holds o.pre x :=
   fieldArgumentCheck_sound file o
     (obligation_passed file (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).1 o mem)
-    ordinary onField hs records he
+    ordinary onField hs records facts shape he
 
 private theorem rangeCheckPassed {file : File} (ok : verify file = []) {f : FnDecl} (mem : f ∈ file.fns)
     (ranges : usesFieldRanges file f = true) {c : Predicate} (hc : c ∈ f.post) :
