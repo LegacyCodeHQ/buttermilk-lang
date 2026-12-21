@@ -239,3 +239,11 @@ the supplied value. Both copy other rows in order, even for duplicate keys.
 Check both outcomes of a symbolic iteration and lift them by induction over
 the lowered fold. A bounded sample alone would miss longer lists. The JSON
 equations describe the row and optional replacement without changing source syntax.
+
+### Nested effectful maps (Decided)
+
+Check each iteration against a row template, including its ordered calls.
+A guarded map checks both outcomes of text equality. A nested map can
+use a different accumulator and row shape. Prove the relation for any
+number of iterations, with the enclosing environment and platform answers
+fixed. Reject unexpected calls, changes to the seed or an extra append.

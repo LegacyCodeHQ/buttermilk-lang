@@ -6,6 +6,7 @@ import Buttermilk.ModelCheck
 import Buttermilk.Symbolic
 import Buttermilk.Membership
 import Buttermilk.Selective
+import Buttermilk.Maps
 import Buttermilk.Division
 import Buttermilk.DivisionCheck
 import Buttermilk.Conversion

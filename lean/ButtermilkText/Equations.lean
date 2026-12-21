@@ -1,3 +1,4 @@
+import Buttermilk.Maps
 import Lean.Data.Json
 import Buttermilk.Selective
 
@@ -41,8 +42,7 @@ private def shape (p : IR.Program) (name : String) : Except String String := do
       if fs.isEmpty then k else k ++ "(" ++ names fs ++ ")")
   | _ => throw s!"expected a record or choice {name}"
 
-private def rule (p : IR.Program) (bindings : Env) (spec : List Json) : Except String Unit := do
-  let .str name :: .arr inputs :: expected :: rest := spec | throw "expected function, inputs, result"
+private def assumptions (p : IR.Program) (bindings : Env) (rest : List Json) : Except String Context := do
   let read := template bindings 64
   let mut ctx : Context := {}
   for raw in rest do
@@ -61,7 +61,44 @@ private def rule (p : IR.Program) (bindings : Env) (spec : List Json) : Except S
       if ctx.answer.isSome then throw "duplicate platform answer"
       ctx := { ctx with answer := some (⟨contract, op, ← args.toList.mapM read⟩, ← read result) }
     | _ => throw "invalid premise"
+  return ctx
+
+private def rule (p : IR.Program) (bindings : Env) (spec : List Json) : Except String Unit := do
+  let .str name :: .arr inputs :: expected :: rest := spec | throw "expected function, inputs, result"
+  let read := template bindings 64
+  let ctx ← assumptions p bindings rest
   discard <| certify p ctx name (← inputs.toList.mapM read) (← read expected)
+
+private def events (bindings : Env) (raw : Json) : Except String (List Maps.Event) := do
+  (← raw.getArr?).toList.mapM fun e => do
+    if let .str s := e then return .loop s
+    let [.str contract, .str op, .arr args] := (← e.getArr?).toList | throw "invalid map call"
+    return .call ⟨contract, op, ← args.toList.mapM (template bindings 64)⟩
+
+private def checkMaps (p : IR.Program) (bindings : Env) (name : String)
+    (spec : List Json) : Except String Unit := do
+  let .arr inputs :: expected :: calls :: .arr raw :: rest := spec | throw "invalid maps"
+  let some f := p.functions.find? (·.name == name) | throw "unknown map function"
+  if inputs.size != f.params.length then throw "wrong number of map inputs"
+  let scope := ("@needle", Result.text "#needle") :: bindings
+  let read := template scope 64
+  let ctx ← assumptions p scope rest
+  let mut plans : List Maps.Plan := []
+  for plan in raw do
+    let input :: .str output :: item :: replacement :: actions :: mode := (← plan.getArr?).toList
+      | throw "invalid map plan"
+    let guarded ← match mode with
+      | [] => pure false
+      | [.str "guarded"] => pure true
+      | _ => throw "invalid map guard"
+    let source ← read input
+    if !output.startsWith "$" || plans.any (fun m => m.output == output || m.input == source) then
+      throw "expected distinct map inputs and outputs"
+    plans := ⟨source, output, ← read item, ← read replacement, ← events scope actions, guarded⟩ :: plans
+  let env := IR.bindNames f.params (← inputs.toList.mapM read)
+  let v ← Maps.run p plans 256 ctx env f.steps f.returnValue
+  if v.val.value != (← read expected) || v.val.events != (← events scope calls) then
+    throw "unexpected map result or calls"
 
 /-- A row pattern must span the whole item type. Literal filters and
 repeated variables could silently restrict the list covered by induction. -/
@@ -119,6 +156,9 @@ def verify (file : File) (text : String) : Except String String := do
       let global ← expr p {} 256 [] (.ref .value name "")
       let expected ← template bindings 64 value
       if global.val != expected then throw s!"{name}: expected {expected.show}, got {global.val.show}"
+    | .str "maps" :: .str name :: spec =>
+      checkMaps p bindings name spec
+      checked := ("maps " ++ name) :: checked
     | .str "prove" :: .str label :: spec =>
       if checked.contains label then throw s!"duplicate equation {label}"
       match rule p bindings spec with

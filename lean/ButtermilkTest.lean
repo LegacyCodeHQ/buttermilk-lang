@@ -6,6 +6,7 @@ import ButtermilkTest.ModelCheck
 import ButtermilkTest.Symbolic
 import ButtermilkTest.Membership
 import ButtermilkTest.Selective
+import ButtermilkTest.Maps
 import ButtermilkTest.Promises
 import ButtermilkTest.Snapshots
 import ButtermilkTest.Division

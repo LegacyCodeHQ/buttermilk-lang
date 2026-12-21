@@ -77,7 +77,7 @@ def Outcome (p : Program) (c : Context) (env : Env) (steps : List IR.Step) (ret 
 
 variable (p : Program) (c : Context)
 
-private theorem allArgs {env : Env} {es : List Expr} {vs : List Result}
+theorem allArgs {env : Env} {es : List Expr} {vs : List Result}
     (h : EvalArgsIR p env es vs) : EvalAllIR p env es vs := by
   induction es generalizing vs with
   | nil => cases h; exact .nil
