@@ -1,3 +1,4 @@
+import Buttermilk.CallBound
 import Buttermilk.Intervals
 import Buttermilk.Batch
 import Buttermilk.SafeDeadline
@@ -173,6 +174,23 @@ private def validateSearch (p : IR.Program) (f : IR.Function) (pattern : Result)
   if hit == miss || (result != hit ++ "|" ++ miss && result != miss ++ "|" ++ hit) then
     throw "expected two distinct membership tags"
 
+private def checkCallBound (p : IR.Program) (fn : String) (path : List String)
+    (platform : String) (ops : List String) (limit : Nat) : Except String Unit := do
+  let some f := p.functions.find? (·.name == fn) | throw s!"unknown function {fn}"
+  let some contract := p.contracts.find? (·.name == platform) | throw s!"unknown platform {platform}"
+  if ops.isEmpty || ops.eraseDups != ops then throw "expected distinct operations"
+  for op in ops do
+    if !contract.operations.any (·.name == op) then throw s!"unknown operation {platform}.{op}"
+  let mut steps := f.steps
+  for name in path do
+    let bodies := steps.filterMap fun step => match step with
+      | .fold _ _ _ _ _ _ acc _ body _ => if acc == name then some body else none
+      | _ => none
+    let [body] := bodies | throw s!"expected one fold with accumulator {name}"
+    steps := body
+  let bound ← CallBound.certify (fun c op => c == platform && ops.contains op) 256 steps
+  if bound.val > limit then throw s!"{fn}: call bound {bound.val} exceeds {limit}"
+
 private def checkClassify (p : IR.Program) (name field : String) (tags : Classify.Tags)
     (marked : List String) : Except String Unit := do
   let some f := p.functions.find? (·.name == name) | throw s!"unknown function {name}"
@@ -207,6 +225,10 @@ def verify (file : File) (text : String) : Except String String := do
   let mut checked := []
   for raw in rows do
     match (← raw.getArr?).toList with
+    | [.str "callBound", .str fn, .arr path, .str platform, .arr ops, limit] =>
+      let names ← path.toList.mapM Json.getStr?
+      checkCallBound p fn names platform (← ops.toList.mapM Json.getStr?) (← limit.getNat?)
+      checked := ("callBound " ++ String.intercalate "." (fn :: names)) :: checked
     | [.str "shape", .str name, .str expected] =>
       let actual ← shape p name
       if expected != actual then throw s!"{name} changed: {actual}"

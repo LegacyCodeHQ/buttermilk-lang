@@ -386,3 +386,14 @@ imply matching the branch. Each premise uses the equality operation of
 the lowered program after substitution. Reject duplicate premises and
 fail if an evaluated comparison has no premise. Specialized lookup
 certificates keep their existing key and needle convention.
+
+## Bounding platform calls
+
+Decided. An equation may bound the combined number of calls to named
+operations of one platform, for a function or one iteration of a named
+fold path. Count requests with and without returned values. Add counts
+in sequence and take the maximum across exclusive arms. A nested fold
+has arbitrary length, so require zero matching calls in its body.
+This deliberately conservative check covers every completed execution
+of the selected lowered body, independent of answers or example traces.
+It says nothing about delivery or retries inside a platform adapter.
