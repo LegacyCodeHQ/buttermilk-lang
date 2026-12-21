@@ -24,11 +24,21 @@ private def source : String := include_str "../../targets/conformance/Reporter/b
 #guard ids (source.replace "Backfill.saveCheckpoint(lease, fetched.page)"
   "Backfill.saveCheckpoint(initial, fetched.page)") == ["K5"]
 #guard ids (source.replace "Backfill.recoverPinnedTip(lease)"
-  "Backfill.recoverPinnedTip(initial)") == ["K5"]
+  "Backfill.recoverPinnedTip(initial)") == ["K5", "K5"]
 #guard ids (source.replace "incrementalHistory => finished(disposition = acknowledge)"
   "incrementalHistory => finished(disposition = retrySave)") == ["K5"]
 #guard ids (source.replace "when reply == tipUnavailable and request.lease.base == fullHistory"
   "when request.lease.base == fullHistory and reply == tipUnavailable") == []
+#guard ids (source.replace "Backfill.restartImport(lease, recovered.pin)"
+  "Backfill.restartImport(initial, recovered.pin)") == ["K5"]
+#guard ids (source.replace "let restarted: LeaseWrite = Backfill.restartImport(lease, recovered.pin)"
+  ("let wrongPin: PinnedTip = \"old-pin\"\n" ++
+   "let restartPin: PinnedTip = match checkpoint {\n" ++
+   "  paging => wrongPin\n" ++
+   "  readyToPublish => recovered.pin\n" ++
+   "  missingCheckpoint => recovered.pin\n" ++
+   "}\n" ++
+   "let restarted: LeaseWrite = Backfill.restartImport(lease, restartPin)")) == ["K5"]
 
 /-- Record which lease snapshot guards each call, and the page URL or payload when present. -/
 private def effect (call : Call) : String :=

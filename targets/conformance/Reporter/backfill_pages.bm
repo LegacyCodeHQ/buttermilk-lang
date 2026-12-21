@@ -44,6 +44,7 @@ entry fn runBackfillPages(initial: Lease, budget: PageCount): Disposition needs 
   ensures nextCall(Backfill.fetchCommitPage) == Backfill.saveCheckpoint(request.lease, reply.page) when reply == pageFetched
   ensures remainingCalls(Backfill.fetchCommitPage) == 0 and result == acknowledge when reply == tipUnavailable and request.lease.base == incrementalHistory
   ensures nextCall(Backfill.fetchCommitPage) == Backfill.recoverPinnedTip(request.lease) when reply == tipUnavailable and request.lease.base == fullHistory
+  ensures nextCall(Backfill.recoverPinnedTip) == Backfill.restartImport(request.lease, reply.pin) when reply == tipRecovered
 {
   let attempts: PageAttempts = 0..<budget
   let start: PageRun = active(lease = initial)
