@@ -825,20 +825,20 @@ def guaranteeFieldType (file : File) (f : FnDecl) (c : Predicate) : Option Strin
 
 /-- In a function with field ranges, a requirement bounds an integer field of a
 parameter, or an integer parameter itself. -/
-def ValidRangeRequirement (file : File) (ps : List ParamDecl) (c : Predicate) : Prop :=
-  c.sumField = none ∧
-    match c.field with
+def ValidRangeRequirement (file : File) (f : FnDecl) (c : Predicate) : Prop :=
+  if c.sumField.isSome then sumClauseOK file f c = true
+  else match c.field with
     | some _ =>
-      match requirementFieldType file ps c with
+      match requirementFieldType file f.params c with
       | some ty => ValidClause (file.integerStorage ty) c.subject.text none (some c)
       | none => False
-    | none => ValidNamedRequirement file ps c
+    | none => ValidNamedRequirement file f.params c
 
 /-- In a function with field ranges, a guarantee bounds an integer field of the
 result, or an integer result itself, with a literal. -/
 def ValidRangeGuarantee (file : File) (f : FnDecl) (c : Predicate) : Prop :=
-  c.fields = none ∧
-    match c.field with
+  if c.fields.isSome then fieldClauseOK file f c = true
+  else match c.field with
     | some _ =>
       match guaranteeFieldType file f c with
       | some ty => ValidClause (file.integerStorage ty) "result" none (some c)
@@ -852,7 +852,7 @@ parameter of its type. Field equality and field ranges have their own signature
 rules (K1–K3). -/
 def ValidClauses (file : File) (f : FnDecl) : Prop :=
   if usesFieldRanges file f then
-    f.entry = false ∧ (∀ c ∈ f.pre, ValidRangeRequirement file f.params c) ∧
+    f.entry = false ∧ (∀ c ∈ f.pre, ValidRangeRequirement file f c) ∧
       (∀ c ∈ f.post, ValidRangeGuarantee file f c)
   else if usesMixedRequirements file f then
     (∀ c ∈ f.pre, ValidMixedRequirement file f c) ∧ (∀ c ∈ f.post, fieldClauseOK file f c = true)

@@ -654,9 +654,9 @@ comparisons, a literal on the right, literal arithmetic on the left.
   suggests `result.side >= 0`. Only a pure function carries clauses, as before,
   and a text, list or choice parameter is still passed along unnamed.
 
-Today's field forms stay as they are. Folding them into this rule, so that
-copying a field and bounding a sum are just more clauses about fields, is left
-for later.
+A function may combine field ranges with field-sum requirements and
+field-preservation guarantees. Each clause keeps its existing meaning and
+must be proved at the call or return where it applies.
 
 #### What is built
 
@@ -691,11 +691,10 @@ entry fn measure(): Meters {
 ```
 
 - **The rules apply** to a function whose clause names a field, or that takes a
-  record and has plain clauses, unless a field sum or a field equality gives it
-  its own rule. A requirement names an integer field of a parameter, or an
-  integer parameter; a guarantee names an integer field of the result, or an
-  integer result (K1, K2). Mixing a field range with a field sum or a field
-  equality in one function is K2.
+  record and has plain clauses. A range requirement names an integer field of
+  a parameter or an integer parameter. A range guarantee names an integer
+  field of the result or an integer result (K1, K2). A function can also
+  carry field-sum requirements and field-preservation guarantees.
 - **Inside the body**, `square.side` starts with what its requirements admit, in
   its type's range; rebinding `square` forgets it.
 - **At a call**, a record literal, a name bound to one, a parameter whose own
@@ -733,9 +732,28 @@ lets `prepared.acceptPositive()` meet `requires square.side >= 1`.
 Each method in the chain must establish its own guarantee from its body.
 The caller can also write `acceptPositive(square.prepare())` when
 `acceptPositive` takes a `Square` argument. The same field bound is available
-without first naming the result of `prepare()`.
+without first naming the result of `prepare()`. Ordinary calls such as
+`prepare(square)` and method calls with additional arguments use the same
+rule. Each argument, including the receiver, must meet its requirements.
 
-More general conditional and match returns remain future slices.
+Returning a checked method call directly keeps its field bound. For example,
+`return square.prepare()` establishes `ensures result.side >= 1` when
+`prepare` establishes that guarantee and its requirements hold.
+
+Returning a local record also keeps the field ranges established when it
+was built. For example, with `requires side >= 1`,
+`let adjusted: Square = (side = side)` followed by `return adjusted`
+establishes `ensures result.side >= 1`.
+
+A field's type range and its checked guarantee are both available at a
+call. For a field of type `int in 0..<100`, the type proves an upper bound
+of 99 and a method guarantee can separately establish a lower bound of 1.
+
+A returned `if` or `match` establishes a field bound when each arm
+establishes that bound. For example, arms returning `(side = 1)` and
+`(side = 2)` establish both `result.side >= 1` and `result.side <= 2`.
+Each arm can use its local bindings. The verifier may keep a weaker bound
+that covers all arms.
 
 ### Entry point guarantees about calls
 

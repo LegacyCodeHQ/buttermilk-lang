@@ -204,4 +204,90 @@ def acceptPreparedDirectly (minimum : String) :=
 #guard ids ((acceptPreparedDirectly "1").replace "prepare(): Square ensures"
   "prepare(): Square requires square.side >= 1 ensures") == ["K4", "K4"]
 
+def returnPreparedDirectly (minimum : String) :=
+  (acceptPreparedDirectly "1").replace "entry fn run"
+    ("fn (square: Square) ready(): Square ensures result.side >= " ++ minimum ++
+      " { return square.prepare() } entry fn run")
+    |>.replace "acceptPositive(square.prepare())" "acceptPositive(square.ready())"
+
+#guard ids (returnPreparedDirectly "1") == []
+#guard ids (returnPreparedDirectly "2") == ["K4", "K5"]
+
+def returnBuiltLocal (minimum : String) :=
+  "type Meters: int type Square: (side: Meters) " ++
+  "fn build(side: Meters): Square requires side >= 1 ensures result.side >= " ++ minimum ++
+    " { let adjusted: Square = (side = side) return adjusted } " ++
+    "entry fn run(): Meters { let built: Square = build(1) return built.side }"
+
+#guard ids (returnBuiltLocal "1") == []
+#guard ids (returnBuiltLocal "2") == ["K5"]
+
+def acceptOrdinaryPrepared (minimum : String) :=
+  (acceptPreparedDirectly minimum).replace "fn (square: Square) prepare()" "fn prepare(square: Square)"
+    |>.replace "square.prepare()" "prepare(square)"
+
+#guard ids (acceptOrdinaryPrepared "1") == []
+#guard ids (acceptOrdinaryPrepared "2") == ["K4"]
+
+def acceptPreparedWithArgument (minimum : String) :=
+  (acceptPreparedDirectly minimum).replace "type Meters: int" "type Meters: int op Meters: +"
+    |>.replace "prepare(): Square ensures" "prepare(extra: Meters): Square requires extra >= 1 ensures"
+    |>.replace "let adjusted: Square = square.atLeastOne()"
+      "let input: Square = (side = square.side + extra) let adjusted: Square = input.atLeastOne()"
+    |>.replace "square.prepare()" "square.prepare(1)"
+
+#guard ids (acceptPreparedWithArgument "1") == []
+#guard ids (acceptPreparedWithArgument "2") == ["K4"]
+#guard ids ((acceptPreparedWithArgument "1").replace "square.prepare(1)" "square.prepare(0)") ==
+  ["K4", "K4"]
+
+def acceptPreparedRanged (minimum : String) :=
+  (acceptPrepared minimum).replace "type Meters: int" "type Meters: int in 0..<100"
+
+#guard ids (acceptPreparedRanged "1") == []
+#guard ids (acceptPreparedRanged "2") == ["K4"]
+#guard ids ((acceptPreparedRanged "1").replace "requires square.side >= 1"
+  "requires square.side <= 99") == []
+
+def branchSquare (condition : String) (minimum : String) :=
+  "type Meters: int op Meters: <= type Square: (side: Meters) " ++
+  "fn build(side: Meters): Square ensures result.side >= " ++ minimum ++
+  " { return " ++ condition ++ " } " ++
+  "entry fn run(side: Meters): Meters { let built: Square = build(side) return built.side }"
+
+def twoSquares := "if side <= 0 { (side = 1) } else { let larger: Square = (side = 2) larger }"
+
+#guard ids (branchSquare twoSquares "1") == []
+#guard ids (branchSquare twoSquares "2") == ["K5"]
+
+def matchedSquares (minimum : String) :=
+  "type Mode: small | large type Meters: int type Square: (side: Meters) " ++
+  "fn build(mode: Mode): Square ensures result.side >= " ++ minimum ++
+  " { return match mode { small => (side = 1) large => (side = 2) } } " ++
+  "entry fn run(mode: Mode): Meters { let built: Square = build(mode) return built.side }"
+
+#guard ids (matchedSquares "1") == []
+#guard ids (matchedSquares "2") == ["K5"]
+
+def preserveRangedField (minimum : String) :=
+  "type Meters: int type Square: (side: Meters) " ++
+  "fn keep(square: Square): Square requires square.side >= 1 ensures result.side == square.side " ++
+  "ensures result.side >= " ++ minimum ++ " { return square } " ++
+  "entry fn run(): Meters { let kept: Square = keep((side = 1)) return kept.side }"
+
+#guard ids (preserveRangedField "1") == []
+#guard ids (preserveRangedField "2") == ["K5"]
+
+def mixedSumAndRange (amount : String) :=
+  "type Cents: int op Cents: + type Money: (amount: Cents) " ++
+  "fn (money: Money) withTip(tip: Cents): Money requires money.amount >= 0 " ++
+  "requires money.amount + tip >= -2147483648 requires money.amount + tip <= 2147483647 " ++
+  "ensures result.amount == money.amount + tip { return (amount = money.amount + tip) } " ++
+  "entry fn run(): Cents { let base: Money = (amount = " ++ amount ++
+  ") let tipped: Money = base.withTip(1) return tipped.amount }"
+
+#guard ids (mixedSumAndRange "1") == []
+#guard ids (mixedSumAndRange "-1") == ["K4"]
+#guard ids (mixedSumAndRange "2147483647") == ["K4"]
+
 end ButtermilkTest.FieldRanges

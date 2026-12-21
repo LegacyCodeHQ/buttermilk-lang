@@ -106,35 +106,35 @@ theorem verified_field_calls {withMatch : Bool} {file : File} (ok : verify file 
     ordinary onField hs records facts shape (valid_listOK file valid) he
 
 private theorem rangeCheckPassed {file : File} (ok : verify file = []) {f : FnDecl} (mem : f ∈ file.fns)
-    (ranges : usesFieldRanges file f = true) {c : Predicate} (hc : c ∈ f.post) :
+    (ranges : usesFieldRanges file f = true) {c : Predicate} (hc : c ∈ f.post) (plain : c.fields = none) :
     (rangeCheck file f c).error? = none := by
   have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
-  simp only [postErrors, postChecks, ranges, ↓reduceIte, List.filterMap_map, List.filterMap_eq_nil_iff,
-    Function.comp_apply] at checked
-  exact checked c hc
+  have perClause := List.flatMap_eq_nil_iff.mp
+    (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) c hc
+  cases result : (rangeCheck file f c).error? <;> simp_all
 
 /-- A verified guarantee on a field of the result holds for every result, given
 arguments that meet the function's requirements, on its parameters and their fields. -/
 theorem verified_range_field_return {withMatch : Bool} {file : File} (ok : verify file = []) (valid : Valid file)
     {f : FnDecl} (mem : f ∈ file.fns) (ranges : usesFieldRanges file f = true)
-    {c : Predicate} (hc : c ∈ f.post) {field : Name} (onField : c.field = some field)
+    {c : Predicate} (hc : c ∈ f.post) (plain : c.fields = none) {field : Name} (onField : c.field = some field)
     {args : List Result} (hargs : ArgsAdmitted file f f.params args)
     (hfields : FieldArgsAdmitted file f (bindParams f.params args)) {r : Result}
     (shape : HasShape file r f.result.text)
     (he : SourceEvaluatesBody file withMatch (bindParams f.params args) f.steps f.returnValue f.result.text r) :
     ∃ x, r.project [field] = some (.number x) ∧ Holds c x :=
-  rangeCheck_field_sound (rangeCheckPassed ok mem ranges hc) onField (valid_listOK file valid) hargs hfields shape he
+  rangeCheck_field_sound (rangeCheckPassed ok mem ranges hc plain) onField (valid_listOK file valid) hargs hfields shape he
 
 /-- A verified guarantee on the integer result of a function with field ranges holds
 for every result, given arguments that meet its requirements. -/
 theorem verified_range_return {withMatch : Bool} {file : File} (ok : verify file = [])
     {f : FnDecl} (mem : f ∈ file.fns) (ranges : usesFieldRanges file f = true)
-    {c : Predicate} (hc : c ∈ f.post) (onResult : c.field = none)
+    {c : Predicate} (hc : c ∈ f.post) (plain : c.fields = none) (onResult : c.field = none)
     {args : List Result} (hargs : ArgsAdmitted file f f.params args)
     (hfields : FieldArgsAdmitted file f (bindParams f.params args)) {r : Result}
     (he : SourceEvaluatesBody file withMatch (bindParams f.params args) f.steps f.returnValue f.result.text r) :
     ∃ x, r = .number x ∧ Holds c x :=
-  rangeCheck_result_sound (rangeCheckPassed ok mem ranges hc) onResult hargs hfields he
+  rangeCheck_result_sound (rangeCheckPassed ok mem ranges hc plain) onResult hargs hfields he
 
 /-- Every accepted call with a field-sum requirement meets it before machine arithmetic. -/
 theorem verified_sum_calls {withMatch : Bool} {file : File} (ok : verify file = [])
@@ -236,7 +236,7 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
 /-- A verified field equality preserves the named input field on every evaluated return. -/
 theorem verified_field_return {file : File} {f : FnDecl} {c : Predicate} {out input root : Name}
     {withMatch : Bool} {env : Env} {original r : Result}
-    (ok : verify file = []) (mem : f ∈ file.fns) (noRanges : usesFieldRanges file f = false) (hc : c ∈ f.post)
+    (ok : verify file = []) (mem : f ∈ file.fns) (hc : c ∈ f.post)
     (fields : c.fields = some (out, input)) (copy : c.addend = none) (param : c.parameter = some root)
     (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r)
     (bound : env.lookup root.text = some original)
@@ -244,7 +244,7 @@ theorem verified_field_return {file : File} {f : FnDecl} {c : Predicate} {out in
     ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
   have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
   have perClause := List.flatMap_eq_nil_iff.mp
-    (by simpa only [postErrors, postChecks, noRanges, Bool.false_eq_true, ↓reduceIte, List.filterMap_flatMap] using checked) c hc
+    (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) c hc
   simp only [fields, copy, List.filterMap_cons, List.filterMap_nil] at perClause
   have hcheck : (fieldPostCheck file f c out input).error? = none := by
     cases h : (fieldPostCheck file f c out input).error? <;> simp_all
@@ -253,7 +253,7 @@ theorem verified_field_return {file : File} {f : FnDecl} {c : Predicate} {out in
 /-- Recover the field-sum guarantee from a successful file verification. -/
 theorem verified_field_addition {file : File} {f : FnDecl} {c : Predicate} {out input root : Name}
     {a : FieldAddend} {withMatch : Bool} {env : Env} {original r : Result} {x y : Int}
-    (ok : verify file = []) (mem : f ∈ file.fns) (noRanges : usesFieldRanges file f = false) (hc : c ∈ f.post)
+    (ok : verify file = []) (mem : f ∈ file.fns) (hc : c ∈ f.post)
     (fields : c.fields = some (out, input)) (addition : c.addend = some a)
     (param : c.parameter = some root)
     (ev : SourceEvaluatesBody file withMatch env f.steps f.returnValue f.result.text r)
@@ -268,7 +268,7 @@ theorem verified_field_addition {file : File} {f : FnDecl} {c : Predicate} {out 
     r.project [out] = some (.number (x + y)) := by
   have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
   have perClause := List.flatMap_eq_nil_iff.mp
-    (by simpa only [postErrors, postChecks, noRanges, Bool.false_eq_true, ↓reduceIte, List.filterMap_flatMap] using checked) c hc
+    (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) c hc
   simp [fields, addition] at perClause
   exact fieldAdditionCheck_sound perClause param ev source left right admitted addendAdmitted bounds
 
