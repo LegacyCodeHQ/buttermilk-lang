@@ -33,12 +33,12 @@ for path in "$conformance"/{examples,Reporter}/*.bm; do
   mkdir -p "$dir"
   "$buttermilk" ir "$path" > "$dir/program.json"
   "$out/buttermilk-go" "$dir/program.json" "$dir"
-  args=("$dir/program.json")
+  args=("$dir/program.json" "$dir/references.json")
   case "$example" in
     Reporter/import_lease.bm) args+=(liveLease) ;;
     Reporter/import_checkpoint.bm) args+=(compareHistory) ;;
   esac
-  if ! node "$conformance/go-match-references.mjs" "${args[@]}" > "$dir/references.json" ||
+  if ! node "$conformance/match-references.mjs" go "${args[@]}" ||
       ! "$out/check-match" "$dir/generated" "$dir/references.json"; then
     failed=1
   fi

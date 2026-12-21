@@ -57,8 +57,12 @@ for path in "$conformance"/{examples,Reporter}/*.bm; do
   mkdir -p "$dir"
   "$buttermilk" ir "$path" > "$dir/program.json"
   "$generator" "$dir/program.json" "$dir"
-  if [ "$example" = Reporter/import_lease.bm ] &&
-      ! node "$conformance/live-lease-check.mjs" rust "$dir/program.json" "$dir/generated"; then
+  args=("$dir/program.json" "$dir/generated")
+  case "$example" in
+    Reporter/import_lease.bm) args+=(liveLease) ;;
+    Reporter/import_checkpoint.bm) args+=(compareHistory) ;;
+  esac
+  if ! node "$conformance/rust-match-check.mjs" "${args[@]}"; then
     failed=1
   fi
   (cd "$dir" && cargo build -q --workspace --all-targets)

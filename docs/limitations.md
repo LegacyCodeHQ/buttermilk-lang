@@ -44,7 +44,8 @@
   Go, and Java gates check the emitted lease fixture against Lean reference
   renderings of the match model. TypeScript also checks local bindings and
   nested guards against their IR. All four targets check the emitted
-  `liveLease` function, and conformance tests run the emitted code.
+  `liveLease` function. Go, Java, and Rust also check other supported pure
+  matches against IR-derived references. Conformance tests run the emitted code.
   [TypeScript](../notebook/targets/typescript.md#exact-integer-addition) ·
   [Go](../notebook/targets/go.md#exact-integer-addition) ·
   [Java](../notebook/targets/java.md#exact-integer-addition) ·

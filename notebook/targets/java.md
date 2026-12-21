@@ -141,6 +141,13 @@ to Buttermilk IR, observing Java's `long` values as signed integers.
 The check assumes well-formed lease records and a print operation that returns
 normally. The Java conformance runner also executes the generated program.
 
+### Checking other emitted matches
+
+The Java gate uses the shared IR reference renderer for supported pure
+matches. It parses the generated and reference methods with the Java
+compiler and compares their trees in the compiler's normalized rendering.
+The gate requires Reporter's `liveLease` and `compareHistory`.
+
 ## Not decided yet
 
 - Package names: they come from the folders, `generated` and `agent`, until

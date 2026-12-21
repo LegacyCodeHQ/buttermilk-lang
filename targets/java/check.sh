@@ -44,6 +44,8 @@ javac="$JAVA_HOME/bin/javac"
 cd "$here"
 ./gradlew --quiet test installDist
 tool="$here/build/install/buttermilk-java/bin/buttermilk-java"
+mkdir -p "$out/match-check"
+"$javac" -Xlint:all -Werror -d "$out/match-check" "$here/check-match/MatchCheck.java"
 
 failed=0
 for path in "$conformance"/{examples,Reporter}/*.bm; do
@@ -52,8 +54,15 @@ for path in "$conformance"/{examples,Reporter}/*.bm; do
   mkdir -p "$dir/classes" "$dir/agent-classes"
   "$buttermilk" ir "$path" > "$dir/program.json"
   "$tool" "$dir/program.json" "$dir"
-  if [ "$example" = Reporter/import_lease.bm ] &&
-      ! node "$conformance/live-lease-check.mjs" java "$dir/program.json" "$dir/generated"; then
+  args=("$dir/program.json" "$dir/references")
+  case "$example" in
+    Reporter/import_lease.bm) args+=(liveLease) ;;
+    Reporter/import_checkpoint.bm) args+=(compareHistory) ;;
+  esac
+  if ! node "$conformance/match-references.mjs" java "${args[@]}"; then
+    failed=1
+  elif [ -s "$dir/references/manifest" ] &&
+      ! "$java" -cp "$out/match-check" MatchCheck "$dir/generated" "$dir/references"; then
     failed=1
   fi
   if [ "$example" = examples/lease_match.bm ] &&

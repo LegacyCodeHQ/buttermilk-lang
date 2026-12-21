@@ -84,19 +84,16 @@ that uses the guard, including mismatched values and the expiry boundary.
 
 ### Checking the emitted live lease guard
 
-The TypeScript gate checks the generated `liveLease` function against the
-IR using the TypeScript parser. The Go gate parses the emitted function and
-compares its tokens with a reference from the same IR. The Java and Rust
-gates compare their IR-derived reference with the complete emitted
-declaration.
+The four target gates require Reporter's `liveLease`. They also check other
+functions in their supported IR subset. Go parses the declaration and compares
+tokens with an IR-derived reference. Java parses both methods and compares
+the compiler's normalized rendering. Rust compares the top-level declaration's
+tokens. TypeScript checks the generated syntax tree against the IR.
 
-The Go reference uses the concrete type switches. The Java reference
-uses record patterns and accessors. The Rust reference uses enum field
-bindings and direct `if` expressions. The comparisons include the
-local binding, operand order, fields read, and what each branch returns.
-The Go checker covers other pure matches as well. The Java and Rust
-references use their targets' current code layout. The conformance harnesses also compile and
-run the emitted Reporter tests.
+The checks cover local bindings, operand order, field reads, and branch
+results. The Go, Java, and Rust checks ignore spacing and comments and
+also require coverage of Reporter's nested `compareHistory` match. The
+conformance harnesses compile and run all the emitted Reporter tests.
 
 ## Generated and agent code
 

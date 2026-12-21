@@ -1,12 +1,11 @@
 // Reference rendering for pure matches in checked IR.
 // The native conformance checks also compile and run each emitted program.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
 const indentBy = { go: "\t", java: "  ", rust: "    " };
 const upper = (name) => name[0].toUpperCase() + name.slice(1);
-const snake = (name) => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+const snake = (name) => name.replace(/([A-Z])([A-Z][a-z])/g, "$1_$2")
+  .replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
 const refKey = (value) => `${value.kind}:${value.ref}`;
 
 class UnsupportedMatch extends Error {}
@@ -204,15 +203,15 @@ function rustSelect(step, context, indent) {
 }
 
 const targets = {
-  go: { file: "import_lease.go", prefix: "func LiveLease(",
+  go: {
     param: ({ name, type }) => `${name} ${type}`,
     header: (name, params, result) => `func ${upper(name)}(${params}) ${result} {`,
     ending: (value) => `return ${value}`, namespace: "" },
-  java: { file: "ImportLease.java", prefix: "  public static Lease liveLease(",
+  java: {
     param: ({ name, type }) => `${type} ${name}`,
     header: (name, params, result) => `  public static ${result} ${name}(${params}) {`,
     ending: (value) => `return ${value};`, namespace: "  " },
-  rust: { file: "src/import_lease.rs", prefix: "pub fn live_lease(",
+  rust: {
     param: ({ name, type }) => `${snake(name)}: ${type}`,
     header: (name, params, result) => `pub fn ${snake(name)}(${params}) -> ${result} {`,
     ending: (value) => value, namespace: "" },
@@ -229,12 +228,6 @@ function referenceFunction(target, program, fn) {
     ...block(fn.steps, fn.returnValue, context, namespace + indentBy[target], ending),
     `${namespace}}`,
   ].join("\n");
-}
-
-export function referenceLiveLease(target, program) {
-  const fn = program.functions.find(({ name }) => name === "liveLease");
-  assert.ok(fn, "missing liveLease IR function");
-  return referenceFunction(target, program, fn);
 }
 
 // Go's reserved identifiers and the extra names taken by the writer.
@@ -266,15 +259,103 @@ function ordinaryGoNames(program, fn) {
   return !implementationNames.includes(fn.result) && visit(fn);
 }
 
-export function referenceGoMatches(program, required) {
+// The portable spelling in this subset is independent of contextual
+// renaming. Leave declarations requiring name allocation to conformance.
+const javaReserved = new Set(`abstract assert boolean break byte case catch char class const continue
+  default do double else enum extends final finally float for goto if implements import instanceof
+  int interface long native new package private protected public return short static strictfp super
+  switch synchronized this throw throws transient try void volatile while true false null var yield
+  record sealed permits when toString hashCode equals getClass notify notifyAll wait clone finalize
+  main args java show generated answers`.split(/\s+/));
+const rustReserved = new Set(`as async await break const continue crate dyn else enum extern false fn
+  for if impl in let loop match mod move mut pub ref return self static struct super trait true type
+  unsafe use where while abstract become box do final gen macro override priv try typeof unsized
+  virtual yield union macro_rules raw safe`.split(/\s+/));
+const rustReservedTypes = new Set(`Self String Vec Box Option Some None Result Ok Err Clone Copy Debug
+  Default Drop Eq PartialEq Ord PartialOrd Hash Send Sync Sized Unpin Fn FnMut FnOnce From Into TryFrom
+  TryInto Iterator IntoIterator DoubleEndedIterator ExactSizeIterator Extend FromIterator ToString
+  ToOwned AsRef AsMut Show BoundaryError Answers`.split(/\s+/));
+
+const javaClass = (file) => file.split(/[._]/).filter(Boolean).map(upper).join("");
+const rustModule = (file) => snake(file).replace(/[^a-z0-9]/g, "_");
+
+function references(value, key) {
+  if (!value || typeof value !== "object") return false;
+  if ("ref" in value && refKey(value) === key) return true;
+  return Object.values(value).some((child) => references(child, key));
+}
+
+function javaImplementationNames(program) {
+  return new Set([...program.contracts.map(({ name }) => name + "Impl"),
+    ...program.functions.filter(({ entry }) => entry).map(({ name }) => upper(name)),
+    "Program", "Show", "BoundaryError"]);
+}
+
+function javaOwner(program, fn) {
+  if (!program.files?.length || !fn.file) return "Program";
+  const reserved = javaImplementationNames(program);
+  const taken = new Set(reserved);
+  for (const { name: type } of [...program.types, ...program.contracts]) {
+    let name = type;
+    while (reserved.has(name)) name += "_";
+    taken.add(name);
+  }
+  let name = javaClass(fn.file);
+  while (taken.has(name)) name += "_";
+  return name;
+}
+
+function ordinaryJavaNames(program, fn) {
+  const contractNames = program.contracts.map(({ name }) => name[0].toLowerCase() + name.slice(1));
+  const reserved = (name) => javaReserved.has(name) || contractNames.includes(name);
+  const implementationNames = javaImplementationNames(program);
+  if (reserved(fn.name)) return false;
+
+  function visit(value) {
+    if (!value || typeof value !== "object") return true;
+    if ([value.let, value.part, value.ref].some(reserved)) return false;
+    if (value.type && (["int", "long"].includes(value.type) || implementationNames.has(value.type))) return false;
+    return Object.values(value).every(visit);
+  }
+  return !implementationNames.has(fn.result) && fn.params.every(({ name }) => !reserved(name)) && visit(fn);
+}
+
+function ordinaryRustNames(program, fn) {
+  const name = snake(fn.name);
+  if (rustReserved.has(name) || program.functions.filter((other) => snake(other.name) === name).length !== 1) {
+    return false;
+  }
+  const module = fn.file && rustModule(fn.file);
+  if (module && rustReserved.has(module)) return false;
+  if (fn.params.some((param) =>
+    rustReserved.has(snake(param.name)) || !references(fn, `param:${param.name}`))) return false;
+
+  function visit(value) {
+    if (!value || typeof value !== "object") return true;
+    if ([value.let, value.part].some((name) => name && rustReserved.has(snake(name)))) return false;
+    if (value.tag === "self" || (value.type && rustReservedTypes.has(value.type))) return false;
+    return Object.values(value).every(visit);
+  }
+  return !rustReservedTypes.has(fn.result) && visit(fn);
+}
+
+const declarations = {
+  go: { ordinary: ordinaryGoNames, name: upper,
+    file: (program, fn) => program.files?.length ? `${fn.file?.replaceAll(".", "_") || "builtin"}.go` : "buttermilk.go" },
+  java: { ordinary: ordinaryJavaNames, name: (name) => name,
+    file: (program, fn) => `${javaOwner(program, fn)}.java` },
+  rust: { ordinary: ordinaryRustNames, name: snake,
+    file: (_program, fn) => `src/${fn.file ? rustModule(fn.file) : "builtin"}.rs` },
+};
+
+export function referenceMatches(target, program, required) {
+  const description = declarations[target];
   const matches = [];
   for (const fn of program.functions) {
     try {
-      cover(ordinaryGoNames(program, fn), "expected names that need no Go renaming");
-      const source = referenceFunction("go", program, fn);
-      const module = fn.file ? fn.file.replaceAll(".", "_") : "builtin";
-      matches.push({ file: program.files?.length ? `${module}.go` : "buttermilk.go",
-        name: upper(fn.name), irName: fn.name, source });
+      cover(description.ordinary(program, fn), `expected names that need no ${target} renaming`);
+      const source = referenceFunction(target, program, fn);
+      matches.push({ file: description.file(program, fn), name: description.name(fn.name), irName: fn.name, source });
     } catch (error) {
       if (!(error instanceof UnsupportedMatch) || required.includes(fn.name)) throw error;
     }
@@ -283,54 +364,4 @@ export function referenceGoMatches(program, required) {
     assert.ok(matches.some(({ irName }) => irName === name), `missing required match ${name} in the IR`);
   }
   return matches;
-}
-
-// Mask comments and quoted literals before finding declaration boundaries.
-// Keep positions and line starts so the comparison uses the entire source text.
-function declaration(source, prefix, enclosingDepth) {
-  const trivia = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|r(#+)"[\s\S]*?"\1|"""[\s\S]*?"""|"(?:\\[\s\S]|[^"\\])*"|`[^`]*`|'(?:\\.|[^'\\\r\n])'/g;
-  const code = source.replace(trivia, (token) => token.replace(/[^\r\n]/g, " "));
-  const header = `\n${prefix}`;
-  const offset = code.indexOf(header);
-  assert.ok(offset !== -1 && code.indexOf(header, offset + header.length) === -1, "expected one liveLease declaration");
-  const start = offset + 1;
-  const enclosing = [...code.slice(0, start).matchAll(/[{}]/g)]
-    .reduce((depth, [brace]) => depth + (brace === "{" ? 1 : -1), 0);
-  assert.equal(enclosing, enclosingDepth, "liveLease declaration has the wrong enclosing scope");
-  const open = code.indexOf("{", start + prefix.length);
-  assert.ok(open !== -1, "missing liveLease body");
-  let depth = 1;
-  for (let i = open + 1; i < code.length; i++) {
-    if (code[i] === "{") depth++;
-    if (code[i] === "}" && --depth === 0) return source.slice(start, i + 1);
-  }
-  throw new Error("unclosed liveLease body");
-}
-
-export function checkLiveLease(target, program, source) {
-  const expected = referenceLiveLease(target, program);
-  const actual = declaration(source, targets[target].prefix, target === "java" ? 1 : 0);
-  if (actual === expected) return;
-  const expectedLines = expected.split("\n");
-  const actualLines = actual.split("\n");
-  const first = expectedLines.findIndex((line, i) => line !== actualLines[i]);
-  throw new Error(`${target} liveLease differs from IR at declaration line ${first + 1}\n` +
-    `  expected: ${expectedLines[first]?.trim() ?? "(end of declaration)"}\n` +
-    `  emitted:  ${actualLines[first]?.trim() ?? "(end of declaration)"}`);
-}
-
-if (import.meta.main) {
-  const [target, ir, directory] = process.argv.slice(2);
-  if (!Object.hasOwn(targets, target) || !ir || !directory) {
-    console.error("usage: node live-lease-check.mjs <go|java|rust> <program.json> <generated directory>");
-    process.exitCode = 2;
-  } else {
-    try {
-      checkLiveLease(target, JSON.parse(readFileSync(ir, "utf8")),
-        readFileSync(join(directory, targets[target].file), "utf8"));
-    } catch (error) {
-      console.error(error.message);
-      process.exitCode = 1;
-    }
-  }
 }

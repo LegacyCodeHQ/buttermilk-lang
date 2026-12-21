@@ -227,6 +227,14 @@ rest as usual, then says what to change, and exits with 0:
 The workspace's `Cargo.toml` lists folders, so it needs nothing. Until the
 agent's crate is changed, `cargo build` stops at its dependency.
 
+## Checking emitted matches
+
+The Rust gate uses the shared IR reference renderer for supported pure
+matches. It locates the top-level function by its Rust tokens and compares
+the declaration with the reference, ignoring spacing and comments. It
+requires Reporter's `liveLease` and `compareHistory`. The conformance gate
+also compiles and runs the Rust programs.
+
 ## Not decided yet
 
 - A release download of `buttermilk-rust`, as Go's.
