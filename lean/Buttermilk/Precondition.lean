@@ -521,7 +521,7 @@ private theorem conditionalMethodEvidence_sound {file : File} {scope : Scope} {r
       exact conditionalFieldEvidence_sound candidate listOK
         (.inr (by simpa [resultType] using shape)) admitted (fieldArgs_of_met met) body
 
-private def initializerFieldEvidence (file : File) (scope : Scope) (records : RecordScope)
+def initializerFieldEvidence (file : File) (scope : Scope) (records : RecordScope)
     (ty : String) (field : Name) : Value → Option Evidence
   | .path name parts =>
     if parts.isEmpty && (choiceOf? file ty name.text).isNone then
@@ -531,7 +531,7 @@ private def initializerFieldEvidence (file : File) (scope : Scope) (records : Re
     else none
   | v => conditionalMethodEvidence file scope records ty field v
 
-private theorem initializerFieldEvidence_sound {file : File} {scope : Scope} {records : RecordScope}
+theorem initializerFieldEvidence_sound {file : File} {scope : Scope} {records : RecordScope}
     {env : Env} {ty : String} {field : Name} {v : Value} {r : Result} {e : Evidence} {withMatch : Bool}
     (listOK : ListOK file) (hs : Models scope env) (hr : RecordModels records env)
     (facts : RecordEvidenceModels file records env)

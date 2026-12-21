@@ -166,4 +166,13 @@ def acceptSaved (minimum : String) :=
 #guard ids ((growthMethod "99" "5").replace "return bigger.perimeter()"
   "let saved: Square = bigger return saved.perimeter()") == []
 
+def prepareAdjusted (minimum : String) :=
+  (atLeastOne "1").replace "entry fn run"
+    ("fn (square: Square) prepare(): Square ensures result.side >= " ++ minimum ++
+      " { let adjusted: Square = square.atLeastOne() return adjusted } entry fn run")
+    |>.replace "let result: Square = square.atLeastOne()" "let result: Square = square.prepare()"
+
+#guard ids (prepareAdjusted "1") == []
+#guard ids (prepareAdjusted "2") == ["K5"]
+
 end ButtermilkTest.FieldRanges

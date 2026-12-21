@@ -120,9 +120,10 @@ theorem verified_range_field_return {withMatch : Bool} {file : File} (ok : verif
     {c : Predicate} (hc : c ∈ f.post) {field : Name} (onField : c.field = some field)
     {args : List Result} (shapes : ShapeArgs file args f.params) (hargs : ArgsAdmitted file f f.params args)
     (hfields : FieldArgsAdmitted file f (bindParams f.params args)) {r : Result}
+    (shape : HasShape file r f.result.text)
     (he : SourceEvaluatesBody file withMatch (bindParams f.params args) f.steps f.returnValue f.result.text r) :
     ∃ x, r.project [field] = some (.number x) ∧ Holds c x :=
-  rangeCheck_field_sound (rangeCheckPassed ok mem ranges hc) onField (valid_listOK file valid) shapes hargs hfields he
+  rangeCheck_field_sound (rangeCheckPassed ok mem ranges hc) onField (valid_listOK file valid) shapes hargs hfields shape he
 
 /-- A verified guarantee on the integer result of a function with field ranges holds
 for every result, given arguments that meet its requirements. -/

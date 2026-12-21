@@ -722,8 +722,12 @@ branch returns a field with a known range and its other branch returns the
 original record. For `atLeastOne`, the test `square.side <= 0` establishes
 `square.side >= 1` on the other path. Both paths must meet the guarantee.
 
-More general conditional and match returns, and a result field through a
-`let` bound to a record, remain future slices.
+A field guarantee can also use facts about a returned local record. For
+example, after `let adjusted: Square = square.atLeastOne()`,
+`return adjusted` meets `ensures result.side >= 1`. That lower bound alone
+does not establish `result.side >= 2`.
+
+More general conditional and match returns remain future slices.
 
 ### Entry point guarantees about calls
 
