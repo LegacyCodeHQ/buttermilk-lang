@@ -85,6 +85,10 @@
   proves that a backfill delivery fetches at most its input budget.
   A Lean proof about the lowered backfill function establishes that a
   rejected checkpoint save ends the call trace and returns `retrySave`.
+  After a successful save, if the returned checkpoint has another page
+  and an iteration remains, the next fetch uses the returned lease and page
+  URL. A ready checkpoint makes one publication call using the returned
+  lease. The proof covers every completed delivery length.
   Reporter’s lease takeover and publication invariants rely on its separate
   Lean model and integration evidence.
   [Live lease rule](../notebook/targets/index.md#reporters-live-lease-rule) ·
