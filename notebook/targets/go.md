@@ -129,3 +129,16 @@ The proof observes Go's signed words as integers. It assumes a lease built
 from the declared choices and a print operation that returns normally. The
 conformance runner also executes the emitted code and checks its return and
 calls.
+
+### Checking other emitted matches
+
+The Go gate finds supported pure functions in checked IR and renders a
+reference declaration for each. Supported bodies use local bindings, field
+reads, nested matches, text equality, signed long comparisons, and returns
+of a reference, field, or tag without parts. The gate requires coverage of
+both Reporter's `liveLease` and `compareHistory`.
+
+The checker parses the generated Go file, finds the function declaration,
+and compares its tokens with the reference. It ignores comments and spacing
+while respecting Go's semicolon insertion. The gate also compiles and runs
+the generated programs.

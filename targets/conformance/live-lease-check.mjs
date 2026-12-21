@@ -1,4 +1,4 @@
-// Reference rendering for the checked IR of Reporter's liveLease guard.
+// Reference rendering for pure matches in checked IR.
 // The native conformance checks also compile and run each emitted program.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -9,9 +9,15 @@ const upper = (name) => name[0].toUpperCase() + name.slice(1);
 const snake = (name) => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
 const refKey = (value) => `${value.kind}:${value.ref}`;
 
+class UnsupportedMatch extends Error {}
+
+function cover(condition, explanation) {
+  if (!condition) throw new UnsupportedMatch(explanation);
+}
+
 function type(program, name) {
   const found = program.types.find((candidate) => candidate.name === name);
-  assert.ok(found, `missing IR type ${name}`);
+  cover(found, `missing IR type ${name}`);
   return found;
 }
 
@@ -24,10 +30,10 @@ function tag(target, name, variant) {
 function place(value, context) {
   if ("ref" in value) {
     const name = context.bindings.get(refKey(value));
-    assert.ok(name, `unbound IR reference ${value.ref}`);
+    cover(name, `unbound IR reference ${value.ref}`);
     return name;
   }
-  assert.ok("part" in value, "expected a reference or field path");
+  cover("part" in value, "expected a reference or field path");
   const refined = context.fields.get(`${refKey(value.of)}:${value.part}`);
   if (refined) return refined;
   const base = place(value.of, context);
@@ -38,7 +44,7 @@ function place(value, context) {
 
 function expression(value, context) {
   if ("tag" in value) {
-    assert.equal(value.parts.length, 0, "expected a tag without fields");
+    cover(value.parts.length === 0, "expected a tag without fields");
     return tag(context.target, value.type, value.tag);
   }
   const path = place(value, context);
@@ -49,14 +55,14 @@ function comparison(subject, context) {
   const { compare, left, right } = subject;
   const a = place(left, context);
   const b = place(right, context);
-  assert.equal(left.type, right.type, "comparison operands have different IR types");
+  cover(left.type === right.type, "comparison operands have different IR types");
   const stored = type(context.program, left.type).stored;
   if (compare === "==" || compare === "!=") {
-    assert.equal(stored, "string", "expected a text equality predicate");
+    cover(stored === "string", "expected a text equality predicate");
     if (context.target === "java") return `${compare === "!=" ? "!" : ""}${a}.equals(${b})`;
   } else {
-    assert.ok(["<", "<=", ">", ">="].includes(compare), "unsupported ordering predicate");
-    assert.equal(stored, "long", "expected a signed long comparison");
+    cover(["<", "<=", ">", ">="].includes(compare), "unsupported ordering predicate");
+    cover(stored === "long", "expected a signed long comparison");
     if (context.target === "java") return `${a}.value() ${compare} ${b}.value()`;
   }
   return `${a} ${compare} ${b}`;
@@ -68,7 +74,7 @@ function block(steps, result, outer, indent, ending) {
   for (const [index, step] of steps.entries()) {
     const name = context.target === "rust" ? snake(step.let) : step.let;
     const key = `local:${step.let}`;
-    assert.ok(step.let && !context.bindings.has(key), "expected a fresh IR binding");
+    cover(step.let && !context.bindings.has(key), "expected a fresh IR binding");
     if ("value" in step) {
       const value = expression(step.value, context);
       switch (context.target) {
@@ -77,9 +83,9 @@ function block(steps, result, outer, indent, ending) {
         case "rust": lines.push(`${indent}let ${name}: ${step.type} = ${value};`); break;
       }
     } else {
-      assert.ok(step.match, "expected an immutable binding or a selection");
+      cover(step.match, "expected an immutable binding or a selection");
       if (context.target === "rust") {
-        assert.ok(index === steps.length - 1 && refKey(result) === key, "expected Rust's selection in tail position");
+        cover(index === steps.length - 1 && refKey(result) === key, "expected Rust's selection in tail position");
         return lines.concat(rustSelect(step, context, indent));
       }
       lines.push(...(context.target === "go" ? goSelect(step, context, indent) : javaSelect(step, context, indent)));
@@ -92,15 +98,16 @@ function block(steps, result, outer, indent, ending) {
 
 function armTags(step, context) {
   const tags = "compare" in step.match ? ["holds", "fails"] :
-    type(context.program, step.match.type).choices.map(({ tag }) => tag);
-  assert.deepEqual(new Set(step.arms.map(({ tag }) => tag)), new Set(tags), "match must cover its declared choices");
-  assert.equal(step.arms.length, tags.length, "match has duplicate cases");
+    type(context.program, step.match.type).choices?.map(({ tag }) => tag);
+  const cases = new Set(step.arms.map(({ tag }) => tag));
+  cover(tags && tags.length === step.arms.length && tags.every((tag) => cases.has(tag)),
+    "match must cover its declared choices");
 }
 
 function branchContext(step, context, binding) {
   if ("compare" in step.match) return context;
   const key = refKey(step.match);
-  assert.ok(context.bindings.has(key), "expected a match on a bound choice");
+  cover(context.bindings.has(key), "expected a match on a bound choice");
   return { ...context, bindings: new Map(context.bindings).set(key, binding) };
 }
 
@@ -168,7 +175,7 @@ function rustSelect(step, context, indent) {
       `${indent}} else {`, ...branch("fails"), `${indent}}`];
   }
 
-  assert.ok(context.bindings.has(refKey(subject)), "expected a bound Rust match subject");
+  cover(context.bindings.has(refKey(subject)), "expected a bound Rust match subject");
   const lines = [`${indent}match ${expression(subject, context)} {`];
   const id = ++context.switches.count;
   const choices = type(context.program, subject.type).choices;
@@ -199,29 +206,83 @@ function rustSelect(step, context, indent) {
 const targets = {
   go: { file: "import_lease.go", prefix: "func LiveLease(",
     param: ({ name, type }) => `${name} ${type}`,
-    header: (params, result) => `func LiveLease(${params}) ${result} {`,
+    header: (name, params, result) => `func ${upper(name)}(${params}) ${result} {`,
     ending: (value) => `return ${value}`, namespace: "" },
   java: { file: "ImportLease.java", prefix: "  public static Lease liveLease(",
     param: ({ name, type }) => `${type} ${name}`,
-    header: (params, result) => `  public static ${result} liveLease(${params}) {`,
+    header: (name, params, result) => `  public static ${result} ${name}(${params}) {`,
     ending: (value) => `return ${value};`, namespace: "  " },
   rust: { file: "src/import_lease.rs", prefix: "pub fn live_lease(",
     param: ({ name, type }) => `${snake(name)}: ${type}`,
-    header: (params, result) => `pub fn live_lease(${params}) -> ${result} {`,
+    header: (name, params, result) => `pub fn ${snake(name)}(${params}) -> ${result} {`,
     ending: (value) => value, namespace: "" },
 };
 
-export function referenceLiveLease(target, program) {
-  const fn = program.functions.find(({ name }) => name === "liveLease");
-  assert.ok(fn && !fn.entry && !fn.method && fn.needs.length === 0, "missing pure liveLease IR function");
+function referenceFunction(target, program, fn) {
+  cover(!fn.entry && !fn.method && fn.needs.length === 0 && fn.steps.at(-1)?.match,
+    "expected a pure function ending in a selection");
   const { param, header, ending, namespace } = targets[target];
   const names = new Map(fn.params.map(({ name }) => [`param:${name}`, target === "rust" ? snake(name) : name]));
   const context = { target, program, bindings: names, fields: new Map(), switches: { count: 0 } };
   return [
-    header(fn.params.map(param).join(", "), fn.result),
+    header(fn.name, fn.params.map(param).join(", "), fn.result),
     ...block(fn.steps, fn.returnValue, context, namespace + indentBy[target], ending),
     `${namespace}}`,
   ].join("\n");
+}
+
+export function referenceLiveLease(target, program) {
+  const fn = program.functions.find(({ name }) => name === "liveLease");
+  assert.ok(fn, "missing liveLease IR function");
+  return referenceFunction(target, program, fn);
+}
+
+// Go's reserved identifiers and the extra names taken by the writer.
+const goReserved = new Set(`break case chan const continue default defer else fallthrough
+  for func go goto if import interface map package range return select struct switch type var
+  any append bool byte cap clear close complex complex64 complex128 copy delete error false
+  float32 float64 imag int int8 int16 int32 int64 iota len make max min new nil panic print
+  println real recover rune string true uint uint8 uint16 uint32 uint64 uintptr comparable
+  main init fmt strings show os generated record tests answers`.split(/\s+/));
+
+function ordinaryGoNames(program, fn) {
+  const occupied = new Set([...program.types, ...program.contracts].map(({ name }) => name));
+  const implementationNames = [...program.contracts.map(({ name }) => name + "Impl"),
+    ...program.functions.filter(({ entry }) => entry).map(({ name }) => upper(name)),
+    "Show", "BoundaryError"];
+  if (occupied.has(upper(fn.name)) || implementationNames.includes(upper(fn.name))) return false;
+  const contractParameters = program.contracts.map(({ name }) => name[0].toLowerCase() + name.slice(1));
+  if (fn.params.some(({ name }) => goReserved.has(name) || contractParameters.includes(name))) return false;
+
+  function visit(value) {
+    if (!value || typeof value !== "object") return true;
+    if (value.let && (goReserved.has(value.let) || contractParameters.includes(value.let))) return false;
+    if (value.type && (["int", "long"].includes(value.type) || implementationNames.includes(value.type))) {
+      return false;
+    }
+    if (value.part === "plus" || value.part === "minus") return false;
+    return Object.values(value).every(visit);
+  }
+  return !implementationNames.includes(fn.result) && visit(fn);
+}
+
+export function referenceGoMatches(program, required) {
+  const matches = [];
+  for (const fn of program.functions) {
+    try {
+      cover(ordinaryGoNames(program, fn), "expected names that need no Go renaming");
+      const source = referenceFunction("go", program, fn);
+      const module = fn.file ? fn.file.replaceAll(".", "_") : "builtin";
+      matches.push({ file: program.files?.length ? `${module}.go` : "buttermilk.go",
+        name: upper(fn.name), irName: fn.name, source });
+    } catch (error) {
+      if (!(error instanceof UnsupportedMatch) || required.includes(fn.name)) throw error;
+    }
+  }
+  for (const name of required) {
+    assert.ok(matches.some(({ irName }) => irName === name), `missing required match ${name} in the IR`);
+  }
+  return matches;
 }
 
 // Mask comments and quoted literals before finding declaration boundaries.
