@@ -7,8 +7,10 @@ help:
 	@echo "lean notebook notebook-dev tree-sitter tree-sitter-strict conformance format typescript go java rust editors check setup-hooks"
 
 # Builds the specification and runs its tests; fails if a proof does not hold.
+# The Reporter lease proof must also run when only its included source changes.
 lean:
 	cd lean && lake build && lake test
+	cd lean && lake env lean ButtermilkTest/ReporterLiveLease.lean
 
 .PHONY: model-check
 model-check: lean

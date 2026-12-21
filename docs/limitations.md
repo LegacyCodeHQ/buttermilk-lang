@@ -79,24 +79,34 @@
   [Emitted Go lease match](../notebook/targets/go.md#checking-the-emitted-lease-match) ·
   [Emitted Java lease match](../notebook/targets/java.md#checking-the-emitted-lease-match) ·
   [Emitted live lease guard](../notebook/targets/index.md#checking-the-emitted-live-lease-guard)
-- [ ] **Application-wide proof coverage is limited.** Supported contracts
-  cover rules such as retry-deadline arithmetic. The `liveLease` proof
-  covers the local write guard. As of 2026-12-22, the call contract also
-  proves that a backfill delivery fetches at most its input budget.
-  Reporter states both save outcomes in its Buttermilk contracts.
-  A rejected save ends the call trace and returns `retrySave`. After a
-  successful save, a next fetch uses the returned lease and checkpoint URL.
-  A ready checkpoint makes one publication call using the returned lease.
-  The verifier proves these rules for completed deliveries of any length.
-  Reporter’s lease takeover and publication invariants rely on its separate
-  Lean model and integration evidence.
-  [Live lease rule](../notebook/targets/index.md#reporters-live-lease-rule) ·
-  [Verification](../notebook/reference/verification.md)
+- [ ] **Application-wide proof coverage is limited.** As of 2026-12-22,
+  Reporter proves the backfill fetch budget, the page save and recovery
+  handoffs, the restart and publication reply paths, and the initial
+  checkpoint call counts. A missing checkpoint makes no calls. An initially
+  ready checkpoint makes one publication call. The retry contracts cover
+  denied access, rejected renewal, and terminal read replies.
+  The lowered lease claim and write guard prove that a takeover rejects the
+  old guard and accepts the new one strictly before expiry.
+  [Backfill contracts](../targets/conformance/Reporter/backfill_pages.bm)
+  · [Retry contracts](../targets/conformance/Reporter/page_retry.bm)
+  · [Lease takeover](../notebook/targets/index.md#reporters-expired-lease-takeover)
+- [ ] **Retry delay guarantees depend on the platform clock.** The deadline
+  helpers prove the five- and thirty-second calculations. A fetch can
+  currently report a time earlier than the recorded retry deadline. For
+  example, with a delivery starting at 101, three transient failures observed
+  at 100 each produce `waitUntil(100, 101)`. The Buttermilk loop stops after
+  three fetches. The TypeScript runner keeps the retry phase unchanged on an
+  early observation and can continue fetching. Decide how to handle a
+  backwards clock before promising the two waits for every run.
+  [Page retry](../targets/conformance/Reporter/page_retry.bm)
 - [ ] **Platform promise tests sample behavior.** They use sample arguments
-  and try sequences with up to two earlier calls. Longer call histories,
-  concurrent writes, and live service behavior still need evidence. Use
-  Reporter’s lease takeover and publication transitions to evaluate what
-  additional checks are needed. [The promises’ tests](../notebook/reference/promises.md#the-promises-tests)
+  and try sequences with up to two earlier calls. On 2026-12-22, Reporter's
+  local D1 integration tests passed concurrent claims, stale publication
+  rejection, and rollback after a failed lease release. The three-way parity
+  suite also passed seven publication scenarios, including stale revision,
+  expiry, and preservation of prior history on rejection. Longer concurrent
+  histories and live service behavior still need evidence.
+  [The promises’ tests](../notebook/reference/promises.md#the-promises-tests)
 - [ ] **Common conditions take extra code.** An `if` condition takes one
   comparison. Reporter compares `long`-backed IDs and revisions in both
   directions to check for equality. Use the lease guard to assess numeric

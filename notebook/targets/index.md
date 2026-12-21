@@ -243,6 +243,17 @@ body's helpers. A ranged platform answer is checked as soon as it is bound
 and before anything uses it. The target runtime tests exercise invalid
 inputs and platform answers at those boundaries.
 
+## Reporter's expired lease takeover
+
+Replacing an expired held lease increments the last issued ID and sets the
+expiry to the claim time plus 300 seconds. The repository and revision stay
+fixed. If the old held ID is at most the last issued ID, the old guard is stale.
+A guard for the new ID works before the new expiry and fails at expiry.
+
+Lean checks the lowered claim and guard from Reporter's source. This is a
+sequential transition on the state committed by the platform. Reporter also
+runs D1 integration tests for concurrent claims and atomic publication.
+
 ## Generated and agent code
 
 A target writes a program into two folders, each owned by one writer:
