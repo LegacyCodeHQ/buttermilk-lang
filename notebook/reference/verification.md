@@ -769,6 +769,11 @@ on its result field. A subsequent `adjusted.acceptPositive()` can use that
 bound to establish `adjusted.side >= 1`. A requirement for `side >= 2` still
 fails. This evidence has only a lower endpoint.
 
+A local that names an existing record carries that record's field bounds.
+After `let saved: Square = adjusted`, a call can use the same lower bound for
+`saved.side` that it could use for `adjusted.side`. A one-sided bound still
+has only its original endpoint.
+
 ### Contracts as expressions
 
 **Status:** Decided. Built for guarantees; built so far is listed at the end.

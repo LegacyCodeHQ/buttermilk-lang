@@ -357,7 +357,7 @@ private def initializerFieldEstimate (file : File) (s : Scope) (records : Record
     match file.fnNamed? name.text with
     | some f => callFieldEstimate file s records field f args
     | none => .unknown
-  | v => literalFieldEstimate file s ty field v
+  | v => receiverFieldEstimate file s records ty field v
 
 private theorem methodFieldBounds_sound {file : File} {s : Scope} {records : RecordScope} {env : Env}
     {receiver : String} {target arg : Value} {f : FnDecl} {p q : ParamDecl} {field : Name} {c : Predicate}
@@ -424,7 +424,7 @@ private theorem initializerFieldEstimate_sound {file : File} {s : Scope} {record
     (hs : Models s env) (hr : RecordModels records env)
     (ev : SourceEvaluates file withMatch env v ty r) :
     ∃ x, r.project [field] = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
-  cases v <;> try exact literalFieldEstimate_sound (by simpa only [initializerFieldEstimate] using known) hs ev
+  cases v <;> try exact receiverFieldEstimate_sound (by simpa only [initializerFieldEstimate] using known) hs hr ev
   case call name args =>
     cases ev with
     | call found argsEv body =>
@@ -521,13 +521,49 @@ private theorem conditionalMethodEvidence_sound {file : File} {scope : Scope} {r
       exact conditionalFieldEvidence_sound candidate listOK
         (.inr (by simpa [resultType] using shape)) admitted (fieldArgs_of_met met) body
 
+private def initializerFieldEvidence (file : File) (scope : Scope) (records : RecordScope)
+    (ty : String) (field : Name) : Value → Option Evidence
+  | .path name parts =>
+    if parts.isEmpty && (choiceOf? file ty name.text).isNone then
+      match records.evidence name.text field with
+      | some (sourceType, e) => if sourceType == ty then some e else none
+      | none => none
+    else none
+  | v => conditionalMethodEvidence file scope records ty field v
+
+private theorem initializerFieldEvidence_sound {file : File} {scope : Scope} {records : RecordScope}
+    {env : Env} {ty : String} {field : Name} {v : Value} {r : Result} {e : Evidence} {withMatch : Bool}
+    (listOK : ListOK file) (hs : Models scope env) (hr : RecordModels records env)
+    (facts : RecordEvidenceModels file records env)
+    (known : initializerFieldEvidence file scope records ty field v = some e)
+    (ev : SourceEvaluates file withMatch env v ty r) (shape : HasShape file r ty) :
+    ∃ x, r.project [field] = some (.number x) ∧ e.contains x := by
+  cases v <;> try simp [initializerFieldEvidence, conditionalMethodEvidence] at known
+  case method =>
+    exact conditionalMethodEvidence_sound listOK hs hr
+      (by simpa [conditionalMethodEvidence] using known) ev shape
+  case path name parts =>
+    cases parts with
+    | cons => simp [initializerFieldEvidence] at known
+    | nil =>
+      cases source : records.evidence name.text field with
+      | none => simp [initializerFieldEvidence, source] at known
+      | some pair =>
+        obtain ⟨sourceType, value⟩ := pair
+        simp [initializerFieldEvidence, source] at known
+        obtain ⟨noTag, sameType, rfl⟩ := known
+        obtain ⟨record, lookup, contains⟩ := facts name.text field sourceType value source
+        have same := evaluatedBoundName noTag lookup ev
+        cases same
+        exact contains (by simpa [sameType] using shape)
+
 def bindRecord (file : File) (scope : Scope) (records : RecordScope) (n t : Name) (v : Value) :
     RecordScope :=
   updateRecord records n.text
     (fun field => match initializerFieldEstimate file scope records t.text field v with
       | .known b => .known b
       | _ => .unknown)
-    (fun field => (conditionalMethodEvidence file scope records t.text field v).map (t.text, ·))
+    (fun field => (initializerFieldEvidence file scope records t.text field v).map (t.text, ·))
 
 /-- A local record bound describes the initializer evaluated in the original scope. -/
 theorem bindRecord_sound {withMatch : Bool} {file : File} {scope : Scope} {records : RecordScope}
@@ -550,12 +586,12 @@ theorem bindRecordEvidence_sound {withMatch : Bool} {file : File} {scope : Scope
   by_cases same : root = n.text
   · subst root
     simp only [bindRecord, updateRecord, if_pos rfl] at known
-    cases evidence : conditionalMethodEvidence file scope records t.text field v with
+    cases evidence : initializerFieldEvidence file scope records t.text field v with
     | none => simp [evidence] at known
     | some fact =>
       simp [evidence] at known
       obtain ⟨rfl, rfl⟩ := known
-      exact ⟨r, by simp, conditionalMethodEvidence_sound listOK hs hr evidence ev⟩
+      exact ⟨r, by simp, initializerFieldEvidence_sound listOK hs hr facts evidence ev⟩
   · have kept : records.evidence root field = some (ty, e) := by
       simpa [bindRecord, updateRecord, same] using known
     obtain ⟨record, bound, sound⟩ := facts root field ty e kept

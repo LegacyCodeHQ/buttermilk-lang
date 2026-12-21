@@ -155,4 +155,15 @@ def acceptAdjusted (minimum : String) :=
   ["cannot establish `square.side >= 2` for `Square.acceptPositive`: the known lower bound is 1"]
 #guard ids ((acceptAdjusted "1").replace "requires square.side >= 1" "requires square.side <= 100") == ["K4"]
 
+def acceptSaved (minimum : String) :=
+  (acceptAdjusted minimum).replace "let accepted: Square = result.acceptPositive()"
+    "let saved: Square = result let accepted: Square = saved.acceptPositive()"
+
+#guard ids (acceptSaved "1") == []
+#guard (errors (acceptSaved "2")).map (·.message) ==
+  ["cannot establish `square.side >= 2` for `Square.acceptPositive`: the known lower bound is 1"]
+#guard ids ((acceptSaved "1").replace "requires square.side >= 1" "requires square.side <= 100") == ["K4"]
+#guard ids ((growthMethod "99" "5").replace "return bigger.perimeter()"
+  "let saved: Square = bigger return saved.perimeter()") == []
+
 end ButtermilkTest.FieldRanges
