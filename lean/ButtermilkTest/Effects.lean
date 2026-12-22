@@ -48,4 +48,13 @@ def nestedInspection :=
 #guard ids (nestedInspection.replace "step = first" "step = last") == ["K5"]
 #guard ids (loginProgram.replace "promises status() == off" "promises status() != off") == ["K5"]
 
+def guardedReturn := "type Permission: denied | granted type Decision: stop | proceed " ++
+  "entry fn run(permission: Permission): Decision " ++
+  "ensures result != proceed when permission == denied " ++
+  "{ return match permission { denied => stop granted => proceed } }"
+
+#guard ids guardedReturn == []
+#guard ids (guardedReturn.replace "denied => stop granted => proceed" "denied => proceed granted => stop") == ["K5"]
+#guard ids (guardedReturn.replace "permission == denied" "permission == granted") == ["K5"]
+
 end ButtermilkTest.Verification

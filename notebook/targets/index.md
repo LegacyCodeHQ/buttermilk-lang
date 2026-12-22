@@ -101,6 +101,14 @@ results. The Go, Java, and Rust checks ignore spacing and comments and
 also require coverage of Reporter's nested `compareHistory` match. The
 conformance harnesses compile and run all the emitted Reporter tests.
 
+## Reporter's retry access and pause deadlines
+
+The page gate excludes an allowed request when installation access is blocked.
+For an installation with a quota pause, `pauseAccessAt` excludes requests
+before the deadline and allows them at the deadline. The lowered application
+proof follows that decision through installation identity and retry eligibility
+to show that an active pause also blocks the full request.
+
 ## Checking an emitted list fold
 
 The four target gates check the emitted pure list fold in Reporter's

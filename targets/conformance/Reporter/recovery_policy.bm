@@ -88,20 +88,31 @@ fn mayAttempt(retry: PageRetry, slot: HourlySlot, now: UnixSeconds): RequestAcce
   }
 }
 
+fn pauseAccessAt(resumeAt: UnixSeconds, now: UnixSeconds): RequestAccess
+  ensures result != allowed when now < resumeAt
+  ensures result != blocked when resumeAt <= now
+{
+  return if now < resumeAt {
+    blocked
+  } else {
+    allowed
+  }
+}
+
 fn mayUseInstallation(pause: KnownPause, id: InstallationId, now: UnixSeconds): RequestAccess {
   return match pause {
     noPause => allowed
     paused => if pause.pause.installationId != id {
       allowed
-    } else if now < pause.pause.resumeAt {
-      blocked
     } else {
-      allowed
+      pauseAccessAt(pause.pause.resumeAt, now)
     }
   }
 }
 
-entry fn mayRequestPage(retry: PageRetry, pause: KnownPause, access: RequestAccess, id: InstallationId, slot: HourlySlot, now: UnixSeconds): RequestAccess {
+entry fn mayRequestPage(retry: PageRetry, pause: KnownPause, access: RequestAccess, id: InstallationId, slot: HourlySlot, now: UnixSeconds): RequestAccess
+  ensures result != allowed when access == blocked
+{
   return match access {
     blocked => blocked
     allowed => {

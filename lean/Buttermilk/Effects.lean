@@ -173,6 +173,33 @@ def Honors (file : File) (answers : List Answer) (calls : List Call) : Prop :=
     answers.find? (·.call == ⟨platform, query, []⟩) = some ⟨⟨platform, query, []⟩, answer⟩ →
     obs.holds answer
 
+private def literalObservation (file : File) (ty : String) (obs : Observation) :
+    List Step → Value → Bool
+  | [], .path name [] =>
+    (choiceOf? file ty name.text).isSome &&
+      match obs.comparison with
+      | .eq => name.text == obs.tag
+      | .ne => name.text != obs.tag
+      | _ => false
+  | _, _ => false
+
+private theorem literalObservation_sound {file answers depth env steps v ty calls r obs}
+    (ok : literalObservation file ty obs steps v = true)
+    (run : RunBody file answers depth env steps v ty calls r) : obs.holds r := by
+  unfold literalObservation at ok
+  split at ok <;> try contradiction
+  rename_i name _
+  simp only [Bool.and_eq_true, Option.isSome_iff_exists] at ok
+  cases run with
+  | ret value =>
+    cases value with
+    | tagAlone found =>
+      cases h : obs.comparison <;> simp_all [Observation.holds, beq_iff_eq, bne_iff_ne]
+    | path missing _ _ =>
+      obtain ⟨declared, known⟩ := ok.1
+      rw [missing rfl] at known
+      contradiction
+
 private def observes (file : File) (ty : String) (obs : Observation) : List Step → Value → Bool
   | [.call p cmd [], .ask name t q query []], .path returned [] =>
     p.text == q.text && name.text == returned.text && t.text == ty &&
@@ -235,7 +262,8 @@ private def check (file : File) (ty : String) : Nat → PathGoal → Known → L
     check file ty fuel (.count c (seen + c.hit p.text op.text)) k steps ret
   | fuel + 1, .count c seen, k, .ask name _ p op _ :: steps, ret =>
     check file ty fuel (.count c (seen + c.hit p.text op.text)) (extend k name.text none) steps ret
-  | _ + 1, .observe obs, _, steps, ret => observes file ty obs steps ret
+  | _ + 1, .observe obs, _, steps, ret =>
+    literalObservation file ty obs steps ret || observes file ty obs steps ret
 
 private theorem compatible_sound {file answers depth env subject tag fields k}
     {arms : List (MatchArm Value)} {arm : MatchArm Value}
@@ -275,6 +303,8 @@ private theorem check_sound {file answers depth env steps v ty calls r k goal fu
       · simp only [Bool.and_eq_true, beq_iff_eq] at ok
         rw [quiet_sound ok.1 value]
         simp [PathGoal.holds, Counter.count, ok.2]
+      · intro _
+        exact literalObservation_sound (by simpa [observes] using ok) (.ret value)
     | bind _ value tail =>
       simp only [check, Bool.and_eq_true] at ok
       rw [quiet_sound ok.1.1 value, List.nil_append]
@@ -291,7 +321,7 @@ private theorem check_sound {file answers depth env steps v ty calls r k goal fu
         have recStep := ih ok matchesEnv tail
         simpa only [PathGoal.holds, Counter.count, Nat.add_assoc] using recStep
       | observe obs =>
-        exact observes_sound (by simpa only [check] using ok) (.call args tail)
+        exact observes_sound (by simpa only [check, literalObservation, Bool.false_or] using ok) (.call args tail)
     | ask valid args answer tail =>
       cases goal with
       | count c seen =>

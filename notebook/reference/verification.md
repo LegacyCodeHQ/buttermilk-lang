@@ -831,6 +831,12 @@ answers do not supply size bounds. A local name takes precedence over a
 top-level value of the same name. An unknown collection size or exhausted
 checking budget leaves the guarantee unproved.
 
+An entry can also guarantee which choice it returns. For example,
+`ensures result != allowed when access == blocked` excludes an allowed
+request whenever the entry receives blocked access. The verifier checks
+which arms the input guard permits and whether each return satisfies
+the guarantee. A direct tag return needs no platform promise.
+
 A call limit may name an entry parameter whose integer type has a
 nonnegative range. For example,
 `ensures calls(Backfill.fetchCommitPage) <= budget` limits the calls to
