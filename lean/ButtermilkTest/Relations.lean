@@ -164,4 +164,71 @@ def helperWithRelation :=
   |>.replace "cap(reserved) let alias" "cap(request.budget.reserved) let alias"
   |>.replace "schedule(2, (available = 3))" "schedule((budget = (reserved = 2)), (available = 3))") == []
 
+-- Check the verifier directly for fixtures that only use an input in a contract.
+private def returnIds (source : String) : List String :=
+  match ButtermilkText.parseProgram source with
+  | .error e => [e.id.code]
+  | .ok file => (Buttermilk.verify file).map (·.id.code)
+
+def returnFromRequirement :=
+  "type Amount: long " ++
+  "fn reserve(quantity: Amount, available: Amount): Amount requires quantity <= available " ++
+  "ensures result <= available { return quantity }"
+
+#guard returnIds returnFromRequirement == []
+#guard returnIds (returnFromRequirement.replace "result <= available" "result < available") == ["K5"]
+
+#guard returnIds ((returnFromRequirement.replace "quantity <= available" "quantity < available")
+  |>.replace "result <= available" "result < available") == []
+#guard returnIds ((returnFromRequirement.replace "quantity <= available" "quantity == available")
+  |>.replace "result <= available" "result == available") == []
+
+def returnFromBranches :=
+  "type Amount: long type Stock: (available: Amount) op Amount: <= " ++
+  "fn cap(quantity: Amount, stock: Stock): Amount ensures result <= stock.available " ++
+  "{ return if quantity <= stock.available { let alias: Amount = quantity alias } else { stock.available } } " ++
+  "entry fn run(quantity: Amount, stock: Stock): Amount { return cap(quantity, stock) }"
+
+#guard ids returnFromBranches == []
+#guard ids ((returnFromBranches.replace "if quantity <= stock.available" "if stock.available >= quantity")
+  |>.replace "op Amount: <=" "op Amount: >=") == []
+#guard ids (returnFromBranches.replace "else { stock.available }" "else { quantity }") == ["K5"]
+#guard ids (returnFromBranches.replace "result <= stock.available" "result < stock.available") == ["K5"]
+
+#guard ids (returnFromBranches.replace
+  "entry fn run(quantity: Amount, stock: Stock): Amount { return cap(quantity, stock) }"
+  ("fn reserve(quantity: Amount, stock: Stock): Amount ensures result <= stock.available " ++
+   "{ let original: Stock = stock let bounded: Amount = cap(quantity, original) return bounded } " ++
+   "entry fn run(quantity: Amount, stock: Stock): Amount { return reserve(quantity, stock) }")) == []
+
+def returnFromScalarBranches :=
+  "type Amount: long op Amount: <= " ++
+  "fn cap(quantity: Amount, available: Amount): Amount ensures result <= available " ++
+  "{ return if quantity <= available { quantity } else { available } } " ++
+  "entry fn run(quantity: Amount, available: Amount): Amount { return cap(quantity, available) }"
+
+#guard ids returnFromScalarBranches == []
+#guard ids (returnFromScalarBranches.replace "else { available }" "else { quantity }") == ["K5"]
+#guard ids (returnFromScalarBranches.replace
+  "entry fn run(quantity: Amount, available: Amount): Amount { return cap(quantity, available) }"
+  ("fn bound(quantity: Amount, available: Amount): Amount ensures result <= available " ++
+   "{ let bounded: Amount = cap(quantity, available) " ++
+   "return if quantity <= available { bounded } else { available } } " ++
+   "entry fn run(quantity: Amount, available: Amount): Amount { return bound(quantity, available) }")) == []
+
+def returnFromHelper :=
+  "type Amount: long " ++
+  "fn limit(amount: Amount): Amount requires amount >= 0 ensures result <= amount { return amount } " ++
+  "fn reserve(quantity: Amount, available: Amount): Amount requires quantity >= 0 requires quantity <= available " ++
+  "ensures result <= available { let bounded: Amount = limit(quantity) let alias: Amount = bounded return alias }"
+
+#guard returnIds returnFromHelper == []
+#guard returnIds ((returnFromHelper.replace "requires amount >= 0 ensures result <= amount"
+    "requires amount >= 0 requires amount <= ceiling ensures result <= amount")
+  |>.replace "limit(amount: Amount)" "limit(amount: Amount, ceiling: Amount)"
+  |>.replace "limit(quantity)" "limit(quantity, available)") == []
+#guard (returnIds (returnFromHelper.replace "requires quantity >= 0 " "")).contains "K5"
+#guard (returnIds (returnFromHelper.replace "ensures result <= amount " "")).contains "K5"
+#guard (returnIds (returnFromHelper.replace "ensures result <= amount" "ensures result < amount")).contains "K5"
+
 end ButtermilkTest.Verification

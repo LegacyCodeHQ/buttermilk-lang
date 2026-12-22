@@ -96,7 +96,7 @@ private def predicateEdges (state : RelationalGuards.State) (c : Predicate) : Li
       (RelationalGuards.canonical state ⟨c.subject.text, []⟩)
       (RelationalGuards.canonical state ⟨rhs.text, (c.field.toList ++ c.fieldTail).map Name.text⟩)
 
-private def withAssumptions (state : RelationalGuards.State) (assumptions : List Predicate) :
+def withAssumptions (state : RelationalGuards.State) (assumptions : List Predicate) :
     RelationalGuards.State :=
   { state with edges := state.edges ++ assumptions.flatMap (predicateEdges state) }
 
@@ -122,7 +122,7 @@ private theorem holds_paths {env : Env} {c : Predicate} {rhs : Name}
               Option.bind_eq_some_iff.mpr ⟨record, right, ?_⟩, established⟩
             exact (projectNames (b := c.field.toList ++ c.fieldTail) (by simp [RelationalGuards.Path.names, Function.comp_def])).trans read
 
-private theorem withAssumptions_sound {state : RelationalGuards.State} {env : Env} {assumptions : List Predicate}
+theorem withAssumptions_sound {state : RelationalGuards.State} {env : Env} {assumptions : List Predicate}
     (models : RelationalGuards.Models state env)
     (admitted : ∀ c ∈ assumptions, c.parameter.isSome → holds env c = true) :
     RelationalGuards.Models (withAssumptions state assumptions) env := by
@@ -256,15 +256,17 @@ abbrev ClaimCheck := FnDecl → Claim → Bool
 
 private def selectedClaim (checked : ClaimCheck) (f : FnDecl) (claim : Claim) : Option Predicate :=
   match claim.given, claim.holds with
-  | none, .compare (.path subject []) comparison (.path input []) =>
+  | none, .compare (.path subject []) comparison (.path input parts) =>
     if subject.text == "result" && checked f claim then
-      some { subject, comparison, parameter := some input, literal := "0", position := claim.keyword }
+      some {
+        subject, comparison, parameter := some input, literal := "0", position := claim.keyword
+        field := parts.head?, fieldTail := parts.drop 1 }
     else none
   | _, _ => none
 
 /-- A checked comparison with a named argument transfers to the result binding
 only after all the call's requirements pass in the original scope. -/
-private def bindingFacts (file : File) (claims : ClaimCheck) : BindingFacts :=
+def bindingFacts (file : File) (claims : ClaimCheck) : BindingFacts :=
   fun scope records assumptions localName value =>
     (do
       let (key, args) ← callParts value
@@ -275,13 +277,18 @@ private def bindingFacts (file : File) (claims : ClaimCheck) : BindingFacts :=
       let comparisons := (g.post.filter fun c => c.parameter.isSome && (checkGuarantee file g c).error?.isNone) ++
         g.claims.filterMap (selectedClaim claims g)
       return comparisons.filterMap fun post => do
-        guard (threshold (relativeTarget post) == 0 && post.offsets.isEmpty && post.fields.isNone && post.field.isNone &&
+        guard (threshold (relativeTarget post) == 0 && post.offsets.isEmpty && post.fields.isNone &&
           post.sumField.isNone && post.addend.isNone && post.subject.text == "result")
         let input ← post.parameter
         let (p, .path root path) ← (g.params.zip args).find? (·.1.name.text == input.text) | none
-        guard (p.type.text == g.result.text && intBacked file p.type.text &&
+        let fields := post.field.toList ++ post.fieldTail
+        let ty ← followParts file p.type.text fields
+        guard (ty == g.result.text && intBacked file ty &&
           root.text != localName.text && (choiceOf? file p.type.text root.text).isNone)
-        return { post with subject := localName, parameter := some root, field := path.head?, fieldTail := path.drop 1 }
+        let projection := path ++ fields
+        return { post with
+          subject := localName, parameter := some root
+          field := projection.head?, fieldTail := projection.drop 1 }
       : Option (List Predicate)).getD []
 
 def sites (file : File) (claims : ClaimCheck := fun _ _ => false) : List CallSite :=

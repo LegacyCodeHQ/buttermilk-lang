@@ -1530,3 +1530,24 @@ establishes all the helper's requirements. For example,
 `reserved <= stock.available` together establish
 `quantity <= stock.available`. The same strictness and alias rules apply
 to every link.
+
+## Ordering guarantees on returned values
+
+A pure function can establish an expression guarantee such as
+`ensures result <= stock.available` by comparing the path it returns
+with an input path. Use the function's relational requirements, the
+ordering guards on that return path, and comparisons from checked
+helper calls. A local alias keeps its source path. For a conditional
+return, every branch must establish the requested comparison using
+its own facts. A non-strict comparison does not prove a strict one.
+
+A returned path is read as a number, and the guarantee names an input
+as it was passed. The proof checks the scopes against evaluation. Facts
+taken from helper guarantees are available only for a call whose
+requirements hold and whose guarantee has been established. A field
+in a helper guarantee follows the actual argument, so a comparison
+with `stock.available` can transfer through a caller’s record alias. The return
+proof takes those transferred facts as premises about the actual
+results of the helpers. If the existing range check already proves
+a comparison, keep its range evidence for callers. If it cannot,
+try the ordering proof before reporting the original failure.

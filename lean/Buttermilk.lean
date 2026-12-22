@@ -50,6 +50,7 @@ import Buttermilk.Relations
 import Buttermilk.FieldPostcondition
 import Buttermilk.TaggedClaim
 import Buttermilk.OrderingClaim
+import Buttermilk.RelationalReturns
 import Buttermilk.StickyFold
 import Buttermilk.StickyFoldClaim
 import Buttermilk.FieldAddition

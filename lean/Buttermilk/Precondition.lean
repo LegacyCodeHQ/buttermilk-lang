@@ -67,7 +67,7 @@ theorem recordFields_sound {records : RecordScope} {env : Env} (h : RecordModels
   exact ⟨r, x, lookup, fun parts same => (projectNames (b := path.map fun part => ⟨part, ⟨0, 0⟩⟩) (by simp [same, Function.comp_def])).trans projected,
     lo, hi⟩
 
-private def refineRecordBranch (file : File) (records : RecordScope) (ty : String) (op : Op) (taken : Bool)
+def refineRecordBranch (file : File) (records : RecordScope) (ty : String) (op : Op) (taken : Bool)
     (left right : Value) : RecordScope :=
   let refined := refineTypedBranchFields file records.guards (recordFields records) ty op taken left right
   { records with
@@ -77,7 +77,7 @@ private def refineRecordBranch (file : File) (records : RecordScope) (ty : Strin
       | none => records.interval root path
     relations := RelationalGuards.refine file records.guards records.relations ty op taken left right }
 
-private theorem refineRecordBranch_sound {file : File} {records : RecordScope} {env : Env}
+theorem refineRecordBranch_sound {file : File} {records : RecordScope} {env : Env}
     {op : Op} {taken withMatch : Bool} {left right : Value} {type : String} {a b : Result}
     (models : RecordModels records env) (seed : GuardModels records.guards env)
     (first : SourceEvaluates file withMatch env left type a)
@@ -1433,7 +1433,7 @@ theorem returnedProjectionEvidence_sound {file : File} {f : FnDecl} {e : Evidenc
 /-- Discard sums and parameter relations that referred to a name before it was rebound. -/
 def forgetSumName (name : String) (assumptions : List Predicate) : List Predicate :=
   assumptions.filter fun c =>
-    c.subject.text != name &&
+    c.subject.text != name && c.parameter.all (·.text != name) &&
       (match c.addend with
        | some (.parameter n) => n.text != name
        | _ => c.parameter.any (·.text != name))
@@ -1450,7 +1450,8 @@ theorem SumModels.bind {assumptions : List Predicate} {env : Env} {name : String
   intro c member field arg fields addend
   obtain ⟨old, kept⟩ := List.mem_filter.mp member
   have names : (c.subject.text == name) = false ∧ (arg.text == name) = false := by
-    simpa [addend, bne] using kept
+    simp only [Bool.and_eq_true, addend] at kept
+    simpa [bne] using And.intro kept.1.1 kept.2
   obtain ⟨record, x, y, source, projection, argument, holds⟩ := model c old field arg fields addend
   exact ⟨record, x, y, by simpa only [List.lookup_cons, names.1] using source,
     projection, by simpa only [List.lookup_cons, names.2] using argument, holds⟩
@@ -1490,7 +1491,7 @@ structure WalkVisitor (α : Type) where
 
 /-- A conditional binding keeps only intervals that cover both returned
 records. Its guard can start from the representation of a parameter field. -/
-private def bindWalkRecord (file : File) (s : Scope) (records : RecordScope)
+def bindWalkRecord (file : File) (s : Scope) (records : RecordScope)
     (n t : Name) (v : Value) : RecordScope :=
   let bound := { bindRecord file s records n t v with
     guards := (n.text, t.text) :: records.guards
@@ -1507,7 +1508,7 @@ private def bindWalkRecord (file : File) (s : Scope) (records : RecordScope)
         | _ => bound.interval root path }
   else bound
 
-private theorem bindWalkRecord_sound {file : File} {s : Scope} {records : RecordScope}
+theorem bindWalkRecord_sound {file : File} {s : Scope} {records : RecordScope}
     {env : Env} {n t : Name} {v : Value} {r : Result} {withMatch : Bool}
     (hs : Models s env) (hr : RecordModels records env) (seed : GuardModels records.guards env)
     (ev : SourceEvaluates file withMatch env v t.text r) :

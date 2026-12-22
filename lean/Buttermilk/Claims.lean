@@ -4,6 +4,7 @@ import Buttermilk.Determinism
 import Buttermilk.VerificationCheck
 import Buttermilk.TaggedClaim
 import Buttermilk.OrderingClaim
+import Buttermilk.RelationalReturns
 import Buttermilk.StickyFold
 import Buttermilk.Effects
 
@@ -769,9 +770,63 @@ def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
       message := s!"cannot prove the payload guarantee for `{q.tag.text}` in `{f.name.text}`"
       fix := "return the selected tag and copy the parameter or literal choice on every matching path" }
 
+/-- Each use of a helper's relational return proof decreases the available depth. -/
+private def returnClaimAt (file : File) : Nat → Relations.ClaimCheck
+  | 0 => fun f c => (claimOutcome file f c).error?.isNone
+  | depth + 1 => fun f c => (claimOutcome file f c).error?.isNone ||
+      ((taggedRule? f c).isNone && RelationalReturns.proves file (returnClaimAt file depth) f c)
+
+private def returnFacts (file : File) : BindingFacts :=
+  Relations.bindingFacts file (returnClaimAt file file.fns.length)
+
+def returnRelationProved (file : File) (f : FnDecl) (c : Claim) : Bool :=
+  (taggedRule? f c).isNone && RelationalReturns.proves file (returnClaimAt file file.fns.length) f c
+
+/-- The relational proof uses admitted inputs and models comparisons from checked callees. -/
+def RelationalReturnInputs (file : File) (f : FnDecl) (c : Claim) (args : List Result) : Prop :=
+  returnRelationProved file f c = true →
+    ArgsAdmitted file f f.params args ∧ FieldArgsAdmitted file f (bindParams f.params args) ∧
+      RelationalReturns.BindingModels file (returnFacts file)
+
+theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args : List Result} {r : Result}
+    (listOK : ListOK file) (checked : returnRelationProved file f c = true)
+    (shapes : ShapeArgs file args f.params) (meets : requirementsHold f args = true)
+    (inputs : RelationalReturnInputs file f c args)
+    (run : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
+    claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
+  obtain ⟨admitted, fields, helpers⟩ := inputs checked
+  simp only [returnRelationProved, Bool.and_eq_true, Option.isNone_iff_eq_none,
+    RelationalReturns.proves] at checked
+  obtain ⟨plain, proved⟩ := checked
+  cases selected : RelationalReturns.goalFor file f c with
+  | none => simp [selected] at proved
+  | some goal =>
+    simp only [selected, Option.any_some] at proved
+    obtain ⟨given, holds, subject, distinct, typed⟩ := RelationalReturns.goalFor_details selected
+    obtain ⟨root, y, found, projected⟩ := OrderingClaim.inputNumber listOK shapes typed
+    have read : goal.target.read (bindParams f.params args) = some (.number y) := by
+      simp only [RelationalGuards.Path.read, RelationalReturns.Goal.target, found, Option.bind_some]
+      rwa [projectNames (b := goal.parts) (by simp [RelationalGuards.Path.names, Function.comp_def])]
+    have models : (RelationalReturns.inputs file f).Models (bindParams f.params args) := by
+      refine ⟨contractScope_sound admitted, paramRecords_sound fields, parameterGuards_sound shapes, ?_, ?_⟩
+      · simp [RelationalReturns.inputs, paramRecords, RelationalGuards.Models, RelationalGuards.AliasModels]
+      · intro pred mem _
+        simp only [requirementsHold, Bool.and_eq_true, List.all_eq_true] at meets
+        exact meets.1 pred mem
+    obtain ⟨x, rfl, ordered⟩ := RelationalReturns.provesBody_sound helpers models read proved run
+    have different : (goal.right.text == "result") = false := beq_eq_false_iff_ne.mpr distinct
+    cases cmp : goal.comparison <;>
+      simpa [claimTrue, plain, expressionTrue, given, holds, conditionValue, claimValue, subject, distinct,
+        different, found, projected, List.lookup_cons, Result.project, ClaimValue.ofResult,
+        compareClaim, Relations.compare, RelationalGuards.compare, cmp] using ordered
+
 /-- Entry points specify their observable runs. Pure helpers specify values. -/
 def checkedClaim (file : File) (f : FnDecl) (c : Claim) : Outcome :=
-  if f.entry then Effects.outcome file f c else claimOutcome file f c
+  if f.entry then Effects.outcome file f c
+  else
+    let ordinary := claimOutcome file f c
+    if ordinary.error?.isSome && returnRelationProved file f c then .proved { lo := none, hi := none }
+    else ordinary
 
 /-- The errors of every claim of every function. -/
 def claimErrors (file : File) : List Error :=

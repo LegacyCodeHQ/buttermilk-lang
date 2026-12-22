@@ -1,4 +1,5 @@
 import Buttermilk.Valid
+import Buttermilk.Claims
 
 /-!
 # Resolving calls of a type's functions
@@ -163,8 +164,29 @@ def Decl.resolve (file : File) : Decl → Decl
   | .test t => .test { t with lines := resolveTestLines file [] t.lines }
   | d => d
 
+/-- Keep ordinary range evidence when it exists. Move an otherwise unproved
+comparison to the expression checker only when the ordering proof succeeds. -/
+private def promoteOrderingPost (file : File) (f : FnDecl) (c : Predicate) : Bool :=
+  !f.entry && c.parameter.isSome && c.offsets.isEmpty && c.field.isNone && c.fieldTail.isEmpty &&
+    c.fields.isNone && c.sumField.isNone && c.addend.isNone &&
+    (match (Verification.checkGuarantee file f c).error? with
+     | some { id := .K5, .. } => Verification.returnRelationProved file f c.asClaim
+     | _ => false)
+
+private def promoteOrderingPosts (file : File) : Nat → File
+  | 0 => file
+  | remaining + 1 =>
+    let decls := file.decls.map fun
+      | .fn f =>
+        let (claims, post) := f.post.partition (promoteOrderingPost file f)
+        (Decl.fn { f with post, claims := claims.map Predicate.asClaim ++ f.claims }, !claims.isEmpty)
+      | d => (d, false)
+    if decls.any (·.2) then promoteOrderingPosts { file with decls := decls.map (·.1) } remaining
+    else file
+
 /-- A file with each call of a type's function resolved. -/
 def File.resolve (file : File) : File :=
-  { file with decls := file.decls.map (Decl.resolve file) }
+  let resolved := { file with decls := file.decls.map (Decl.resolve file) }
+  promoteOrderingPosts resolved resolved.fns.length
 
 end Buttermilk

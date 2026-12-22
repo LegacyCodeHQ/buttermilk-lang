@@ -83,11 +83,16 @@ theorem verified_claim {file : File} (hv : Valid file) (ok : verify file = []) {
     (mem : f ∈ file.fns) (pureFn : f.entry = false) {c : Claim} (hc : c ∈ f.claims) {args : List Result}
     (shapes : ShapeArgs file args f.params) (meets : requirementsHold f args = true) {r : Result}
     (shape : HasShape file r f.result.text)
+    (relationInputs : RelationalReturnInputs file f c args)
     (he : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
     claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
   have this := acceptedClaim ok mem hc
   simp only [checkedClaim, pureFn, Bool.false_eq_true, ↓reduceIte] at this
-  exact claimOutcome_sound hv this shapes meets shape he
+  split at this
+  · rename_i decision
+    exact returnRelationProved_sound (valid_listOK file hv) (Bool.and_eq_true_iff.mp decision).2
+      shapes meets relationInputs he
+  · exact claimOutcome_sound hv this shapes meets shape he
 
 /-- Every accepted obligation holds in all environments its bindings describe. -/
 theorem verified_calls {withMatch : Bool} {file : File} (ok : verify file = [])
