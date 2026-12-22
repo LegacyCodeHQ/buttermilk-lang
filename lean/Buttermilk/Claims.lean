@@ -131,6 +131,61 @@ theorem numericClaimComparison {file : File} {env : Env} {claim : Claim}
     simpa [expressionTrue, plain, comparison, conditionValue, claimValue, left, right,
       Result.project, ClaimValue.ofResult, compareClaim, Relations.compare, RelationalGuards.compare] using checked
 
+private theorem shiftedClauseValue {file : File} {env : Env} {result : Result}
+    {base : Value} {shift : RelationalOffsets.Offset} {y k : Int}
+    (baseValue : claimValue file (("result", result) :: env) base = some (.int y))
+    (amount : shift.read env = some k)
+    (operator : ∀ (sub : Bool) (op : OpSym) (value : Value), shift = .term sub op value →
+      (op.op = .minus ∧ sub = true) ∨ (op.op = .plus ∧ sub = false)) :
+    claimValue file (("result", result) :: env) (shift.apply base) = some (.int (y + k)) := by
+  cases written : shift with
+  | none =>
+    simp [written, RelationalOffsets.Offset.read] at amount
+    simpa [RelationalOffsets.Offset.apply, ← amount] using baseValue
+  | term sub op value =>
+    have offsetValue {n} (known : RelationalOffsets.readTerm env value = some n) :
+        claimValue file (("result", result) :: env) value = some (.int n) := by
+      rcases RelationalOffsets.readTerm_details known with
+        ⟨text, pos, rfl, digits⟩ | ⟨name, rfl, distinct, lookup⟩
+      · simp [claimValue, digits]
+      · simp [claimValue, List.lookup_cons, beq_eq_false_iff_ne.mpr distinct, lookup,
+          ClaimValue.ofResult, Result.project]
+    obtain ⟨operation, signed⟩ | ⟨operation, signed⟩ := operator _ _ _ written
+    all_goals
+      cases digits : RelationalOffsets.readTerm env value with
+      | none => simp [written, RelationalOffsets.Offset.read, digits] at amount
+      | some n =>
+        simp [written, RelationalOffsets.Offset.read, digits, signed] at amount
+        simp [RelationalOffsets.Offset.apply, claimValue, baseValue, offsetValue digits,
+          operation, ← amount, Int.sub_eq_add_neg]
+
+/-- An arithmetic claim in the helper's environment entails the ordinary
+comparison that is exported to callers. -/
+theorem selectedClaim_holds {file : File} {checked : Relations.ClaimCheck} {f : FnDecl} {c : Claim}
+    {fact : Predicate} {env : Env} {x y : Int} {input : Name} {root : Result}
+    (selected : Relations.selectedClaim file checked f c = some fact)
+    (models : Models (contractScope file f) env)
+    (inputName : fact.parameter = some input) (distinct : input.text ≠ "result")
+    (found : env.lookup input.text = some root)
+    (projected : root.project (fact.field.toList ++ fact.fieldTail) = some (.number y))
+    (truth : expressionTrue file (("result", .number x) :: env) c = true) :
+    Relations.holds (("result", .number x) :: env) fact = true := by
+  obtain ⟨head, parts, shift, bounds, cmp, given, shape, subject, _, parameter, path, known, consequence, operator⟩ :=
+    Relations.selectedClaim_details selected
+  rw [inputName] at parameter
+  cases parameter
+  obtain ⟨delta, read, lo, hi⟩ := RelationalOffsets.Offset.bounds_sound models known
+  have lookup := beq_eq_false_iff_ne.mpr distinct
+  have baseValue : claimValue file (("result", .number x) :: env) (.path input parts) = some (.int y) := by
+    simp [claimValue, List.lookup_cons, lookup, found, ← path, projected, ClaimValue.ofResult]
+  have shifted := shiftedClauseValue baseValue read operator
+  have actual : Relations.compare cmp x (y + delta) = true := by
+    cases cmp <;> simpa [expressionTrue, given, shape, conditionValue, shifted, claimValue, subject,
+      List.lookup_cons, Result.project, ClaimValue.ofResult, compareClaim, Relations.compare,
+      RelationalGuards.compare] using truth
+  have comparison := RelationalOffsets.comparisonFromBounds_sound consequence lo hi actual
+  simpa [Relations.holds, subject, inputName, List.lookup_cons, lookup, found, projected] using comparison
+
 /-- A tag guard selects a payload before projecting it. Other conditions
 retain the ordinary expression semantics. -/
 def claimTrue (file : File) (f : FnDecl) (env : Env) (c : Claim) : Bool :=
@@ -859,28 +914,7 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
     let env := ("result", Result.number x) :: bindParams f.params args
     have base : claimValue file env (.path goal.right goal.parts) = some (.int y) := by
       simp [env, claimValue, List.lookup_cons, different, found, projected, ClaimValue.ofResult]
-    have shiftedValue : claimValue file env (goal.offset.apply (.path goal.right goal.parts)) =
-        some (.int (y + shift)) := by
-      cases written : goal.offset with
-      | none =>
-        simp [written, RelationalReturns.Offset.read] at amount
-        simpa [written, RelationalReturns.Offset.apply, ← amount] using base
-      | term sub op value =>
-        have offsetValue {k} (known : RelationalReturns.readTerm (bindParams f.params args) value = some k) :
-            claimValue file env value = some (.int k) := by
-          rcases RelationalReturns.readTerm_details known with
-            ⟨text, pos, rfl, digits⟩ | ⟨name, rfl, distinct, lookup⟩
-          · simp [claimValue, digits]
-          · simp [env, claimValue, List.lookup_cons, beq_eq_false_iff_ne.mpr distinct, lookup,
-              ClaimValue.ofResult, Result.project]
-        obtain ⟨operation, signed⟩ | ⟨operation, signed⟩ := opKind _ _ _ written
-        all_goals
-          cases digits : RelationalReturns.readTerm (bindParams f.params args) value with
-          | none => simp [written, RelationalReturns.Offset.read, digits] at amount
-          | some k =>
-            simp [written, RelationalReturns.Offset.read, digits, signed] at amount
-            simp [RelationalReturns.Offset.apply, claimValue, base, offsetValue digits,
-              operation, ← amount, Int.sub_eq_add_neg]
+    have shiftedValue := shiftedClauseValue base amount opKind
     change claimTrue file f env c = true
     have leftValue : claimValue file env (.path goal.subject []) = some (.int x) := by
       simp [env, claimValue, subject, Result.project, ClaimValue.ofResult]

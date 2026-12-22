@@ -491,6 +491,35 @@ test("a relational requirement: marked where it holds, linked to its clause wher
   assert.equal(related.message, "`withdraw` requires `amount <= balance`");
 });
 
+test("a call requirement proved by an arithmetic helper guarantee has an inlay hint", async () => {
+  const uri = "file:///shifted_call.bm";
+  const lines = [
+    "type Amount: long type Stock: (available: Amount) op Amount: <",
+    "fn cap(quantity: Amount, stock: Stock): Amount",
+    "  requires quantity < stock.available",
+    "  ensures result <= stock.available - 1",
+    "{ return if quantity < stock.available { quantity } else { quantity } }",
+    "fn ship(quantity: Amount, stock: Stock): Amount",
+    "  requires quantity < stock.available",
+    "{ return if quantity < stock.available { quantity } else { stock.available } }",
+    "fn schedule(quantity: Amount, stock: Stock): Amount",
+    "  requires quantity < stock.available",
+    "{ return ship(cap(quantity, stock), stock) }",
+    "entry fn run(): Amount { return schedule(2, (available = 3)) }",
+  ];
+  const sent = lsp.nextNotification();
+  lsp.notify("textDocument/didOpen", { textDocument: {
+    uri, languageId: "buttermilk", version: 1, text: lines.join("\n"),
+  } });
+  assert.deepEqual((await sent).params.diagnostics, []);
+  const hints = await lsp.request("textDocument/inlayHint", {
+    textDocument: { uri },
+    range: { start: { line: 0, character: 0 }, end: { line: lines.length, character: 0 } },
+  });
+  assert.ok(hints.result.some((hint) =>
+    hint.position.line === 10 && hint.tooltip?.startsWith("`ship` requires `quantity < stock.available`: it holds")));
+});
+
 test("facts at the cursor: the ranges known after its line, and the checks on it", async () => {
   const facts = (line) => lsp.request("buttermilk/facts", {
     textDocument: { uri: "file:///proved.bm" }, position: { line, character: 0 },

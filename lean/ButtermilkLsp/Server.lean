@@ -93,7 +93,7 @@ def relationChecks (text : String) (sources : List (String × String) := []) :
   | .ok p =>
     let file := p.combined p.main
     if (check file).isEmpty then
-      (Verification.Relations.sites file).filter (·.lhs.position.line != 0) |>.map fun o =>
+      (Verification.Relations.sites file (Verification.checkedRelationClaim file)).filter (·.lhs.position.line != 0) |>.map fun o =>
         (o, Verification.Relations.passes file o)
     else []
 

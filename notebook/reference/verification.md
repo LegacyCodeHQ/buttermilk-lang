@@ -1629,3 +1629,16 @@ to return `quantity` with `ensures result <= stock.available - reserved`.
 If `reserved` can be two, one unit of slack does not suffice. An `if`
 guard can narrow the range for its own return path. Every path must
 prove the guarantee using its own bounds and the original inputs.
+
+### Using an arithmetic guarantee at a call
+
+A checked guarantee can give the caller an ordinary comparison.
+For example, `ensures result <= stock.available - 1` establishes
+`result < stock.available`. If the shift is a parameter with a known
+range, use the endpoint that makes the helper's guarantee weakest.
+For an upper guarantee that is the largest shift. For a lower
+guarantee it is the smallest shift.
+
+The helper's requirements must hold before the caller can use the
+comparison. It follows a local binding or alias and can also be used
+when the helper call appears directly as an argument.

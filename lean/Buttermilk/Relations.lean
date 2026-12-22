@@ -1,4 +1,5 @@
 import Buttermilk.Postcondition
+import Buttermilk.RelationalOffsets
 
 namespace Buttermilk.Verification.Relations
 
@@ -70,6 +71,7 @@ structure CallSite where
   scope : Scope
   records : RecordScope
   assumptions : List Predicate
+  directFacts : List Predicate := []
 
 private def matchesRule (name other : Name) (target source : Predicate) : Bool :=
   source.subject.text == name.text && source.parameter.map (·.text) == some other.text &&
@@ -140,6 +142,20 @@ theorem withAssumptions_sound {state : RelationalGuards.State} {env : Env} {assu
         ((RelationalGuards.canonical_read models.2 _).trans right)
         comparison (by simpa [predicateEdges, named] using derived)
 
+theorem forgetAssumptions_sound {assumptions : List Predicate} {env : Env}
+    {name : String} {r : Result} (models : (∀ c ∈ assumptions, c.parameter.isSome → holds env c = true)) :
+    ∀ c ∈ forgetSumName name assumptions, c.parameter.isSome → holds ((name, r) :: env) c = true := by
+  intro c member named
+  obtain ⟨existing, kept⟩ := List.mem_filter.mp member
+  cases parameter : c.parameter with
+  | none => simp [parameter] at named
+  | some rhs =>
+    simp only [Bool.and_eq_true, parameter, Option.all_some] at kept
+    have unaffected : (c.subject.text == name) = false ∧ (rhs.text == name) = false := by
+      simpa [bne] using kept.1
+    simpa [holds, parameter, List.lookup_cons, unaffected.1, unaffected.2] using
+      (show holds env c = true from models c existing named)
+
 private def guarded (file : File) (o : CallSite) : Bool :=
   match o.lhs, o.rhs with
   | .path x xs, .path y ys =>
@@ -168,8 +184,57 @@ private theorem guarded_sound {file : File} {o : CallSite} {env : Env} {withMatc
   have balance := RelationalGuards.read_evaluated_path noRight second right
   exact ⟨a, b, by simpa [Result.project] using input, balance, order⟩
 
+private def CallSite.directName (o : CallSite) : Name :=
+  ⟨"#call-result", o.lhs.position⟩
+
+private def CallSite.directGraph (o : CallSite) : RelationalGuards.State :=
+  let name := o.directName.text
+  withAssumptions (RelationalGuards.forget o.records.relations name)
+    (o.directFacts ++ forgetSumName name o.assumptions)
+
+private def directPasses (file : File) (o : CallSite) : Bool :=
+  match o.rhs with
+  | .path y ys =>
+    !o.directFacts.isEmpty && y.text != o.directName.text &&
+      (choiceOf? file o.rty y.text).isNone &&
+      RelationalGuards.proves o.directGraph ⟨o.directName.text, []⟩
+        ⟨y.text, (ys ++ o.rule.field.toList).map Name.text⟩ o.rule.comparison
+  | _ => false
+
+/-- Each direct fact models the result of the argument expression. -/
+def CallSite.DirectModels (o : CallSite) (env : Env) (value : Result) : Prop :=
+  ∀ fact ∈ o.directFacts, fact.parameter.isSome → holds ((o.directName.text, value) :: env) fact = true
+
+private theorem directPasses_sound {file : File} {o : CallSite} {env : Env} {withMatch : Bool}
+    {l r : Result} (ok : directPasses file o = true)
+    (models : RelationalGuards.Models o.records.relations env)
+    (admitted : ∀ c ∈ o.assumptions, c.parameter.isSome → holds env c = true)
+    (direct : o.DirectModels env l)
+    (right : SourceEvaluates file withMatch env o.rhs o.rty r) :
+    ∃ x y, l = .number x ∧ r.project o.rule.field.toList = some (.number y) ∧
+      compare o.rule.comparison x y = true := by
+  unfold directPasses at ok
+  split at ok <;> try contradiction
+  rename_i root parts shape
+  rw [shape] at right
+  simp only [Bool.and_eq_true, bne_iff_ne, Option.isNone_iff_eq_none] at ok
+  obtain ⟨⟨⟨_, distinct⟩, notTag⟩, proof⟩ := ok
+  have graph : RelationalGuards.Models o.directGraph ((o.directName.text, l) :: env) := by
+    refine withAssumptions_sound (RelationalGuards.forget_sound models) ?_
+    intro c member named
+    rcases List.mem_append.mp member with new | prior
+    · exact direct c new named
+    · exact forgetAssumptions_sound admitted c prior named
+  obtain ⟨x, y, readLeft, readRight, compared⟩ := RelationalGuards.proves_sound graph proof
+  have same : l = .number x := by
+    simpa [RelationalGuards.Path.read, RelationalGuards.Path.names, Result.project, List.lookup_cons] using readLeft
+  have source : (RelationalGuards.Path.mk root.text (List.map Name.text (parts ++ o.rule.field.toList))).read env =
+      some (.number y) := by
+    simpa [RelationalGuards.Path.read, List.lookup_cons, beq_eq_false_iff_ne.mpr distinct] using readRight
+  exact ⟨x, y, same, RelationalGuards.read_evaluated_path notTag source right, compared⟩
+
 def passes (file : File) (o : CallSite) : Bool :=
-  (forwarded file o || guarded file o) ||
+  ((forwarded file o || guarded file o) || directPasses file o) ||
   match estimateCall file o.scope o.lty o.lhs, right file o with
   | .known a, .known b => entails o.rule.comparison a b
   | _, _ => false
@@ -181,11 +246,11 @@ theorem passes_sound {file : File} {o : CallSite} {env : Env} {withMatch : Bool}
     (hg : RelationalGuards.Models o.records.relations env)
     (ha : ∀ c ∈ o.assumptions, c.parameter.isSome → holds env c = true)
     (hl : SourceEvaluates file withMatch env o.lhs o.lty l)
-    (he : SourceEvaluates file withMatch env o.rhs o.rty r) :
+    (he : SourceEvaluates file withMatch env o.rhs o.rty r) (hd : o.DirectModels env l) :
     ∃ x y, l = .number x ∧ r.project o.rule.field.toList = some (.number y) ∧
       compare o.rule.comparison x y = true := by
   simp only [passes, Bool.or_eq_true] at ok
-  rcases ok with (forward | guardProof) | interval
+  rcases ok with ((forward | guardProof) | direct) | interval
   · unfold forwarded at forward
     split at forward <;> try contradiction
     rename_i x y leftEq rightEq
@@ -222,6 +287,7 @@ theorem passes_sound {file : File} {o : CallSite} {env : Env} {withMatch : Bool}
             cases value <;> simp [proj] at h
             exact ⟨_, _, eq, rfl, h⟩
   · exact guarded_sound guardProof hg ha hl he
+  · exact directPasses_sound direct hg ha hd he
   · split at interval <;> try contradiction
     rename_i a b leftBound rightBound
     obtain ⟨x, xl, lo, hi⟩ := estimateCall_sound hs _ leftBound hl
@@ -245,7 +311,7 @@ private def sitesAt (file : File) (scope : Scope) (records : RecordScope)
       let rhs ← rule.parameter
       let (l, a) ← pairs.find? (·.1.name.text == rule.subject.text)
       let (r, b) ← pairs.find? (·.1.name.text == rhs.text)
-      return ⟨key, rule, a, b, l.type.text, r.type.text, scope, records, assumptions⟩
+      return ⟨key, rule, a, b, l.type.text, r.type.text, scope, records, assumptions, []⟩
 
 private def callParts : Value → Option (String × List Value)
   | .call fn args => some (fn.text, args)
@@ -254,20 +320,58 @@ private def callParts : Value → Option (String × List Value)
 
 abbrev ClaimCheck := FnDecl → Claim → Bool
 
-private def selectedClaim (checked : ClaimCheck) (f : FnDecl) (claim : Claim) : Option Predicate :=
+private def writtenComparison (claim : Claim) : Option (Name × Comparison × Value) :=
   match claim.given, claim.holds with
-  | none, .compare (.path subject []) comparison (.path input parts) =>
-    if subject.text == "result" && checked f claim then
-      some {
-        subject, comparison, parameter := some input, literal := "0", position := claim.keyword
-        field := parts.head?, fieldTail := parts.drop 1 }
-    else none
+  | none, .compare (.path subject []) comparison rhs => some (subject, comparison, rhs)
   | _, _ => none
+
+/-- Take a consequence that callers can put on the ordinary ordering graph. -/
+def selectedClaim (file : File) (checked : ClaimCheck) (f : FnDecl) (claim : Claim) : Option Predicate := do
+  let (subject, comparison, rhs) ← writtenComparison claim
+  guard (subject.text == "result" && checked f claim)
+  let (input, parts, shift) ← RelationalOffsets.splitRight rhs
+  let bounds ← shift.bounds (contractScope file f)
+  let order ← RelationalOffsets.comparisonFromBounds comparison bounds
+  return {
+    subject, comparison := order, parameter := some input, literal := "0", position := claim.keyword
+    field := parts.head?, fieldTail := parts.drop 1 }
+
+theorem selectedClaim_details {file : File} {checked : ClaimCheck} {f : FnDecl} {c : Claim} {fact : Predicate}
+    (selected : selectedClaim file checked f c = some fact) :
+    ∃ (input : Name) (parts : List Name) (shift : RelationalOffsets.Offset) (bounds : Bounds) (comparison : Comparison),
+      c.given = none ∧ c.holds = .compare (.path fact.subject []) comparison (shift.apply (.path input parts)) ∧
+      fact.subject.text = "result" ∧ checked f c = true ∧ fact.parameter = some input ∧
+      fact.field.toList ++ fact.fieldTail = parts ∧
+      shift.bounds (contractScope file f) = some bounds ∧
+      RelationalOffsets.comparisonFromBounds comparison bounds = some fact.comparison ∧
+      (∀ (sub : Bool) (op : OpSym) (value : Value), shift = .term sub op value →
+        (op.op = .minus ∧ sub = true) ∨ (op.op = .plus ∧ sub = false)) := by
+  unfold selectedClaim at selected
+  simp only [Option.bind_eq_bind, Option.pure_def] at selected
+  obtain ⟨⟨subject, cmp, rhs⟩, written, selected⟩ := Option.bind_eq_some_iff.mp selected
+  simp only [guard] at selected
+  split at selected <;> try contradiction
+  rename_i allowed
+  simp only [Option.bind_some, Option.pure_def] at selected
+  obtain ⟨⟨input, parts, shift⟩, parsed, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨bounds, known, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨order, consequence, selected⟩ := Option.bind_eq_some_iff.mp selected
+  cases selected
+  obtain ⟨shape, operator⟩ := RelationalOffsets.splitRight_details parsed
+  have syntaxDetails : c.given = none ∧ c.holds = .compare (.path subject []) cmp rhs := by
+    unfold writtenComparison at written
+    split at written <;> try contradiction
+    rename_i given comparison
+    cases written
+    exact ⟨given, comparison⟩
+  simp only [Bool.and_eq_true, beq_iff_eq] at allowed
+  exact ⟨input, parts, shift, bounds, cmp, syntaxDetails.1, syntaxDetails.2.trans (congrArg _ shape),
+    allowed.1, allowed.2, rfl, by cases parts <;> simp, known, consequence, operator⟩
 
 /-- Numeric comparisons accepted by the two guarantee checkers. -/
 def checkedComparisons (file : File) (claims : ClaimCheck) (g : FnDecl) : List Predicate :=
   (g.post.filter fun c => c.parameter.isSome && (checkGuarantee file g c).error?.isNone) ++
-  g.claims.filterMap (selectedClaim claims g)
+  g.claims.filterMap (selectedClaim file claims g)
 
 private def transfer (file : File) (g : FnDecl) (args : List Value) (guards : GuardScope)
     (localName : Name) (post : Predicate) : Option Predicate := do
@@ -422,12 +526,21 @@ theorem bindingFacts_sound {file : File} {claims : ClaimCheck} {scope records as
     | method found nonempty receiver args body =>
       exact bindingFacts_for_call models contracts rfl found (.cons receiver args) body member
 
+def CallSite.withDirect (o : CallSite) (file : File) (claims : ClaimCheck) : CallSite :=
+  { o with directFacts := bindingFacts file claims o.scope o.records o.assumptions o.directName o.lhs }
+
+theorem CallSite.withDirect_sound {file : File} {claims : ClaimCheck} {o : CallSite} {env : Env} {r : Result}
+    (guards : GuardModels o.records.guards env) (contracts : CalleeComparisons file claims)
+    (ev : SourceEvaluates file true env o.lhs o.lty r) : (o.withDirect file claims).DirectModels env r := by
+  intro fact member _
+  exact bindingFacts_sound guards contracts ev member
+
 def sites (file : File) (claims : ClaimCheck := fun _ _ => false) : List CallSite :=
   if file.fns.all (·.relations.isEmpty) then [] else
   walkFileValuesWithBindings file {
     onValue := fun scope records assumptions v =>
       match callParts v with
-      | some (key, args) => sitesAt file scope records assumptions key args
+      | some (key, args) => (sitesAt file scope records assumptions key args).map (fun o => o.withDirect file claims)
       | none => []
     onBinding := bindingFacts file claims }
 

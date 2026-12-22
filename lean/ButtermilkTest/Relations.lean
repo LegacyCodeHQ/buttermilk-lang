@@ -322,4 +322,56 @@ def twoShiftBranches :=
   |>.replace "result <= stock.available - reserved" "result >= stock.available + reserved")
   |>.replace "reserved <= 1" "reserved <= 2") == ["K5"]
 
+def shiftedHelper :=
+  "type Amount: long type Stock: (available: Amount) op Amount: < " ++
+  "fn cap(quantity: Amount, stock: Stock): Amount requires quantity < stock.available " ++
+  "ensures result <= stock.available - 1 " ++
+  "{ return if quantity < stock.available { quantity } else { quantity } } " ++
+  "fn ship(quantity: Amount, stock: Stock): Amount requires quantity < stock.available " ++
+  "{ return if quantity < stock.available { quantity } else { stock.available } } " ++
+  "fn schedule(quantity: Amount, stock: Stock): Amount requires quantity < stock.available " ++
+  "{ let bounded: Amount = cap(quantity, stock) let alias: Amount = bounded return ship(alias, stock) } " ++
+  "entry fn run(): Amount { return schedule(2, (available = 3)) }"
+
+#guard ids shiftedHelper == []
+def shiftedDirect := shiftedHelper.replace
+  "let bounded: Amount = cap(quantity, stock) let alias: Amount = bounded return ship(alias, stock)"
+  "return ship(cap(quantity, stock), stock)"
+
+#guard ids shiftedDirect == []
+#guard ids (shiftedDirect.replace "stock.available - 1" "stock.available - 0") == ["K4"]
+#guard ids (shiftedDirect.replace "fn cap(quantity: Amount, stock: Stock): Amount requires"
+  "fn cap(quantity: Amount, stock: Stock): Amount requires quantity >= 0 requires") == ["K4", "K4"]
+#guard ids (shiftedHelper.replace "stock.available - 1" "stock.available - 0") == ["K4"]
+#guard ids ((shiftedHelper.replace "fn cap(quantity: Amount, stock: Stock): Amount requires"
+  "fn cap(quantity: Amount, stock: Stock): Amount requires quantity >= 0 requires")) == ["K4", "K4"]
+
+def shiftedCallerReturn :=
+  "type Amount: long type Stock: (available: Amount) op Amount: < " ++
+  "fn cap(quantity: Amount, stock: Stock): Amount requires quantity < stock.available " ++
+  "ensures result <= stock.available - 1 " ++
+  "{ return if quantity < stock.available { quantity } else { quantity } } " ++
+  "fn schedule(quantity: Amount, stock: Stock): Amount requires quantity < stock.available " ++
+  "ensures result < stock.available { let bounded: Amount = cap(quantity, stock) return bounded } " ++
+  "entry fn run(): Amount { return schedule(2, (available = 3)) }"
+
+#guard ids shiftedCallerReturn == []
+#guard ids (shiftedCallerReturn.replace "let bounded: Amount = cap(quantity, stock) return bounded"
+  "return cap(quantity, stock)") == []
+#guard ids (shiftedCallerReturn.replace "stock.available - 1" "stock.available - 0") == ["K5"]
+
+def rangedShiftedHelper :=
+  shiftedHelper
+  |>.replace "fn cap(quantity: Amount, stock: Stock)" "fn cap(quantity: Amount, stock: Stock, slack: Amount)"
+  |>.replace "ensures result <= stock.available - 1"
+    "requires slack >= 0 requires slack <= 1 ensures result < stock.available + slack"
+  |>.replace "return if quantity < stock.available { quantity } else { quantity }"
+    "return if slack < quantity { if quantity < stock.available { quantity } else { quantity } } else { quantity }"
+  |>.replace "fn ship(quantity: Amount, stock: Stock): Amount requires quantity < stock.available"
+    "fn ship(quantity: Amount, stock: Stock): Amount requires quantity <= stock.available"
+  |>.replace "cap(quantity, stock)" "cap(quantity, stock, 1)"
+
+#guard ids rangedShiftedHelper == []
+#guard ids (rangedShiftedHelper.replace "requires slack <= 1" "requires slack <= 2") == ["K4"]
+
 end ButtermilkTest.Verification
