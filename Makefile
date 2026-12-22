@@ -12,6 +12,7 @@ lean:
 	cd lean && lake build && lake test
 	cd lean && lake env lean ButtermilkTest/ReporterLiveLease.lean
 	cd lean && lake env lean ButtermilkTest/ReporterPauseGate.lean
+	cd lean && lake env lean ButtermilkTest/ReporterInstallationAccess.lean
 
 .PHONY: model-check
 model-check: lean

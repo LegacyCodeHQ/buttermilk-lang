@@ -8,7 +8,9 @@ platform Console {
   fn print(value: any): unit
 }
 
-entry fn planRefresh(publishedTip: CommitSha, pinnedTip: CommitSha, comparison: TipComparison): RefreshPlan {
+entry fn planRefresh(publishedTip: CommitSha, pinnedTip: CommitSha, comparison: TipComparison): RefreshPlan
+  ensures result == defer when comparison == inconclusive
+{
   return match comparison {
     inconclusive => defer
     compared => if comparison.base != publishedTip {

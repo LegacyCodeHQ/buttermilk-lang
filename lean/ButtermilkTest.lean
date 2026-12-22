@@ -57,6 +57,7 @@ import ButtermilkTest.BranchBounds
 import ButtermilkTest.ReporterPlan
 import ButtermilkTest.ReporterLiveLease
 import ButtermilkTest.ReporterPauseGate
+import ButtermilkTest.ReporterInstallationAccess
 import ButtermilkTest.ReporterRetry
 import ButtermilkTest.ReporterBackfillPages
 import ButtermilkTest.ReporterDeduplication

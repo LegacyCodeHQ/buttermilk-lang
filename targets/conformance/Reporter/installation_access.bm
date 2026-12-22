@@ -19,7 +19,11 @@ platform ReporterInstallation {
   in out type Monitoring: monitored | unmonitored
 }
 
-fn phaseAfter(event: InstallationEvent, phase: AccessPhase): AccessPhase {
+fn phaseAfter(event: InstallationEvent, phase: AccessPhase): AccessPhase
+  ensures result != active when event == suspendAccess
+  ensures result != active when event == restoreAccess and phase == suspended
+  ensures result != suspended and result != awaitingVerification when event == verifyAccess and phase == awaitingVerification
+{
   return match event {
     suspendAccess => suspended
     restoreAccess => match phase {
@@ -43,16 +47,22 @@ entry fn observeInstallation(access: InstallationAccess, id: InstallationId, eve
   }
 }
 
+fn syncForPhase(phase: AccessPhase): AccessDecision
+  ensures result != syncAllowed when phase == suspended or phase == awaitingVerification
+  ensures result != syncBlocked when phase == active
+{
+  return match phase {
+    active => syncAllowed
+    suspended => syncBlocked
+    awaitingVerification => syncBlocked
+  }
+}
+
 fn decideSync(access: KnownAccess, id: InstallationId): AccessDecision {
   return match access {
     noAccessRecord => syncAllowed
     accessRecord => if access.state.installationId == id {
-      let phase: AccessPhase = access.state.phase
-      match phase {
-        active => syncAllowed
-        suspended => syncBlocked
-        awaitingVerification => syncBlocked
-      }
+      syncForPhase(access.state.phase)
     } else {
       syncAllowed
     }

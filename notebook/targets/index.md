@@ -109,6 +109,18 @@ before the deadline and allows them at the deadline. The lowered application
 proof follows that decision through installation identity and retry eligibility
 to show that an active pause also blocks the full request.
 
+## Reporter's installation access transitions
+
+For the same installation, suspension blocks sync, restoring suspended access
+leaves it blocked until verification, and verifying awaiting access enables
+sync. The checked contracts cover both the phase change and its sync decision.
+The lowered check composes the two functions with the same installation ID.
+
+## Reporter's inconclusive refresh
+
+An inconclusive comparison defers the refresh. The entry point checks this
+guarantee for all published and pinned commit IDs.
+
 ## Checking an emitted list fold
 
 The four target gates check the emitted pure list fold in Reporter's
