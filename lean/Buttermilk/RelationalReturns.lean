@@ -9,17 +9,49 @@ inductive Offset where
   | none
   | term (subtract : Bool) (op : OpSym) (value : Value)
 
-def constantOffset (scope : Scope) : Value → Option Int
-  | .number text _ => text.toInt?
-  | .path name [] => do
-    guard (name.text != "result")
-    let b ← (scope.lookup name.text).join
-    if b.lo == b.hi then some b.lo else none
+private def termBounds (scope : Scope) : Value → Option Bounds
+  | .number text _ => text.toInt?.map fun n => ⟨n, n⟩
+  | .path name [] => if name.text != "result" then (scope.lookup name.text).join else none
   | _ => none
 
-def Offset.amount (scope : Scope) : Offset → Option Int
+def readTerm (env : Env) : Value → Option Int
+  | .number text _ => text.toInt?
+  | .path name [] =>
+    if name.text != "result" then
+      match env.lookup name.text with
+      | some (.number n) => some n
+      | _ => none
+    else none
+  | _ => none
+
+private def Offset.bounds (scope : Scope) : Offset → Option Bounds
+  | .none => some ⟨0, 0⟩
+  | .term subtract _ value =>
+    (termBounds scope value).map fun b => if subtract then ⟨-b.hi, -b.lo⟩ else b
+
+def Offset.read (env : Env) : Offset → Option Int
   | .none => some 0
-  | .term subtract _ value => (constantOffset scope value).map fun n => if subtract then -n else n
+  | .term subtract _ value => (readTerm env value).map fun n => if subtract then -n else n
+
+private def Offset.preserves (offset : Offset) (name : String) : Bool :=
+  match offset with
+  | .term _ _ (.path root []) => name != root.text
+  | _ => true
+
+private theorem Offset.read_bind {offset : Offset} {env : Env} {name : String} {r : Result}
+    (kept : offset.preserves name = true) :
+    offset.read ((name, r) :: env) = offset.read env := by
+  cases offset with
+  | none => rfl
+  | term sub op value =>
+    cases value <;> try rfl
+    rename_i root parts
+    cases parts with
+    | cons => rfl
+    | nil =>
+      have different : (root.text == name) = false := by
+        simpa [Offset.preserves, BEq.comm, bne] using kept
+      simp [Offset.read, readTerm, List.lookup_cons, different]
 
 def Offset.apply (base : Value) : Offset → Value
   | .none => base
@@ -52,35 +84,62 @@ private theorem splitRight_details {rhs : Value} {right : Name} {parts : List Na
     · exact Or.inr ⟨plus, by simp [plus]⟩
     · exact Or.inl ⟨minus, by simp [minus]⟩
 
-theorem constantOffset_sound {scope : Scope} {env : Env} {value : Value} {k : Int}
-    (models : Verification.Models scope env) (known : constantOffset scope value = some k) :
+theorem readTerm_details {env : Env} {value : Value} {k : Int}
+    (known : readTerm env value = some k) :
     (∃ text pos, value = .number text pos ∧ text.toInt? = some k) ∨
       ∃ name, value = .path name [] ∧ name.text ≠ "result" ∧ env.lookup name.text = some (.number k) := by
-  unfold constantOffset at known
+  unfold readTerm at known
   split at known <;> try contradiction
   · exact Or.inl ⟨_, _, rfl, known⟩
+  · split at known <;> try contradiction
+    rename_i distinct
+    split at known <;> try contradiction
+    rename_i number lookup
+    cases known
+    exact Or.inr ⟨_, rfl, by simpa using distinct, lookup⟩
+
+private theorem termBounds_sound {scope : Scope} {env : Env} {value : Value} {b : Bounds}
+    (models : Verification.Models scope env) (known : termBounds scope value = some b) :
+    ∃ k, readTerm env value = some k ∧ b.lo ≤ k ∧ k ≤ b.hi := by
+  unfold termBounds at known
+  split at known <;> try contradiction
+  · rename_i text pos
+    cases digits : text.toInt? <;> simp [digits] at known
+    subst b
+    rename_i k
+    exact ⟨k, by simp [readTerm, digits], Int.le_refl _, Int.le_refl _⟩
   · rename_i name
-    simp only [Option.bind_eq_bind, guard, Option.pure_def] at known
     split at known <;> try contradiction
     rename_i distinct
-    simp only [Option.bind_some] at known
     cases found : scope.lookup name.text with
     | none => simp [found] at known
     | some entry =>
       cases entry with
       | none => simp [found] at known
-      | some b =>
-        simp only [found, Option.join_some, Option.bind_some] at known
-        split at known <;> try contradiction
-        rename_i equal
-        cases known
+      | some bound =>
+        simp [found] at known
+        subst bound
         have modeled := models name.text
         rw [found] at modeled
         obtain ⟨r, read, within⟩ := modeled
         cases r <;> simp [Bounds.contains] at within
-        rename_i x
-        have same : x = b.lo := by simp only [beq_iff_eq] at equal; omega
-        exact Or.inr ⟨name, rfl, by simpa using distinct, same ▸ read⟩
+        exact ⟨_, by simp [readTerm, distinct, read], within⟩
+
+private theorem Offset.bounds_sound {scope : Scope} {env : Env} {offset : Offset} {b : Bounds}
+    (models : Verification.Models scope env) (known : offset.bounds scope = some b) :
+    ∃ shift, offset.read env = some shift ∧ b.lo ≤ shift ∧ shift ≤ b.hi := by
+  cases offset with
+  | none =>
+    cases known
+    exact ⟨0, rfl, Int.le_refl _, Int.le_refl _⟩
+  | term sub op value =>
+    cases found : termBounds scope value <;> simp [Offset.bounds, found] at known
+    rename_i bound
+    obtain ⟨k, read, lo, hi⟩ := termBounds_sound models found
+    subst b
+    cases sub
+    · exact ⟨k, by simp [Offset.read, read], lo, hi⟩
+    · exact ⟨-k, by simp [Offset.read, read], by simp; omega, by simp; omega⟩
 
 private def orderFor (comparison : Comparison) (shift : Int) : Option Comparison :=
   if shift == 0 then some comparison else
@@ -104,13 +163,32 @@ private theorem orderFor_sound {cmp order : Comparison} {shift x y : Int}
     all_goals
       cases selected <;> simp_all [Relations.compare, RelationalGuards.compare, beq_iff_eq] <;> omega
 
+private def rangeOrder (comparison : Comparison) (bounds : Bounds) : Option Comparison :=
+  match comparison with
+  | .lt | .le => orderFor comparison bounds.lo
+  | .gt | .ge => orderFor comparison bounds.hi
+  | .eq | .ne => if bounds.lo == bounds.hi then orderFor comparison bounds.lo else none
+
+private theorem rangeOrder_sound {cmp order : Comparison} {b : Bounds} {x y shift : Int}
+    (selected : rangeOrder cmp b = some order) (ordered : Relations.compare order x y = true)
+    (lo : b.lo ≤ shift) (hi : shift ≤ b.hi) :
+    Relations.compare cmp x (y + shift) = true := by
+  cases cmp <;> simp only [rangeOrder] at selected
+  case gt => have h := orderFor_sound selected ordered; simp [Relations.compare, RelationalGuards.compare] at h ⊢; omega
+  case ge => have h := orderFor_sound selected ordered; simp [Relations.compare, RelationalGuards.compare] at h ⊢; omega
+  case lt => have h := orderFor_sound selected ordered; simp [Relations.compare, RelationalGuards.compare] at h ⊢; omega
+  case le => have h := orderFor_sound selected ordered; simp [Relations.compare, RelationalGuards.compare] at h ⊢; omega
+  all_goals
+    split at selected <;> try contradiction
+    rename_i singleton
+    have eq : b.lo = shift := by simp only [beq_iff_eq] at singleton; omega
+    simpa [eq] using orderFor_sound selected ordered
+
 structure Goal where
   subject : Name
   right : Name
   parts : List Name
   offset : Offset
-  shift : Int
-  requested : Comparison
   comparison : Comparison
 
 def Goal.target (goal : Goal) : Path :=
@@ -126,21 +204,16 @@ def goalFor (file : File) (f : FnDecl) (claim : Claim) : Option Goal := do
   let (right, parts, offset) ← splitRight rhs
   guard (subject.text == "result" && right.text != "result" &&
     (OrderingClaim.inputType file f.params right parts).any (intBacked file) && intBacked file f.result.text)
-  let shift ← offset.amount (contractScope file f)
-  let order ← orderFor op shift
-  return ⟨subject, right, parts, offset, shift, op, order⟩
+  return ⟨subject, right, parts, offset, op⟩
 
 theorem goalFor_details {file : File} {f : FnDecl} {c : Claim} {goal : Goal}
     (selected : goalFor file f c = some goal) :
-    c.given = none ∧ c.holds = .compare (.path goal.subject []) goal.requested
+    c.given = none ∧ c.holds = .compare (.path goal.subject []) goal.comparison
       (goal.offset.apply (.path goal.right goal.parts)) ∧
       goal.subject.text = "result" ∧ goal.right.text ≠ "result" ∧
       (OrderingClaim.inputType file f.params goal.right goal.parts).any (intBacked file) = true ∧
-      goal.offset.amount (contractScope file f) = some goal.shift ∧
       (∀ sub op value, goal.offset = .term sub op value →
-        (op.op = .minus ∧ sub = true) ∨ (op.op = .plus ∧ sub = false)) ∧
-      (∀ x y, Relations.compare goal.comparison x y = true →
-        Relations.compare goal.requested x (y + goal.shift) = true) := by
+        (op.op = .minus ∧ sub = true) ∨ (op.op = .plus ∧ sub = false)) := by
   unfold goalFor at selected
   simp only [Option.bind_eq_bind, Option.pure_def] at selected
   obtain ⟨⟨subject, op, rhs⟩, clause, selected⟩ := Option.bind_eq_some_iff.mp selected
@@ -149,8 +222,6 @@ theorem goalFor_details {file : File} {f : FnDecl} {c : Claim} {goal : Goal}
   split at selected <;> try contradiction
   rename_i eligible
   simp only [Option.pure_def, Option.bind_some] at selected
-  obtain ⟨shift, amount, selected⟩ := Option.bind_eq_some_iff.mp selected
-  obtain ⟨order, guarded, selected⟩ := Option.bind_eq_some_iff.mp selected
   cases selected
   obtain ⟨rhsShape, arithmetic⟩ := splitRight_details parsed
   have written : c.given = none ∧ c.holds = .compare (.path subject []) op rhs := by
@@ -161,7 +232,7 @@ theorem goalFor_details {file : File} {f : FnDecl} {c : Claim} {goal : Goal}
     exact ⟨given, shape⟩
   simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at eligible
   exact ⟨written.1, written.2.trans (congrArg _ rhsShape), eligible.1.1.1, eligible.1.1.2,
-    eligible.1.2, amount, arithmetic, fun _ _ => orderFor_sound guarded⟩
+    eligible.1.2, arithmetic⟩
 
 structure Context where
   scope : Scope
@@ -214,20 +285,32 @@ private def resultComparison (goal : Goal) (name : Name) : Predicate :=
 private def Context.recordResult (ctx : Context) (goal : Goal) (name : Name) (proved : Bool) : Context :=
   if proved then { ctx with assumptions := resultComparison goal name :: ctx.assumptions } else ctx
 
+private def Goal.orderAt (goal : Goal) (ctx : Context) : Option Comparison :=
+  (goal.offset.bounds ctx.scope).bind (rangeOrder goal.comparison)
+
+private def Goal.unshifted (goal : Goal) (order : Comparison) : Goal :=
+  { goal with offset := .none, comparison := order }
+
 private def check (file : File) (facts : BindingFacts) (goal : Goal) (ty : String) :
     Nat → Context → List Step → Value → Bool
   | fuel + 1, ctx, .bind n t v :: rest, ret =>
-    n.text != goal.right.text &&
-      let proved := isBranch v && check file facts goal t.text fuel ctx [] v
-      check file facts goal ty fuel ((ctx.bind file facts n t v).recordResult goal n proved) rest ret
-  | _ + 1, ctx, [], .path name parts => provesPath file goal ty ctx name parts
+    n.text != goal.right.text && goal.offset.preserves n.text &&
+      let next := ctx.bind file facts n t v
+      let next := match goal.orderAt ctx with
+        | some order =>
+          let base := goal.unshifted order
+          next.recordResult base n (isBranch v && check file facts base t.text fuel ctx [] v)
+        | none => next
+      check file facts goal ty fuel next rest ret
+  | _ + 1, ctx, [], .path name parts =>
+    (goal.orderAt ctx).any fun order => provesPath file { goal with comparison := order } ty ctx name parts
   | fuel + 1, ctx, [], .ifValue op left right operandType yes no _ =>
     check file facts goal ty fuel (ctx.refine file operandType op.op true left right) (yes.steps.getD []) yes.result &&
     check file facts goal ty fuel (ctx.refine file operandType op.op false left right) (no.steps.getD []) no.result
   | fuel + 1, ctx, [], .matchValue _ arms _ =>
     arms.all fun arm => check file facts goal ty fuel ctx (arm.steps.getD []) arm.result
   | _ + 1, ctx, [], v@(.call ..) | _ + 1, ctx, [], v@(.method ..) =>
-    provesCall file facts goal ty ctx v
+    (goal.orderAt ctx).any fun order => provesCall file facts { goal with comparison := order } ty ctx v
   | _, _, _, _ => false
 
 mutual
@@ -393,23 +476,35 @@ private theorem provesCall_sound {file : File} {facts : BindingFacts} {goal : Go
   obtain ⟨_, x, found, cmp⟩ := provesPath_read (models.bind helpers ev) (target_bind distinct right) checked
   exact ⟨x, by simpa [RelationalGuards.Path.read, RelationalGuards.Path.names, Result.project] using found, cmp⟩
 
-private theorem check_sound {file : File} {facts : BindingFacts} {goal : Goal} {ty : String}
+private theorem Goal.orderAt_sound {goal : Goal} {ctx : Context} {env : Env} {order : Comparison}
+    (models : ctx.Models env) (selected : goal.orderAt ctx = some order) :
+    ∃ shift, goal.offset.read env = some shift ∧
+      ∀ x y, Relations.compare order x y = true → Relations.compare goal.comparison x (y + shift) = true := by
+  obtain ⟨bounds, bounded, ordered⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨shift, read, lo, hi⟩ := Offset.bounds_sound models.scalar bounded
+  exact ⟨shift, read, fun _ _ cmp => rangeOrder_sound ordered cmp lo hi⟩
+
+private theorem check_sound {file : File} {facts : BindingFacts}
     {y : Int} (helpers : BindingModels file facts) :
-    ∀ fuel {ctx env steps ret r}, (ctx : Context).Models env → goal.target.read env = some (.number y) →
+    ∀ fuel {goal ty ctx env steps ret r}, (ctx : Context).Models env → goal.target.read env = some (.number y) →
       check file facts goal ty fuel ctx steps ret = true →
       SourceEvaluatesBody file true env steps ret ty r →
-      ∃ x, r = .number x ∧ Relations.compare goal.comparison x y = true
-  | 0, _, _, _, _, _, _, _, ok, _ => by simp [check] at ok
-  | fuel + 1, ctx, env, steps, ret, r, models, right, ok, run => by
+      ∃ x shift, r = .number x ∧ goal.offset.read env = some shift ∧
+        Relations.compare goal.comparison x (y + shift) = true
+  | 0, _, _, _, _, _, _, _, _, _, ok, _ => by simp [check] at ok
+  | fuel + 1, goal, ty, ctx, env, steps, ret, r, models, right, ok, run => by
     cases steps with
     | nil =>
       cases run with
       | ret ev =>
         cases ret <;> simp only [check] at ok <;> try contradiction
         case path head parts =>
-          obtain ⟨noChoice, x, found, cmp⟩ := provesPath_read models right ok
-          exact ⟨x, by simpa [Result.project] using
-            RelationalGuards.read_evaluated_path (suffix := []) noChoice (by simpa using found) ev, cmp⟩
+          cases selected : goal.orderAt ctx <;> simp [selected] at ok
+          rename_i order
+          obtain ⟨shift, read, ordered⟩ := Goal.orderAt_sound models selected
+          obtain ⟨noChoice, x, found, cmp⟩ := provesPath_read (goal := { goal with comparison := order }) models right ok
+          exact ⟨x, shift, by simpa [Result.project] using
+            RelationalGuards.read_evaluated_path (suffix := []) noChoice (by simpa using found) ev, read, ordered x y cmp⟩
         case ifValue op left rhs operand yes no pos =>
           simp only [Bool.and_eq_true] at ok
           cases ev with
@@ -424,25 +519,43 @@ private theorem check_sound {file : File} {facts : BindingFacts} {goal : Goal} {
           cases ev with
           | matchLocal _ _ found branch | matchGlobal _ _ _ _ found branch =>
             exact check_sound helpers fuel models right (List.all_eq_true.mp ok _ (List.mem_of_find?_eq_some found)) branch
-        case call => exact provesCall_sound helpers models right ok ev
-        case method => exact provesCall_sound helpers models right ok ev
+        case call | method =>
+          cases selected : goal.orderAt ctx <;> simp [selected] at ok
+          rename_i order
+          obtain ⟨shift, read, ordered⟩ := Goal.orderAt_sound models selected
+          obtain ⟨x, result, cmp⟩ := provesCall_sound (goal := { goal with comparison := order }) helpers models right ok ev
+          exact ⟨x, shift, result, read, ordered x y cmp⟩
     | cons step rest =>
       cases step <;> simp only [check, Bool.and_eq_true, bne_iff_ne] at ok <;> try contradiction
       case bind n t v =>
         cases run with
         | bind value body =>
-          refine check_sound helpers fuel ((models.bind helpers value).recordResult ok.1 right ?_)
-            (target_bind ok.1 right) ok.2 body
-          intro proved
-          simp only [Bool.and_eq_true] at proved
-          exact check_sound helpers fuel models right proved.2 (.ret value)
+          obtain ⟨⟨different, preserves⟩, ok⟩ := ok
+          have bound := models.bind (n := n) helpers value
+          cases order : goal.orderAt ctx with
+          | none =>
+            simp only [order] at ok
+            obtain ⟨x, shift, result, read, cmp⟩ := check_sound helpers fuel bound (target_bind different right) ok body
+            exact ⟨x, shift, result, (Offset.read_bind preserves).symm.trans read, cmp⟩
+          | some cmp =>
+            simp only [order] at ok
+            have next := bound.recordResult (goal := goal.unshifted cmp)
+              (proved := isBranch v && check file facts (goal.unshifted cmp) t.text fuel ctx [] v) different right (by
+              intro proof
+              simp only [Bool.and_eq_true] at proof
+              obtain ⟨x, shift, result, read, compared⟩ := check_sound helpers fuel (goal := goal.unshifted cmp) models right proof.2 (.ret value)
+              have zero : 0 = shift := by simpa [Goal.unshifted, Offset.read] using read
+              exact ⟨x, result, by simpa [Goal.unshifted, ← zero] using compared⟩)
+            obtain ⟨x, shift, result, read, compared⟩ := check_sound helpers fuel next (target_bind different right) ok body
+            exact ⟨x, shift, result, (Offset.read_bind preserves).symm.trans read, compared⟩
 
 theorem provesBody_sound {file : File} {facts : BindingFacts} {goal : Goal} {ty : String}
     {ret : Value} {r : Result} {y : Int} (helpers : BindingModels file facts) {ctx env steps}
     (models : (ctx : Context).Models env) (right : goal.target.read env = some (.number y))
     (checked : provesBody file facts goal ty ctx ret steps = true)
     (run : SourceEvaluatesBody file true env steps ret ty r) :
-    ∃ x, r = .number x ∧ Relations.compare goal.comparison x y = true :=
+    ∃ x shift, r = .number x ∧ goal.offset.read env = some shift ∧
+      Relations.compare goal.comparison x (y + shift) = true :=
   check_sound helpers _ models right checked run
 
 end Buttermilk.Verification.RelationalReturns

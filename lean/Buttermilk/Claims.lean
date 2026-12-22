@@ -843,7 +843,7 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
   | none => simp [selected] at proved
   | some goal =>
     simp only [selected, Option.any_some] at proved
-    obtain ⟨given, holds, subject, distinct, typed, amount, opKind, sound⟩ := RelationalReturns.goalFor_details selected
+    obtain ⟨given, holds, subject, distinct, typed, opKind⟩ := RelationalReturns.goalFor_details selected
     obtain ⟨root, y, found, projected⟩ := OrderingClaim.inputNumber listOK shapes typed
     have read : goal.target.read (bindParams f.params args) = some (.number y) := by
       simp only [RelationalGuards.Path.read, RelationalReturns.Goal.target, found, Option.bind_some]
@@ -854,38 +854,37 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
       · intro pred mem _
         simp only [requirementsHold, Bool.and_eq_true, List.all_eq_true] at meets
         exact meets.1 pred mem
-    obtain ⟨x, rfl, ordered⟩ := RelationalReturns.provesBody_sound helpers models read proved run
+    obtain ⟨x, shift, rfl, amount, shifted⟩ := RelationalReturns.provesBody_sound helpers models read proved run
     have different : (goal.right.text == "result") = false := beq_eq_false_iff_ne.mpr distinct
-    have shifted := sound x y ordered
     let env := ("result", Result.number x) :: bindParams f.params args
     have base : claimValue file env (.path goal.right goal.parts) = some (.int y) := by
       simp [env, claimValue, List.lookup_cons, different, found, projected, ClaimValue.ofResult]
     have shiftedValue : claimValue file env (goal.offset.apply (.path goal.right goal.parts)) =
-        some (.int (y + goal.shift)) := by
+        some (.int (y + shift)) := by
       cases written : goal.offset with
       | none =>
-        simp [written, RelationalReturns.Offset.amount] at amount
+        simp [written, RelationalReturns.Offset.read] at amount
         simpa [written, RelationalReturns.Offset.apply, ← amount] using base
       | term sub op value =>
-        have constant {k} (known : RelationalReturns.constantOffset (contractScope file f) value = some k) :
+        have offsetValue {k} (known : RelationalReturns.readTerm (bindParams f.params args) value = some k) :
             claimValue file env value = some (.int k) := by
-          rcases RelationalReturns.constantOffset_sound models.scalar known with
+          rcases RelationalReturns.readTerm_details known with
             ⟨text, pos, rfl, digits⟩ | ⟨name, rfl, distinct, lookup⟩
           · simp [claimValue, digits]
           · simp [env, claimValue, List.lookup_cons, beq_eq_false_iff_ne.mpr distinct, lookup,
               ClaimValue.ofResult, Result.project]
         obtain ⟨operation, signed⟩ | ⟨operation, signed⟩ := opKind _ _ _ written
         all_goals
-          cases digits : RelationalReturns.constantOffset (contractScope file f) value with
-          | none => simp [written, RelationalReturns.Offset.amount, digits] at amount
+          cases digits : RelationalReturns.readTerm (bindParams f.params args) value with
+          | none => simp [written, RelationalReturns.Offset.read, digits] at amount
           | some k =>
-            simp [written, RelationalReturns.Offset.amount, digits, signed] at amount
-            simp [RelationalReturns.Offset.apply, claimValue, base, constant digits,
+            simp [written, RelationalReturns.Offset.read, digits, signed] at amount
+            simp [RelationalReturns.Offset.apply, claimValue, base, offsetValue digits,
               operation, ← amount, Int.sub_eq_add_neg]
     change claimTrue file f env c = true
     have leftValue : claimValue file env (.path goal.subject []) = some (.int x) := by
       simp [env, claimValue, subject, Result.project, ClaimValue.ofResult]
-    cases cmp : goal.requested <;>
+    cases cmp : goal.comparison <;>
       simpa [claimTrue, env, plain, expressionTrue, given, holds, conditionValue, leftValue, shiftedValue,
         compareClaim, Relations.compare, RelationalGuards.compare, cmp] using shifted
 

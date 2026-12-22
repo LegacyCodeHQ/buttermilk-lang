@@ -290,4 +290,36 @@ def returnBeforeReserved :=
 #guard returnIds returnBeforeReserved == []
 #guard returnIds (returnBeforeReserved.replace "reserved == 1" "reserved >= 1") == ["K5"]
 
+def returnBeforeRangedReserved :=
+  returnBeforeReserved.replace "reserved == 1" "reserved <= 1"
+
+#guard returnIds returnBeforeRangedReserved == []
+#guard returnIds (returnBeforeRangedReserved.replace "reserved <= 1" "reserved <= 2") == ["K5"]
+#guard returnIds (returnBeforeRangedReserved.replace "quantity < stock.available" "quantity <= stock.available") == ["K5"]
+
+def branchShift :=
+  "type Amount: long type Stock: (available: Amount) op Amount: <= " ++
+  "fn cap(quantity: Amount, stock: Stock, reserved: Amount): Amount " ++
+  "requires quantity < stock.available ensures result <= stock.available - reserved " ++
+  "{ return if reserved <= 1 { quantity } else { if reserved <= 1 { stock.available } else { quantity } } }"
+
+-- The outer guard helps only its true arm.
+#guard returnIds branchShift == ["K5"]
+
+def twoShiftBranches :=
+  "type Amount: long type Stock: (available: Amount) op Amount: <= " ++
+  "fn cap(quantity: Amount, stock: Stock, reserved: Amount): Amount " ++
+  "requires quantity < stock.available requires reserved <= 1 ensures result <= stock.available - reserved " ++
+  "{ return if reserved <= 0 { stock.available } else { quantity } } " ++
+  "entry fn run(): Amount { return cap(2, (available = 3), 1) }"
+
+#guard ids twoShiftBranches == []
+#guard ids (twoShiftBranches.replace "if reserved <= 0" "if reserved <= 1") == ["K5"]
+
+#guard returnIds ((returnBeforeRangedReserved.replace "quantity < stock.available" "quantity > stock.available")
+  |>.replace "result <= stock.available - reserved" "result >= stock.available + reserved") == []
+#guard returnIds (((returnBeforeRangedReserved.replace "quantity < stock.available" "quantity > stock.available")
+  |>.replace "result <= stock.available - reserved" "result >= stock.available + reserved")
+  |>.replace "reserved <= 1" "reserved <= 2") == ["K5"]
+
 end ButtermilkTest.Verification

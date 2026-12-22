@@ -1595,3 +1595,16 @@ establishes `quantity <= stock.available - 1`. A non-strict ordering
 does not establish that one-unit gap. The shift can also be a parameter
 whose requires clauses fix it to one integer. The arithmetic in the clause is
 mathematical, so it does not execute a machine subtraction.
+
+### Comparing with an input that has a range
+
+For an upper guarantee, use the smallest possible shift on its right.
+For a lower guarantee, use the largest possible shift. Subtraction
+reverses the shift's endpoints. Equality and inequality still require a
+single known shift in this check.
+
+For example, `quantity < stock.available` and `reserved <= 1` suffice
+to return `quantity` with `ensures result <= stock.available - reserved`.
+If `reserved` can be two, one unit of slack does not suffice. An `if`
+guard can narrow the range for its own return path. Every path must
+prove the guarantee using its own bounds and the original inputs.
