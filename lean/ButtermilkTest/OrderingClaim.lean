@@ -23,6 +23,38 @@ entry fn run(deadline: Time, observed: Time): Decision {
 #guard ids (conditional.replace "when observed < deadline" "when observed <= deadline") == ["K5"]
 #guard ids (conditional.replace "when observed < deadline" "when deadline > observed") == []
 
+private def sameSlot := "
+type Slot: long
+op Slot: <
+type Phase: ready | deferred
+type Retry: (slot: Slot, phase: Phase)
+type Decision: allowed | blocked
+fn mayAttempt(retry: Retry, slot: Slot): Decision
+  ensures result != allowed when slot == retry.slot and retry.phase == deferred
+{
+  return if slot < retry.slot {
+    blocked
+  } else if retry.slot < slot {
+    allowed
+  } else {
+    let phase: Phase = retry.phase
+    match phase {
+      ready => allowed
+      deferred => blocked
+    }
+  }
+}
+entry fn run(retry: Retry, slot: Slot): Decision { return mayAttempt(retry, slot) }"
+
+#guard ids sameSlot == []
+#guard ids (sameSlot.replace "slot == retry.slot and retry.phase == deferred"
+  "retry.phase == deferred and retry.slot == slot") == []
+#guard ids (sameSlot.replace "deferred => blocked" "deferred => allowed") == ["K5"]
+#guard ids (sameSlot.replace "retry.phase == deferred" "retry.phase == ready") == ["K5"]
+#guard ids (sameSlot.replace "slot == retry.slot and " "") == ["K5"]
+#guard ids (sameSlot.replace "match phase {"
+  "let current: Phase = if slot < retry.slot { phase } else { ready } match current {") == ["K5"]
+
 private def recovery : String := include_str "../../targets/conformance/Reporter/recovery_policy.bm"
 private def retry : String := include_str "../../targets/conformance/Reporter/page_retry.bm"
 
@@ -30,5 +62,9 @@ private def retry : String := include_str "../../targets/conformance/Reporter/pa
 #guard (checkCommand "recovery_policy.bm"
   (recovery.replace "else if now < retry.earliestAttempt {\n    blocked"
     "else if now < retry.earliestAttempt {\n    allowed") [("page_retry", retry)]).stderr.startsWith "error[K5]"
+
+#guard (checkCommand "recovery_policy.bm"
+  (recovery.replace "deferred => blocked" "deferred => allowed")
+  [("page_retry", retry)]).stderr.startsWith "error[K5]"
 
 end ButtermilkTest.OrderingClaim

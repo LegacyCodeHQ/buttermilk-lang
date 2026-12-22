@@ -932,6 +932,13 @@ comparison. Where it cannot select an arm, every reachable arm must rule
 out the excluded choice. This checker follows step-free conditional returns
 and accepts a declared choice at the end of each checked path.
 
+An integer equality can supply both directions of an order. A conjunction
+can also fix the nullary choice of an input or a field, in either order.
+For `ensures result != allowed when slot == retry.slot and retry.phase == deferred`,
+the equal slots exclude both strict ordering branches. The phase guard follows
+an immutable binding of `retry.phase` into the `match` and selects `deferred`.
+Rebinding an input discards facts about its old value.
+
 ### A tag a fold keeps
 
 **Status:** Decided. A fold can promise that a tag, once reached, stays.

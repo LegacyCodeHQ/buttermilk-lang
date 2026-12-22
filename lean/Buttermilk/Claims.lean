@@ -591,7 +591,7 @@ private theorem projectionClaimEvidence_sound {file : File} {f : FnDecl} {c : Cl
       cases cmp <;> simpa [compareClaim, Holds, threshold, offset, literalNumber] using holdsNumber
 
 private def orderingProves (file : File) (f : FnDecl) (c : Claim) : Bool :=
-  (OrderingClaim.rule? c).any fun q => q.valid file f && q.proves file f
+  (OrderingClaim.rule? f c).any fun q => q.valid file f && q.proves file f
 
 private theorem absentInput (name : String) : ∀ (params : List ParamDecl) (args : List Result),
     (params.any (·.name.text == name)) = false → (bindParams params args).lookup name = none
@@ -610,42 +610,92 @@ private theorem resultChoice {file : File} {ty tag : String} {r : Result}
   cases shape <;> try solve | exact ⟨_, _, rfl⟩
   all_goals simp_all [File.rangeItem?]
 
+private theorem claimPathRead {params : List ParamDecl} {args : List Result} {head : Name}
+    {parts : List Name} {root r : Result}
+    (found : (bindParams params args).lookup head.text = some root)
+    (read : root.project parts = some r) :
+    (OrderingClaim.path head parts).read (bindParams params args) = some r := by
+  simp only [RelationalGuards.Path.read, OrderingClaim.path, found, Option.bind_some]
+  rwa [projectNames (b := parts) (by simp [RelationalGuards.Path.names, Function.comp_def])]
+
+private theorem tagGuardValue {file : File} {f : FnDecl} {guard : OrderingClaim.TagGuard}
+    {args : List Result} {result : Result} (listOK : ListOK file) (inputs : ShapeArgs file args f.params)
+    (valid : guard.valid file f = true) (headName : guard.head.text ≠ "result")
+    (tagName : guard.tag.text ≠ "result") (unbound : f.params.any (·.name.text == guard.tag.text) = false) :
+    ∃ truth, conditionValue file (("result", result) :: bindParams f.params args) guard.condition = some truth ∧
+      (truth = true → guard.holds (bindParams f.params args)) := by
+  unfold OrderingClaim.TagGuard.valid OrderingClaim.inputType at valid
+  cases found : f.params.find? (·.name.text == guard.head.text) <;> simp [found] at valid
+  rename_i param
+  obtain ⟨root, lookup, shape⟩ := shapedParameter inputs found
+  cases follow : followParts file param.type.text guard.parts <;> simp [follow] at valid
+  obtain ⟨value, read, valueShape⟩ := project_shape file listOK guard.parts root _ _ shape follow
+  obtain ⟨tag, fields, rfl⟩ := resultChoice (Option.isSome_of_any valid) valueShape
+  have absent := absentInput guard.tag.text f.params args unbound
+  refine ⟨decide (Result.tag tag fields = .tag guard.tag.text []), ?_, ?_⟩
+  · simp [OrderingClaim.TagGuard.condition, conditionValue, claimValue, headName, tagName, lookup, read, absent,
+      List.lookup_cons, beq_eq_false_iff_ne.mpr, ClaimValue.ofResult, compareClaim]
+  · intro same
+    have equal := of_decide_eq_true same
+    exact ⟨[], equal ▸ claimPathRead lookup read⟩
+
+private theorem conditionWithTag {file : File} {q : OrderingClaim.GuardedRule} {env : Env}
+    {numeric checked : Bool} (order : conditionValue file env q.numeric.condition = some numeric)
+    (tag : (q.tag.map (conditionValue file env ∘ OrderingClaim.TagGuard.condition)).getD (some true) = some checked) :
+    conditionValue file env q.condition = some (numeric && checked) := by
+  cases present : q.tag with
+  | none => simp [present] at tag; subst checked; simpa [OrderingClaim.GuardedRule.condition, present] using order
+  | some choice =>
+    have selected : conditionValue file env choice.condition = some checked := by simpa [present] using tag
+    cases first : q.tagFirst <;> simp [OrderingClaim.GuardedRule.condition, present, first, conditionValue, order, selected, Bool.and_comm]
+
 private theorem orderingProves_sound {file : File} {f : FnDecl} {c : Claim} {args : List Result} {r : Result}
     (listOK : ListOK file) (checked : orderingProves file f c = true)
     (inputs : ShapeArgs file args f.params) (shape : HasShape file r f.result.text)
     (run : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
     expressionTrue file (("result", r) :: bindParams f.params args) c = true := by
   unfold orderingProves at checked
-  cases known : OrderingClaim.rule? c <;> simp [known] at checked
+  cases known : OrderingClaim.rule? f c <;> simp [known] at checked
   rename_i q
-  obtain ⟨given, ⟨result, goal, resultName⟩, leftName, rightName, excludedName⟩ := OrderingClaim.rule?_details known
+  obtain ⟨given, ⟨result, goal, resultName⟩, leftName, rightName, excludedName, tagNames⟩ := OrderingClaim.rule?_details known
   obtain ⟨typed, proved⟩ := checked
-  simp only [OrderingClaim.Rule.valid, Bool.and_eq_true] at typed
-  obtain ⟨⟨⟨leftType, rightType⟩, absent⟩, declared⟩ := typed
+  simp only [OrderingClaim.GuardedRule.valid, OrderingClaim.Rule.valid, Bool.and_eq_true] at typed
+  obtain ⟨⟨⟨⟨leftType, rightType⟩, absent⟩, declared⟩, tagType⟩ := typed
   obtain ⟨left, a, leftLookup, leftProject⟩ := OrderingClaim.inputNumber listOK inputs leftType
   obtain ⟨right, b, rightLookup, rightProject⟩ := OrderingClaim.inputNumber listOK inputs rightType
   obtain ⟨tag, fields, rfl⟩ := resultChoice (Option.isSome_of_any declared) shape
-  have notBound := absentInput q.excluded.text f.params args (by simpa using absent)
-  have givenValue : conditionValue file (("result", .tag tag fields) :: bindParams f.params args)
-      (.compare (.path q.left q.leftParts) q.order (.path q.right q.rightParts)) =
-      some (RelationalGuards.compare q.order a b) := by
-    cases q.order <;> simp [conditionValue, claimValue, leftName, rightName, leftLookup, rightLookup, leftProject,
-      rightProject, List.lookup_cons, beq_eq_false_iff_ne.mpr, ClaimValue.ofResult, compareClaim, RelationalGuards.compare]
+  have notBound := absentInput q.numeric.excluded.text f.params args (by simpa using absent)
+  have numericValue : conditionValue file (("result", .tag tag fields) :: bindParams f.params args)
+      q.numeric.condition = some (RelationalGuards.compare q.numeric.order a b) := by
+    cases order : q.numeric.order <;> simp [OrderingClaim.Rule.condition, order, conditionValue, claimValue,
+      leftName, rightName, leftLookup, rightLookup, leftProject, rightProject, List.lookup_cons,
+      beq_eq_false_iff_ne.mpr, ClaimValue.ofResult, compareClaim, RelationalGuards.compare]
   have goalValue : conditionValue file (("result", .tag tag fields) :: bindParams f.params args) c.holds =
-      some (decide (Result.tag tag fields ≠ .tag q.excluded.text [])) := by
+      some (decide (Result.tag tag fields ≠ .tag q.numeric.excluded.text [])) := by
     simp [goal, resultName, conditionValue, claimValue, excludedName, notBound, List.lookup_cons,
       beq_eq_false_iff_ne.mpr, Result.project, ClaimValue.ofResult, compareClaim]
-  cases eligible : RelationalGuards.compare q.order a b
-  · simp [expressionTrue, given, givenValue, goalValue, eligible]
-  · have numberAt {head : Name} {parts : List Name} {value : Result} {n : Int}
-        (found : (bindParams f.params args).lookup head.text = some value)
-        (read : value.project parts = some (.number n)) :
-        (OrderingClaim.path head parts).read (bindParams f.params args) = some (.number n) := by
-      simp only [RelationalGuards.Path.read, OrderingClaim.path, found, Option.bind_some]
-      rwa [projectNames (b := parts) (by simp [RelationalGuards.Path.names, Function.comp_def])]
-    have excluded := OrderingClaim.Rule.proves_sound proved (numberAt leftLookup leftProject)
-      (numberAt rightLookup rightProject) eligible run
-    simp [expressionTrue, given, givenValue, goalValue, eligible, excluded]
+  have tagValue : ∃ truth,
+      (q.tag.map (conditionValue file (("result", .tag tag fields) :: bindParams f.params args) ∘
+        OrderingClaim.TagGuard.condition)).getD (some true) = some truth ∧
+      (truth = true → ∀ choice ∈ q.tag, choice.holds (bindParams f.params args)) := by
+    cases present : q.tag with
+    | none => exact ⟨true, rfl, by simp⟩
+    | some guard =>
+      obtain ⟨head, label, unbound⟩ := tagNames guard (by simp [present])
+      obtain ⟨truth, read, sound⟩ := tagGuardValue (result := .tag tag fields) listOK inputs
+        (by simpa [present] using tagType) head label unbound
+      refine ⟨truth, by simpa [present] using read, ?_⟩
+      intro isTrue choice member
+      simp at member
+      subst choice
+      exact sound isTrue
+  obtain ⟨tagTruth, readTag, validTag⟩ := tagValue
+  have givenValue := conditionWithTag numericValue readTag
+  cases numeric : RelationalGuards.compare q.numeric.order a b <;> cases tagTruth
+  all_goals try solve | simp [expressionTrue, given, givenValue, goalValue, numeric]
+  have excluded := OrderingClaim.GuardedRule.proves_sound proved inputs (claimPathRead leftLookup leftProject)
+    (claimPathRead rightLookup rightProject) numeric (validTag rfl) run
+  simp [expressionTrue, given, givenValue, goalValue, numeric, excluded]
 
 /-- A guarded payload can be verified structurally, including unbounded lists. -/
 def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
