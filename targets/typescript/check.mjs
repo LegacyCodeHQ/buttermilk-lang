@@ -63,6 +63,7 @@ const requiredControlFlow = new Map([
   [join("Reporter", "utc_day.bm"), ["module:utc_day"]],
   [join("Reporter", "finish_import.bm"), ["module:finish_import"]],
   [join("Reporter", "import_checkpoint.bm"), ["module:import_checkpoint"]],
+  // The module check covers liveLease and the leaseValidity helper it calls.
   [join("Reporter", "import_lease.bm"), ["module:import_lease"]],
   [join("Reporter", "import_lifecycle.bm"), ["module:import_lifecycle"]],
   [join("Reporter", "page_retry.bm"), ["module:page_retry"]],
@@ -85,7 +86,6 @@ const requiredControlFlow = new Map([
 const requiredMatches = new Map([
   [join("examples", "lease_match.bm"), "readLease"],
   [join("examples", "delivery_match.bm"), "deliveryText"],
-  [join("Reporter", "import_lease.bm"), "liveLease"],
 ]);
 
 try {

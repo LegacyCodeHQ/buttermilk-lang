@@ -11,6 +11,7 @@ type Revision: long
 op Revision: <
 
 type Lease: noLease | held(id: LeaseId, expiresAt: UnixSeconds)
+type LeaseValidity: leaseValid | leaseInvalid
 type ImportLeaseState: (repositoryId: RepositoryId, lastLeaseId: LeaseId, revision: Revision, lease: Lease)
 type WriteGuard: (repositoryId: RepositoryId, leaseId: LeaseId, revision: Revision)
 
@@ -68,24 +69,40 @@ entry fn removeExpiredLease(state: ImportLeaseState, now: UnixSeconds): ImportLe
   }
 }
 
+fn leaseValidity(revision: Revision, guard: WriteGuard, id: LeaseId, expiresAt: UnixSeconds, now: UnixSeconds): LeaseValidity
+  ensures result != leaseValid when guard.revision < revision
+  ensures result != leaseValid when revision < guard.revision
+  ensures result != leaseValid when guard.leaseId < id
+  ensures result != leaseValid when id < guard.leaseId
+  ensures result != leaseValid when expiresAt.value <= now.value
+{
+  return if guard.revision < revision {
+    leaseInvalid
+  } else if revision < guard.revision {
+    leaseInvalid
+  } else if guard.leaseId < id {
+    leaseInvalid
+  } else if id < guard.leaseId {
+    leaseInvalid
+  } else if expiresAt.value <= now.value {
+    leaseInvalid
+  } else {
+    leaseValid
+  }
+}
+
 fn liveLease(state: ImportLeaseState, guard: WriteGuard, now: UnixSeconds): Lease {
   let lease: Lease = state.lease
   return match lease {
     noLease => noLease
     held => if guard.repositoryId != state.repositoryId {
       noLease
-    } else if guard.revision < state.revision {
-      noLease
-    } else if state.revision < guard.revision {
-      noLease
-    } else if guard.leaseId < lease.id {
-      noLease
-    } else if lease.id < guard.leaseId {
-      noLease
-    } else if lease.expiresAt.value <= now.value {
-      noLease
     } else {
-      lease
+      let validity: LeaseValidity = leaseValidity(state.revision, guard, lease.id, lease.expiresAt, now)
+      match validity {
+        leaseInvalid => noLease
+        leaseValid => lease
+      }
     }
   }
 }

@@ -78,6 +78,12 @@ same repository, revision, and lease ID, and the current time is strictly
 before expiry. It returns `noLease` when the lease is absent or any of those
 checks fails. The lease stops being live at the expiry timestamp itself.
 
+The checked `leaseValidity` contracts exclude a live lease for an ID
+mismatch, a revision mismatch, or a time at or after expiry. The ID and
+revision guarantees each cover both possible strict orderings. The live
+lease rule uses this decision after confirming the repository and finding
+a held lease.
+
 The application proof checks the IR obtained from Reporter's actual Buttermilk
 source against this rule. Conformance tests exercise the generated entry point
 that uses the guard, including mismatched values and the expiry boundary.

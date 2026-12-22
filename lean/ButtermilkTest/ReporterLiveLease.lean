@@ -30,7 +30,7 @@ def program : IR.Program :=
   | .error _ => { source := "import_lease.bm", types := [], operations := [],
                   contracts := [], values := [], functions := [] }
 
-private def foundFunction : Option IR.Function := program.functions.find? (·.name == "liveLease")
+private def foundFunction (name : String) : Option IR.Function := program.functions.find? (·.name == name)
 
 deriving instance Lean.ToExpr for Op
 deriving instance Lean.ToExpr for IR.At
@@ -43,16 +43,24 @@ deriving instance Lean.ToExpr for IR.Function
 -- Quote the closed function once, so symbolic evaluation can reduce its
 -- branches without unfolding the reader and lowering passes for every case.
 open Lean in
-local elab "liveLeaseCode" : term => do
+local elab "reporterLeaseCode" name:str : term => do
   let functionType := mkConst ``Buttermilk.IR.Function
   let code ← unsafe Meta.evalExpr (Option Buttermilk.IR.Function)
-    (mkApp (mkConst ``Option [Level.zero]) functionType) (mkConst ``foundFunction)
-  let some function := code | throwError "could not find Reporter's liveLease"
+    (mkApp (mkConst ``Option [Level.zero]) functionType) (mkApp (mkConst ``foundFunction) (mkStrLit name.getString))
+  let some function := code | throwError "could not find Reporter's {name.getString}"
   return toExpr function
 
-def liveLease : IR.Function := liveLeaseCode
+def liveLease : IR.Function := reporterLeaseCode "liveLease"
 
-#guard foundFunction.map Lean.toExpr == some (Lean.toExpr liveLease)
+private def leaseValidity : IR.Function := reporterLeaseCode "leaseValidity"
+
+#guard (foundFunction "liveLease").map Lean.toExpr == some (Lean.toExpr liveLease)
+
+private def guardProgram : IR.Program :=
+  { source := "import_lease.bm", types := [], operations := [], contracts := [], values := [],
+    functions := [leaseValidity, liveLease] }
+
+#guard (foundFunction "leaseValidity").map Lean.toExpr == some (Lean.toExpr leaseValidity)
 
 structure LeaseState where
   repositoryId : String
@@ -90,14 +98,14 @@ def expected (state : LeaseState) (guard : WriteGuard) (now : Int) : Result :=
       leaseValue .noLease
 
 local macro "simp_lease_eval" : tactic =>
-  `(tactic| simp [liveLease, IR.bindNames, IR.evalBodyIR, IR.evalExpr, IR.evalFieldsIR,
+  `(tactic| simp [liveLease, leaseValidity, guardProgram, IR.bindNames, IR.evalBodyIR, IR.evalExpr, IR.evalArgsIR, IR.evalFieldsIR,
     IR.conditionTag, Op.test, arguments, expected, leaseValue, seconds, List.lookup, List.find?, *])
 
 set_option maxRecDepth 2048 in
 private theorem evaluate (repositoryId : String) (lastLeaseId revision : Int)
     (lease : LeaseChoice Int) (guard : WriteGuard) (now : Int) :
     let state := LeaseState.mk repositoryId lastLeaseId revision lease
-    IR.evalBodyIR program 8 (IR.bindNames liveLease.params (arguments state guard now))
+    IR.evalBodyIR guardProgram 16 (IR.bindNames liveLease.params (arguments state guard now))
       liveLease.steps liveLease.returnValue = some (expected state guard now) := by
   cases lease with
   | noLease => simp_lease_eval
@@ -126,10 +134,10 @@ private theorem evaluate (repositoryId : String) (lastLeaseId revision : Int)
 /-- The actual lowered function gives exactly the result prescribed by the
 lease rule, for all states, guards, and times. -/
 theorem liveLease_correct (state : LeaseState) (guard : WriteGuard) (now : Int) (result : Result) :
-    IR.EvalBodyIR program (IR.bindNames liveLease.params (arguments state guard now))
+    IR.EvalBodyIR guardProgram (IR.bindNames liveLease.params (arguments state guard now))
       liveLease.steps liveLease.returnValue result ↔ result = expected state guard now := by
   have computed := evaluate state.repositoryId state.lastLeaseId state.revision state.lease guard now
-  have evaluated := IR.evalBodyIR_sound program 8 _ _ _ _ computed
+  have evaluated := IR.evalBodyIR_sound guardProgram 16 _ _ _ _ computed
   constructor
   · intro run
     exact IR.evalBodyIR_det run evaluated
@@ -196,7 +204,7 @@ private theorem claimExpired (repositoryId : String) (lastId revision oldId expi
     expired, notFull, timeUpper, limit, idFits, timeFits]
 
 private def guardRun (state : LeaseState) (guard : WriteGuard) (time : Int) (result : Result) : Prop :=
-  IR.EvalBodyIR program (IR.bindNames liveLease.params (arguments state guard time))
+  IR.EvalBodyIR guardProgram (IR.bindNames liveLease.params (arguments state guard time))
     liveLease.steps liveLease.returnValue result
 
 /-- Claiming an expired lease advances the ID. The old guard fails on the new
