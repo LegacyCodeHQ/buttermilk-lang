@@ -1430,12 +1430,9 @@ The right side may also be one field, as in
 mathematical meaning. Comparisons across different units are rejected.
 
 A call must establish each relation. Independent bounds suffice when every
-pair in the two ranges satisfies the comparison. A wrapper may forward the
-same requirement on the same arguments. A local bound to an ordinary
-call can use the helper's unconditional comparison with a named argument
-when that argument is a variable or a single field and the helper has
-no preconditions. Rebinding either side discards that evidence.
-Missing evidence is an error.
+pair in the two ranges satisfies the comparison. A wrapper may also use
+its requirements, branch guards, and comparisons established by helper
+calls. Missing evidence is an error.
 The finite verifier checks expression guarantees only for argument tuples
 that meet both the literal and relational requirements.
 
@@ -1511,3 +1508,13 @@ A local alias denotes the same value or field path as its source.
 Rebuilding a record creates a different value. A comparison applies
 only inside the branch where it holds, and rebinding an input drops
 comparisons that referred to its old value.
+
+A chain can mix ordering guards, the caller's relational requirements,
+and comparisons supplied by a helper's guarantees. A helper contributes
+an unconditional comparison between its returned number and a named
+argument or field path when the guarantee passes its check and the call
+establishes all the helper's requirements. For example,
+`requires quantity <= reserved` and a branch guard
+`reserved <= stock.available` together establish
+`quantity <= stock.available`. The same strictness and alias rules apply
+to every link.

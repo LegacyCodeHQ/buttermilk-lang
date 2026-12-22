@@ -317,20 +317,21 @@ theorem postCheck_sound {withMatch : Bool} {file : File} {f : FnDecl} {p : Param
     exact ⟨y, hy, holds⟩
   · exact postcondition_sound ok hp hx inRange he
 
-/-- A function with field ranges has its own guarantee check (notebook:
-reference/verification, "A field's range"). -/
+/-- Select the normal guarantee check for this clause of the function. -/
+def checkGuarantee (file : File) (f : FnDecl) (c : Predicate) : Check :=
+  match c.fields with
+  | some (out, input) =>
+    match c.addend with
+    | none => fieldPostCheck file f c out input
+    | some a => fieldAdditionCheck file f c out input a
+  | none =>
+    if usesFieldRanges file f then rangeCheck file f c
+    else match f.params with
+    | [p] => postCheck file f p c
+    | _ => manyCheck file f c
+
 def postChecks (file : File) (f : FnDecl) : List Check :=
-  f.post.flatMap fun c =>
-    match c.fields with
-    | some (out, input) =>
-      [match c.addend with
-       | none => fieldPostCheck file f c out input
-       | some a => fieldAdditionCheck file f c out input a]
-    | none =>
-      if usesFieldRanges file f then [rangeCheck file f c]
-      else match f.params with
-      | [p] => [postCheck file f p c]
-      | _ => [manyCheck file f c]
+  f.post.flatMap fun c => [checkGuarantee file f c]
 
 def postErrors (file : File) (f : FnDecl) : List Error :=
   (postChecks file f).filterMap Check.error?

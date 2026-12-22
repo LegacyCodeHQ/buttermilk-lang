@@ -16,24 +16,29 @@ checking, which establishes the signatures and resolves names. -/
 def checks (file : File) : List Check :=
   preChecks file ++ file.fns.flatMap (postChecks file)
 
+/-- Only guarantees accepted by the expression-claim checker are available
+as relational helper facts. -/
+def checkedRelationClaim (file : File) : Relations.ClaimCheck :=
+  fun f c => (checkedClaim file f c).error?.isNone
+
 end Verification
 
 /-- Verify contracts before lowering. Errors are the failed checks in order. -/
 def verify (file : File) : List Error :=
   (Verification.checks file).filterMap Verification.Check.error? ++ Verification.divisionChecks file ++
-    Verification.claimErrors file ++ Verification.platformPromiseErrors file ++ (Verification.conversionErrors file ++ Verification.Relations.errors file)
+    Verification.claimErrors file ++ Verification.platformPromiseErrors file ++ (Verification.conversionErrors file ++ Verification.Relations.errors file (Verification.checkedRelationClaim file))
 
 namespace Verification
 
 theorem verify_errors (file : File) :
     verify file = ((((preErrors file ++ file.fns.flatMap (postErrors file)) ++ divisionChecks file) ++
-      claimErrors file) ++ platformPromiseErrors file) ++ (conversionErrors file ++ Relations.errors file) := by
+      claimErrors file) ++ platformPromiseErrors file) ++ (conversionErrors file ++ Relations.errors file (checkedRelationClaim file)) := by
   simp only [verify, checks, preErrors, List.filterMap_append, List.filterMap_flatMap, List.append_assoc]
   rfl
 
 /-- Every relational call obligation in a verified program passes its check. -/
 theorem verified_relation {file : File} (ok : verify file = []) {o : Relations.CallSite}
-    (present : o ∈ Relations.sites file) : Relations.passes file o = true :=
+    (present : o ∈ Relations.sites file (checkedRelationClaim file)) : Relations.passes file o = true :=
   Relations.accepted
     (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp ((verify_errors file) ▸ ok)).2).2 present
 
@@ -128,7 +133,7 @@ private theorem rangeCheckPassed {file : File} (ok : verify file = []) {f : FnDe
     (rangeCheck file f c).error? = none := by
   have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
   have perClause := List.flatMap_eq_nil_iff.mp
-    (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) c hc
+    (by simpa only [postErrors, postChecks, checkGuarantee, List.filterMap_flatMap] using checked) c hc
   cases result : (rangeCheck file f c).error? <;> simp_all
 
 /-- A verified guarantee on a field of the result holds for every result, given
@@ -177,7 +182,7 @@ theorem verified_return_result {withMatch : Bool} {file : File} (ok : verify fil
       f.steps f.returnValue f.result.text r) : ∃ y, r = .number y ∧ HoldsFor post x y := by
   have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
   have perClause := List.flatMap_eq_nil_iff.mp
-    (by simpa only [postErrors, postChecks, noRanges, Bool.false_eq_true, ↓reduceIte, List.filterMap_flatMap] using checked) post hc
+    (by simpa only [postErrors, postChecks, checkGuarantee, noRanges, Bool.false_eq_true, ↓reduceIte, List.filterMap_flatMap] using checked) post hc
   simp [params, numeric] at perClause
   exact postCheck_sound perClause params hx inRange he
 
@@ -192,7 +197,7 @@ theorem verified_return_many {withMatch : Bool} {file : File} (ok : verify file 
     ∃ y, r = .number y ∧ HoldsWith post (bindParams f.params args) y := by
   have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
   have perClause := List.flatMap_eq_nil_iff.mp
-    (by simpa only [postErrors, postChecks, noRanges, Bool.false_eq_true, ↓reduceIte, List.filterMap_flatMap] using checked) post hc
+    (by simpa only [postErrors, postChecks, checkGuarantee, noRanges, Bool.false_eq_true, ↓reduceIte, List.filterMap_flatMap] using checked) post hc
   have many : (manyCheck file f post).error? = none := by
     revert perClause
     cases hp : f.params with
@@ -271,7 +276,7 @@ theorem verified_field_return {file : File} {f : FnDecl} {c : Predicate} {out in
     ∃ v, r.project [out] = some v ∧ original.project [input] = some v := by
   have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
   have perClause := List.flatMap_eq_nil_iff.mp
-    (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) c hc
+    (by simpa only [postErrors, postChecks, checkGuarantee, List.filterMap_flatMap] using checked) c hc
   simp only [fields, copy, List.filterMap_cons, List.filterMap_nil] at perClause
   have hcheck : (fieldPostCheck file f c out input).error? = none := by
     cases h : (fieldPostCheck file f c out input).error? <;> simp_all
@@ -295,7 +300,7 @@ theorem verified_field_addition {file : File} {f : FnDecl} {c : Predicate} {out 
     r.project [out] = some (.number (x + y)) := by
   have checked := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).2 f mem
   have perClause := List.flatMap_eq_nil_iff.mp
-    (by simpa only [postErrors, postChecks, List.filterMap_flatMap] using checked) c hc
+    (by simpa only [postErrors, postChecks, checkGuarantee, List.filterMap_flatMap] using checked) c hc
   simp [fields, addition] at perClause
   exact fieldAdditionCheck_sound perClause param ev source left right admitted addendAdmitted bounds
 

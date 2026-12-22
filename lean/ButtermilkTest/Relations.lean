@@ -100,4 +100,68 @@ def chainedRelation :=
   |>.replace "entry fn run(quantity: Amount, stock: Stock)" "type Depot: (stock: Stock) entry fn run(quantity: Amount, depot: Depot)"
   |>.replace "if quantity <= stock.available" "if quantity <= depot.stock.available"
   |>.replace "take(quantity, stock) } else" "take(quantity, depot.stock) } else") == []
+def mixedRequirement :=
+  "type Amount: long type Stock: (available: Amount) op Amount: + op Amount: <= " ++
+  "fn take(quantity: Amount, stock: Stock): Amount requires quantity <= stock.available " ++
+  "{ return quantity + stock.available } " ++
+  "fn schedule(quantity: Amount, reserved: Amount, stock: Stock): Amount " ++
+  "requires quantity <= reserved { return if reserved <= stock.available { take(quantity, stock) } else { 0 } } " ++
+  "entry fn run(): Amount { return schedule(1, 2, (available = 3)) }"
+
+#guard ids mixedRequirement == []
+#guard ids (mixedRequirement.replace "requires quantity <= reserved" "") == ["K4"]
+#guard ids (mixedRequirement.replace "requires quantity <= stock.available" "requires quantity < stock.available") == ["K4"]
+#guard ids ((mixedRequirement.replace "op Amount: <=" "op Amount: <")
+  |>.replace "if reserved <= stock.available" "if reserved < stock.available"
+  |>.replace "requires quantity <= stock.available" "requires quantity < stock.available") == []
+
+def mixedHelper :=
+  "type Amount: long type Stock: (available: Amount) op Amount: + op Amount: <= " ++
+  "fn cap(reserved: Amount): Amount requires reserved >= 0 ensures result <= reserved { return reserved } " ++
+  "fn take(quantity: Amount, stock: Stock): Amount requires quantity <= stock.available " ++
+  "{ return quantity + stock.available } " ++
+  "fn schedule(reserved: Amount, stock: Stock): Amount requires reserved >= 0 " ++
+  "{ return if reserved <= stock.available { let quantity: Amount = cap(reserved) " ++
+  "let alias: Amount = quantity take(alias, stock) } else { 0 } } " ++
+  "entry fn run(): Amount { return schedule(2, (available = 3)) }"
+
+#guard ids mixedHelper == []
+#guard ids (mixedHelper.replace "ensures result <= reserved" "ensures result < reserved") == ["K5", "K4"]
+#guard ids (mixedHelper.replace "ensures result <= reserved" "") == ["K4"]
+#guard ids (mixedHelper.replace "stock: Stock): Amount requires reserved >= 0"
+  "stock: Stock): Amount") == ["K4", "K4"]
+#guard ids (mixedHelper.replace "requires quantity <= stock.available" "requires quantity < stock.available") == ["K4"]
+#guard ids ((mixedHelper.replace "fn take"
+  "fn copy(value: Amount): Amount ensures result <= value { return value } fn take")
+  |>.replace "let alias: Amount = quantity" "let alias: Amount = copy(quantity)") == []
+
+#guard ids ((mixedHelper.replace "fn cap(reserved: Amount)" "fn (reserved: Amount) cap()")
+  |>.replace "cap(reserved)" "reserved.cap()") == []
+
+def helperWithRelation :=
+  (mixedHelper.replace "type Amount: long" "type Amount: long in 0..<10")
+  |>.replace "cap(reserved: Amount): Amount requires reserved >= 0 ensures result <= reserved { return reserved }"
+    ("cap(reserved: Amount, limit: Amount): Amount requires reserved >= 0 requires reserved <= limit ensures result <= reserved " ++
+     "{ return if reserved <= limit { reserved } else { reserved } }")
+  |>.replace "op Amount: + " ""
+  |>.replace "{ return quantity + stock.available }"
+    "{ return if quantity <= stock.available { quantity } else { stock.available } }"
+  |>.replace "cap(reserved)" "cap(reserved, stock.available)"
+
+#guard ids helperWithRelation == []
+#guard ids (helperWithRelation.replace "cap(reserved, stock.available)" "cap(reserved, 0)") == ["K4", "K4"]
+
+#guard ids ((mixedHelper.replace "stock: Stock): Amount requires reserved >= 0"
+  "stock: Stock): Amount")
+  |>.replace "return if reserved <= stock.available" "return if 0 <= reserved { if reserved <= stock.available"
+  |>.replace "else { 0 } } entry" "else { 0 } } else { 0 } } entry") == []
+#guard ids ((mixedHelper.replace
+  "return if reserved <= stock.available { let quantity: Amount = cap(reserved) let alias: Amount = quantity take(alias, stock) } else { 0 }"
+  "let quantity: Amount = cap(reserved) let selected: Amount = if reserved <= stock.available { 1 } else { 0 } return take(quantity, stock) + selected")) == ["K4"]
+#guard ids ((mixedHelper.replace "fn schedule(reserved: Amount, stock: Stock): Amount requires reserved >= 0"
+    "type Budget: (reserved: Amount) type Request: (budget: Budget) fn schedule(request: Request, stock: Stock): Amount requires request.budget.reserved >= 0")
+  |>.replace "if reserved <= stock.available" "if request.budget.reserved <= stock.available"
+  |>.replace "cap(reserved) let alias" "cap(request.budget.reserved) let alias"
+  |>.replace "schedule(2, (available = 3))" "schedule((budget = (reserved = 2)), (available = 3))") == []
+
 end ButtermilkTest.Verification

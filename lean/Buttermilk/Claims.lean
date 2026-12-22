@@ -115,6 +115,20 @@ def expressionTrue (file : File) (env : List (String × Result)) (c : Claim) : B
   | some none => false
   | _ => conditionValue file env c.holds == some true
 
+/-- An accepted, unconditional claim comparing two numeric names supplies
+the corresponding comparison to a caller's result binding. -/
+theorem numericClaimComparison {file : File} {env : Env} {claim : Claim}
+    {subject input : Name} {op : Comparison} {x y : Int}
+    (plain : claim.given = none)
+    (comparison : claim.holds = .compare (.path subject []) op (.path input []))
+    (left : env.lookup subject.text = some (.number x))
+    (right : env.lookup input.text = some (.number y))
+    (checked : expressionTrue file env claim = true) :
+    Relations.compare op x y = true := by
+  cases op <;>
+    simpa [expressionTrue, plain, comparison, conditionValue, claimValue, left, right,
+      Result.project, ClaimValue.ofResult, compareClaim, Relations.compare, RelationalGuards.compare] using checked
+
 /-- A tag guard selects a payload before projecting it. Other conditions
 retain the ordinary expression semantics. -/
 def claimTrue (file : File) (f : FnDecl) (env : Env) (c : Claim) : Bool :=

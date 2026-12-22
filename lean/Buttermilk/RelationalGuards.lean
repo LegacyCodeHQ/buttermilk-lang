@@ -354,6 +354,33 @@ def compare (op : Comparison) (x y : Int) : Bool :=
   | .gt => decide (x > y) | .ge => decide (x ≥ y)
   | .eq => decide (x = y) | .ne => decide (x ≠ y)
 
+/-- Translate a checked comparison into its ordering links. An equality
+contributes both directions, while a disequality alone supplies no order. -/
+def comparisonEdges (op : Comparison) (left right : Path) : List Edge :=
+  match op with
+  | .lt => [⟨left, right, true⟩]
+  | .le => [⟨left, right, false⟩]
+  | .gt => [⟨right, left, true⟩]
+  | .ge => [⟨right, left, false⟩]
+  | .eq => [⟨left, right, false⟩, ⟨right, left, false⟩]
+  | .ne => []
+
+theorem comparisonEdges_sound {op : Comparison} {left right : Path} {edge : Edge}
+    {env : Env} {x y : Int} (first : left.read env = some (.number x))
+    (second : right.read env = some (.number y))
+    (checked : compare op x y = true) (member : edge ∈ comparisonEdges op left right) :
+    edge.holds env := by
+  cases op <;> simp [comparisonEdges, compare] at member checked
+  all_goals
+    first
+    | rcases member with forward | backward <;> subst edge
+      · exact ⟨x, y, first, second, by simp [ordered, checked]⟩
+      · exact ⟨y, x, second, first, by simp [ordered, checked]⟩
+    | subst edge
+      first
+      | exact ⟨x, y, first, second, by simpa [ordered] using checked⟩
+      | exact ⟨y, x, second, first, by simpa [ordered] using checked⟩
+
 private theorem provesOrder_sound {state : State} {env : Env} {a b : Path} {op : Comparison} {x y : Int}
     (models : Models state env) (checked : provesOrder state a b op = true)
     (left : a.read env = some (.number x)) (right : b.read env = some (.number y)) :
