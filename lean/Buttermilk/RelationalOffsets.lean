@@ -160,4 +160,36 @@ theorem comparisonFromBounds_sound {cmp order : Comparison} {b : Bounds} {shift 
   all_goals
     cases kept <;> simp_all [RelationalGuards.compare, beq_iff_eq, Bool.and_eq_true] <;> omega
 
+/-- Retain the weakest endpoint that follows from a shifted guarantee. -/
+def exportOrder (cmp : Comparison) (bounds : Bounds) : Option (Comparison × Int) :=
+  match cmp with
+  | .le | .lt => some (cmp, bounds.hi)
+  | .ge | .gt => some (cmp, bounds.lo)
+  | .eq =>
+    if bounds.lo == bounds.hi then some (.eq, bounds.lo)
+    else (comparisonFromBounds cmp bounds).map fun order => (order, 0)
+  | .ne => (comparisonFromBounds cmp bounds).map fun order => (order, 0)
+
+theorem exportOrder_sound {cmp order : Comparison} {b : Bounds} {shift bound x y : Int}
+    (kept : exportOrder cmp b = some (order, bound)) (lower : b.lo ≤ shift) (upper : shift ≤ b.hi)
+    (proved : RelationalGuards.compare cmp x (y + shift) = true) :
+    RelationalGuards.compare order x (y + bound) = true := by
+  cases cmp <;> simp only [exportOrder] at kept
+  case eq =>
+    split at kept
+    · rename_i single
+      cases kept
+      simp only [beq_iff_eq] at single
+      simp [RelationalGuards.compare] at proved ⊢
+      omega
+    · cases found : comparisonFromBounds .eq b <;> simp [found] at kept
+      obtain ⟨rfl, rfl⟩ := kept
+      simpa using comparisonFromBounds_sound found lower upper proved
+  case ne =>
+    cases found : comparisonFromBounds .ne b <;> simp [found] at kept
+    obtain ⟨rfl, rfl⟩ := kept
+    simpa using comparisonFromBounds_sound found lower upper proved
+  all_goals
+    cases kept <;> simp [RelationalGuards.compare] at proved ⊢ <;> omega
+
 end Buttermilk.Verification.RelationalOffsets

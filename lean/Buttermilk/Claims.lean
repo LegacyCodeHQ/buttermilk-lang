@@ -183,7 +183,7 @@ theorem selectedClaim_holds {file : File} {checked : Relations.ClaimCheck} {f : 
     cases cmp <;> simpa [expressionTrue, given, shape, conditionValue, shifted, claimValue, subject,
       List.lookup_cons, Result.project, ClaimValue.ofResult, compareClaim, Relations.compare,
       RelationalGuards.compare] using truth
-  have comparison := RelationalOffsets.comparisonFromBounds_sound consequence lo hi actual
+  have comparison := RelationalOffsets.exportOrder_sound consequence lo hi actual
   simpa [Relations.holds, subject, inputName, List.lookup_cons, lookup, found, projected] using comparison
 
 /-- A tag guard selects a payload before projecting it. Other conditions

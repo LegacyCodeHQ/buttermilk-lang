@@ -154,6 +154,31 @@ private def Context.recordResult (ctx : Context) (goal : Goal) (name : Name) (pr
 private def Goal.orderAt (goal : Goal) (ctx : Context) : Option Comparison :=
   (goal.offset.bounds ctx.scope).bind (rangeOrder goal.comparison)
 
+private def gapQuery (cmp : Comparison) (bounds : Bounds) : Option (Bool × Int) :=
+  match cmp with
+  | .le => some (false, -bounds.lo)
+  | .lt => some (false, 1 - bounds.lo)
+  | .ge => some (true, bounds.hi)
+  | .gt => some (true, bounds.hi + 1)
+  | _ => none
+
+private def Goal.gapAt (goal : Goal) (ctx : Context) : Option (Bool × Int) :=
+  (goal.offset.bounds ctx.scope).bind (gapQuery goal.comparison)
+
+private def provesGapPath (file : File) (goal : Goal) (ty : String) (ctx : Context)
+    (name : Name) (parts : List Name) (reverse : Bool) (gap : Int) : Bool :=
+  let state := ctx.records.relations
+  let edges := Relations.gaps state ctx.assumptions
+  let left := RelationalGuards.canonical state ⟨name.text, parts.map Name.text⟩
+  let right := RelationalGuards.canonical state goal.target
+  (choiceOf? file ty name.text).isNone &&
+    if reverse then RelationalGaps.witnessed edges right left gap else RelationalGaps.witnessed edges left right gap
+
+private def provesGapCall (file : File) (facts : BindingFacts) (goal : Goal) (ty : String)
+    (ctx : Context) (v : Value) (reverse : Bool) (gap : Int) : Bool :=
+  let n := returned goal
+  provesGapPath file goal ty (ctx.bind file facts n ⟨ty, n.position⟩ v) n [] reverse gap
+
 private def Goal.unshifted (goal : Goal) (order : Comparison) : Goal :=
   { goal with offset := .none, comparison := order }
 
@@ -169,14 +194,16 @@ private def check (file : File) (facts : BindingFacts) (goal : Goal) (ty : Strin
         | none => next
       check file facts goal ty fuel next rest ret
   | _ + 1, ctx, [], .path name parts =>
-    (goal.orderAt ctx).any fun order => provesPath file { goal with comparison := order } ty ctx name parts
+    ((goal.orderAt ctx).any fun order => provesPath file { goal with comparison := order } ty ctx name parts) ||
+    ((goal.gapAt ctx).any fun (reverse, gap) => provesGapPath file goal ty ctx name parts reverse gap)
   | fuel + 1, ctx, [], .ifValue op left right operandType yes no _ =>
     check file facts goal ty fuel (ctx.refine file operandType op.op true left right) (yes.steps.getD []) yes.result &&
     check file facts goal ty fuel (ctx.refine file operandType op.op false left right) (no.steps.getD []) no.result
   | fuel + 1, ctx, [], .matchValue _ arms _ =>
     arms.all fun arm => check file facts goal ty fuel ctx (arm.steps.getD []) arm.result
   | _ + 1, ctx, [], v@(.call ..) | _ + 1, ctx, [], v@(.method ..) =>
-    (goal.orderAt ctx).any fun order => provesCall file facts { goal with comparison := order } ty ctx v
+    ((goal.orderAt ctx).any fun order => provesCall file facts { goal with comparison := order } ty ctx v) ||
+    ((goal.gapAt ctx).any fun (reverse, gap) => provesGapCall file facts goal ty ctx v reverse gap)
   | _, _, _, _ => false
 
 mutual
@@ -336,6 +363,58 @@ private theorem Goal.orderAt_sound {goal : Goal} {ctx : Context} {env : Env} {or
   obtain ⟨shift, read, lo, hi⟩ := Offset.bounds_sound models.scalar bounded
   exact ⟨shift, read, fun _ _ cmp => rangeOrder_sound ordered cmp lo hi⟩
 
+private theorem Goal.gapAt_sound {goal : Goal} {ctx : Context} {env : Env} {reverse : Bool} {gap : Int}
+    (models : ctx.Models env) (selected : goal.gapAt ctx = some (reverse, gap)) :
+    ∃ shift, goal.offset.read env = some shift ∧
+      ∀ x y : Int, (if reverse then y + gap ≤ x else x + gap ≤ y) →
+        Relations.compare goal.comparison x (y + shift) = true := by
+  obtain ⟨bounds, bounded, used⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨shift, read, lo, hi⟩ := Offset.bounds_sound models.scalar bounded
+  refine ⟨shift, read, ?_⟩
+  intro x y compared
+  cases cmp : goal.comparison <;> simp [gapQuery, cmp] at used
+  all_goals
+    obtain ⟨rfl, rfl⟩ := used
+    simp [RelationalGuards.compare, Relations.compare] at compared ⊢
+    omega
+
+private theorem provesGapPath_read {file : File} {goal : Goal} {ty : String} {ctx : Context}
+    {env : Env} {name : Name} {parts : List Name} {y : Int} {reverse : Bool} {gap : Int}
+    (models : ctx.Models env) (right : goal.target.read env = some (.number y))
+    (checked : provesGapPath file goal ty ctx name parts reverse gap = true) :
+    choiceOf? file ty name.text = none ∧
+      ∃ x, (Path.mk name.text (parts.map Name.text)).read env = some (.number x) ∧
+        (if reverse then y + gap ≤ x else x + gap ≤ y) := by
+  unfold provesGapPath at checked
+  simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at checked
+  obtain ⟨numericPath, proved⟩ := checked
+  have edges := Relations.gaps_sound models.relations models.assumptions
+  have target := (RelationalGuards.canonical_read models.relations.2 goal.target).trans right
+  refine ⟨numericPath, ?_⟩
+  cases reverse <;> simp only [Bool.false_eq_true, ↓reduceIte] at proved ⊢
+  · obtain ⟨x, z, findLeft, findRight, ordered⟩ := RelationalGaps.witnessed_sound edges proved
+    rw [target] at findRight
+    cases findRight
+    exact ⟨x, (RelationalGuards.canonical_read models.relations.2 _).symm.trans findLeft, ordered⟩
+  · obtain ⟨z, x, findRight, findLeft, ordered⟩ := RelationalGaps.witnessed_sound edges proved
+    rw [target] at findRight
+    cases findRight
+    exact ⟨x, (RelationalGuards.canonical_read models.relations.2 _).symm.trans findLeft, ordered⟩
+
+private theorem provesGapCall_sound {file : File} {facts : BindingFacts} {goal : Goal} {ty : String}
+    {ctx : Context} {env : Env} {v : Value} {r : Result} {y : Int} {reverse : Bool} {gap : Int}
+    (helpers : BindingModels file facts) (models : ctx.Models env)
+    (right : goal.target.read env = some (.number y))
+    (checked : provesGapCall file facts goal ty ctx v reverse gap = true)
+    (ev : SourceEvaluates file true env v ty r) :
+    ∃ x, r = .number x ∧ (if reverse then y + gap ≤ x else x + gap ≤ y) := by
+  have distinct : (returned goal).text ≠ goal.right.text := by
+    intro same
+    have lengths := congrArg String.length same
+    simp [returned] at lengths
+  obtain ⟨_, x, found, cmp⟩ := provesGapPath_read (models.bind helpers ev) (target_bind distinct right) checked
+  exact ⟨x, by simpa [RelationalGuards.Path.read, RelationalGuards.Path.names, Result.project] using found, cmp⟩
+
 private theorem check_sound {file : File} {facts : BindingFacts}
     {y : Int} (helpers : BindingModels file facts) :
     ∀ fuel {goal ty ctx env steps ret r}, (ctx : Context).Models env → goal.target.read env = some (.number y) →
@@ -351,12 +430,21 @@ private theorem check_sound {file : File} {facts : BindingFacts}
       | ret ev =>
         cases ret <;> simp only [check] at ok <;> try contradiction
         case path head parts =>
-          cases selected : goal.orderAt ctx <;> simp [selected] at ok
-          rename_i order
-          obtain ⟨shift, read, ordered⟩ := Goal.orderAt_sound models selected
-          obtain ⟨noChoice, x, found, cmp⟩ := provesPath_read (goal := { goal with comparison := order }) models right ok
-          exact ⟨x, shift, by simpa [Result.project] using
-            RelationalGuards.read_evaluated_path (suffix := []) noChoice (by simpa using found) ev, read, ordered x y cmp⟩
+          simp only [Bool.or_eq_true] at ok
+          rcases ok with ordinary | weighted
+          · cases selected : goal.orderAt ctx <;> simp [selected] at ordinary
+            rename_i order
+            obtain ⟨shift, read, ordered⟩ := Goal.orderAt_sound models selected
+            obtain ⟨noChoice, x, found, cmp⟩ := provesPath_read (goal := { goal with comparison := order }) models right ordinary
+            exact ⟨x, shift, by simpa [Result.project] using
+              RelationalGuards.read_evaluated_path (suffix := []) noChoice (by simpa using found) ev, read, ordered x y cmp⟩
+          · cases selected : goal.gapAt ctx <;> simp [selected] at weighted
+            rename_i pair
+            obtain ⟨reverse, gap⟩ := pair
+            obtain ⟨shift, read, ordered⟩ := Goal.gapAt_sound models selected
+            obtain ⟨noChoice, x, found, cmp⟩ := provesGapPath_read models right weighted
+            exact ⟨x, shift, by simpa [Result.project] using
+              RelationalGuards.read_evaluated_path (suffix := []) noChoice (by simpa using found) ev, read, ordered x y cmp⟩
         case ifValue op left rhs operand yes no pos =>
           simp only [Bool.and_eq_true] at ok
           cases ev with
@@ -372,11 +460,19 @@ private theorem check_sound {file : File} {facts : BindingFacts}
           | matchLocal _ _ found branch | matchGlobal _ _ _ _ found branch =>
             exact check_sound helpers fuel models right (List.all_eq_true.mp ok _ (List.mem_of_find?_eq_some found)) branch
         case call | method =>
-          cases selected : goal.orderAt ctx <;> simp [selected] at ok
-          rename_i order
-          obtain ⟨shift, read, ordered⟩ := Goal.orderAt_sound models selected
-          obtain ⟨x, result, cmp⟩ := provesCall_sound (goal := { goal with comparison := order }) helpers models right ok ev
-          exact ⟨x, shift, result, read, ordered x y cmp⟩
+          simp only [Bool.or_eq_true] at ok
+          rcases ok with ordinary | weighted
+          · cases selected : goal.orderAt ctx <;> simp [selected] at ordinary
+            rename_i order
+            obtain ⟨shift, read, ordered⟩ := Goal.orderAt_sound models selected
+            obtain ⟨x, result, cmp⟩ := provesCall_sound (goal := { goal with comparison := order }) helpers models right ordinary ev
+            exact ⟨x, shift, result, read, ordered x y cmp⟩
+          · cases selected : goal.gapAt ctx <;> simp [selected] at weighted
+            rename_i pair
+            obtain ⟨reverse, gap⟩ := pair
+            obtain ⟨shift, read, ordered⟩ := Goal.gapAt_sound models selected
+            obtain ⟨x, result, cmp⟩ := provesGapCall_sound helpers models right weighted ev
+            exact ⟨x, shift, result, read, ordered x y cmp⟩
     | cons step rest =>
       cases step <;> simp only [check, Bool.and_eq_true, bne_iff_ne] at ok <;> try contradiction
       case bind n t v =>

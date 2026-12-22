@@ -1,5 +1,6 @@
 import Buttermilk.Postcondition
 import Buttermilk.RelationalOffsets
+import Buttermilk.RelationalGaps
 
 namespace Buttermilk.Verification.Relations
 
@@ -11,7 +12,7 @@ def holds (env : Env) (c : Predicate) : Bool := (do
   let .number x ← env.lookup c.subject.text | none
   let r ← env.lookup rhs.text
   let .number y ← r.project (c.field.toList ++ c.fieldTail) | none
-  return compare c.comparison x y : Option Bool).getD false
+  return compare c.comparison x (y + c.relationShift) : Option Bool).getD false
 
 /-- Bind a checked numeric comparison to the result and to the argument's
 original field path. -/
@@ -20,7 +21,7 @@ theorem boundComparison_holds {env : Env} {post : Predicate} {name root : Name}
     (distinct : root.text ≠ name.text)
     (source : env.lookup root.text = some value)
     (argument : value.project path = some (.number y))
-    (guarantee : compare post.comparison x y = true) :
+    (guarantee : compare post.comparison x (y + post.relationShift) = true) :
     holds ((name.text, .number x) :: env)
       { post with subject := name, parameter := some root, field := path.head?, fieldTail := path.drop 1 } = true := by
   cases path <;>
@@ -36,7 +37,7 @@ theorem binding_holds {env : Env} {post : Predicate} {name root : Name}
     (plain : threshold (relativeTarget post) = 0)
     (guarantee : Holds (relativeTarget post) (x - y)) :
     holds ((name.text, .number x) :: env)
-      { post with subject := name, parameter := some root, field := field, fieldTail := [] } = true := by
+      { post with subject := name, parameter := some root, field := field, fieldTail := [], relationShift := 0 } = true := by
   simp [holds, List.lookup_cons, beq_eq_false_iff_ne.mpr distinct, source, argument]
   cases h : post.comparison <;>
     simp only [Holds, plain] at guarantee <;> simp [compare, RelationalGuards.compare, relativeTarget, h] at * <;> omega
@@ -75,7 +76,7 @@ structure CallSite where
 
 private def matchesRule (name other : Name) (target source : Predicate) : Bool :=
   source.subject.text == name.text && source.parameter.map (·.text) == some other.text &&
-  source.field.map (·.text) == target.field.map (·.text) && source.fieldTail.isEmpty &&
+  source.field.map (·.text) == target.field.map (·.text) && source.fieldTail.isEmpty && source.relationShift == 0 &&
   decide (source.comparison = target.comparison)
 
 private def forwarded (file : File) (o : CallSite) : Bool :=
@@ -91,12 +92,12 @@ private def right (file : File) (o : CallSite) : Estimate :=
   | some field => receiverFieldEstimate file o.scope o.records o.rty field o.rhs
 
 private def predicateEdges (state : RelationalGuards.State) (c : Predicate) : List RelationalGuards.Edge :=
-  match c.parameter with
-  | none => []
-  | some rhs =>
-    RelationalGuards.comparisonEdges c.comparison
+  match c.parameter, RelationalOffsets.comparisonFromBounds c.comparison ⟨c.relationShift, c.relationShift⟩ with
+  | some rhs, some order =>
+    RelationalGuards.comparisonEdges order
       (RelationalGuards.canonical state ⟨c.subject.text, []⟩)
       (RelationalGuards.canonical state ⟨rhs.text, (c.field.toList ++ c.fieldTail).map Name.text⟩)
+  | _, _ => []
 
 def withAssumptions (state : RelationalGuards.State) (assumptions : List Predicate) :
     RelationalGuards.State :=
@@ -106,7 +107,7 @@ private theorem holds_paths {env : Env} {c : Predicate} {rhs : Name}
     (named : c.parameter = some rhs) (established : holds env c = true) :
     ∃ x y, (RelationalGuards.Path.mk c.subject.text []).read env = some (.number x) ∧
       (RelationalGuards.Path.mk rhs.text ((c.field.toList ++ c.fieldTail).map Name.text)).read env = some (.number y) ∧
-      compare c.comparison x y = true := by
+      compare c.comparison x (y + c.relationShift) = true := by
   cases left : env.lookup c.subject.text with
   | none => simp [holds, named, left] at established
   | some value =>
@@ -137,10 +138,58 @@ theorem withAssumptions_sound {state : RelationalGuards.State} {env : Env} {assu
     | none => simp [predicateEdges, named] at derived
     | some rhs =>
       obtain ⟨x, y, left, right, comparison⟩ := holds_paths named (admitted c included (by simp [named]))
-      exact RelationalGuards.comparisonEdges_sound
-        ((RelationalGuards.canonical_read models.2 _).trans left)
-        ((RelationalGuards.canonical_read models.2 _).trans right)
-        comparison (by simpa [predicateEdges, named] using derived)
+      cases order : RelationalOffsets.comparisonFromBounds c.comparison ⟨c.relationShift, c.relationShift⟩ with
+      | none => simp [predicateEdges, named, order] at derived
+      | some ord =>
+        exact RelationalGuards.comparisonEdges_sound
+          ((RelationalGuards.canonical_read models.2 _).trans left)
+          ((RelationalGuards.canonical_read models.2 _).trans right)
+          (RelationalOffsets.comparisonFromBounds_sound order (Int.le_refl _) (Int.le_refl _) comparison)
+          (by simpa [predicateEdges, named, order] using derived)
+
+private def gapEdges (state : RelationalGuards.State) (c : Predicate) : List RelationalGaps.Edge :=
+  match c.parameter with
+  | none => []
+  | some rhs =>
+    let left := RelationalGuards.canonical state ⟨c.subject.text, []⟩
+    let right := RelationalGuards.canonical state ⟨rhs.text, (c.field.toList ++ c.fieldTail).map Name.text⟩
+    match c.comparison with
+    | .lt => [⟨left, right, 1 - c.relationShift⟩]
+    | .le => [⟨left, right, -c.relationShift⟩]
+    | .gt => [⟨right, left, 1 + c.relationShift⟩]
+    | .ge => [⟨right, left, c.relationShift⟩]
+    | .eq => [⟨left, right, -c.relationShift⟩, ⟨right, left, c.relationShift⟩]
+    | .ne => []
+
+def gaps (state : RelationalGuards.State) (assumptions : List Predicate) : List RelationalGaps.Edge :=
+  state.edges.map RelationalGaps.fromOrder ++ assumptions.flatMap (gapEdges state)
+
+theorem gaps_sound {state : RelationalGuards.State} {env : Env} {assumptions : List Predicate}
+    (models : RelationalGuards.Models state env)
+    (admitted : ∀ c ∈ assumptions, c.parameter.isSome → holds env c = true) :
+    ∀ edge ∈ gaps state assumptions, edge.Holds env := by
+  intro edge member
+  simp only [gaps, List.mem_append, List.mem_map, List.mem_flatMap] at member
+  rcases member with ⟨original, included, rfl⟩ | ⟨c, included, derived⟩
+  · exact RelationalGaps.fromOrder_sound (models.1 original included)
+  · cases named : c.parameter with
+    | none => simp [gapEdges, named] at derived
+    | some rhs =>
+      obtain ⟨x, y, left, right, compared⟩ := holds_paths named (admitted c included (by simp [named]))
+      have first := (RelationalGuards.canonical_read models.2 _).trans left
+      have second := (RelationalGuards.canonical_read models.2 _).trans right
+      simp only [List.map_append] at second
+      cases cmp : c.comparison <;> simp [gapEdges, named, cmp, compare, RelationalGuards.compare] at derived compared
+      case gt => subst edge; exact ⟨y, x, second, first, by simp; omega⟩
+      case ge => subst edge; exact ⟨y, x, second, first, by simp; omega⟩
+      case lt => subst edge; exact ⟨x, y, first, second, by simp; omega⟩
+      case le => subst edge; exact ⟨x, y, first, second, by simp; omega⟩
+      case eq =>
+        rcases derived with forward | backward
+        · subst edge
+          exact ⟨x, y, first, second, by simp; omega⟩
+        · subst edge
+          exact ⟨y, x, second, first, by simp; omega⟩
 
 theorem forgetAssumptions_sound {assumptions : List Predicate} {env : Env}
     {name : String} {r : Result} (models : (∀ c ∈ assumptions, c.parameter.isSome → holds env c = true)) :
@@ -259,13 +308,13 @@ theorem passes_sound {file : File} {o : CallSite} {env : Env} {withMatch : Bool}
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, List.any_eq_true] at forward
     obtain ⟨⟨noX, noY⟩, c, mem, matched⟩ := forward
     simp only [matchesRule, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at matched
-    obtain ⟨⟨⟨⟨name, other⟩, field⟩, tail⟩, op⟩ := matched
+    obtain ⟨⟨⟨⟨⟨name, other⟩, field⟩, tail⟩, shift⟩, op⟩ := matched
     cases p : c.parameter with
     | none => simp [p] at other
     | some param =>
       simp [p] at other
       have h := ha c mem (by simp [p])
-      simp only [holds, p, name, other, op, tail, List.append_nil, Option.bind_eq_bind, Option.bind] at h
+      simp only [holds, p, name, other, op, tail, shift, Int.add_zero, List.append_nil, Option.bind_eq_bind, Option.bind] at h
       cases a : env.lookup x.text with
       | none => simp [a] at h
       | some lhs =>
@@ -331,10 +380,10 @@ def selectedClaim (file : File) (checked : ClaimCheck) (f : FnDecl) (claim : Cla
   guard (subject.text == "result" && checked f claim)
   let (input, parts, shift) ← RelationalOffsets.splitRight rhs
   let bounds ← shift.bounds (contractScope file f)
-  let order ← RelationalOffsets.comparisonFromBounds comparison bounds
+  let (order, retainedShift) ← RelationalOffsets.exportOrder comparison bounds
   return {
     subject, comparison := order, parameter := some input, literal := "0", position := claim.keyword
-    field := parts.head?, fieldTail := parts.drop 1 }
+    field := parts.head?, fieldTail := parts.drop 1, relationShift := retainedShift }
 
 theorem selectedClaim_details {file : File} {checked : ClaimCheck} {f : FnDecl} {c : Claim} {fact : Predicate}
     (selected : selectedClaim file checked f c = some fact) :
@@ -343,7 +392,7 @@ theorem selectedClaim_details {file : File} {checked : ClaimCheck} {f : FnDecl} 
       fact.subject.text = "result" ∧ checked f c = true ∧ fact.parameter = some input ∧
       fact.field.toList ++ fact.fieldTail = parts ∧
       shift.bounds (contractScope file f) = some bounds ∧
-      RelationalOffsets.comparisonFromBounds comparison bounds = some fact.comparison ∧
+      RelationalOffsets.exportOrder comparison bounds = some (fact.comparison, fact.relationShift) ∧
       (∀ (sub : Bool) (op : OpSym) (value : Value), shift = .term sub op value →
         (op.op = .minus ∧ sub = true) ∨ (op.op = .plus ∧ sub = false)) := by
   unfold selectedClaim at selected
@@ -355,7 +404,7 @@ theorem selectedClaim_details {file : File} {checked : ClaimCheck} {f : FnDecl} 
   simp only [Option.bind_some, Option.pure_def] at selected
   obtain ⟨⟨input, parts, shift⟩, parsed, selected⟩ := Option.bind_eq_some_iff.mp selected
   obtain ⟨bounds, known, selected⟩ := Option.bind_eq_some_iff.mp selected
-  obtain ⟨order, consequence, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨⟨order, retainedShift⟩, consequence, selected⟩ := Option.bind_eq_some_iff.mp selected
   cases selected
   obtain ⟨shape, operator⟩ := RelationalOffsets.splitRight_details parsed
   have syntaxDetails : c.given = none ∧ c.holds = .compare (.path subject []) cmp rhs := by
@@ -368,14 +417,33 @@ theorem selectedClaim_details {file : File} {checked : ClaimCheck} {f : FnDecl} 
   exact ⟨input, parts, shift, bounds, cmp, syntaxDetails.1, syntaxDetails.2.trans (congrArg _ shape),
     allowed.1, allowed.2, rfl, by cases parts <;> simp, known, consequence, operator⟩
 
+/-- A checked clause in difference form has the same shift when transferred. -/
+def postFact (post : Predicate) : Predicate :=
+  { post with offsets := [], relationShift := threshold (relativeTarget post) }
+
+theorem postFact_holds {post : Predicate} {env : Env} {input : Name} {root : Result} {x y : Int}
+    (named : post.parameter = some input)
+    (left : env.lookup post.subject.text = some (.number x))
+    (right : env.lookup input.text = some root)
+    (projected : root.project (post.field.toList ++ post.fieldTail) = some (.number y))
+    (checked : Holds (relativeTarget post) (x - y)) :
+    holds env (postFact post) = true := by
+  cases cmp : post.comparison <;>
+    simp [Holds, relativeTarget, cmp] at checked <;>
+    simp [holds, postFact, named, left, right, projected, cmp, compare, RelationalGuards.compare, relativeTarget] <;>
+    omega
+
 /-- Numeric comparisons accepted by the two guarantee checkers. -/
 def checkedComparisons (file : File) (claims : ClaimCheck) (g : FnDecl) : List Predicate :=
-  (g.post.filter fun c => c.parameter.isSome && (checkGuarantee file g c).error?.isNone) ++
+  (g.post.filterMap fun c =>
+    if c.parameter.isSome && (checkGuarantee file g c).error?.isNone then
+      some (postFact c)
+    else none) ++
   g.claims.filterMap (selectedClaim file claims g)
 
 private def transfer (file : File) (g : FnDecl) (args : List Value) (guards : GuardScope)
     (localName : Name) (post : Predicate) : Option Predicate := do
-  guard (threshold (relativeTarget post) == 0 && post.offsets.isEmpty && post.fields.isNone &&
+  guard (post.offsets.isEmpty && post.fields.isNone &&
     post.sumField.isNone && post.addend.isNone && post.subject.text == "result")
   let input ← post.parameter
   let (p, .path root path) ← (g.params.zip args).find? (·.1.name.text == input.text) | none

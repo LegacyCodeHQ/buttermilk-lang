@@ -54,6 +54,7 @@ import Buttermilk.TaggedClaim
 import Buttermilk.OrderingClaim
 import Buttermilk.GuardedIdentity
 import Buttermilk.RelationalOffsets
+import Buttermilk.RelationalGaps
 import Buttermilk.RelationalReturns
 import Buttermilk.StickyFold
 import Buttermilk.StickyFoldClaim

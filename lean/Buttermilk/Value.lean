@@ -337,6 +337,8 @@ structure Predicate where
   field : Option Name := none
   fieldTail : List Name := []
   fieldLiteral : Option Value := none
+  /-- The signed shift on the right of an internal, checked relational fact. -/
+  relationShift : Int := 0
   deriving Repr
 
 /-- A guarantee written as comparisons of expressions, `ensures result == minute

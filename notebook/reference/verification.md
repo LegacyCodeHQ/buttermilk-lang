@@ -1642,3 +1642,17 @@ guarantee it is the smallest shift.
 The helper's requirements must hold before the caller can use the
 comparison. It follows a local binding or alias and can also be used
 when the helper call appears directly as an argument.
+
+### Composing numeric gaps
+
+A checked helper can tell its caller how far its result is below or
+above an input. For example, `ensures result + 1 == amount` supplies
+a gap of one from the result to the original amount. Two successive
+calls with this guarantee supply a gap of two from the second result
+to the original amount. Local aliases preserve the endpoints.
+
+An ordering guard also has a gap: a strict integer comparison
+supplies one, and a non-strict comparison supplies zero. The verifier
+adds gaps only along a chain that connects the relevant paths. It must
+still verify every helper's requirements. A gap of one cannot prove
+a guarantee that needs two.

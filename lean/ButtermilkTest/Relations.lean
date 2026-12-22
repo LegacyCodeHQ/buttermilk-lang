@@ -374,4 +374,34 @@ def rangedShiftedHelper :=
 #guard ids rangedShiftedHelper == []
 #guard ids (rangedShiftedHelper.replace "requires slack <= 1" "requires slack <= 2") == ["K4"]
 
+def twiceShifted :=
+  "type Amount: int op Amount: - " ++
+  "fn step(amount: Amount): Amount requires amount >= 1 ensures result + 1 == amount " ++
+  "{ return amount - 1 } " ++
+  "fn twice(amount: Amount): Amount requires amount >= 2 ensures result <= amount - 2 " ++
+  "{ let first: Amount = step(amount) return step(first) } " ++
+  "entry fn run(): Amount { return twice(5) }"
+
+#guard ids twiceShifted == []
+#guard ids (twiceShifted.replace "return step(first)" "return first") == ["K5"]
+#guard ids (twiceShifted.replace "result <= amount - 2" "result <= amount - 3") == ["K5"]
+#guard ids (twiceShifted.replace "return step(first)" "let second: Amount = step(first) let alias: Amount = second return alias") == []
+#guard ids (twiceShifted.replace "requires amount >= 2" "requires amount >= 1") == ["K4", "K5"]
+
+def fieldGap :=
+  "type Amount: long type Stock: (available: Amount) op Amount: < " ++
+  "fn cap(quantity: Amount, reserve: Amount, stock: Stock): Amount " ++
+  "requires quantity < reserve requires reserve < stock.available ensures result <= stock.available - 2 " ++
+  "{ return if quantity < reserve { if reserve < stock.available { quantity } else { quantity } } else { quantity } } " ++
+  "fn relay(quantity: Amount, reserve: Amount, stock: Stock): Amount " ++
+  "requires quantity < reserve requires reserve < stock.available ensures result <= stock.available - 2 " ++
+  "{ let resultCopy: Amount = cap(quantity, reserve, stock) return resultCopy } " ++
+  "entry fn run(): Amount { return relay(1, 2, (available = 3)) }"
+
+#guard ids fieldGap == []
+#guard ids (fieldGap.replace "let resultCopy: Amount = cap(quantity, reserve, stock) return resultCopy"
+  "return cap(quantity, reserve, stock)") == []
+#guard ids (fieldGap.replace "ensures result <= stock.available - 2 { let resultCopy"
+  "ensures result <= stock.available - 3 { let resultCopy") == ["K5"]
+
 end ButtermilkTest.Verification
