@@ -828,6 +828,14 @@ comparison in the body. At a conditional whose outcome it cannot determine,
 it checks both branches. The guarantee still applies only to completed
 runs whose inputs satisfy the entire guard.
 
+An entry point can also guarantee an exact choice whose named fields copy
+its inputs. In `ensures result == fetchDelta(base = publishedTip, head = pinnedTip) when …`,
+the guarantee requires the `fetchDelta` tag and both specified values.
+The verifier follows the input guard through the entry point's decisions
+and checks each reachable return against the declared field order and
+input names. It rejects a return that swaps the inputs or substitutes a
+local binding for one of them.
+
 Use `ensures calls(PageRequests.fetchOnce) <= 3` to allow up to three
 calls on each completed execution. The upper-bound check adds the counts
 of expressions and steps that run in sequence. For a decision, it uses

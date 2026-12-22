@@ -1,3 +1,4 @@
+import Buttermilk.EntryReturnFields
 import Buttermilk.EntryTextGuards
 import Buttermilk.PlatformCallLimits
 import Buttermilk.ReplyHandoffs
@@ -260,11 +261,28 @@ private theorem observes_sound {file answers depth env steps v ty calls r obs}
 inductive PathGoal where
   | count (counter : Counter) (seen : Nat)
   | observe (obs : Observation)
+  | construct (expected : EntryReturnFields.Goal)
 
-def PathGoal.holds (g : PathGoal) (file : File) (answers : List Answer) (calls : List Call) (r : Result) : Prop :=
+private def PathGoal.keeps (g : PathGoal) (name : String) : Bool :=
+  match g with
+  | .construct expected => expected.keeps name
+  | _ => true
+
+def PathGoal.holds (g : PathGoal) (file : File) (answers : List Answer) (env : Env) (calls : List Call) (r : Result) : Prop :=
   match g with
   | .count c seen => seen + c.count calls = c.expected
   | .observe obs => Honors file answers calls → obs.holds r
+  | .construct expected => ∀ value, expected.expected env = some value → r = value
+
+private theorem PathGoal.holds_unbind {g : PathGoal} {file answers env calls r name value}
+    (keeps : g.keeps name = true) (holds : g.holds file answers ((name, value) :: env) calls r) :
+    g.holds file answers env calls r := by
+  cases g with
+  | count _ _ => exact holds
+  | observe _ => exact holds
+  | construct expected =>
+    simp only [PathGoal.holds, EntryReturnFields.Goal.expected_bind keeps] at holds
+    exact holds
 
 private def compatible (k : Known) (subject tag : Name) : Bool :=
   (k subject.text []).all (· == tag.text)
@@ -283,7 +301,7 @@ private def check (file : File) (ty : String) : Nat → PathGoal → Scope → L
   | fuel + 1, goal, k, .bind name t value :: steps, ret =>
     quiet value && (match value with
       | .path head [] => (choiceOf? file t.text head.text).isNone
-      | _ => true) &&
+      | _ => true) && goal.keeps name.text &&
       check file ty fuel goal ⟨extend k.tags name.text (some value), EntryTextGuards.forget k.text name.text⟩ steps ret
   | fuel + 1, .count c seen, k, .call p op _ :: steps, ret =>
     check file ty fuel (.count c (seen + c.hit p.text op.text)) k steps ret
@@ -291,6 +309,8 @@ private def check (file : File) (ty : String) : Nat → PathGoal → Scope → L
     check file ty fuel (.count c (seen + c.hit p.text op.text)) ⟨extend k.tags name.text none, EntryTextGuards.forget k.text name.text⟩ steps ret
   | _ + 1, .observe obs, _, steps, ret =>
     literalObservation file ty obs steps ret || observes file ty obs steps ret
+  | _ + 1, .construct expected, _, [], ret => expected.check file ty ret
+  | _ + 1, .construct _, _, _, _ => false
 
 private theorem compatible_sound {file answers depth env subject tag fields k}
     {arms : List (MatchArm Value)} {arm : MatchArm Value}
@@ -311,7 +331,7 @@ private theorem compatible_sound {file answers depth env subject tag fields k}
 private theorem check_sound {file answers depth env steps v ty calls r k goal fuel}
     (ok : check file ty fuel goal k steps v = true) (matchesEnv : k.matches env)
     (run : RunBody file answers depth env steps v ty calls r) :
-    goal.holds file answers calls r := by
+    goal.holds file answers env calls r := by
   induction fuel generalizing env steps v calls r k goal with
   | zero => contradiction
   | succ fuel ih =>
@@ -350,11 +370,12 @@ private theorem check_sound {file answers depth env steps v ty calls r k goal fu
         simp [PathGoal.holds, Counter.count, ok.2]
       · intro _
         exact literalObservation_sound (by simpa [observes] using ok) (.ret value)
+      · exact fun _ read => EntryReturnFields.Goal.check_sound ok read value
     | bind _ value tail =>
       simp only [check, Bool.and_eq_true] at ok
-      rw [quiet_sound ok.1.1 value, List.nil_append]
-      refine ih ok.2 ⟨extend_sound (file := file) (answers := answers) (depth := depth) matchesEnv.1 ?_,
-        EntryTextGuards.forget_sound matchesEnv.2 _ _⟩ tail
+      rw [quiet_sound ok.1.1.1 value, List.nil_append]
+      refine PathGoal.holds_unbind ok.1.2 (ih ok.2 ⟨extend_sound (file := file) (answers := answers) (depth := depth) matchesEnv.1 ?_,
+        EntryTextGuards.forget_sound matchesEnv.2 _ _⟩ tail)
       intro head parts eq
       cases eq
       cases value with
@@ -368,6 +389,7 @@ private theorem check_sound {file answers depth env steps v ty calls r k goal fu
         simpa only [PathGoal.holds, Counter.count, Nat.add_assoc] using recStep
       | observe obs =>
         exact observes_sound (by simpa only [check, literalObservation, Bool.false_or] using ok) (.call args tail)
+      | construct expected => contradiction
     | ask valid args answer tail =>
       cases goal with
       | count c seen =>
@@ -375,7 +397,7 @@ private theorem check_sound {file answers depth env steps v ty calls r k goal fu
         have recStep := ih ok ⟨extend_sound (file := file) (answers := answers) (depth := depth)
           matchesEnv.1 (value := none) (by intros; contradiction), EntryTextGuards.forget_sound matchesEnv.2 _ _⟩ tail
         simpa only [PathGoal.holds, Counter.count, Nat.add_assoc] using recStep
-      | observe obs => contradiction
+      | observe obs | construct _ => contradiction
 
 inductive Goal where
   | path (goal : PathGoal)
@@ -386,7 +408,8 @@ inductive Goal where
 def Goal.holds (g : Goal) (file : File) (answers : List Answer) (input : Env)
     (calls : List Call) (r : Result) : Prop :=
   match g with
-  | .path goal => goal.holds file answers calls r
+  | .path (.construct expected) => expected.expected input = some r
+  | .path goal => goal.holds file answers input calls r
   | .atMost c => c.count calls ≤ c.expected
   | .budget c name => ∃ n, input.lookup name = some (.number n) ∧ (c.count calls : Int) ≤ n
   | .handoff rule => ReplyHandoffs.Holds rule answers calls r
@@ -420,7 +443,7 @@ private def goalFor (file : File) (f : FnDecl) : Condition → Option Goal
     let choice ← choiceOf? file f.result.text tag.text
     guard choice.parts.isEmpty
     return .path (.observe ⟨cmp, tag.text⟩)
-  | _ => none
+  | condition => (EntryReturnFields.goalFor file f condition).map (.path ∘ .construct)
 
 def contract (file : File) (f : FnDecl) (c : Claim) : Option (GuardFacts × Goal) := do
   if let some rule := ReplyHandoffs.fromClaim file f c then
@@ -431,6 +454,8 @@ def contract (file : File) (f : FnDecl) (c : Claim) : Option (GuardFacts × Goal
   return (facts, ← goalFor file f c.holds)
 
 private def passes (file : File) (f : FnDecl) (facts : GuardFacts) : Goal → Bool
+  | .path (.construct expected) => expected.ready f &&
+      check file f.result.text 256 (.construct expected) ⟨known facts.tags, facts.text⟩ f.steps f.returnValue
   | .path goal => check file f.result.text 256 goal ⟨known facts.tags, facts.text⟩ f.steps f.returnValue
   | .atMost counter => withinBound file f counter
   | .budget counter name => budgetAllowed file f.params name && withinBudget file f counter name
@@ -470,7 +495,15 @@ theorem outcome_sound {file : File} {f : FnDecl} {c : Claim} {facts goal}
   split at accepted
   · rename_i ok
     cases goal with
-    | path goal => exact check_sound ok guarded run
+    | path goal =>
+      cases goal with
+      | count _ _ => exact check_sound ok guarded run
+      | observe _ => exact check_sound ok guarded run
+      | construct expected =>
+        simp only [passes, Bool.and_eq_true] at ok
+        obtain ⟨value, read⟩ := Option.isSome_iff_exists.mp (expected.expected_ready ok.1 shapes)
+        have equal : r = value := check_sound ok.2 guarded run value read
+        simpa [Goal.holds, equal] using read
     | atMost c => exact withinBound_sound ok shapes run
     | budget c name =>
       have both : budgetAllowed file f.params name = true ∧ withinBudget file f c name = true := by

@@ -39,6 +39,7 @@ import Buttermilk.ReplyFlow
 import Buttermilk.ReplyHandoffs
 import Buttermilk.Effects
 import Buttermilk.EntryTextGuards
+import Buttermilk.EntryReturnFields
 import Buttermilk.Bounds
 import Buttermilk.BranchBounds
 import Buttermilk.Estimate

@@ -12,6 +12,8 @@ entry fn planRefresh(publishedTip: CommitSha, pinnedTip: CommitSha, comparison: 
   ensures result == defer when comparison == inconclusive
   ensures result == defer when comparison == compared and comparison.base != publishedTip
   ensures result == defer when comparison == compared and comparison.head != pinnedTip
+  ensures result == fetchDelta(base = publishedTip, head = pinnedTip) when comparison == compared and comparison.base == publishedTip and comparison.head == pinnedTip and comparison.mergeBase == publishedTip
+  ensures result == rebuild(head = pinnedTip) when comparison == compared and comparison.base == publishedTip and comparison.head == pinnedTip and comparison.mergeBase != publishedTip
 {
   return match comparison {
     inconclusive => defer

@@ -116,13 +116,18 @@ leaves it blocked until verification, and verifying awaiting access enables
 sync. The checked contracts cover both the phase change and its sync decision.
 The lowered check composes the two functions with the same installation ID.
 
-## Reporter's refresh deferral
+## Reporter's refresh plan
 
 An inconclusive comparison defers the refresh. The entry point checks this
 guarantee for all published and pinned commit IDs. A completed comparison
 also defers when its base differs from the published tip or its head
 differs from the pinned tip. Each guard first selects `compared`, then
 checks the corresponding field.
+
+For a comparison of the requested pair, a published tip that is also the
+merge base yields a delta with the published base and pinned head. A
+different merge base yields a rebuild at that same pinned head. The
+guarantees check the returned choices and their commit identifiers.
 
 ## Checking an emitted list fold
 
