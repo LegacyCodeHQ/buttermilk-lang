@@ -817,9 +817,6 @@ private def returnClaimAt (file : File) : Nat → Relations.ClaimCheck
   | depth + 1 => fun f c => (claimOutcome file f c).error?.isNone ||
       ((taggedRule? f c).isNone && RelationalReturns.proves file (returnClaimAt file depth) f c)
 
-private def returnFacts (file : File) : BindingFacts :=
-  Relations.bindingFacts file (returnClaimAt file file.fns.length)
-
 def returnRelationProved (file : File) (f : FnDecl) (c : Claim) : Bool :=
   (taggedRule? f c).isNone && RelationalReturns.proves file (returnClaimAt file file.fns.length) f c
 
@@ -827,7 +824,7 @@ def returnRelationProved (file : File) (f : FnDecl) (c : Claim) : Bool :=
 def RelationalReturnInputs (file : File) (f : FnDecl) (c : Claim) (args : List Result) : Prop :=
   returnRelationProved file f c = true →
     ArgsAdmitted file f f.params args ∧ FieldArgsAdmitted file f (bindParams f.params args) ∧
-      RelationalReturns.BindingModels file (returnFacts file)
+      Relations.CalleeComparisons file (returnClaimAt file file.fns.length)
 
 theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args : List Result} {r : Result}
     (listOK : ListOK file) (checked : returnRelationProved file f c = true)
@@ -835,7 +832,10 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
     (inputs : RelationalReturnInputs file f c args)
     (run : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
     claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
-  obtain ⟨admitted, fields, helpers⟩ := inputs checked
+  obtain ⟨admitted, fields, contracts⟩ := inputs checked
+  have helpers : RelationalReturns.BindingModels file (Relations.bindingFacts file (returnClaimAt file file.fns.length)) := by
+    intro ctx env n t v result models ev c member _
+    exact Relations.bindingFacts_sound models.guards contracts ev member
   simp only [returnRelationProved, Bool.and_eq_true, Option.isNone_iff_eq_none,
     RelationalReturns.proves] at checked
   obtain ⟨plain, proved⟩ := checked

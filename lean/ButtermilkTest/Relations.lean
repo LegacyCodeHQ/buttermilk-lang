@@ -260,4 +260,15 @@ def savedConditional :=
 #guard ids savedConditional == []
 #guard ids (savedConditional.replace "else { stock.available }" "else { quantity }") == ["K5"]
 
+def returnedNestedProjection :=
+  "type Amount: long type Stock: (available: Amount) type Depot: (stock: Stock) op Amount: <= " ++
+  "fn cap(quantity: Amount, stock: Stock): Amount ensures result <= stock.available " ++
+  "{ return if quantity <= stock.available { quantity } else { stock.available } } " ++
+  "fn reserve(quantity: Amount, depot: Depot): Amount ensures result <= depot.stock.available " ++
+  "{ return cap(quantity, depot.stock) } " ++
+  "entry fn run(quantity: Amount, depot: Depot): Amount { return reserve(quantity, depot) }"
+
+#guard ids returnedNestedProjection == []
+#guard ids (returnedNestedProjection.replace "result <= depot.stock.available" "result < depot.stock.available") == ["K5"]
+
 end ButtermilkTest.Verification

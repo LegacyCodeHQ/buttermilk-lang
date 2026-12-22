@@ -264,6 +264,33 @@ private def selectedClaim (checked : ClaimCheck) (f : FnDecl) (claim : Claim) : 
     else none
   | _, _ => none
 
+/-- Numeric comparisons accepted by the two guarantee checkers. -/
+def checkedComparisons (file : File) (claims : ClaimCheck) (g : FnDecl) : List Predicate :=
+  (g.post.filter fun c => c.parameter.isSome && (checkGuarantee file g c).error?.isNone) ++
+  g.claims.filterMap (selectedClaim claims g)
+
+private def transfer (file : File) (g : FnDecl) (args : List Value) (guards : GuardScope)
+    (localName : Name) (post : Predicate) : Option Predicate := do
+  guard (threshold (relativeTarget post) == 0 && post.offsets.isEmpty && post.fields.isNone &&
+    post.sumField.isNone && post.addend.isNone && post.subject.text == "result")
+  let input ← post.parameter
+  let (p, .path root path) ← (g.params.zip args).find? (·.1.name.text == input.text) | none
+  let fields := post.field.toList ++ post.fieldTail
+  let ty ← followParts file p.type.text fields
+  guard (ty == g.result.text && intBacked file ty && (guards.lookup root.text).isSome &&
+    root.text != localName.text && input.text != "result" && (choiceOf? file p.type.text root.text).isNone)
+  let projection := path ++ fields
+  return { post with
+    subject := localName, parameter := some root
+    field := projection.head?, fieldTail := projection.drop 1 }
+
+/-- Every call requirement passes before its result comparison is reused. -/
+def ready (file : File) (scope : Scope) (records : RecordScope)
+    (assumptions : List Predicate) (key : String) (args : List Value) (g : FnDecl) : Bool :=
+  !g.entry && (g.post.any (·.parameter.isSome) || !g.claims.isEmpty) && g.relations.all (valid file g) &&
+    (obligation file scope records assumptions key args).all (fun o => (argumentCheck file o).error?.isNone) &&
+    (sitesAt file scope records assumptions key args).all (passes file)
+
 /-- A checked comparison with a named argument transfers to the result binding
 only after all the call's requirements pass in the original scope. -/
 def bindingFacts (file : File) (claims : ClaimCheck) : BindingFacts :=
@@ -271,25 +298,129 @@ def bindingFacts (file : File) (claims : ClaimCheck) : BindingFacts :=
     (do
       let (key, args) ← callParts value
       let g ← file.fnNamed? key
-      guard (!g.entry && (g.post.any (·.parameter.isSome) || !g.claims.isEmpty) && g.relations.all (valid file g))
-      guard ((obligation file scope records assumptions key args).all fun o => (argumentCheck file o).error?.isNone)
-      guard ((sitesAt file scope records assumptions key args).all (passes file))
-      let comparisons := (g.post.filter fun c => c.parameter.isSome && (checkGuarantee file g c).error?.isNone) ++
-        g.claims.filterMap (selectedClaim claims g)
-      return comparisons.filterMap fun post => do
-        guard (threshold (relativeTarget post) == 0 && post.offsets.isEmpty && post.fields.isNone &&
-          post.sumField.isNone && post.addend.isNone && post.subject.text == "result")
-        let input ← post.parameter
-        let (p, .path root path) ← (g.params.zip args).find? (·.1.name.text == input.text) | none
-        let fields := post.field.toList ++ post.fieldTail
-        let ty ← followParts file p.type.text fields
-        guard (ty == g.result.text && intBacked file ty &&
-          root.text != localName.text && (choiceOf? file p.type.text root.text).isNone)
-        let projection := path ++ fields
-        return { post with
-          subject := localName, parameter := some root
-          field := projection.head?, fieldTail := projection.drop 1 }
+      guard (ready file scope records assumptions key args g)
+      return (checkedComparisons file claims g).filterMap (transfer file g args records.guards localName)
       : Option (List Predicate)).getD []
+
+/-- A call whose requirements passed supplies its checked comparisons in the
+callee's own parameter environment. The transfer proof below changes environments. -/
+def CalleeComparisons (file : File) (claims : ClaimCheck) : Prop :=
+  ∀ {scope records assumptions key args g env types rs r},
+    GuardModels records.guards env →
+    file.fnNamed? key = some g → ready file scope records assumptions key args g = true →
+    SourceEvaluatesArgs file true env args types rs →
+    SourceEvaluatesBody file true (bindParams g.params rs) g.steps g.returnValue g.result.text r →
+    ∀ post ∈ checkedComparisons file claims g, post.subject.text = "result" →
+      holds (("result", r) :: bindParams g.params rs) post = true
+
+private theorem argumentBinding {file : File} {env : Env} {input : Name} :
+    ∀ {params : List ParamDecl} {args types vals p v},
+      SourceEvaluatesArgs file true env args types vals →
+      (params.zip args).find? (·.1.name.text == input.text) = some (p, v) →
+      ∃ a ty, (bindParams params vals).lookup input.text = some a ∧
+        SourceEvaluates file true env v ty a
+  | [], _, _, _, _, _, _, found => by simp at found
+  | p₀ :: ps, _, _, _, _, _, .cons first rest, found => by
+    simp only [List.zip_cons_cons, List.find?_cons] at found
+    split at found
+    · rename_i same
+      cases found
+      have eq : input.text == p₀.name.text := by simpa [BEq.comm] using same
+      exact ⟨_, _, by simp [bindParams, List.lookup_cons, eq], first⟩
+    · rename_i other
+      obtain ⟨a, ty, lookup, ev⟩ := argumentBinding rest found
+      have neq : (input.text == p₀.name.text) = false := by simpa [BEq.comm] using other
+      exact ⟨a, ty, by simpa [bindParams, List.lookup_cons, neq] using lookup, ev⟩
+
+private theorem project_append {r a : Result} {parts : List Name} (tail : List Name)
+    (h : r.project parts = some a) : r.project (parts ++ tail) = a.project tail := by
+  induction parts generalizing r with
+  | nil => simp [Result.project] at h; subst r; rfl
+  | cons p ps ih =>
+    cases r <;> simp only [List.cons_append, Result.project] at h ⊢ <;> try contradiction
+    all_goals
+      repeat' split at h <;> simp_all only [↓reduceIte] <;> try contradiction
+      all_goals first | rfl | apply ih; assumption
+
+private theorem transfer_sound {file : File} {g : FnDecl} {env : Env} {args : List Value}
+    {types : List String} {vals : List Result} {guards : GuardScope} {n : Name} {post fact : Predicate} {r : Result}
+    (modeled : GuardModels guards env)
+    (evaluated : SourceEvaluatesArgs file true env args types vals)
+    (selected : transfer file g args guards n post = some fact)
+    (contract : post.subject.text = "result" → holds (("result", r) :: bindParams g.params vals) post = true) :
+    holds ((n.text, r) :: env) fact = true := by
+  unfold transfer at selected
+  simp only [Option.bind_eq_bind, Option.pure_def, guard] at selected
+  split at selected <;> try contradiction
+  rename_i first
+  simp only [Option.bind_some] at selected
+  obtain ⟨input, parameter, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨pair, pairFound, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨p, v⟩ := pair
+  cases v <;> try contradiction
+  rename_i root path
+  obtain ⟨ty, _, selected⟩ := Option.bind_eq_some_iff.mp selected
+  split at selected <;> try contradiction
+  rename_i typed
+  simp only [Option.bind_some, Option.some.injEq] at selected
+  subst fact
+  simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, Option.isNone_iff_eq_none] at first typed
+  obtain ⟨⟨⟨⟨_, visible⟩, different⟩, inputDifferent⟩, _⟩ := typed
+  obtain ⟨localTy, seen⟩ := Option.isSome_iff_exists.mp visible
+  obtain ⟨base, lookup⟩ := modeled root.text localTy seen
+  obtain ⟨arg, _, bound, ev⟩ := argumentBinding evaluated pairFound
+  have truth := contract first.2
+  have neq := beq_eq_false_iff_ne.mpr inputDifferent
+  cases r <;>
+    simp only [holds, first.2, List.lookup_cons, beq_self_eq_true, neq, parameter, bound,
+      Option.bind_eq_bind, Option.bind_some, Option.getD_none, Bool.false_eq_true] at truth <;> try contradiction
+  rename_i x
+  cases read : arg.project (post.field.toList ++ post.fieldTail) <;> rw [read] at truth <;> try contradiction
+  rename_i result
+  cases result <;> try contradiction
+  rename_i y
+  have projected : base.project (path ++ (post.field.toList ++ post.fieldTail)) = some (.number y) := by
+    cases ev with
+    | tagAlone _ =>
+      cases fields : post.field.toList ++ post.fieldTail <;> simp [Result.project, fields] at read
+    | param _ actual atPath _ =>
+      rw [lookup] at actual
+      cases actual
+      exact (project_append _ atPath).trans read
+    | value _ missing _ _ _ _ => rw [lookup] at missing; contradiction
+  exact boundComparison_holds different lookup projected truth
+
+private theorem bindingFacts_for_call {file : File} {claims : ClaimCheck} {scope records assumptions n value}
+    {env : Env} {r : Result} {key : String} {args : List Value} {g : FnDecl} {types : List String} {rs : List Result}
+    (models : GuardModels records.guards env) (contracts : CalleeComparisons file claims)
+    (call : callParts value = some (key, args)) (found : file.fnNamed? key = some g)
+    (evaluated : SourceEvaluatesArgs file true env args types rs)
+    (body : SourceEvaluatesBody file true (bindParams g.params rs) g.steps g.returnValue g.result.text r)
+    {fact : Predicate} (member : fact ∈ bindingFacts file claims scope records assumptions n value) :
+    holds ((n.text, r) :: env) fact = true := by
+  unfold bindingFacts at member
+  simp only [call, found, Option.bind_eq_bind, Option.bind_some, Option.pure_def, guard] at member
+  split at member
+  · rename_i passed
+    simp only [Option.bind_some, Option.getD_some, List.mem_filterMap] at member
+    obtain ⟨post, checked, transfer⟩ := member
+    exact transfer_sound models evaluated transfer (contracts models found passed evaluated body post checked)
+  · change fact ∈ ([] : List Predicate) at member
+    contradiction
+
+theorem bindingFacts_sound {file : File} {claims : ClaimCheck} {scope records assumptions n value ty}
+    {env : Env} {r : Result} (models : GuardModels records.guards env)
+    (contracts : CalleeComparisons file claims) (ev : SourceEvaluates file true env value ty r)
+    {fact : Predicate} (member : fact ∈ bindingFacts file claims scope records assumptions n value) :
+    holds ((n.text, r) :: env) fact = true := by
+  cases value <;> try solve | simp [bindingFacts, callParts] at member
+  case call =>
+    cases ev with
+    | call found args body => exact bindingFacts_for_call models contracts rfl found args body member
+  case method =>
+    cases ev with
+    | method found nonempty receiver args body =>
+      exact bindingFacts_for_call models contracts rfl found (.cons receiver args) body member
 
 def sites (file : File) (claims : ClaimCheck := fun _ _ => false) : List CallSite :=
   if file.fns.all (·.relations.isEmpty) then [] else

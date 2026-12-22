@@ -1560,8 +1560,7 @@ taken from helper guarantees are available only for a call whose
 requirements hold and whose guarantee has been established. A field
 in a helper guarantee follows the actual argument, so a comparison
 with `stock.available` can transfer through a caller’s record alias. The return
-proof takes those transferred facts as premises about the actual
-results of the helpers. If the existing range check already proves
+proof uses the helper’s guarantee on its evaluated arguments. If the existing range check already proves
 a comparison, keep its range evidence for callers. If it cannot,
 try the ordering proof before reporting the original failure.
 
@@ -1578,3 +1577,12 @@ If every outcome of a conditional establishes the function's comparison
 with the original input, that comparison follows the name bound to the
 conditional's result. The result can be returned under an alias.
 One branch that fails the comparison prevents the binding from carrying it.
+
+### Transporting a checked helper guarantee
+
+A helper's guarantee speaks about its own input and result. When the
+caller has established the requirements, the proof follows the actual
+evaluated argument back to its local path, including any field named by
+the clause. It then derives the comparison about the caller's binding.
+The modular premise concerns the checked guarantee in the callee's
+parameter environment.
