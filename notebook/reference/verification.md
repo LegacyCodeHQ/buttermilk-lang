@@ -809,11 +809,24 @@ For exact counts, the verifier checks all compatible arms of a match,
 including nested matches. A choice name in a guard selects a tag regardless of payload.
 A guard may also name one tagged part, as in
 `configuration.onboarding == onboardingAt(step = repositoryStep)`.
-Conjoin guards on distinct parameters with `and`. A missing projection
+Conjoin tag checks on distinct parameters with `and`. A missing projection
 does not satisfy a guard. Pure path reads and pure helper calls with
 path arguments contribute no calls. The check visits up to 256 steps and
 decisions per path, including the return. It rejects longer paths, loops,
 and unsupported expressions.
+
+A tag check on the left of an entry point's `and` guard gives the rest of
+the guard access to that choice's fields, as in a match arm. For example,
+`ensures result == defer when comparison == compared and comparison.head != pinnedTip`
+owes deferral for a comparison with a different head. An inconclusive
+comparison does not satisfy the tag check, so the guard does not read its
+head. A field of a choice requires a preceding tag check on that input.
+
+A guard can compare two input paths of the same text type with `==` or
+`!=`. The verifier uses that fact to select a branch of a matching text
+comparison in the body. At a conditional whose outcome it cannot determine,
+it checks both branches. The guarantee still applies only to completed
+runs whose inputs satisfy the entire guard.
 
 Use `ensures calls(PageRequests.fetchOnce) <= 3` to allow up to three
 calls on each completed execution. The upper-bound check adds the counts

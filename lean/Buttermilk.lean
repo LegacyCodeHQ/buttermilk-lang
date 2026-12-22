@@ -38,6 +38,7 @@ import Buttermilk.PlatformCallLimits
 import Buttermilk.ReplyFlow
 import Buttermilk.ReplyHandoffs
 import Buttermilk.Effects
+import Buttermilk.EntryTextGuards
 import Buttermilk.Bounds
 import Buttermilk.BranchBounds
 import Buttermilk.Estimate

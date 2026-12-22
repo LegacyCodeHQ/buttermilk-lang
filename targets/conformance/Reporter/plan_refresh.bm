@@ -10,6 +10,8 @@ platform Console {
 
 entry fn planRefresh(publishedTip: CommitSha, pinnedTip: CommitSha, comparison: TipComparison): RefreshPlan
   ensures result == defer when comparison == inconclusive
+  ensures result == defer when comparison == compared and comparison.base != publishedTip
+  ensures result == defer when comparison == compared and comparison.head != pinnedTip
 {
   return match comparison {
     inconclusive => defer

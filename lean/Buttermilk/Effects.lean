@@ -1,3 +1,4 @@
+import Buttermilk.EntryTextGuards
 import Buttermilk.PlatformCallLimits
 import Buttermilk.ReplyHandoffs
 import Buttermilk.VerificationCheck
@@ -30,15 +31,6 @@ private def factsFor (file : File) (f : FnDecl) (head : Name) (parts : List Name
     return [⟨head.text, path, tag.text⟩, ⟨head.text, path ++ [field.text], inner.text⟩]
   | _ => none
 
-private def guards (file : File) (f : FnDecl) : Condition → Option (List Fact)
-  | .compare (.path head parts) .eq rhs => factsFor file f head parts rhs
-  | .both a b => do
-    let left ← guards file f a
-    let right ← guards file f b
-    guard (!left.any fun l => right.any fun r => l.root == r.root)
-    return left ++ right
-  | _ => none
-
 abbrev Known := String → List String → Option String
 
 def known (facts : List Fact) : Known := fun root path =>
@@ -49,6 +41,36 @@ def Matches (k : Known) (env : Source.Env) : Prop :=
   ∀ (name : String) (path : List Name) (tag : String),
     k name (path.map (·.text)) = some tag →
     ∃ r fields, env.lookup name = some r ∧ r.project path = some (.tag tag fields)
+
+structure GuardFacts where
+  tags : List Fact := []
+  text : List EntryTextGuards.Fact := []
+
+/-- An entry claim applies to runs that match the selected tags and text comparisons. -/
+def GuardFacts.holds (facts : GuardFacts) (env : Env) : Prop :=
+  Matches (known facts.tags) env ∧ EntryTextGuards.Models facts.text env
+
+private def guards (file : File) (f : FnDecl) : Condition → GuardFacts → Option GuardFacts
+  | .both a b, facts => do
+    let left ← guards file f a facts
+    guards file f b left
+  | condition, facts => do
+    let tags := match condition with
+      | .compare (.path head parts) .eq rhs => factsFor file f head parts rhs
+      | _ => none
+    if let some tags := tags then
+      guard (!facts.tags.any fun l => tags.any fun r => l.root == r.root)
+      return { facts with tags := facts.tags ++ tags }
+    else
+      let comparison ← EntryTextGuards.factFor file f (known facts.tags) condition
+      return { facts with text := facts.text ++ [comparison] }
+
+private structure Scope where
+  tags : Known
+  text : List EntryTextGuards.Fact
+
+private def Scope.matches (k : Scope) (env : Env) : Prop :=
+  Matches k.tags env ∧ EntryTextGuards.Models k.text env
 
 private def extend (k : Known) (name : String) (v : Option Value) : Known := fun root path =>
   if root == name then
@@ -247,21 +269,26 @@ def PathGoal.holds (g : PathGoal) (file : File) (answers : List Answer) (calls :
 private def compatible (k : Known) (subject tag : Name) : Bool :=
   (k subject.text []).all (· == tag.text)
 
-private def check (file : File) (ty : String) : Nat → PathGoal → Known → List Step → Value → Bool
+private def check (file : File) (ty : String) : Nat → PathGoal → Scope → List Step → Value → Bool
   | 0, _, _, _, _ => false
   | fuel + 1, goal, k, [], .matchValue subject arms _ =>
-    arms.all fun arm => !compatible k subject arm.tag ||
+    arms.all fun arm => !compatible k.tags subject arm.tag ||
       check file ty fuel goal k (arm.steps.getD []) arm.result
+  | fuel + 1, goal, k, [], .ifValue op left right operandType yes no _ =>
+    let decision := EntryTextGuards.decideBranch file k.text operandType op.op left right
+    pathOnly left && pathOnly right &&
+      (decision == some false || check file ty fuel goal k (yes.steps.getD []) yes.result) &&
+      (decision == some true || check file ty fuel goal k (no.steps.getD []) no.result)
   | _ + 1, .count c seen, _, [], v => quiet v && seen == c.expected
   | fuel + 1, goal, k, .bind name t value :: steps, ret =>
     quiet value && (match value with
       | .path head [] => (choiceOf? file t.text head.text).isNone
       | _ => true) &&
-      check file ty fuel goal (extend k name.text (some value)) steps ret
+      check file ty fuel goal ⟨extend k.tags name.text (some value), EntryTextGuards.forget k.text name.text⟩ steps ret
   | fuel + 1, .count c seen, k, .call p op _ :: steps, ret =>
     check file ty fuel (.count c (seen + c.hit p.text op.text)) k steps ret
   | fuel + 1, .count c seen, k, .ask name _ p op _ :: steps, ret =>
-    check file ty fuel (.count c (seen + c.hit p.text op.text)) (extend k name.text none) steps ret
+    check file ty fuel (.count c (seen + c.hit p.text op.text)) ⟨extend k.tags name.text none, EntryTextGuards.forget k.text name.text⟩ steps ret
   | _ + 1, .observe obs, _, steps, ret =>
     literalObservation file ty obs steps ret || observes file ty obs steps ret
 
@@ -282,7 +309,7 @@ private theorem compatible_sound {file answers depth env subject tag fields k}
     simp [eq, h.1]
 
 private theorem check_sound {file answers depth env steps v ty calls r k goal fuel}
-    (ok : check file ty fuel goal k steps v = true) (matchesEnv : Matches k env)
+    (ok : check file ty fuel goal k steps v = true) (matchesEnv : k.matches env)
     (run : RunBody file answers depth env steps v ty calls r) :
     goal.holds file answers calls r := by
   induction fuel generalizing env steps v calls r k goal with
@@ -298,8 +325,26 @@ private theorem check_sound {file answers depth env steps v ty calls r k goal fu
         cases value with
         | matchValue read selected branch =>
           have passed := List.all_eq_true.mp ok _ (List.mem_of_find?_eq_some selected)
-          simp only [compatible_sound matchesEnv read selected, Bool.not_true, Bool.false_or] at passed
+          simp only [compatible_sound matchesEnv.1 read selected, Bool.not_true, Bool.false_or] at passed
           exact ih passed matchesEnv branch
+      · rename_i sameFuel _
+        injection sameFuel
+        subst_vars
+        cases value with
+        | ifValue left right branch =>
+          simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at ok
+          rw [pathQuiet ok.1.1.1 left, pathQuiet ok.1.1.2 right, List.nil_append, List.nil_append]
+          split at branch
+          · rename_i taken
+            rcases ok.1.2 with skipped | passed
+            · have rejected := EntryTextGuards.decideBranch_sound matchesEnv.2 skipped left right
+              simp_all
+            · exact ih passed matchesEnv branch
+          · rename_i untaken
+            rcases ok.2 with skipped | passed
+            · have selected := EntryTextGuards.decideBranch_sound matchesEnv.2 skipped left right
+              contradiction
+            · exact ih passed matchesEnv branch
       · simp only [Bool.and_eq_true, beq_iff_eq] at ok
         rw [quiet_sound ok.1 value]
         simp [PathGoal.holds, Counter.count, ok.2]
@@ -308,7 +353,8 @@ private theorem check_sound {file answers depth env steps v ty calls r k goal fu
     | bind _ value tail =>
       simp only [check, Bool.and_eq_true] at ok
       rw [quiet_sound ok.1.1 value, List.nil_append]
-      refine ih ok.2 (extend_sound (file := file) (answers := answers) (depth := depth) matchesEnv ?_) tail
+      refine ih ok.2 ⟨extend_sound (file := file) (answers := answers) (depth := depth) matchesEnv.1 ?_,
+        EntryTextGuards.forget_sound matchesEnv.2 _ _⟩ tail
       intro head parts eq
       cases eq
       cases value with
@@ -326,8 +372,8 @@ private theorem check_sound {file answers depth env steps v ty calls r k goal fu
       cases goal with
       | count c seen =>
         simp only [check] at ok
-        have recStep := ih ok (extend_sound (file := file) (answers := answers) (depth := depth)
-          matchesEnv (by intros; contradiction)) tail
+        have recStep := ih ok ⟨extend_sound (file := file) (answers := answers) (depth := depth)
+          matchesEnv.1 (value := none) (by intros; contradiction), EntryTextGuards.forget_sound matchesEnv.2 _ _⟩ tail
         simpa only [PathGoal.holds, Counter.count, Nat.add_assoc] using recStep
       | observe obs => contradiction
 
@@ -376,16 +422,16 @@ private def goalFor (file : File) (f : FnDecl) : Condition → Option Goal
     return .path (.observe ⟨cmp, tag.text⟩)
   | _ => none
 
-def contract (file : File) (f : FnDecl) (c : Claim) : Option (List Fact × Goal) := do
+def contract (file : File) (f : FnDecl) (c : Claim) : Option (GuardFacts × Goal) := do
   if let some rule := ReplyHandoffs.fromClaim file f c then
-    return ([], .handoff rule)
+    return ({}, .handoff rule)
   let facts ← match c.given with
-    | some condition => guards file f condition
-    | none => some []
+    | some condition => guards file f condition {}
+    | none => some {}
   return (facts, ← goalFor file f c.holds)
 
-private def passes (file : File) (f : FnDecl) (facts : List Fact) : Goal → Bool
-  | .path goal => check file f.result.text 256 goal (known facts) f.steps f.returnValue
+private def passes (file : File) (f : FnDecl) (facts : GuardFacts) : Goal → Bool
+  | .path goal => check file f.result.text 256 goal ⟨known facts.tags, facts.text⟩ f.steps f.returnValue
   | .atMost counter => withinBound file f counter
   | .budget counter name => budgetAllowed file f.params name && withinBudget file f counter name
   | .handoff rule => ReplyHandoffs.passes file f rule
@@ -417,7 +463,7 @@ theorem outcome_sound {file : File} {f : FnDecl} {c : Claim} {facts goal}
     (parsed : contract file f c = some (facts, goal))
     (valid : Buttermilk.check file = []) (named : file.fnNamed? f.name.text = some f)
     {answers depth args calls r} (shapes : ShapeArgs file args f.params)
-    (guarded : Matches (known facts) (bindParams f.params args))
+    (guarded : facts.holds (bindParams f.params args))
     (run : RunBody file answers depth (bindParams f.params args) f.steps f.returnValue f.result.text calls r) :
     goal.holds file answers (bindParams f.params args) calls r := by
   simp only [outcome, parsed] at accepted

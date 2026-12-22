@@ -69,7 +69,7 @@ theorem verified_effect {file : File} (valid : check file = []) (ok : verify fil
     (named : file.fnNamed? f.name.text = some f) (entry : f.entry = true) {c : Claim} (hc : c ∈ f.claims)
     {facts goal} (parsed : Effects.contract file f c = some (facts, goal))
     {answers depth args calls r} (shapes : ShapeArgs file args f.params)
-    (guarded : Effects.Matches (Effects.known facts) (bindParams f.params args))
+    (guarded : facts.holds (bindParams f.params args))
     (run : Source.RunBody file answers depth (bindParams f.params args) f.steps f.returnValue f.result.text calls r) :
     goal.holds file answers (bindParams f.params args) calls r := by
   have checked := acceptedClaim ok (List.mem_of_find?_eq_some named) hc

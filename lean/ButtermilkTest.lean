@@ -77,6 +77,7 @@ import ButtermilkTest.ForFold
 import ButtermilkTest.Verification
 import ButtermilkTest.Relations
 import ButtermilkTest.Effects
+import ButtermilkTest.GuardedChoiceFields
 import ButtermilkTest.PlatformCallLimits
 import ButtermilkTest.ReplyHandoffs
 import ButtermilkTest.TaggedClaim
