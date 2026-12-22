@@ -67,4 +67,31 @@ private def retry : String := include_str "../../targets/conformance/Reporter/pa
   (recovery.replace "deferred => blocked" "deferred => allowed")
   [("page_retry", retry)]).stderr.startsWith "error[K5]"
 
+private def laterGuard := "retry.slot < slot and retry.earliestAttempt <= now"
+
+#guard (checkCommand "recovery_policy.bm"
+  (recovery.replace laterGuard "retry.earliestAttempt <= now and retry.slot < slot")
+  [("page_retry", retry)]).exit == 0
+
+#guard (checkCommand "recovery_policy.bm"
+  (recovery.replace laterGuard "retry.slot < slot")
+  [("page_retry", retry)]).stderr.startsWith "error[K5]"
+
+#guard (checkCommand "recovery_policy.bm"
+  (recovery.replace laterGuard "retry.earliestAttempt <= now")
+  [("page_retry", retry)]).stderr.startsWith "error[K5]"
+
+private def keepsDeferredInLaterSlot := recovery.replace "else if retry.slot < slot {\n    allowed"
+  ("else if retry.slot < slot {\n" ++
+   "    let phase: RetryPhase = retry.phase\n" ++
+   "    match phase {\n" ++
+   "      ready => allowed\n" ++
+   "      waitingAfterFirstFailure => allowed\n" ++
+   "      waitingAfterSecondFailure => allowed\n" ++
+   "      deferred => blocked\n" ++
+   "    }")
+
+#guard (checkCommand "recovery_policy.bm" keepsDeferredInLaterSlot
+  [("page_retry", retry)]).stderr.startsWith "error[K5]"
+
 end ButtermilkTest.OrderingClaim

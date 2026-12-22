@@ -939,6 +939,11 @@ the equal slots exclude both strict ordering branches. The phase guard follows
 an immutable binding of `retry.phase` into the `match` and selects `deferred`.
 Rebinding an input discards facts about its old value.
 
+Two numeric comparisons in a conjunction both apply to the same inputs.
+For `ensures result != blocked when retry.slot < slot and retry.earliestAttempt <= now`,
+the first fact rules out an older slot and selects the later-slot return.
+The other fact rules out an early timestamp before that return.
+
 ### A tag a fold keeps
 
 **Status:** Decided. A fold can promise that a tag, once reached, stays.

@@ -69,6 +69,7 @@ entry fn startPageRetry(slot: HourlySlot, now: UnixSeconds): PageRetry {
 fn mayAttempt(retry: PageRetry, slot: HourlySlot, now: UnixSeconds): RequestAccess
   ensures result != allowed when now < retry.earliestAttempt
   ensures result != allowed when slot == retry.slot and retry.phase == deferred
+  ensures result != blocked when retry.slot < slot and retry.earliestAttempt <= now
 {
   return if slot < retry.slot {
     blocked

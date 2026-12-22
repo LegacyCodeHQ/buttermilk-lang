@@ -51,15 +51,21 @@ structure GuardedRule where
   numeric : Rule
   tag : Option TagGuard := none
   tagFirst : Bool := false
+  second : Option Rule := none
 
 def Rule.condition (q : Rule) : Condition :=
   .compare (.path q.left q.leftParts) q.order (.path q.right q.rightParts)
 
+def GuardedRule.orderCondition (q : GuardedRule) : Condition :=
+  match q.second with
+  | none => q.numeric.condition
+  | some other => .both q.numeric.condition other.condition
+
 def GuardedRule.condition (q : GuardedRule) : Condition :=
   match q.tag with
-  | none => q.numeric.condition
-  | some tag => if q.tagFirst then .both tag.condition q.numeric.condition
-    else .both q.numeric.condition tag.condition
+  | none => q.orderCondition
+  | some tag => if q.tagFirst then .both tag.condition q.orderCondition
+    else .both q.orderCondition tag.condition
 
 private def tagGuard? (f : FnDecl) : Condition → Option TagGuard
   | .compare (.path head parts) .eq (.path tag []) =>
@@ -82,17 +88,23 @@ private theorem tagGuard?_details {f : FnDecl} {condition : Condition} {tag : Ta
 private def mixed? (f : FnDecl) (c : Claim) (number tag : Condition) (tagFirst : Bool) : Option GuardedRule := do
   let choice ← tagGuard? f tag
   let numeric ← numericRule? { c with given := some number }
-  return ⟨numeric, some choice, tagFirst⟩
+  return { numeric, tag := some choice, tagFirst }
+
+private def pair? (c : Claim) (left right : Condition) : Option GuardedRule := do
+  let numeric ← numericRule? { c with given := some left }
+  let second ← numericRule? { c with given := some right }
+  return { numeric, second := some second }
 
 def rule? (f : FnDecl) (c : Claim) : Option GuardedRule :=
   match c.given with
-  | some (.both l r) => (mixed? f c l r false).orElse fun _ => mixed? f c r l true
-  | _ => (numericRule? c).map fun q => ⟨q, none, false⟩
+  | some (.both l r) =>
+    ((mixed? f c l r false).orElse fun _ => mixed? f c r l true).orElse fun _ => pair? c l r
+  | _ => (numericRule? c).map fun q => { numeric := q }
 
 private theorem mixed?_details {f : FnDecl} {c : Claim} {number tag : Condition} {tagFirst : Bool}
     {q : GuardedRule} (known : mixed? f c number tag tagFirst = some q) :
     ∃ choice, q.tag = some choice ∧ tag = choice.condition ∧ number = q.numeric.condition ∧
-      q.tagFirst = tagFirst ∧
+      q.tagFirst = tagFirst ∧ q.second = none ∧
       (∃ result, c.holds = .compare (.path result []) .ne (.path q.numeric.excluded []) ∧ result.text = "result") ∧
       q.numeric.left.text ≠ "result" ∧ q.numeric.right.text ≠ "result" ∧ q.numeric.excluded.text ≠ "result" ∧
       choice.head.text ≠ "result" ∧ choice.tag.text ≠ "result" ∧
@@ -103,44 +115,72 @@ private theorem mixed?_details {f : FnDecl} {c : Claim} {number tag : Condition}
   cases same
   obtain ⟨tagEq, headName, tagName, unbound⟩ := tagGuard?_details found
   obtain ⟨numberEq, goal, leftName, rightName, excludedName⟩ := numericRule?_details parsed
-  exact ⟨choice, rfl, tagEq, by simpa [Rule.condition] using numberEq, rfl,
+  exact ⟨choice, rfl, tagEq, by simpa [Rule.condition] using numberEq, rfl, rfl,
     goal, leftName, rightName, excludedName, headName, tagName, unbound⟩
+
+private theorem pair?_details {c : Claim} {left right : Condition} {q : GuardedRule}
+    (known : pair? c left right = some q) :
+    Condition.both left right = q.condition ∧
+    (∃ result, c.holds = .compare (.path result []) .ne (.path q.numeric.excluded []) ∧ result.text = "result") ∧
+    q.numeric.left.text ≠ "result" ∧ q.numeric.right.text ≠ "result" ∧ q.numeric.excluded.text ≠ "result" ∧
+    q.tag = none ∧ (∀ other ∈ q.second, other.left.text ≠ "result" ∧ other.right.text ≠ "result") := by
+  unfold pair? at known
+  obtain ⟨numeric, first, known⟩ := Option.bind_eq_some_iff.mp known
+  obtain ⟨second, next, same⟩ := Option.bind_eq_some_iff.mp known
+  cases same
+  obtain ⟨leftEq, goal, leftName, rightName, excluded⟩ := numericRule?_details first
+  obtain ⟨rightEq, _, secondLeftName, secondRightName, _⟩ := numericRule?_details next
+  refine ⟨?_, goal, leftName, rightName, excluded, rfl, ?_⟩
+  · simp [GuardedRule.condition, GuardedRule.orderCondition, Rule.condition]
+    exact ⟨Option.some.inj leftEq, Option.some.inj rightEq⟩
+  · intro other member
+    simp at member
+    subst other
+    exact ⟨secondLeftName, secondRightName⟩
 
 theorem rule?_details {f : FnDecl} {c : Claim} {q : GuardedRule} (known : rule? f c = some q) :
     c.given = some q.condition ∧
     (∃ result, c.holds = .compare (.path result []) .ne (.path q.numeric.excluded []) ∧ result.text = "result") ∧
     q.numeric.left.text ≠ "result" ∧ q.numeric.right.text ≠ "result" ∧ q.numeric.excluded.text ≠ "result" ∧
     (∀ choice ∈ q.tag, choice.head.text ≠ "result" ∧ choice.tag.text ≠ "result" ∧
-      f.params.any (·.name.text == choice.tag.text) = false) := by
+      f.params.any (·.name.text == choice.tag.text) = false) ∧
+    (∀ other ∈ q.second, other.left.text ≠ "result" ∧ other.right.text ≠ "result") := by
   unfold rule? at known
   split at known
   · rename_i l r given
-    cases parsed : mixed? f c l r false with
+    cases first : mixed? f c l r false with
     | some q' =>
-      simp [parsed] at known
+      simp [first] at known
       subst q'
-      obtain ⟨tag, found, tagEq, numberEq, first, goal, left, right, excluded, head, label, unbound⟩ :=
-        mixed?_details parsed
-      refine ⟨?_, goal, left, right, excluded, ?_⟩
-      · simp [given, GuardedRule.condition, found, first, tagEq, numberEq]
+      obtain ⟨tag, found, tagEq, numberEq, first, noSecond, goal, left, right, excluded, head, label, unbound⟩ :=
+        mixed?_details first
+      refine ⟨?_, goal, left, right, excluded, ?_, by simp [noSecond]⟩
+      · simp [given, GuardedRule.condition, GuardedRule.orderCondition, found, first, noSecond, tagEq, numberEq]
       · intro choice member
         simp [found] at member
         subst choice
         exact ⟨head, label, unbound⟩
     | none =>
-      simp [parsed] at known
-      obtain ⟨tag, found, tagEq, numberEq, first, goal, left, right, excluded, head, label, unbound⟩ :=
-        mixed?_details known
-      refine ⟨?_, goal, left, right, excluded, ?_⟩
-      · simp [given, GuardedRule.condition, found, first, tagEq, numberEq]
-      · intro choice member
-        simp [found] at member
-        subst choice
-        exact ⟨head, label, unbound⟩
+      cases swapped : mixed? f c r l true with
+      | some q' =>
+        simp [first, swapped] at known
+        subst q'
+        obtain ⟨tag, found, tagEq, numberEq, first, noSecond, goal, left, right, excluded, head, label, unbound⟩ :=
+          mixed?_details swapped
+        refine ⟨?_, goal, left, right, excluded, ?_, by simp [noSecond]⟩
+        · simp [given, GuardedRule.condition, GuardedRule.orderCondition, found, first, noSecond, tagEq, numberEq]
+        · intro choice member
+          simp [found] at member
+          subst choice
+          exact ⟨head, label, unbound⟩
+      | none =>
+        simp [first, swapped] at known
+        obtain ⟨condition, goal, left, right, excluded, noTag, second⟩ := pair?_details known
+        exact ⟨by simp [given, condition], goal, left, right, excluded, by simp [noTag], second⟩
   · obtain ⟨numeric, parsed, same⟩ := Option.map_eq_some_iff.mp known
     cases same
     obtain ⟨given, goal, left, right, excluded⟩ := numericRule?_details parsed
-    exact ⟨given, goal, left, right, excluded, by simp⟩
+    exact ⟨given, goal, left, right, excluded, by simp, by simp⟩
 
 def inputType (file : File) (params : List ParamDecl) (n : Name) (parts : List Name) : Option String := do
   let param ← params.find? (·.name.text == n.text)
@@ -157,7 +197,7 @@ def TagGuard.valid (tag : TagGuard) (file : File) (f : FnDecl) : Bool :=
     (choiceOf? file ty tag.tag.text).any (·.parts.isEmpty)
 
 def GuardedRule.valid (q : GuardedRule) (file : File) (f : FnDecl) : Bool :=
-  q.numeric.valid file f && q.tag.all (·.valid file f)
+  q.numeric.valid file f && q.tag.all (·.valid file f) && q.second.all (·.valid file f)
 
 def path (head : Name) (parts : List Name) : Path := ⟨head.text, parts.map Name.text⟩
 
@@ -186,6 +226,29 @@ private theorem initial_sound {q : Rule} {env : Env} {a b : Int}
       simp [Edge.holds, RelationalGuards.ordered, left, right, RelationalGuards.compare, h] at * <;> assumption
   · intro _ _ member
     cases h : q.order <;> simp [initial, h] at member
+
+def Rule.holds (q : Rule) (env : Env) : Prop :=
+  ∃ a b, (path q.left q.leftParts).read env = some (.number a) ∧
+    (path q.right q.rightParts).read env = some (.number b) ∧ compare q.order a b = true
+
+private def GuardedRule.initialOrders (q : GuardedRule) : State :=
+  { edges := (initial q.numeric).edges ++ (q.second.map fun other => (initial other).edges).getD [] }
+
+private theorem initialOrders_sound {q : GuardedRule} {env : Env}
+    (numeric : q.numeric.holds env) (second : ∀ other ∈ q.second, other.holds env) :
+    RelationalGuards.Models q.initialOrders env := by
+  obtain ⟨a, b, left, right, order⟩ := numeric
+  have primary := (initial_sound left right order).1
+  constructor
+  · intro edge member
+    rcases List.mem_append.mp member with first | other
+    · exact primary edge first
+    · cases found : q.second with
+      | none => simp [found] at other
+      | some comparison =>
+        obtain ⟨x, y, start, finish, holds⟩ := second comparison (by simp [found])
+        exact (initial_sound start finish holds).1 edge (by simpa [found] using other)
+  · simp [AliasModels, GuardedRule.initialOrders]
 
 private def branchOrder (op : Op) (taken : Bool) : Option Comparison :=
   match op, taken with
@@ -343,20 +406,19 @@ private theorem check_sound (q : Rule) (file : File) (resultType : String) :
               exact check_sound q file resultType fuel modeled ok branch
 
 def GuardedRule.proves (q : GuardedRule) (file : File) (f : FnDecl) : Bool :=
-  check q.numeric file f.result.text ⟨initial q.numeric, q.tag, parameterGuards f.params⟩
+  check q.numeric file f.result.text ⟨q.initialOrders, q.tag, parameterGuards f.params⟩
     256 f.steps f.returnValue
 
 theorem GuardedRule.proves_sound {q : GuardedRule} {file : File} {f : FnDecl} {args : List Result}
-    {result : Result} {a b : Int} (proof : q.proves file f = true)
+    {result : Result} (proof : q.proves file f = true)
     (inputs : ShapeArgs file args f.params)
-    (left : (path q.numeric.left q.numeric.leftParts).read (bindParams f.params args) = some (.number a))
-    (right : (path q.numeric.right q.numeric.rightParts).read (bindParams f.params args) = some (.number b))
-    (ordered : compare q.numeric.order a b = true)
+    (numeric : q.numeric.holds (bindParams f.params args))
+    (second : ∀ other ∈ q.second, other.holds (bindParams f.params args))
     (tag : ∀ guard ∈ q.tag, guard.holds (bindParams f.params args))
     (run : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text result) :
     result ≠ .tag q.numeric.excluded.text [] :=
   check_sound q.numeric file f.result.text 256
-    ⟨initial_sound left right ordered, parameterGuards_sound inputs, tag⟩ proof run
+    ⟨initialOrders_sound numeric second, parameterGuards_sound inputs, tag⟩ proof run
 
 theorem inputNumber {file : File} {f : FnDecl} {head : Name} {parts : List Name} {args : List Result}
     (listOK : ListOK file) (shape : ShapeArgs file args f.params)
