@@ -90,14 +90,14 @@
   [Backfill contracts](../targets/conformance/Reporter/backfill_pages.bm)
   · [Retry contracts](../targets/conformance/Reporter/page_retry.bm)
   · [Lease takeover](../notebook/targets/index.md#reporters-expired-lease-takeover)
-- [ ] **Retry delay guarantees depend on the platform clock.** The deadline
-  helpers prove the five- and thirty-second calculations. A fetch can
-  currently report a time earlier than the recorded retry deadline. For
-  example, with a delivery starting at 101, three transient failures observed
-  at 100 each produce `waitUntil(100, 101)`. The Buttermilk loop stops after
-  three fetches. The TypeScript runner keeps the retry phase unchanged on an
-  early observation and can continue fetching. Decide how to handle a
-  backwards clock before promising the two waits for every run.
+- [ ] **Retry timing depends on the platform clock.** Reporter checks the
+  retry deadline before creating a fetch attempt. Buttermilk verifies the
+  time comparison and checks that access, renewal, and fetching use the same
+  attempt. The platform waits and rechecks the clock without spending an
+  attempt. The deadline helpers prove the five- and thirty-second calculations.
+  If the clock goes backwards during a fetch, failure scheduling uses the
+  later of its start time and failure timestamp. Reporter’s Lean eligibility
+  theorem still covers the separate retry policy on arbitrary states.
   [Page retry](../targets/conformance/Reporter/page_retry.bm)
 - [ ] **Platform promise tests sample behavior.** They use sample arguments
   and try sequences with up to two earlier calls. On 2026-12-22, Reporter's

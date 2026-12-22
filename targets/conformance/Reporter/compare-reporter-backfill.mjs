@@ -45,6 +45,9 @@ if (fetchPageWithRetry) {
     { name: "keeps the saved checkpoint after three transient failures", size: 2, transientCount: 3, expectedWaits: [5, 30] },
     { name: "stops on a non-transient failure after waiting once", size: 2, transientCount: 1,
       failAt: 2, failure: "permissionDenied", expectedWaits: [5] },
+    { name: "clock rollback waits again without spending a fetch", size: 2, transientCount: 3,
+      rollBackOnWake: true, rollBackOnSecondFailure: true,
+      expectedWaits: [5, 2, 31], expectedFetchTimes: [100, 100, 105, 135] },
     { name: "blocked access skips the first fetch", size: 2, blockAt: 100,
       expectedGuardStop: "checkInstallationAccess" },
     { name: "rejected renewal skips the first fetch", size: 2, rejectRenewalAt: 100,
@@ -60,6 +63,8 @@ function mock(scenario) {
   const effects = [];
   let now = time;
   let transientRemaining = scenario.transientCount ?? 0;
+  let rolledBackOnWake = false;
+  const fetchTimes = [];
   let nextRevision = 0;
   let durable = null;
   const makeLease = (next) => ({ revision: nextRevision++, next });
@@ -67,7 +72,7 @@ function mock(scenario) {
   durable = initial;
   const checkGuard = guard => assert.deepEqual(guard, durable);
   return {
-    initial, effects,
+    initial, effects, fetchTimes,
     get durable() { return durable; },
     get time() { return now; },
     mayRequest(id, at) {
@@ -86,14 +91,21 @@ function mock(scenario) {
     },
     sleep(seconds) {
       effects.push(["wait", now, seconds]);
-      now = unixSeconds(now + seconds);
+      if (scenario.rollBackOnWake && !rolledBackOnWake) {
+        now = unixSeconds(now + seconds - 2);
+        rolledBackOnWake = true;
+      } else {
+        now = unixSeconds(now + seconds);
+      }
     },
     fetch(guard, index) {
       checkGuard(guard);
       assert.equal(guard.next, index);
       effects.push(["fetchCommitPage", guard, index]);
+      fetchTimes.push(now);
       if (index === 2 && transientRemaining > 0) {
         transientRemaining--;
+        if (scenario.rollBackOnSecondFailure && transientRemaining === 1) now = unixSeconds(now - 1);
         return "transient";
       }
       return index === scenario.failAt ? scenario.failure : "page";
@@ -186,21 +198,23 @@ function fetchForBackfill(ops, guard, url) {
   let attempts = 0;
   const response = fetchPageWithRetry({
     mayRequest(attempt) {
-      assert.equal(attempt, attempts);
+      assert.equal(attempt.index, attempts);
       return { $tag: ops.mayRequest(installationId("8"), ops.time) ? "allowed" : "blocked" };
     },
     renewLease(attempt) {
-      assert.equal(attempt, attempts);
+      assert.equal(attempt.index, attempts);
       return { $tag: ops.renew(guard, ops.time) ? "renewed" : "rejected" };
     },
-    fetchOnce(requestedUrl, attempt) {
-      assert.equal(requestedUrl, url);
-      assert.equal(attempt, attempts++);
-      return fetchOnce(ops, guard, requestedUrl);
+    fetchOnce(attempt) {
+      assert.equal(attempt.url, url);
+      assert.equal(attempt.index, attempts++);
+      assert.equal(attempt.observedAt, BigInt(ops.time));
+      assert.ok(attempt.observedAt >= attempt.deadline);
+      return fetchOnce(ops, guard, attempt.url);
     },
-    waitUntil(observedAt, deadline) {
-      assert.equal(observedAt, BigInt(ops.time));
-      ops.sleep(Math.max(0, Number(deadline - observedAt)));
+    awaitDeadline(deadline) {
+      while (BigInt(ops.time) < deadline) ops.sleep(Number(deadline - BigInt(ops.time)));
+      return BigInt(ops.time);
     },
   }, url, BigInt(Math.floor(time / 3600)), BigInt(ops.time));
   if (response.$tag === "deadlineOutsideRange") throw new RangeError("Invalid Reporter unixSeconds");
@@ -257,6 +271,10 @@ for (const scenario of scenarios) {
     assert.equal(buttermilk.effects.at(-1).at(-1), false);
     assert.deepEqual(buttermilk.durable,
       scenario.transientCount ? { revision: 1, next: 2 } : { revision: 0, next: 1 });
+  }
+  if (scenario.expectedFetchTimes) {
+    assert.deepEqual(buttermilk.fetchTimes, scenario.expectedFetchTimes);
+    assert.deepEqual(reporter.fetchTimes, scenario.expectedFetchTimes);
   }
   if (scenario.expectedWaits) {
     assert.deepEqual(buttermilk.effects.filter(([operation]) => operation === "wait").map(([, , duration]) => duration),

@@ -47,19 +47,6 @@ private def source : String := include_str "../../targets/conformance/Reporter/b
    "}\n" ++
    "let restarted: LeaseWrite = Backfill.restartImport(lease, restartPin)")) == ["K5"]
 
-private def retrySource : String := include_str "../../targets/conformance/Reporter/page_retry.bm"
-
-#guard ids retrySource == []
-#guard ids (retrySource.replace "tipUnavailable => finished(result = tipUnavailable)"
-  "tipUnavailable => finished(result = readStopped)") == ["K5"]
-#guard ids (retrySource.replace "readStopped => finished(result = readStopped)"
-  "readStopped => finished(result = tipUnavailable)") == ["K5"]
-#guard ids (retrySource.replace "blocked => installationBlocked" "blocked => readStopped") == ["K5"]
-#guard ids (retrySource.replace "rejected => renewalRejected" "rejected => readStopped") == ["K5"]
-#guard ids (retrySource.replace "let renewal: LeaseRenewal = PageRequests.renewLease(attempt)"
-  ("let firstAttempt: AttemptIndex = 0\n" ++
-   "let renewal: LeaseRenewal = PageRequests.renewLease(firstAttempt)")) == ["K5"]
-
 /-- Record which lease snapshot guards each call, and the page URL or payload when present. -/
 private def effect (call : Call) : String :=
   match call.arguments with
