@@ -2,11 +2,7 @@ import Buttermilk.Precondition
 
 namespace Buttermilk.Verification.Relations
 
-def compare (op : Comparison) (x y : Int) : Bool :=
-  match op with
-  | .lt => decide (x < y) | .le => decide (x ≤ y)
-  | .gt => decide (x > y) | .ge => decide (x ≥ y)
-  | .eq => decide (x = y) | .ne => decide (x ≠ y)
+abbrev compare := RelationalGuards.compare
 
 /-- Resolve a requirement in the input environment, including a record field. -/
 def holds (env : Env) (c : Predicate) : Bool := (do
@@ -29,7 +25,7 @@ theorem binding_holds {env : Env} {post : Predicate} {name root : Name}
       { post with subject := name, parameter := some root, field := field } = true := by
   simp [holds, List.lookup_cons, beq_eq_false_iff_ne.mpr distinct, source, argument]
   cases h : post.comparison <;>
-    simp only [Holds, plain] at guarantee <;> simp [compare, relativeTarget, h] at * <;> omega
+    simp only [Holds, plain] at guarantee <;> simp [compare, RelationalGuards.compare, relativeTarget, h] at * <;> omega
 
 private def valid (file : File) (f : FnDecl) (c : Predicate) : Bool := (do
   let rhs ← c.parameter
@@ -49,7 +45,7 @@ private def entails (op : Comparison) (a b : Bounds) : Bool :=
 private theorem entails_sound {op : Comparison} {a b : Bounds} {x y : Int}
     (ok : entails op a b = true) (ha : a.lo ≤ x ∧ x ≤ a.hi)
     (hb : b.lo ≤ y ∧ y ≤ b.hi) : compare op x y = true := by
-  cases op <;> simp [entails, compare] at * <;> omega
+  cases op <;> simp [entails, compare, RelationalGuards.compare] at * <;> omega
 
 structure CallSite where
   fn : String
@@ -79,8 +75,35 @@ private def right (file : File) (o : CallSite) : Estimate :=
   | none => estimateCall file o.scope o.rty o.rhs
   | some field => receiverFieldEstimate file o.scope o.records o.rty field o.rhs
 
+private def guarded (file : File) (o : CallSite) : Bool :=
+  match o.lhs, o.rhs with
+  | .path x xs, .path y ys =>
+    (choiceOf? file o.lty x.text).isNone && (choiceOf? file o.rty y.text).isNone &&
+      RelationalGuards.proves o.records.relations ⟨x.text, xs.map Name.text⟩
+        ⟨y.text, (ys ++ o.rule.field.toList).map Name.text⟩ o.rule.comparison
+  | _, _ => false
+
+private theorem guarded_sound {file : File} {o : CallSite} {env : Env} {withMatch : Bool}
+    {l r : Result} (ok : guarded file o = true)
+    (models : RelationalGuards.Models o.records.relations env)
+    (left : SourceEvaluates file withMatch env o.lhs o.lty l)
+    (right : SourceEvaluates file withMatch env o.rhs o.rty r) :
+    ∃ x y, l = .number x ∧ r.project o.rule.field.toList = some (.number y) ∧
+      compare o.rule.comparison x y = true := by
+  unfold guarded at ok
+  split at ok <;> try contradiction
+  rename_i x xs y ys leftPath rightPath
+  rw [leftPath] at left
+  rw [rightPath] at right
+  simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at ok
+  obtain ⟨⟨noLeft, noRight⟩, proof⟩ := ok
+  obtain ⟨a, b, first, second, order⟩ := RelationalGuards.proves_sound models proof
+  have input := RelationalGuards.read_evaluated_path (suffix := []) noLeft (by simpa using first) left
+  have balance := RelationalGuards.read_evaluated_path noRight second right
+  exact ⟨a, b, by simpa [Result.project] using input, balance, order⟩
+
 def passes (file : File) (o : CallSite) : Bool :=
-  forwarded file o ||
+  (forwarded file o || guarded file o) ||
   match estimateCall file o.scope o.lty o.lhs, right file o with
   | .known a, .known b => entails o.rule.comparison a b
   | _, _ => false
@@ -89,13 +112,14 @@ def passes (file : File) (o : CallSite) : Bool :=
 theorem passes_sound {file : File} {o : CallSite} {env : Env} {withMatch : Bool}
     {l r : Result} (ok : passes file o = true) (hs : Models o.scope env)
     (hr : RecordModels o.records env)
+    (hg : RelationalGuards.Models o.records.relations env)
     (ha : ∀ c ∈ o.assumptions, c.parameter.isSome → holds env c = true)
     (hl : SourceEvaluates file withMatch env o.lhs o.lty l)
     (he : SourceEvaluates file withMatch env o.rhs o.rty r) :
     ∃ x y, l = .number x ∧ r.project o.rule.field.toList = some (.number y) ∧
       compare o.rule.comparison x y = true := by
   simp only [passes, Bool.or_eq_true] at ok
-  rcases ok with forward | interval
+  rcases ok with (forward | guardProof) | interval
   · unfold forwarded at forward
     split at forward <;> try contradiction
     rename_i x y leftEq rightEq
@@ -131,6 +155,7 @@ theorem passes_sound {file : File} {o : CallSite} {env : Env} {withMatch : Bool}
           | some value =>
             cases value <;> simp [proj] at h
             exact ⟨_, _, eq, rfl, h⟩
+  · exact guarded_sound guardProof hg hl he
   · split at interval <;> try contradiction
     rename_i a b leftBound rightBound
     obtain ⟨x, xl, lo, hi⟩ := estimateCall_sound hs _ leftBound hl
@@ -171,7 +196,7 @@ private def failure (file : File) (o : CallSite) : Option Error :=
     let rule := describe { o.rule with field := none } ++ field
     some { id := .K4, position := o.lhs.position, found := .text (firstToken o.lhs)
            message := s!"cannot establish `{rule}` for `{o.fn}`"
-           fix := "pass arguments whose bounds establish the comparison or forward the same requirement" }
+           fix := "pass arguments whose bounds or branch guards establish the comparison" }
 
 def errors (file : File) : List Error :=
   if file.fns.all (·.relations.isEmpty) then [] else

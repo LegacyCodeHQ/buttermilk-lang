@@ -53,4 +53,51 @@ def viaHelper := "type Minute: int type Now: (minute: Minute, other: Minute) op 
   "fn pick(x: A, y: B): A requires x < y { return if y <= 1 { x } else { 0 } } " ++
   "entry fn run(): A { return pick(1, 2) }") == ["K2"]
 
+def guardedRelation (condition yes no : String) (method : Bool := false) (strict : Bool := false) :=
+  "type Amount: long type Stock: (available: Amount) op Amount: + " ++
+  ((["<", "<=", ">", ">="].filter fun op =>
+      ((condition ++ " " ++ yes ++ " " ++ no).splitOn " ").contains op).foldl
+      (fun text op => text ++ "op Amount: " ++ op ++ " ") "") ++
+  (if method then "fn (stock: Stock) take(quantity: Amount): Amount " else
+    "fn take(quantity: Amount, stock: Stock): Amount ") ++
+  "requires quantity " ++ (if strict then "<" else "<=") ++ " stock.available { return quantity + stock.available } " ++
+  "entry fn run(quantity: Amount, stock: Stock): Amount { return if " ++ condition ++
+  " { " ++ yes ++ " } else { " ++ no ++ " } }"
+
+#guard ids (guardedRelation "quantity <= stock.available" "take(quantity, stock)" "0") == []
+#guard ids (guardedRelation "stock.available >= quantity" "take(quantity, stock)" "0") == []
+#guard ids (guardedRelation "stock.available < quantity" "0" "take(quantity, stock)") == []
+#guard ids (guardedRelation "quantity <= stock.available" "stock.take(quantity)" "0" true) == []
+#guard ids (guardedRelation "quantity <= stock.available" "0" "take(quantity, stock)") == ["K4"]
+#guard ids (guardedRelation "quantity <= stock.available" "take(quantity, stock)" "0" false true) == ["K4"]
+#guard ids (guardedRelation "quantity < stock.available" "take(quantity, stock)" "0" false true) == []
+
+def chainedRelation :=
+  (guardedRelation "quantity <= reserved" "if reserved < stock.available { take(quantity, stock) } else { 0 }"
+    "0" false true).replace "entry fn run(quantity: Amount, stock: Stock)"
+    "entry fn run(quantity: Amount, reserved: Amount, stock: Stock)"
+
+#guard ids chainedRelation == []
+#guard ids (chainedRelation.replace "op Amount: < " ""
+  |>.replace "if reserved < stock.available" "if reserved <= stock.available") == ["K4"]
+#guard ids (guardedRelation "quantity <= stock.available"
+  "let copy: Stock = stock let amount: Amount = quantity take(amount, copy)" "0") == []
+#guard ids ((guardedRelation "quantity <= copy.available" "take(quantity, stock)" "0").replace
+  "{ return if" "{ let copy: Stock = stock return if") == []
+#guard ids (guardedRelation "quantity <= stock.available"
+  "let updated: Stock = (available = 0) take(quantity, updated)" "0") == ["K4"]
+#guard ids ((guardedRelation "quantity <= stock.available" "quantity" "stock.available").replace
+  "{ return if quantity <= stock.available { quantity } else { stock.available } }"
+  "{ let amount: Amount = if quantity <= stock.available { quantity } else { stock.available } return take(quantity, stock) + amount }"
+) == ["K4"]
+
+#guard ids (guardedRelation "quantity >= stock.available" "0" "take(quantity, stock)" false true) == []
+#guard ids ((guardedRelation "quantity <= stock.available" "take(quantity, stock)" "0")
+  |>.replace "entry fn run(quantity: Amount, stock: Stock)" "type Order: (quantity: Amount) entry fn run(order: Order, stock: Stock)"
+  |>.replace "if quantity <=" "if order.quantity <="
+  |>.replace "take(quantity, stock) } else" "take(order.quantity, stock) } else") == []
+#guard ids ((guardedRelation "quantity <= stock.available" "take(quantity, stock)" "0")
+  |>.replace "entry fn run(quantity: Amount, stock: Stock)" "type Depot: (stock: Stock) entry fn run(quantity: Amount, depot: Depot)"
+  |>.replace "if quantity <= stock.available" "if quantity <= depot.stock.available"
+  |>.replace "take(quantity, stock) } else" "take(quantity, depot.stock) } else") == []
 end ButtermilkTest.Verification

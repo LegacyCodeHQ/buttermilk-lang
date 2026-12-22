@@ -1487,3 +1487,16 @@ comes from that read. It does not imply a narrower guarantee from the
 helper or platform. A new binding uses its own declared type and values.
 Arithmetic and calls can use the refined interval only on the selected
 path.
+
+## Ordering guards between values
+
+Inside an ordering branch, the comparison on two named values can prove
+a call's relational requirement. The values can be names or fields.
+The other branch gets the complementary order. Swapping the operands
+swaps the order. A chain of comparisons can prove an order between its
+ends, and a strict link makes the resulting order strict.
+
+A local alias denotes the same value or field path as its source.
+Rebuilding a record creates a different value. A comparison applies
+only inside the branch where it holds, and rebinding an input drops
+comparisons that referred to its old value.

@@ -2,6 +2,7 @@ import Buttermilk.CallEstimate
 import Buttermilk.ParameterContracts
 import Buttermilk.FieldAddition
 import Buttermilk.FieldRanges
+import Buttermilk.RelationalGuards
 
 /-! Check each call in its own lexical scope. A function's own requirement bounds its parameter. Other parameters and platform
 answers still hide globals of the same name. -/
@@ -14,6 +15,7 @@ structure RecordScope where
   evidence : String → Name → Option (String × Evidence) := fun _ _ => none
   literals : LiteralFields := fun _ _ => none
   guards : GuardScope := []
+  relations : RelationalGuards.State := {}
 
 instance : CoeFun RecordScope (fun _ => String → Name → Estimate) := ⟨fun records root field => records.interval root [field]⟩
 
@@ -29,7 +31,8 @@ def updateRecord (records : RecordScope) (name : String) (fields : Name → Esti
       else records.interval root path
     evidence := fun root field => if root = name then facts field else records.evidence root field
     literals := fun root parts => if root = name then literals parts else records.literals root parts
-    guards := records.guards.filter (fun binding => binding.1 != name) }
+    guards := records.guards.filter (fun binding => binding.1 != name)
+    relations := RelationalGuards.forget records.relations name }
 
 def emptyRecords : RecordScope := { interval := fun _ _ => .unknown }
 
@@ -67,10 +70,12 @@ theorem recordFields_sound {records : RecordScope} {env : Env} (h : RecordModels
 private def refineRecordBranch (file : File) (records : RecordScope) (ty : String) (op : Op) (taken : Bool)
     (left right : Value) : RecordScope :=
   let refined := refineTypedBranchFields file records.guards (recordFields records) ty op taken left right
-  { records with interval := fun root path =>
-    match refined root (path.map Name.text) with
-    | some b => .known b
-    | none => records.interval root path }
+  { records with
+    interval := fun root path =>
+      match refined root (path.map Name.text) with
+      | some b => .known b
+      | none => records.interval root path
+    relations := RelationalGuards.refine file records.guards records.relations ty op taken left right }
 
 private theorem refineRecordBranch_sound {file : File} {records : RecordScope} {env : Env}
     {op : Op} {taken withMatch : Bool} {left right : Value} {type : String} {a b : Result}
@@ -1501,7 +1506,9 @@ abbrev VisitValue (α : Type) := Scope → RecordScope → List Predicate → Va
 records. Its guard can start from the representation of a parameter field. -/
 private def bindWalkRecord (file : File) (s : Scope) (records : RecordScope)
     (n t : Name) (v : Value) : RecordScope :=
-  let bound := { bindRecord file s records n t v with guards := (n.text, t.text) :: records.guards }
+  let bound := { bindRecord file s records n t v with
+    guards := (n.text, t.text) :: records.guards
+    relations := RelationalGuards.bindAlias file records.guards records.relations n t v }
   if hasLongFieldGuard file v then
     { bound with interval := fun root path =>
         match path with
