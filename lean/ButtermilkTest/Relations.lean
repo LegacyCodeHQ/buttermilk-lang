@@ -271,4 +271,23 @@ def returnedNestedProjection :=
 #guard ids returnedNestedProjection == []
 #guard ids (returnedNestedProjection.replace "result <= depot.stock.available" "result < depot.stock.available") == ["K5"]
 
+def returnBeforeLimit :=
+  "type Amount: long type Stock: (available: Amount) " ++
+  "fn cap(quantity: Amount, stock: Stock): Amount requires quantity < stock.available " ++
+  "ensures result <= stock.available - 1 { return quantity }"
+
+#guard returnIds returnBeforeLimit == []
+#guard returnIds (returnBeforeLimit.replace "quantity < stock.available" "quantity <= stock.available") == ["K5"]
+#guard returnIds (returnBeforeLimit.replace "stock.available - 1" "stock.available - 2") == ["K5"]
+#guard returnIds ((returnBeforeLimit.replace "quantity < stock.available" "quantity <= stock.available")
+  |>.replace "result <= stock.available - 1" "result < stock.available + 1") == []
+
+def returnBeforeReserved :=
+  returnBeforeLimit.replace "stock: Stock)" "stock: Stock, reserved: Amount)"
+    |>.replace "requires quantity < stock.available" "requires quantity < stock.available requires reserved == 1"
+    |>.replace "stock.available - 1" "stock.available - reserved"
+
+#guard returnIds returnBeforeReserved == []
+#guard returnIds (returnBeforeReserved.replace "reserved == 1" "reserved >= 1") == ["K5"]
+
 end ButtermilkTest.Verification

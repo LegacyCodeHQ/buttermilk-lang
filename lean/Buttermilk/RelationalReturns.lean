@@ -5,37 +5,163 @@ namespace Buttermilk.Verification.RelationalReturns
 
 open RelationalGuards (Path)
 
+inductive Offset where
+  | none
+  | term (subtract : Bool) (op : OpSym) (value : Value)
+
+def constantOffset (scope : Scope) : Value → Option Int
+  | .number text _ => text.toInt?
+  | .path name [] => do
+    guard (name.text != "result")
+    let b ← (scope.lookup name.text).join
+    if b.lo == b.hi then some b.lo else none
+  | _ => none
+
+def Offset.amount (scope : Scope) : Offset → Option Int
+  | .none => some 0
+  | .term subtract _ value => (constantOffset scope value).map fun n => if subtract then -n else n
+
+def Offset.apply (base : Value) : Offset → Value
+  | .none => base
+  | .term _ op value => .binary op base value
+
+private def splitRight : Value → Option (Name × List Name × Offset)
+  | .path right parts => some (right, parts, .none)
+  | .binary op (.path right parts) value =>
+    if op.op == .plus || op.op == .minus then some (right, parts, .term (op.op == .minus) op value)
+    else none
+  | _ => none
+
+private theorem splitRight_details {rhs : Value} {right : Name} {parts : List Name} {offset : Offset}
+    (parsed : splitRight rhs = some (right, parts, offset)) :
+    rhs = offset.apply (.path right parts) ∧
+      (∀ sub op value, offset = .term sub op value →
+        (op.op = .minus ∧ sub = true) ∨ (op.op = .plus ∧ sub = false)) := by
+  unfold splitRight at parsed
+  split at parsed <;> try contradiction
+  · cases parsed
+    simp [Offset.apply]
+  · split at parsed <;> try contradiction
+    rename_i accepted
+    cases parsed
+    simp only [Bool.or_eq_true, beq_iff_eq] at accepted
+    refine ⟨rfl, ?_⟩
+    intro sub op value equal
+    cases equal
+    rcases accepted with plus | minus
+    · exact Or.inr ⟨plus, by simp [plus]⟩
+    · exact Or.inl ⟨minus, by simp [minus]⟩
+
+theorem constantOffset_sound {scope : Scope} {env : Env} {value : Value} {k : Int}
+    (models : Verification.Models scope env) (known : constantOffset scope value = some k) :
+    (∃ text pos, value = .number text pos ∧ text.toInt? = some k) ∨
+      ∃ name, value = .path name [] ∧ name.text ≠ "result" ∧ env.lookup name.text = some (.number k) := by
+  unfold constantOffset at known
+  split at known <;> try contradiction
+  · exact Or.inl ⟨_, _, rfl, known⟩
+  · rename_i name
+    simp only [Option.bind_eq_bind, guard, Option.pure_def] at known
+    split at known <;> try contradiction
+    rename_i distinct
+    simp only [Option.bind_some] at known
+    cases found : scope.lookup name.text with
+    | none => simp [found] at known
+    | some entry =>
+      cases entry with
+      | none => simp [found] at known
+      | some b =>
+        simp only [found, Option.join_some, Option.bind_some] at known
+        split at known <;> try contradiction
+        rename_i equal
+        cases known
+        have modeled := models name.text
+        rw [found] at modeled
+        obtain ⟨r, read, within⟩ := modeled
+        cases r <;> simp [Bounds.contains] at within
+        rename_i x
+        have same : x = b.lo := by simp only [beq_iff_eq] at equal; omega
+        exact Or.inr ⟨name, rfl, by simpa using distinct, same ▸ read⟩
+
+private def orderFor (comparison : Comparison) (shift : Int) : Option Comparison :=
+  if shift == 0 then some comparison else
+  match comparison with
+  | .le => if shift > 0 then some .le else if shift == -1 then some .lt else none
+  | .lt => if shift > 0 then some .le else none
+  | .ge => if shift < 0 then some .ge else if shift == 1 then some .gt else none
+  | .gt => if shift < 0 then some .ge else none
+  | _ => none
+
+private theorem orderFor_sound {cmp order : Comparison} {shift x y : Int}
+    (selected : orderFor cmp shift = some order) (ordered : Relations.compare order x y = true) :
+    Relations.compare cmp x (y + shift) = true := by
+  unfold orderFor at selected
+  split at selected
+  · rename_i zero
+    simp only [beq_iff_eq] at zero
+    cases selected
+    simpa [zero] using ordered
+  · cases cmp <;> simp only [] at selected <;> repeat' split at selected <;> try contradiction
+    all_goals
+      cases selected <;> simp_all [Relations.compare, RelationalGuards.compare, beq_iff_eq] <;> omega
+
 structure Goal where
   subject : Name
   right : Name
   parts : List Name
+  offset : Offset
+  shift : Int
+  requested : Comparison
   comparison : Comparison
 
 def Goal.target (goal : Goal) : Path :=
   ⟨goal.right.text, goal.parts.map Name.text⟩
 
-def goalFor (file : File) (f : FnDecl) (claim : Claim) : Option Goal :=
+private def clauseFor (claim : Claim) : Option (Name × Comparison × Value) :=
   match claim.given, claim.holds with
-  | none, .compare (.path subject []) op (.path right parts) =>
-    if subject.text == "result" && right.text != "result" &&
-        (OrderingClaim.inputType file f.params right parts).any (intBacked file) &&
-        intBacked file f.result.text then
-      some ⟨subject, right, parts, op⟩
-    else none
+  | none, .compare (.path subject []) op rhs => some (subject, op, rhs)
   | _, _ => none
+
+def goalFor (file : File) (f : FnDecl) (claim : Claim) : Option Goal := do
+  let (subject, op, rhs) ← clauseFor claim
+  let (right, parts, offset) ← splitRight rhs
+  guard (subject.text == "result" && right.text != "result" &&
+    (OrderingClaim.inputType file f.params right parts).any (intBacked file) && intBacked file f.result.text)
+  let shift ← offset.amount (contractScope file f)
+  let order ← orderFor op shift
+  return ⟨subject, right, parts, offset, shift, op, order⟩
 
 theorem goalFor_details {file : File} {f : FnDecl} {c : Claim} {goal : Goal}
     (selected : goalFor file f c = some goal) :
-    c.given = none ∧
-      c.holds = .compare (.path goal.subject []) goal.comparison (.path goal.right goal.parts) ∧
+    c.given = none ∧ c.holds = .compare (.path goal.subject []) goal.requested
+      (goal.offset.apply (.path goal.right goal.parts)) ∧
       goal.subject.text = "result" ∧ goal.right.text ≠ "result" ∧
-      (OrderingClaim.inputType file f.params goal.right goal.parts).any (intBacked file) = true := by
+      (OrderingClaim.inputType file f.params goal.right goal.parts).any (intBacked file) = true ∧
+      goal.offset.amount (contractScope file f) = some goal.shift ∧
+      (∀ sub op value, goal.offset = .term sub op value →
+        (op.op = .minus ∧ sub = true) ∨ (op.op = .plus ∧ sub = false)) ∧
+      (∀ x y, Relations.compare goal.comparison x y = true →
+        Relations.compare goal.requested x (y + goal.shift) = true) := by
   unfold goalFor at selected
+  simp only [Option.bind_eq_bind, Option.pure_def] at selected
+  obtain ⟨⟨subject, op, rhs⟩, clause, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨⟨right, parts, offset⟩, parsed, selected⟩ := Option.bind_eq_some_iff.mp selected
+  simp only [guard] at selected
   split at selected <;> try contradiction
-  split at selected <;> try contradiction
-  rename_i valid
+  rename_i eligible
+  simp only [Option.pure_def, Option.bind_some] at selected
+  obtain ⟨shift, amount, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨order, guarded, selected⟩ := Option.bind_eq_some_iff.mp selected
   cases selected
-  simp_all [Bool.and_eq_true, beq_iff_eq, bne_iff_ne]
+  obtain ⟨rhsShape, arithmetic⟩ := splitRight_details parsed
+  have written : c.given = none ∧ c.holds = .compare (.path subject []) op rhs := by
+    unfold clauseFor at clause
+    split at clause <;> try contradiction
+    rename_i given shape
+    cases clause
+    exact ⟨given, shape⟩
+  simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at eligible
+  exact ⟨written.1, written.2.trans (congrArg _ rhsShape), eligible.1.1.1, eligible.1.1.2,
+    eligible.1.2, amount, arithmetic, fun _ _ => orderFor_sound guarded⟩
 
 structure Context where
   scope : Scope

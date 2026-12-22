@@ -1586,3 +1586,12 @@ evaluated argument back to its local path, including any field named by
 the clause. It then derives the comparison about the caller's binding.
 The modular premise concerns the checked guarantee in the callee's
 parameter environment.
+
+### Comparing with a shifted input
+
+A comparison with an input path plus or minus a known integer can use
+the same ordering proof. Over integers, `quantity < stock.available`
+establishes `quantity <= stock.available - 1`. A non-strict ordering
+does not establish that one-unit gap. The shift can also be a parameter
+whose requires clauses fix it to one integer. The arithmetic in the clause is
+mathematical, so it does not execute a machine subtraction.
