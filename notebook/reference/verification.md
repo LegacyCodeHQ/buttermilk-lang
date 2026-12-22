@@ -1656,3 +1656,13 @@ supplies one, and a non-strict comparison supplies zero. The verifier
 adds gaps only along a chain that connects the relevant paths. It must
 still verify every helper's requirements. A gap of one cannot prove
 a guarantee that needs two.
+
+### Nested helper calls
+
+A direct argument call supplies its checked facts to the enclosing call.
+Each call must meet its own requirements, starting with the innermost
+call. If an enclosing helper compares its result with a numeric
+argument returned by another helper, the verifier composes the two
+comparisons back to the original input. This gives
+`return step(step(amount))` the same two-unit guarantee as naming the
+first result and then passing that local to the second call.

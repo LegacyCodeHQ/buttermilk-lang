@@ -456,30 +456,102 @@ private def transfer (file : File) (g : FnDecl) (args : List Value) (guards : Gu
     subject := localName, parameter := some root
     field := projection.head?, fieldTail := projection.drop 1 }
 
+private def CallSite.withFacts (o : CallSite) (facts : BindingFacts) : CallSite :=
+  { o with directFacts := facts o.scope o.records o.assumptions o.directName o.lhs }
+
 /-- Every call requirement passes before its result comparison is reused. -/
-def ready (file : File) (scope : Scope) (records : RecordScope)
+def ready (file : File) (children : BindingFacts) (scope : Scope) (records : RecordScope)
     (assumptions : List Predicate) (key : String) (args : List Value) (g : FnDecl) : Bool :=
   !g.entry && (g.post.any (·.parameter.isSome) || !g.claims.isEmpty) && g.relations.all (valid file g) &&
     (obligation file scope records assumptions key args).all (fun o => (argumentCheck file o).error?.isNone) &&
-    (sitesAt file scope records assumptions key args).all (passes file)
+    (sitesAt file scope records assumptions key args).all (fun o => passes file (o.withFacts children))
 
-/-- A checked comparison with a named argument transfers to the result binding
-only after all the call's requirements pass in the original scope. -/
-def bindingFacts (file : File) (claims : ClaimCheck) : BindingFacts :=
-  fun scope records assumptions localName value =>
+private def composeOrder : Comparison → Comparison → Option Comparison
+  | .eq, inner | inner, .eq => some inner
+  | .le, .le => some .le
+  | .ge, .ge => some .ge
+  | .lt, .lt | .lt, .le | .le, .lt => some .lt
+  | .gt, .gt | .gt, .ge | .ge, .gt => some .gt
+  | _, _ => none
+
+private theorem composeOrder_sound {outer inner order : Comparison} {x middle y a b : Int}
+    (selected : composeOrder outer inner = some order)
+    (first : compare outer x (middle + a) = true)
+    (second : compare inner middle (y + b) = true) :
+    compare order x (y + (a + b)) = true := by
+  cases outer <;> cases inner <;> simp [composeOrder] at selected <;> try contradiction
+  all_goals
+    subst order
+    simp [compare, RelationalGuards.compare] at first second ⊢
+    omega
+
+private def argumentName (name : Name) : Name :=
+  ⟨name.text ++ "#argument", name.position⟩
+
+private def composeFact (name intermediate : Name) (post inner : Predicate) : Option Predicate := do
+  let original ← inner.parameter
+  guard (inner.subject.text == intermediate.text && original.text != name.text && original.text != intermediate.text)
+  let comparison ← composeOrder post.comparison inner.comparison
+  return { inner with subject := name, comparison, relationShift := post.relationShift + inner.relationShift }
+
+private def nestedArgument (file : File) (g : FnDecl) (args : List Value)
+    (post : Predicate) : Option Value := do
+  guard (post.offsets.isEmpty && post.fields.isNone && post.sumField.isNone && post.addend.isNone &&
+    post.subject.text == "result" && post.field.isNone && post.fieldTail.isEmpty)
+  let input ← post.parameter
+  let (param, value) ← (g.params.zip args).find? (·.1.name.text == input.text)
+  guard (param.type.text == g.result.text && intBacked file param.type.text && input.text != "result")
+  return value
+
+private def transferFacts (file : File) (g : FnDecl) (args : List Value) (scope : Scope)
+    (records : RecordScope) (assumptions : List Predicate) (children : BindingFacts)
+    (localName : Name) (post : Predicate) : List Predicate :=
+  match transfer file g args records.guards localName post with
+  | some fact => [fact]
+  | none =>
+    match nestedArgument file g args post with
+    | some value =>
+      let name := argumentName localName
+      (children scope records assumptions name value).filterMap (composeFact localName name post)
+    | none => []
+
+private def bindingFactsAt (file : File) (claims : ClaimCheck) : Nat → BindingFacts
+  | 0 => fun _ _ _ _ _ => []
+  | depth + 1 => fun scope records assumptions localName value =>
     (do
       let (key, args) ← callParts value
       let g ← file.fnNamed? key
-      guard (ready file scope records assumptions key args g)
-      return (checkedComparisons file claims g).filterMap (transfer file g args records.guards localName)
+      let children := bindingFactsAt file claims depth
+      guard (ready file children scope records assumptions key args g)
+      return (checkedComparisons file claims g).flatMap
+        (transferFacts file g args scope records assumptions children localName)
       : Option (List Predicate)).getD []
+
+mutual
+private def callDepth : Value → Nat
+  | .call _ args => 1 + argumentDepth args
+  | .method receiver _ args _ => 1 + max (callDepth receiver) (argumentDepth args)
+  | _ => 0
+termination_by v => sizeOf v
+
+private def argumentDepth : List Value → Nat
+  | [] => 0
+  | value :: rest => max (callDepth value) (argumentDepth rest)
+termination_by args => sizeOf args
+end
+
+/-- Follow nested call arguments to the original visible input. -/
+def bindingFacts (file : File) (claims : ClaimCheck) : BindingFacts :=
+  fun scope records assumptions name value =>
+    bindingFactsAt file claims (callDepth value) scope records assumptions name value
 
 /-- A call whose requirements passed supplies its checked comparisons in the
 callee's own parameter environment. The transfer proof below changes environments. -/
 def CalleeComparisons (file : File) (claims : ClaimCheck) : Prop :=
-  ∀ {scope records assumptions key args g env types rs r},
+  ∀ {depth scope records assumptions key args g env types rs r},
     GuardModels records.guards env →
-    file.fnNamed? key = some g → ready file scope records assumptions key args g = true →
+    file.fnNamed? key = some g →
+    ready file (bindingFactsAt file claims depth) scope records assumptions key args g = true →
     SourceEvaluatesArgs file true env args types rs →
     SourceEvaluatesBody file true (bindParams g.params rs) g.steps g.returnValue g.result.text r →
     ∀ post ∈ checkedComparisons file claims g, post.subject.text = "result" →
@@ -562,40 +634,128 @@ private theorem transfer_sound {file : File} {g : FnDecl} {env : Env} {args : Li
     | value _ missing _ _ _ _ => rw [lookup] at missing; contradiction
   exact boundComparison_holds different lookup projected truth
 
-private theorem bindingFacts_for_call {file : File} {claims : ClaimCheck} {scope records assumptions n value}
+private theorem nestedArgument_details {file : File} {g : FnDecl} {args : List Value}
+    {post : Predicate} {value : Value} (selected : nestedArgument file g args post = some value) :
+    ∃ input param, post.subject.text = "result" ∧ post.parameter = some input ∧ input.text ≠ "result" ∧
+      post.field = none ∧ post.fieldTail = [] ∧
+      (g.params.zip args).find? (·.1.name.text == input.text) = some (param, value) := by
+  unfold nestedArgument at selected
+  simp only [Option.bind_eq_bind, Option.pure_def, guard] at selected
+  split at selected <;> try contradiction
+  rename_i eligible
+  simp only [Option.bind_some] at selected
+  obtain ⟨input, named, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨⟨param, arg⟩, found, selected⟩ := Option.bind_eq_some_iff.mp selected
+  split at selected <;> try contradiction
+  rename_i typed
+  simp only [Option.bind_some, Option.some.injEq] at selected
+  subst value
+  simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, Option.isNone_iff_eq_none, List.isEmpty_iff] at eligible typed
+  exact ⟨input, param, eligible.1.1.2, named, typed.2, eligible.1.2, eligible.2, found⟩
+
+private theorem composeFact_sound {env : Env} {name intermediate : Name} {post inner fact : Predicate}
+    {x middle : Int} (selected : composeFact name intermediate post inner = some fact)
+    (outer : compare post.comparison x (middle + post.relationShift) = true)
+    (innerHolds : holds ((intermediate.text, .number middle) :: env) inner = true) :
+    holds ((name.text, .number x) :: env) fact = true := by
+  unfold composeFact at selected
+  simp only [Option.bind_eq_bind, Option.pure_def, guard] at selected
+  obtain ⟨original, parameter, selected⟩ := Option.bind_eq_some_iff.mp selected
+  split at selected <;> try contradiction
+  rename_i names
+  simp only [Option.bind_some] at selected
+  obtain ⟨comparison, composed, equal⟩ := Option.bind_eq_some_iff.mp selected
+  cases equal
+  simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at names
+  have prior := beq_eq_false_iff_ne.mpr names.2
+  have next := beq_eq_false_iff_ne.mpr names.1.2
+  cases lookup : env.lookup original.text with
+  | none => simp [holds, parameter, names.1.1, List.lookup_cons, prior, lookup] at innerHolds
+  | some root =>
+    cases projected : root.project (inner.field.toList ++ inner.fieldTail) with
+    | none => simp [holds, parameter, names.1.1, List.lookup_cons, prior, lookup, projected] at innerHolds
+    | some result =>
+      cases result <;>
+        simp [holds, parameter, names.1.1, List.lookup_cons, prior, lookup, projected] at innerHolds
+      have final := composeOrder_sound composed outer innerHolds
+      simpa [holds, parameter, List.lookup_cons, next, lookup, projected] using final
+
+private def ChildrenModeled (file : File) (children : BindingFacts) (scope : Scope) (records : RecordScope)
+    (assumptions : List Predicate) (env : Env) : Prop :=
+  ∀ {name value ty r}, SourceEvaluates file true env value ty r →
+    ∀ fact ∈ children scope records assumptions name value, holds ((name.text, r) :: env) fact = true
+
+private theorem transferFacts_sound {file : File} {g : FnDecl} {env : Env} {args : List Value}
+    {types : List String} {vals : List Result} {scope : Scope} {records : RecordScope}
+    {assumptions : List Predicate} {children : BindingFacts} {n : Name} {post fact : Predicate} {r : Result}
+    (modeled : GuardModels records.guards env)
+    (evaluated : SourceEvaluatesArgs file true env args types vals)
+    (modeledChildren : ChildrenModeled file children scope records assumptions env)
+    (selected : fact ∈ transferFacts file g args scope records assumptions children n post)
+    (contract : post.subject.text = "result" → holds (("result", r) :: bindParams g.params vals) post = true) :
+    holds ((n.text, r) :: env) fact = true := by
+  unfold transferFacts at selected
+  split at selected
+  · rename_i transferred
+    cases List.mem_singleton.mp selected
+    exact transfer_sound modeled evaluated transferred contract
+  · split at selected
+    · rename_i nested
+      obtain ⟨input, param, resultName, named, distinct, noField, noTail, found⟩ := nestedArgument_details nested
+      obtain ⟨arg, _, bound, ev⟩ := argumentBinding evaluated found
+      obtain ⟨inner, available, composed⟩ := List.mem_filterMap.mp selected
+      have innerHolds := modeledChildren ev inner available
+      have outerHolds := contract resultName
+      have different := beq_eq_false_iff_ne.mpr distinct
+      cases r <;> cases arg <;>
+        simp [holds, resultName, named, different, bound, noField, noTail, Result.project,
+          List.lookup_cons] at outerHolds
+      exact composeFact_sound composed outerHolds innerHolds
+    · contradiction
+
+private theorem bindingFacts_for_call {file : File} {claims : ClaimCheck} {depth : Nat} {scope records assumptions n value}
     {env : Env} {r : Result} {key : String} {args : List Value} {g : FnDecl} {types : List String} {rs : List Result}
     (models : GuardModels records.guards env) (contracts : CalleeComparisons file claims)
+    (children : ChildrenModeled file (bindingFactsAt file claims depth) scope records assumptions env)
     (call : callParts value = some (key, args)) (found : file.fnNamed? key = some g)
     (evaluated : SourceEvaluatesArgs file true env args types rs)
     (body : SourceEvaluatesBody file true (bindParams g.params rs) g.steps g.returnValue g.result.text r)
-    {fact : Predicate} (member : fact ∈ bindingFacts file claims scope records assumptions n value) :
+    {fact : Predicate} (member : fact ∈ bindingFactsAt file claims (depth + 1) scope records assumptions n value) :
     holds ((n.text, r) :: env) fact = true := by
-  unfold bindingFacts at member
-  simp only [call, found, Option.bind_eq_bind, Option.bind_some, Option.pure_def, guard] at member
+  simp only [bindingFactsAt, call, found, Option.bind_eq_bind, Option.bind_some, Option.pure_def, guard] at member
   split at member
   · rename_i passed
-    simp only [Option.bind_some, Option.getD_some, List.mem_filterMap] at member
-    obtain ⟨post, checked, transfer⟩ := member
-    exact transfer_sound models evaluated transfer (contracts models found passed evaluated body post checked)
+    simp only [Option.bind_some, Option.getD_some, List.mem_flatMap] at member
+    obtain ⟨post, checked, transferred⟩ := member
+    exact transferFacts_sound models evaluated children transferred (contracts models found passed evaluated body post checked)
   · change fact ∈ ([] : List Predicate) at member
     contradiction
+
+private theorem bindingFactsAt_sound {file : File} {claims : ClaimCheck} {scope records assumptions}
+    {env : Env} (models : GuardModels records.guards env) (contracts : CalleeComparisons file claims) :
+    ∀ depth, ChildrenModeled file (bindingFactsAt file claims depth) scope records assumptions env
+  | 0, _, _, _, _, _, _, member => by simp [bindingFactsAt] at member
+  | depth + 1, n, value, ty, r, ev, fact, member => by
+    have children : ChildrenModeled file (bindingFactsAt file claims depth) scope records assumptions env :=
+      bindingFactsAt_sound models contracts depth
+    cases value <;> try solve | simp [bindingFactsAt, callParts] at member
+    case call =>
+      cases ev with
+      | call found args body => exact bindingFacts_for_call models contracts children rfl found args body member
+    case method =>
+      cases ev with
+      | method found nonempty receiver args body =>
+        exact bindingFacts_for_call models contracts children rfl found (.cons receiver args) body member
 
 theorem bindingFacts_sound {file : File} {claims : ClaimCheck} {scope records assumptions n value ty}
     {env : Env} {r : Result} (models : GuardModels records.guards env)
     (contracts : CalleeComparisons file claims) (ev : SourceEvaluates file true env value ty r)
     {fact : Predicate} (member : fact ∈ bindingFacts file claims scope records assumptions n value) :
-    holds ((n.text, r) :: env) fact = true := by
-  cases value <;> try solve | simp [bindingFacts, callParts] at member
-  case call =>
-    cases ev with
-    | call found args body => exact bindingFacts_for_call models contracts rfl found args body member
-  case method =>
-    cases ev with
-    | method found nonempty receiver args body =>
-      exact bindingFacts_for_call models contracts rfl found (.cons receiver args) body member
+    holds ((n.text, r) :: env) fact = true :=
+  bindingFactsAt_sound models contracts (callDepth value) ev fact member
 
 def CallSite.withDirect (o : CallSite) (file : File) (claims : ClaimCheck) : CallSite :=
-  { o with directFacts := bindingFacts file claims o.scope o.records o.assumptions o.directName o.lhs }
+  o.withFacts (bindingFacts file claims)
 
 theorem CallSite.withDirect_sound {file : File} {claims : ClaimCheck} {o : CallSite} {env : Env} {r : Result}
     (guards : GuardModels o.records.guards env) (contracts : CalleeComparisons file claims)

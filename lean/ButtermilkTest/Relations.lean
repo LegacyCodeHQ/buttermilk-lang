@@ -404,4 +404,27 @@ def fieldGap :=
 #guard ids (fieldGap.replace "ensures result <= stock.available - 2 { let resultCopy"
   "ensures result <= stock.available - 3 { let resultCopy") == ["K5"]
 
+def nestedShifted := twiceShifted.replace "let first: Amount = step(amount) return step(first)"
+  "return step(step(amount))"
+
+#guard ids nestedShifted == []
+#guard ids ((nestedShifted.replace "requires amount >= 2" "requires amount >= 1")
+  |>.replace "twice(5)" "twice(1)") == ["K4", "K5"]
+#guard ids (nestedShifted.replace "result <= amount - 2" "result <= amount - 3") == ["K5"]
+#guard ids ((nestedShifted.replace "requires amount >= 2" "requires amount >= 3")
+  |>.replace "result <= amount - 2" "result <= amount - 3"
+  |>.replace "step(step(amount))" "step(step(step(amount)))") == []
+
+def nestedRelationalReturn :=
+  shiftedDirect
+  |>.replace "fn ship(quantity: Amount, stock: Stock): Amount requires quantity < stock.available"
+    "fn ship(quantity: Amount, stock: Stock): Amount requires quantity < stock.available ensures result < stock.available"
+  |>.replace "{ return if quantity < stock.available { quantity } else { stock.available } }"
+    "{ return if quantity < stock.available { quantity } else { quantity } }"
+  |>.replace "fn schedule(quantity: Amount, stock: Stock): Amount requires quantity < stock.available"
+    "fn schedule(quantity: Amount, stock: Stock): Amount requires quantity < stock.available ensures result < stock.available"
+
+#guard ids nestedRelationalReturn == []
+#guard ids (nestedRelationalReturn.replace "stock.available - 1" "stock.available - 0") == ["K5", "K4"]
+
 end ButtermilkTest.Verification

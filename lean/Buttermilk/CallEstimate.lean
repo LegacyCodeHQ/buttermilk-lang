@@ -39,7 +39,7 @@ private def estimateCallWith (changes : FnDecl → Option Int) (file : File) (sc
   | .call name [arg] =>
     match callSummary changes file name with
     | some (f, p, k) =>
-      match estimateIn file scope fields p.type.text arg with
+      match estimateCallWith changes file scope fields p.type.text arg with
       | .known b =>
         if (f.pre.all b.evidence.proves) &&
             decide (integerMin (file.integerStorage f.result.text) ≤ b.lo + k ∧ b.hi + k ≤ integerMax (file.integerStorage f.result.text)) then
@@ -49,6 +49,7 @@ private def estimateCallWith (changes : FnDecl → Option Int) (file : File) (sc
       | .overflow op rep => .overflow op rep
     | none => .unknown
   | v => estimateIn file scope fields ty v
+termination_by v => sizeOf v
 
 private theorem estimateCallWith_sound {changes : FnDecl → Option Int} {file : File} {scope : Scope}
     {fields : FieldScope} {env : Env} {ty : String}
@@ -56,7 +57,7 @@ private theorem estimateCallWith_sound {changes : FnDecl → Option Int} {file :
     (v : Value) {b : Bounds} {r : Result}
     (h : estimateCallWith changes file scope fields ty v = .known b) (e : SourceEvaluates file withMatch env v ty r) :
     b.contains r := by
-  unfold estimateCallWith at h
+  rw [estimateCallWith.eq_def] at h
   split at h
   · rename_i original name arg
     split at h <;> try contradiction
@@ -74,11 +75,12 @@ private theorem estimateCallWith_sound {changes : FnDecl → Option Int} {file :
         cases args with
         | cons argEval rest =>
           cases rest
-          obtain ⟨x, hx, hlo, hhi⟩ := estimateIn_sound model hf arg estimateArg argEval
+          obtain ⟨x, hx, hlo, hhi⟩ := estimateCallWith_sound valid model hf arg estimateArg argEval
           subst_vars
           have result := valid change body
           exact ⟨x + k, result, by dsimp; omega, by dsimp; omega⟩
   · exact estimateIn_sound model hf _ h e
+termination_by sizeOf v
 
 /-- Retain call bounds through an ordinary function's local bindings. -/
 private def estimateCallBodyWith (changes : FnDecl → Option Int) (file : File) (ty : String) (ret : Value)
