@@ -251,4 +251,13 @@ def matchedReturn :=
 #guard ids matchedReturn == []
 #guard ids (matchedReturn.replace "useAvailable => stock.available" "useAvailable => quantity") == ["K5"]
 
+def savedConditional :=
+  returnFromBranches.replace
+    "return if quantity <= stock.available { let alias: Amount = quantity alias } else { stock.available }"
+    ("let selected: Amount = if quantity <= stock.available { quantity } else { stock.available } " ++
+     "let alias: Amount = selected return alias")
+
+#guard ids savedConditional == []
+#guard ids (savedConditional.replace "else { stock.available }" "else { quantity }") == ["K5"]
+
 end ButtermilkTest.Verification

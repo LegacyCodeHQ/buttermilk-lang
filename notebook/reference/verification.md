@@ -1571,3 +1571,10 @@ A directly returned helper call can establish the same numeric comparison
 as a local bound to that call. The same requirements must hold before
 the helper's guarantee is available. A match must establish the
 comparison in every arm, using that arm's own bindings and guards.
+
+### A conditional saved to a local
+
+If every outcome of a conditional establishes the function's comparison
+with the original input, that comparison follows the name bound to the
+conditional's result. The result can be returned under an alias.
+One branch that fails the comparison prevents the binding from carrying it.

@@ -77,10 +77,23 @@ private def provesCall (file : File) (facts : BindingFacts) (goal : Goal) (ty : 
   let n := returned goal
   provesPath file goal ty (ctx.bind file facts n ⟨ty, n.position⟩ v) n []
 
+private def isBranch : Value → Bool
+  | .ifValue .. | .matchValue .. => true
+  | _ => false
+
+private def resultComparison (goal : Goal) (name : Name) : Predicate :=
+  { subject := name, parameter := some goal.right, field := goal.parts.head?, fieldTail := goal.parts.drop 1
+    comparison := goal.comparison, literal := "0", position := goal.subject.position }
+
+private def Context.recordResult (ctx : Context) (goal : Goal) (name : Name) (proved : Bool) : Context :=
+  if proved then { ctx with assumptions := resultComparison goal name :: ctx.assumptions } else ctx
+
 private def check (file : File) (facts : BindingFacts) (goal : Goal) (ty : String) :
     Nat → Context → List Step → Value → Bool
   | fuel + 1, ctx, .bind n t v :: rest, ret =>
-    n.text != goal.right.text && check file facts goal ty fuel (ctx.bind file facts n t v) rest ret
+    n.text != goal.right.text &&
+      let proved := isBranch v && check file facts goal t.text fuel ctx [] v
+      check file facts goal ty fuel ((ctx.bind file facts n t v).recordResult goal n proved) rest ret
   | _ + 1, ctx, [], .path name parts => provesPath file goal ty ctx name parts
   | fuel + 1, ctx, [], .ifValue op left right operandType yes no _ =>
     check file facts goal ty fuel (ctx.refine file operandType op.op true left right) (yes.steps.getD []) yes.result &&
@@ -91,9 +104,38 @@ private def check (file : File) (facts : BindingFacts) (goal : Goal) (ty : Strin
     provesCall file facts goal ty ctx v
   | _, _, _, _ => false
 
+mutual
+private def valueDepth : Value → Nat
+  | .ifValue _ _ _ _ ⟨yesSteps, yes⟩ ⟨noSteps, no⟩ _ =>
+    1 + max (stepsDepth (yesSteps.getD []) + valueDepth yes) (stepsDepth (noSteps.getD []) + valueDepth no)
+  | .matchValue _ arms _ => 1 + armsDepth arms
+  | _ => 1
+termination_by v => sizeOf v
+decreasing_by
+  all_goals
+    simp_wf
+    first | omega | have smaller := defaultStepsSize yesSteps; omega
+                  | have smaller := defaultStepsSize noSteps; omega
+
+private def armsDepth : List (MatchArm Value) → Nat
+  | [] => 0
+  | ⟨_, steps, v⟩ :: rest => max (stepsDepth (steps.getD []) + valueDepth v) (armsDepth rest)
+termination_by arms => sizeOf arms
+decreasing_by
+  all_goals
+    simp_wf
+    first | omega | have smaller := defaultStepsSize steps; omega
+
+private def stepsDepth : List Step → Nat
+  | [] => 0
+  | .bind _ _ v :: rest => 1 + valueDepth v + stepsDepth rest
+  | _ :: rest => 1 + stepsDepth rest
+termination_by steps => sizeOf steps
+end
+
 def provesBody (file : File) (facts : BindingFacts) (goal : Goal) (ty : String)
     (ctx : Context) (ret : Value) (steps : List Step) : Bool :=
-  check file facts goal ty 256 ctx steps ret
+  check file facts goal ty (stepsDepth steps + valueDepth ret) ctx steps ret
 
 def proves (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (c : Claim) : Bool :=
   (goalFor file f c).any fun goal =>
@@ -187,6 +229,30 @@ private theorem target_bind {goal : Goal} {n : Name} {env : Env} {r : Result} {y
   have neq := beq_eq_false_iff_ne.mpr (Ne.symm different)
   simpa [Goal.target, RelationalGuards.Path.read, List.lookup_cons, neq] using right
 
+private theorem Context.Models.recordResult {goal : Goal} {ctx : Context} {env : Env}
+    {n : Name} {r : Result} {y : Int} {proved : Bool}
+    (models : ctx.Models ((n.text, r) :: env))
+    (different : n.text ≠ goal.right.text) (right : goal.target.read env = some (.number y))
+    (holds : proved = true → ∃ x, r = .number x ∧ Relations.compare goal.comparison x y = true) :
+    (ctx.recordResult goal n proved).Models ((n.text, r) :: env) := by
+  cases proved
+  · exact models
+  · refine ⟨models.scalar, models.records, models.guards, models.relations, ?_⟩
+    intro c member named
+    rcases List.mem_cons.mp member with same | old
+    · subst c
+      obtain ⟨x, rfl, cmp⟩ := holds rfl
+      have different' := beq_eq_false_iff_ne.mpr (Ne.symm different)
+      have parts : goal.parts.head?.toList ++ goal.parts.tail = goal.parts := by cases goal.parts <;> simp
+      cases lookup : env.lookup goal.right.text with
+      | none => simp [RelationalGuards.Path.read, Goal.target, lookup] at right
+      | some root =>
+        simp only [RelationalGuards.Path.read, Goal.target, lookup, Option.bind_some] at right
+        have read : root.project goal.parts = some (.number y) :=
+          (projectNames (b := goal.parts) (by simp [RelationalGuards.Path.names, Function.comp_def])).symm.trans right
+        simpa [Relations.holds, resultComparison, parts, List.lookup_cons, different', lookup, read] using cmp
+    · exact models.assumptions c old named
+
 private theorem provesCall_sound {file : File} {facts : BindingFacts} {goal : Goal} {ty : String}
     {ctx : Context} {env : Env} {v : Value} {r : Result} {y : Int}
     (helpers : BindingModels file facts) (models : ctx.Models env)
@@ -239,7 +305,11 @@ private theorem check_sound {file : File} {facts : BindingFacts} {goal : Goal} {
       case bind n t v =>
         cases run with
         | bind value body =>
-          exact check_sound helpers fuel (models.bind helpers value) (target_bind ok.1 right) ok.2 body
+          refine check_sound helpers fuel ((models.bind helpers value).recordResult ok.1 right ?_)
+            (target_bind ok.1 right) ok.2 body
+          intro proved
+          simp only [Bool.and_eq_true] at proved
+          exact check_sound helpers fuel models right proved.2 (.ret value)
 
 theorem provesBody_sound {file : File} {facts : BindingFacts} {goal : Goal} {ty : String}
     {ret : Value} {r : Result} {y : Int} (helpers : BindingModels file facts) {ctx env steps}
