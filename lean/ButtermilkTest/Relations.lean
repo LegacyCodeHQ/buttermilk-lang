@@ -231,4 +231,24 @@ def returnFromHelper :=
 #guard (returnIds (returnFromHelper.replace "ensures result <= amount " "")).contains "K5"
 #guard (returnIds (returnFromHelper.replace "ensures result <= amount" "ensures result < amount")).contains "K5"
 
+def directReturnedHelper :=
+  returnFromHelper.replace
+    "let bounded: Amount = limit(quantity) let alias: Amount = bounded return alias"
+    "return limit(quantity)"
+
+#guard returnIds directReturnedHelper == []
+#guard (returnIds (directReturnedHelper.replace "requires quantity >= 0 " "")).contains "K5"
+#guard returnIds ((directReturnedHelper.replace "fn limit(amount: Amount)" "fn (amount: Amount) limit()")
+  |>.replace "limit(quantity)" "quantity.limit()") == []
+
+def matchedReturn :=
+  "type Amount: long type Stock: (available: Amount) type Mode: useQuantity | useAvailable op Amount: <= " ++
+  "fn cap(mode: Mode, quantity: Amount, stock: Stock): Amount ensures result <= stock.available " ++
+  "{ return match mode { useQuantity => if quantity <= stock.available { quantity } else { stock.available } " ++
+  "useAvailable => stock.available } } " ++
+  "entry fn run(mode: Mode, quantity: Amount, stock: Stock): Amount { return cap(mode, quantity, stock) }"
+
+#guard ids matchedReturn == []
+#guard ids (matchedReturn.replace "useAvailable => stock.available" "useAvailable => quantity") == ["K5"]
+
 end ButtermilkTest.Verification

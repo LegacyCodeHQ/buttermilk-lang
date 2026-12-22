@@ -69,29 +69,31 @@ private def provesPath (file : File) (goal : Goal) (ty : String) (ctx : Context)
         reflexive goal.comparison) ||
       RelationalGuards.proves state left goal.target goal.comparison)
 
-mutual
-def provesValue (file : File) (facts : BindingFacts) (goal : Goal) (ty : String)
-    (ctx : Context) : Value → Bool
-  | .path name parts => provesPath file goal ty ctx name parts
-  | .ifValue op left right operandType ⟨yesSteps, yes⟩ ⟨noSteps, no⟩ _ =>
-    provesBody file facts goal ty (ctx.refine file operandType op.op true left right) yes (yesSteps.getD []) &&
-    provesBody file facts goal ty (ctx.refine file operandType op.op false left right) no (noSteps.getD [])
-  | _ => false
-termination_by ret => sizeOf ret
-decreasing_by
-  all_goals
-    simp_wf
-    first | have smaller := defaultStepsSize yesSteps; omega
-          | have smaller := defaultStepsSize noSteps; omega
+private def returned (goal : Goal) : Name :=
+  ⟨goal.right.text ++ "#return", goal.subject.position⟩
+
+private def provesCall (file : File) (facts : BindingFacts) (goal : Goal) (ty : String)
+    (ctx : Context) (v : Value) : Bool :=
+  let n := returned goal
+  provesPath file goal ty (ctx.bind file facts n ⟨ty, n.position⟩ v) n []
+
+private def check (file : File) (facts : BindingFacts) (goal : Goal) (ty : String) :
+    Nat → Context → List Step → Value → Bool
+  | fuel + 1, ctx, .bind n t v :: rest, ret =>
+    n.text != goal.right.text && check file facts goal ty fuel (ctx.bind file facts n t v) rest ret
+  | _ + 1, ctx, [], .path name parts => provesPath file goal ty ctx name parts
+  | fuel + 1, ctx, [], .ifValue op left right operandType yes no _ =>
+    check file facts goal ty fuel (ctx.refine file operandType op.op true left right) (yes.steps.getD []) yes.result &&
+    check file facts goal ty fuel (ctx.refine file operandType op.op false left right) (no.steps.getD []) no.result
+  | fuel + 1, ctx, [], .matchValue _ arms _ =>
+    arms.all fun arm => check file facts goal ty fuel ctx (arm.steps.getD []) arm.result
+  | _ + 1, ctx, [], v@(.call ..) | _ + 1, ctx, [], v@(.method ..) =>
+    provesCall file facts goal ty ctx v
+  | _, _, _, _ => false
 
 def provesBody (file : File) (facts : BindingFacts) (goal : Goal) (ty : String)
-    (ctx : Context) (ret : Value) : List Step → Bool
-  | [] => provesValue file facts goal ty ctx ret
-  | .bind n t v :: rest =>
-    n.text != goal.right.text && provesBody file facts goal ty (ctx.bind file facts n t v) ret rest
-  | _ => false
-termination_by steps => sizeOf ret + sizeOf steps
-end
+    (ctx : Context) (ret : Value) (steps : List Step) : Bool :=
+  check file facts goal ty 256 ctx steps ret
 
 def proves (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (c : Claim) : Bool :=
   (goalFor file f c).any fun goal =>
@@ -157,77 +159,94 @@ theorem Context.Models.bind {file : File} {facts : BindingFacts} {ctx : Context}
     · exact helpers models ev c added named
     · exact forgetAssumptions_sound models.assumptions c prior named
 
-private theorem provesPath_sound {file : File} {goal : Goal} {ty : String} {ctx : Context}
-    {env : Env} {name : Name} {parts : List Name} {r : Result} {y : Int}
+private theorem provesPath_read {file : File} {goal : Goal} {ty : String} {ctx : Context}
+    {env : Env} {name : Name} {parts : List Name} {y : Int}
     (models : ctx.Models env) (right : goal.target.read env = some (.number y))
-    (checked : provesPath file goal ty ctx name parts = true)
-    (ev : SourceEvaluates file true env (.path name parts) ty r) :
-    ∃ x, r = .number x ∧ Relations.compare goal.comparison x y = true := by
+    (checked : provesPath file goal ty ctx name parts = true) :
+    choiceOf? file ty name.text = none ∧
+      ∃ x, (Path.mk name.text (parts.map Name.text)).read env = some (.number x) ∧
+        Relations.compare goal.comparison x y = true := by
   unfold provesPath at checked
   simp only [Bool.and_eq_true, Bool.or_eq_true, Option.isNone_iff_eq_none, beq_iff_eq] at checked
   obtain ⟨noChoice, proved⟩ := checked
   have state := Relations.withAssumptions_sound models.relations models.assumptions
-  have value {x : Int} (known : (Path.mk name.text (parts.map Name.text)).read env = some (.number x)) :
-      r = .number x := by
-    simpa [Result.project] using
-      RelationalGuards.read_evaluated_path (suffix := []) noChoice (by simpa using known) ev
+  refine ⟨noChoice, ?_⟩
   rcases proved with ⟨same, reflexivity⟩ | related
   · have left : (Path.mk name.text (parts.map Name.text)).read env = some (.number y) := by
       rw [← RelationalGuards.canonical_read state.2 _, same, RelationalGuards.canonical_read state.2 _, right]
-    exact ⟨y, value left, by revert reflexivity; cases goal.comparison <;> simp [reflexive, Relations.compare, RelationalGuards.compare]⟩
+    exact ⟨y, left, by revert reflexivity; cases goal.comparison <;>
+      simp [reflexive, Relations.compare, RelationalGuards.compare]⟩
   · obtain ⟨x, y', readLeft, readRight, comparison⟩ := RelationalGuards.proves_sound state related
     rw [right] at readRight
     cases readRight
-    exact ⟨x, value readLeft, comparison⟩
+    exact ⟨x, readLeft, comparison⟩
 
-mutual
-private theorem provesValue_sound {file : File} {facts : BindingFacts} {goal : Goal} {ty : String}
-    {ctx : Context} {env : Env} {ret : Value} {r : Result} {y : Int}
+private theorem target_bind {goal : Goal} {n : Name} {env : Env} {r : Result} {y : Int}
+    (different : n.text ≠ goal.right.text) (right : goal.target.read env = some (.number y)) :
+    goal.target.read ((n.text, r) :: env) = some (.number y) := by
+  have neq := beq_eq_false_iff_ne.mpr (Ne.symm different)
+  simpa [Goal.target, RelationalGuards.Path.read, List.lookup_cons, neq] using right
+
+private theorem provesCall_sound {file : File} {facts : BindingFacts} {goal : Goal} {ty : String}
+    {ctx : Context} {env : Env} {v : Value} {r : Result} {y : Int}
     (helpers : BindingModels file facts) (models : ctx.Models env)
     (right : goal.target.read env = some (.number y))
-    (checked : provesValue file facts goal ty ctx ret = true)
-    (ev : SourceEvaluates file true env ret ty r) :
+    (checked : provesCall file facts goal ty ctx v = true)
+    (ev : SourceEvaluates file true env v ty r) :
     ∃ x, r = .number x ∧ Relations.compare goal.comparison x y = true := by
-  cases shape : ret <;> rw [shape] at checked ev <;> (try simp only [provesValue] at checked) <;> try contradiction
-  case path name parts => exact provesPath_sound models right checked ev
-  case ifValue op left rightValue operandType yes no pos =>
-    obtain ⟨yesSteps, yes⟩ := yes
-    obtain ⟨noSteps, no⟩ := no
-    simp only [provesValue, Bool.and_eq_true] at checked
-    cases ev with
-    | ifValue _ first second body =>
-      dsimp only at body
-      obtain ⟨takenCheck, skippedCheck⟩ := checked
-      split at body
-      · rename_i taken
-        exact provesBody_sound helpers (models.refine first second taken) right takenCheck body
-      · rename_i skipped
-        exact provesBody_sound helpers (models.refine first second (by simpa using skipped)) right skippedCheck body
-termination_by sizeOf ret
-decreasing_by
-  all_goals
-    simp_wf
-    rw [shape]
-    simp_wf
-    have yesSize := defaultStepsSize yesSteps
-    have noSize := defaultStepsSize noSteps
-    omega
+  have distinct : (returned goal).text ≠ goal.right.text := by
+    intro same
+    have lengths := congrArg String.length same
+    simp [returned] at lengths
+  obtain ⟨_, x, found, cmp⟩ := provesPath_read (models.bind helpers ev) (target_bind distinct right) checked
+  exact ⟨x, by simpa [RelationalGuards.Path.read, RelationalGuards.Path.names, Result.project] using found, cmp⟩
 
-theorem provesBody_sound {file : File} {facts : BindingFacts} {goal : Goal} {ty : String}
-    {ret : Value} {r : Result} {y : Int} (helpers : BindingModels file facts) :
-    ∀ {ctx env steps}, ctx.Models env → goal.target.read env = some (.number y) →
-      provesBody file facts goal ty ctx ret steps = true →
+private theorem check_sound {file : File} {facts : BindingFacts} {goal : Goal} {ty : String}
+    {y : Int} (helpers : BindingModels file facts) :
+    ∀ fuel {ctx env steps ret r}, (ctx : Context).Models env → goal.target.read env = some (.number y) →
+      check file facts goal ty fuel ctx steps ret = true →
       SourceEvaluatesBody file true env steps ret ty r →
       ∃ x, r = .number x ∧ Relations.compare goal.comparison x y = true
-  | _, _, [], models, right, checked, .ret ev => provesValue_sound helpers models right (by simpa only [provesBody] using checked) ev
-  | _, _, .bind n t v :: rest, models, right, checked, .bind value body => by
-    simp only [provesBody, Bool.and_eq_true, bne_iff_ne] at checked
-    have different : (goal.right.text == n.text) = false := beq_eq_false_iff_ne.mpr (Ne.symm checked.1)
-    exact provesBody_sound helpers (models.bind helpers value)
-      (by simpa [Goal.target, RelationalGuards.Path.read, List.lookup_cons, different] using right) checked.2 body
-  | _, _, .call .. :: _, _, _, checked, _ => by simp [provesBody] at checked
-  | _, _, .ask .. :: _, _, _, checked, _ => by simp [provesBody] at checked
-termination_by _ _ steps _ _ _ _ => sizeOf ret + sizeOf steps
-end
+  | 0, _, _, _, _, _, _, _, ok, _ => by simp [check] at ok
+  | fuel + 1, ctx, env, steps, ret, r, models, right, ok, run => by
+    cases steps with
+    | nil =>
+      cases run with
+      | ret ev =>
+        cases ret <;> simp only [check] at ok <;> try contradiction
+        case path head parts =>
+          obtain ⟨noChoice, x, found, cmp⟩ := provesPath_read models right ok
+          exact ⟨x, by simpa [Result.project] using
+            RelationalGuards.read_evaluated_path (suffix := []) noChoice (by simpa using found) ev, cmp⟩
+        case ifValue op left rhs operand yes no pos =>
+          simp only [Bool.and_eq_true] at ok
+          cases ev with
+          | ifValue _ first second body =>
+            dsimp only at body
+            split at body
+            · rename_i taken
+              exact check_sound helpers fuel (models.refine first second taken) right ok.1 body
+            · rename_i skipped
+              exact check_sound helpers fuel (models.refine first second (by simpa using skipped)) right ok.2 body
+        case matchValue subject arms pos =>
+          cases ev with
+          | matchLocal _ _ found branch | matchGlobal _ _ _ _ found branch =>
+            exact check_sound helpers fuel models right (List.all_eq_true.mp ok _ (List.mem_of_find?_eq_some found)) branch
+        case call => exact provesCall_sound helpers models right ok ev
+        case method => exact provesCall_sound helpers models right ok ev
+    | cons step rest =>
+      cases step <;> simp only [check, Bool.and_eq_true, bne_iff_ne] at ok <;> try contradiction
+      case bind n t v =>
+        cases run with
+        | bind value body =>
+          exact check_sound helpers fuel (models.bind helpers value) (target_bind ok.1 right) ok.2 body
+
+theorem provesBody_sound {file : File} {facts : BindingFacts} {goal : Goal} {ty : String}
+    {ret : Value} {r : Result} {y : Int} (helpers : BindingModels file facts) {ctx env steps}
+    (models : (ctx : Context).Models env) (right : goal.target.read env = some (.number y))
+    (checked : provesBody file facts goal ty ctx ret steps = true)
+    (run : SourceEvaluatesBody file true env steps ret ty r) :
+    ∃ x, r = .number x ∧ Relations.compare goal.comparison x y = true :=
+  check_sound helpers _ models right checked run
 
 end Buttermilk.Verification.RelationalReturns

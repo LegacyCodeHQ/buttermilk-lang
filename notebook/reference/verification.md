@@ -1557,3 +1557,10 @@ proof takes those transferred facts as premises about the actual
 results of the helpers. If the existing range check already proves
 a comparison, keep its range evidence for callers. If it cannot,
 try the ordering proof before reporting the original failure.
+
+### Direct calls and match returns
+
+A directly returned helper call can establish the same numeric comparison
+as a local bound to that call. The same requirements must hold before
+the helper's guarantee is available. A match must establish the
+comparison in every arm, using that arm's own bindings and guards.
