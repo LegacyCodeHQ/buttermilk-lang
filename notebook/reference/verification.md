@@ -921,6 +921,17 @@ After `let saved: Square = adjusted`, a call can use the same lower bound for
 `saved.side` that it could use for `adjusted.side`. A one-sided bound still
 has only its original endpoint.
 
+### Excluding a result under an ordering guard
+
+A pure function can rule out a nullary result when two numeric inputs or
+input fields are ordered. Reporter's eligibility helper uses
+`ensures result != allowed when now < retry.earliestAttempt`.
+The claim applies to every input whose guard holds, including every slot
+and retry phase. The verifier follows the branches selected by the input
+comparison. Where it cannot select an arm, every reachable arm must rule
+out the excluded choice. This checker follows step-free conditional returns
+and accepts a declared choice at the end of each checked path.
+
 ### A tag a fold keeps
 
 **Status:** Decided. A fold can promise that a tag, once reached, stays.

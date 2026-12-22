@@ -49,6 +49,7 @@ import Buttermilk.Precondition
 import Buttermilk.Relations
 import Buttermilk.FieldPostcondition
 import Buttermilk.TaggedClaim
+import Buttermilk.OrderingClaim
 import Buttermilk.StickyFold
 import Buttermilk.StickyFoldClaim
 import Buttermilk.FieldAddition

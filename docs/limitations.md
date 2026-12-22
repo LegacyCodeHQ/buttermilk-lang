@@ -96,8 +96,11 @@
   attempt. The platform waits and rechecks the clock without spending an
   attempt. The deadline helpers prove the five- and thirty-second calculations.
   If the clock goes backwards during a fetch, failure scheduling uses the
-  later of its start time and failure timestamp. Reporter’s Lean eligibility
-  theorem still covers the separate retry policy on arbitrary states.
+  later of its start time and failure timestamp. The general retry policy
+  also proves that an early observation cannot allow a retry, across all
+  slots and phases. Reporter’s eligibility parity covers every slot and time
+  order, including the deadline itself. Only the comparisons matter, so
+  even the Lean model’s unbounded numbers have the same order cases.
   [Page retry](../targets/conformance/Reporter/page_retry.bm)
 - [ ] **Platform promise tests sample behavior.** They use sample arguments
   and try sequences with up to two earlier calls. On 2026-12-22, Reporter's

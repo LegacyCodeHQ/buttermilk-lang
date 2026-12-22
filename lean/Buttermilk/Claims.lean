@@ -3,6 +3,7 @@ import Buttermilk.Precondition
 import Buttermilk.Determinism
 import Buttermilk.VerificationCheck
 import Buttermilk.TaggedClaim
+import Buttermilk.OrderingClaim
 import Buttermilk.StickyFold
 import Buttermilk.Effects
 
@@ -575,10 +576,68 @@ private theorem projectionClaimEvidence_sound {file : File} {f : FnDecl} {c : Cl
         List.lookup_cons, beq_self_eq_true, Result.project, Option.map_some, ClaimValue.ofResult, digits]
       cases cmp <;> simpa [compareClaim, Holds, threshold, offset, literalNumber] using holdsNumber
 
+private def orderingProves (file : File) (f : FnDecl) (c : Claim) : Bool :=
+  (OrderingClaim.rule? c).any fun q => q.valid file f && q.proves file f
+
+private theorem absentInput (name : String) : ∀ (params : List ParamDecl) (args : List Result),
+    (params.any (·.name.text == name)) = false → (bindParams params args).lookup name = none
+  | [], _, _ => by simp [bindParams]
+  | _ :: _, [], _ => by simp [bindParams]
+  | p :: ps, _ :: args, absent => by
+    simp only [List.any_cons, Bool.or_eq_false_iff] at absent
+    have different : (name == p.name.text) = false := by simpa [BEq.comm] using absent.1
+    simpa [bindParams, List.lookup_cons, different] using absentInput name ps args absent.2
+
+private theorem resultChoice {file : File} {ty tag : String} {r : Result}
+    (declared : (choiceOf? file ty tag).isSome = true) (shape : HasShape file r ty) :
+    ∃ name fields, r = .tag name fields := by
+  unfold choiceOf? at declared
+  split at declared <;> try contradiction
+  cases shape <;> try solve | exact ⟨_, _, rfl⟩
+  all_goals simp_all [File.rangeItem?]
+
+private theorem orderingProves_sound {file : File} {f : FnDecl} {c : Claim} {args : List Result} {r : Result}
+    (listOK : ListOK file) (checked : orderingProves file f c = true)
+    (inputs : ShapeArgs file args f.params) (shape : HasShape file r f.result.text)
+    (run : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
+    expressionTrue file (("result", r) :: bindParams f.params args) c = true := by
+  unfold orderingProves at checked
+  cases known : OrderingClaim.rule? c <;> simp [known] at checked
+  rename_i q
+  obtain ⟨given, ⟨result, goal, resultName⟩, leftName, rightName, excludedName⟩ := OrderingClaim.rule?_details known
+  obtain ⟨typed, proved⟩ := checked
+  simp only [OrderingClaim.Rule.valid, Bool.and_eq_true] at typed
+  obtain ⟨⟨⟨leftType, rightType⟩, absent⟩, declared⟩ := typed
+  obtain ⟨left, a, leftLookup, leftProject⟩ := OrderingClaim.inputNumber listOK inputs leftType
+  obtain ⟨right, b, rightLookup, rightProject⟩ := OrderingClaim.inputNumber listOK inputs rightType
+  obtain ⟨tag, fields, rfl⟩ := resultChoice (Option.isSome_of_any declared) shape
+  have notBound := absentInput q.excluded.text f.params args (by simpa using absent)
+  have givenValue : conditionValue file (("result", .tag tag fields) :: bindParams f.params args)
+      (.compare (.path q.left q.leftParts) q.order (.path q.right q.rightParts)) =
+      some (RelationalGuards.compare q.order a b) := by
+    cases q.order <;> simp [conditionValue, claimValue, leftName, rightName, leftLookup, rightLookup, leftProject,
+      rightProject, List.lookup_cons, beq_eq_false_iff_ne.mpr, ClaimValue.ofResult, compareClaim, RelationalGuards.compare]
+  have goalValue : conditionValue file (("result", .tag tag fields) :: bindParams f.params args) c.holds =
+      some (decide (Result.tag tag fields ≠ .tag q.excluded.text [])) := by
+    simp [goal, resultName, conditionValue, claimValue, excludedName, notBound, List.lookup_cons,
+      beq_eq_false_iff_ne.mpr, Result.project, ClaimValue.ofResult, compareClaim]
+  cases eligible : RelationalGuards.compare q.order a b
+  · simp [expressionTrue, given, givenValue, goalValue, eligible]
+  · have numberAt {head : Name} {parts : List Name} {value : Result} {n : Int}
+        (found : (bindParams f.params args).lookup head.text = some value)
+        (read : value.project parts = some (.number n)) :
+        (OrderingClaim.path head parts).read (bindParams f.params args) = some (.number n) := by
+      simp only [RelationalGuards.Path.read, OrderingClaim.path, found, Option.bind_some]
+      rwa [projectNames (b := parts) (by simp [RelationalGuards.Path.names, Function.comp_def])]
+    have excluded := OrderingClaim.Rule.proves_sound proved (numberAt leftLookup leftProject)
+      (numberAt rightLookup rightProject) eligible run
+    simp [expressionTrue, given, givenValue, goalValue, eligible, excluded]
+
 /-- A guarded payload can be verified structurally, including unbounded lists. -/
 def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
   match taggedRule? f c with
   | none =>
+    if orderingProves file f c then .proved { lo := none, hi := none } else
     match projectionClaimEvidence file f c with
     | some e => .proved e
     | none =>
@@ -648,6 +707,10 @@ theorem claimOutcome_sound {file : File} (hv : Valid file) {f : FnDecl} {c : Cla
       exact TaggedRule.proves_sound checked.1 shapes he
     · contradiction
   rename_i plain
+  split at ok
+  · rename_i ordering
+    simp only [claimTrue, plain]
+    exact orderingProves_sound (valid_listOK file hv) ordering shapes shape he
   split at ok
   · rename_i e known
     simp only [claimTrue, plain]

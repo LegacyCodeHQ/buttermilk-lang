@@ -50,7 +50,7 @@ theorem paramFields_sound {file : File} {f : FnDecl} {env : Env} (h : FieldArgsA
       subst hn
       exact ⟨record, x, found, projected, lo, hi⟩
 
-private theorem shapedParameter {file : File} {root : String} :
+theorem shapedParameter {file : File} {root : String} :
     ∀ {params args p}, ShapeArgs file args params →
       params.find? (·.name.text == root) = some p →
       ∃ r, (bindParams params args).lookup root = some r ∧ HasShape file r p.type.text
