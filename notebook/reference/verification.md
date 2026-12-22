@@ -1139,6 +1139,13 @@ Built so far:
 A requirement can compare two inputs. General arithmetic expressions in
 requirements are deferred.
 
+A text inequality can guard the preservation of an entire input record.
+For `ensures result == access when access.installationId != id`, the
+verifier follows the branch selected by the same text comparison and
+checks that it returns the original record. It compares the named text
+values by equality. The operands have the shape of text, as defined by
+their storage type.
+
 ### Deferred
 
 Revisit whether the two clauses should stay independently optional.

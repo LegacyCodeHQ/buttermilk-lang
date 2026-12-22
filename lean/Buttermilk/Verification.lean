@@ -266,7 +266,7 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
         simpa [hp, File.integerStorage, representation] using hx
       have fits : InSignedLong x := ⟨admitted.1, admitted.2.1⟩
       simp [storedNumberAdmitted, declared, wide, fits]
-    · simp [storedNumberAdmitted, declared, wide]
+    · simp [storedNumberAdmitted, declared, wide, ht]
   obtain ⟨r, hr, _⟩ := valid_nodeOK file valid (.fn name) f found clauses.1 _ hshape
   exact ⟨⟨r, hr⟩, fun _ he => verified_return_result ok mem noRanges hp hc numeric (by simpa [hp] using hx) (inTypeRange_of_admits inRange) he⟩
 

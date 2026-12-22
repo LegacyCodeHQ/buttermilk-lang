@@ -39,12 +39,18 @@ fn phaseAfter(event: InstallationEvent, phase: AccessPhase): AccessPhase
   }
 }
 
-entry fn observeInstallation(access: InstallationAccess, id: InstallationId, event: InstallationEvent): InstallationAccess {
+fn applyInstallationEvent(access: InstallationAccess, id: InstallationId, event: InstallationEvent): InstallationAccess
+  ensures result == access when access.installationId != id
+{
   return if access.installationId == id {
     (installationId = access.installationId, phase = phaseAfter(event, access.phase))
   } else {
     access
   }
+}
+
+entry fn observeInstallation(access: InstallationAccess, id: InstallationId, event: InstallationEvent): InstallationAccess {
+  return applyInstallationEvent(access, id, event)
 }
 
 fn syncForPhase(phase: AccessPhase): AccessDecision

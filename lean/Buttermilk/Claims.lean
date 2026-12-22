@@ -4,6 +4,7 @@ import Buttermilk.Determinism
 import Buttermilk.VerificationCheck
 import Buttermilk.TaggedClaim
 import Buttermilk.OrderingClaim
+import Buttermilk.GuardedIdentity
 import Buttermilk.RelationalReturns
 import Buttermilk.StickyFold
 import Buttermilk.Effects
@@ -739,11 +740,51 @@ private theorem orderingProves_sound {file : File} {f : FnDecl} {c : Claim} {arg
   have excluded := OrderingClaim.GuardedRule.proves_sound proved inputs numeric second (validTag rfl) run
   simp [expressionTrue, given, givenValue, goalValue, excluded]
 
+private def guardedIdentityProves (file : File) (f : FnDecl) (c : Claim) : Bool :=
+  (GuardedIdentity.rule? c).any fun q => q.valid file f && q.proves file f
+
+private theorem guardedIdentityProves_sound {file : File} {f : FnDecl} {c : Claim} {args : List Result} {r : Result}
+    (listOK : ListOK file) (checked : guardedIdentityProves file f c = true)
+    (inputs : ShapeArgs file args f.params) (shape : HasShape file r f.result.text)
+    (run : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
+    expressionTrue file (("result", r) :: bindParams f.params args) c = true := by
+  unfold guardedIdentityProves at checked
+  cases selected : GuardedIdentity.rule? c <;> simp [selected] at checked
+  rename_i q
+  obtain ⟨given, holds⟩ := GuardedIdentity.rule_details selected
+  obtain ⟨typed, proved⟩ := checked
+  simp only [GuardedIdentity.Rule.valid, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at typed
+  obtain ⟨⟨⟨⟨⟨⟨⟨resultName, inputName⟩, leftName⟩, rightName⟩, inputType⟩, record⟩, firstType⟩, secondType⟩ := typed
+  obtain ⟨left, a, leftLookup, leftProject⟩ := GuardedIdentity.inputText listOK inputs firstType
+  obtain ⟨right, b, rightLookup, rightProject⟩ := GuardedIdentity.inputText listOK inputs secondType
+  unfold OrderingClaim.inputType at inputType
+  cases found : f.params.find? (·.name.text == q.input.text) <;> simp [found, followParts] at inputType
+  obtain ⟨root, bound, original⟩ := shapedParameter inputs found
+  obtain ⟨originalFields, rfl⟩ := GuardedIdentity.recordShape record (inputType ▸ original)
+  obtain ⟨fields, rfl⟩ := GuardedIdentity.recordShape record shape
+  have checkedGuard :
+      conditionValue file (("result", .parts fields) :: bindParams f.params args) q.given =
+        some (decide (a ≠ b)) := by
+    simp [GuardedIdentity.Rule.given, conditionValue, claimValue, leftName, rightName, leftLookup, rightLookup,
+      leftProject, rightProject, List.lookup_cons, ClaimValue.ofResult, compareClaim, beq_eq_false_iff_ne.mpr]
+  have checkedResult :
+      conditionValue file (("result", .parts fields) :: bindParams f.params args) q.holds =
+        some (decide (Result.parts fields = Result.parts originalFields)) := by
+    simp [GuardedIdentity.Rule.holds, conditionValue, claimValue, resultName, inputName, bound, Result.project,
+      List.lookup_cons, ClaimValue.ofResult, compareClaim, beq_eq_false_iff_ne.mpr]
+  by_cases different : a ≠ b
+  · have same := GuardedIdentity.Rule.proves_sound proved bound (claimPathRead leftLookup leftProject)
+      (claimPathRead rightLookup rightProject) different run
+    simp [expressionTrue, given, holds, checkedGuard, checkedResult, different]
+    exact Result.parts.inj same
+  · simp [expressionTrue, given, holds, checkedGuard, checkedResult, different]
+
 /-- A guarded payload can be verified structurally, including unbounded lists. -/
 def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
   match taggedRule? f c with
   | none =>
     if orderingProves file f c then .proved { lo := none, hi := none } else
+    if guardedIdentityProves file f c then .proved { lo := none, hi := none } else
     match projectionClaimEvidence file f c with
     | some e => .proved e
     | none =>
@@ -871,6 +912,10 @@ theorem claimOutcome_sound {file : File} (hv : Valid file) {f : FnDecl} {c : Cla
   · rename_i ordering
     simp only [claimTrue, plain]
     exact orderingProves_sound (valid_listOK file hv) ordering shapes shape he
+  split at ok
+  · rename_i identity
+    simp only [claimTrue, plain]
+    exact guardedIdentityProves_sound (valid_listOK file hv) identity shapes shape he
   split at ok
   · rename_i e known
     simp only [claimTrue, plain]

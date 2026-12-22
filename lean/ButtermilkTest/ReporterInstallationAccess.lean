@@ -25,7 +25,7 @@ private def dependencies : List (String × String) :=
 private def code : List IR.Function :=
   match readProgram source dependencies with
   | .ok file => (IR.lowerSource "installation_access.bm" file.forIR).functions.filter
-      fun f => ["phaseAfter", "observeInstallation", "syncForPhase", "decideSync", "allowsSync"].contains f.name
+      fun f => ["phaseAfter", "applyInstallationEvent", "observeInstallation", "syncForPhase", "decideSync", "allowsSync"].contains f.name
   | .error _ => []
 
 deriving instance Lean.ToExpr for Op
@@ -40,7 +40,7 @@ open Lean in
 local elab "installationCodeIR" : term => do
   let functions ← unsafe Meta.evalExpr (List IR.Function) (mkApp (mkConst ``List [Level.zero])
     (mkConst ``Buttermilk.IR.Function)) (mkConst ``code)
-  if functions.length != 5 then throwError "could not find all of Reporter's access functions"
+  if functions.length != 6 then throwError "could not find all of Reporter's access functions"
   return toExpr functions
 
 private def functions : List IR.Function := installationCodeIR
@@ -110,5 +110,13 @@ theorem verified_access_enables_sync (installation : String) :
     simp_access_eval
   rw [syncAfter, observed, Option.bind_some]
   simp_access_eval
+
+set_option maxRecDepth 4096 in
+theorem unrelated_installation_event_preserves_access (installation other : String)
+    (phase : Phase) (event : Event) (different : installation ≠ other) :
+    eval "observeInstallation" [state installation phase, .text other, .tag event.tag []] =
+      some (state installation phase) := by
+  simp [state, eval, program, functions, IR.bindNames, IR.evalBodyIR, IR.evalExpr, IR.evalArgsIR,
+    IR.conditionTag, Op.test, beq_eq_false_iff_ne.mpr different, List.lookup, List.find?]
 
 end ButtermilkTest.ReporterInstallationAccess

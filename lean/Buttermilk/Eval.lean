@@ -126,26 +126,29 @@ def Result.project : Result → List Name → Option Result
 -- #endregion result
 
 -- #region shape
-/-- A stored number meets its declared range and, for long, fits its signed word. -/
+/-- Only integer storage admits a stored number. It meets its declared range and, for long, fits its signed word. -/
 def storedNumberAdmitted (t : TypeDecl) (rep : Name) (n : Int) : Bool :=
-  t.admits n && (rep.text != "long" || decide (InSignedLong n))
+  (rep.text == "int" || rep.text == "long") && t.admits n &&
+    (rep.text != "long" || decide (InSignedLong n))
 
 theorem storedNumberAdmitted_declared {t : TypeDecl} {rep : Name} {n : Int}
     (admitted : storedNumberAdmitted t rep n = true) : t.admits n = true := by
   simp only [storedNumberAdmitted, Bool.and_eq_true] at admitted
-  exact admitted.1
+  exact admitted.1.2
 
 private theorem literal_storedNumberAdmitted {t : TypeDecl} {rep : Name} {n : Int}
     (lo : integerMin rep.text ≤ n) (hi : n ≤ integerMax rep.text)
-    (declared : t.admits n = true) : storedNumberAdmitted t rep n = true := by
+    (declared : t.admits n = true) (numeric : rep.text = "int" ∨ rep.text = "long") :
+    storedNumberAdmitted t rep n = true := by
   by_cases wide : rep.text = "long"
   · have fits : InSignedLong n :=
       ⟨by simpa [integerMin, wide] using lo, by simpa [integerMax, wide] using hi⟩
     simp [storedNumberAdmitted, declared, wide, fits]
-  · simp [storedNumberAdmitted, declared, wide]
+  · have narrow := numeric.resolve_right wide
+    simp [storedNumberAdmitted, declared, narrow]
 
 mutual
-/-- A result has a type's shape: a number for a type stored as a primitive; the
+/-- A result has a type's shape: a number for an integer-backed type; the
 type's parts, in order, for a type with parts; one of its tags, with that choice's
 parts, for a type with choices. A stored long also fits its signed word. -/
 inductive HasShape (file : File) : Result → String → Prop where
@@ -1411,8 +1414,8 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
     ∀ {v : Value} {type : String}, Fits file test env v type →
       (∀ d ∈ v.deps file (env.map (·.1)) type, NodeOK file d) →
       ∃ r, Evaluates file envR v type r ∧ HasShape file r type
-  | _, _, .number hn hb _ _ lo hi ha _, _ =>
-    ⟨_, .number, .number hn hb (literal_storedNumberAdmitted lo hi ha)⟩
+  | _, _, .number hn hb numeric _ lo hi ha _, _ =>
+    ⟨_, .number, .number hn hb (literal_storedNumberAdmitted lo hi ha numeric)⟩
   | _, _, .text hn hb hs _, _ => ⟨_, .text, .text hn hb hs⟩
   | .parts fields _, type, .parts (t := t) (parts := ps) hn hb _ hfp, hdeps => by
     have htypes : file.partTypes type = ps.map (·.type.text) := by
@@ -1462,7 +1465,7 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
     obtain ⟨a, hea, hsa⟩ := fits_evaluates file hv env envR he hl (fun d h => hdeps d (Or.inr (Or.inl h)))
     obtain ⟨b, heb, hsb⟩ := fits_evaluates file hv env envR he hr (fun d h => hdeps d (Or.inr (Or.inr h)))
     cases hsa with
-    | @number n _ t rep hn hbody _ =>
+    | @number n _ t rep hn hbody admitted =>
       cases hsb with
       | @number divisor _ _ _ hn' _ _ =>
         have leaves : op.op = .plus ∨ op.op = .minus ∨ op.op = .divide ∨ op.op = .times := by
@@ -1483,7 +1486,10 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
             rcases leaves with opEq | opEq | opEq | opEq <;>
               simp only [opEq, machine, Op.arithmetic, ite_true] <;> apply wrapInteger_signed
           simp [storedNumberAdmitted, TypeDecl.admits, unranged, wide, fits]
-        · simp [storedNumberAdmitted, TypeDecl.admits, unranged, wide]
+        · have narrow : rep.text = "int" := by
+            simp [storedNumberAdmitted, wide] at admitted
+            exact admitted.1
+          simp [storedNumberAdmitted, TypeDecl.admits, unranged, narrow]
       | text hn' hb' hs' =>
         rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
         have := (declares_form file hv type op.op hd (Bool.or_eq_false_iff.mp hno).2 t hn).2.2.1 rep hbody
@@ -1551,12 +1557,12 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
     cases start <;> cases upper <;> try contradiction
     simp [literalRangeOrder] at ordered
     cases left with
-    | number ha ba _ _ alo ahi aa _ =>
+    | number ha ba an _ alo ahi aa _ =>
       cases right with
-      | number hb bb _ _ blo bhi ab _ =>
+      | number hb bb bn _ blo bhi ab _ =>
         exact ⟨_, .range item ordered .number .number, .range item ordered
-          (.number ha ba (literal_storedNumberAdmitted alo ahi aa))
-          (.number hb bb (literal_storedNumberAdmitted blo bhi ab))⟩
+          (.number ha ba (literal_storedNumberAdmitted alo ahi aa an))
+          (.number hb bb (literal_storedNumberAdmitted blo bhi ab bn))⟩
   | .list items _, type, .list (t := t) (item := item) hn hb hne hfi _, hdeps => by
     have hitem : file.listItem? type = some item.text := by
       obtain ⟨tn, tb⟩ := t; simp only at hb; subst hb; simp [File.listItem?, hn]
