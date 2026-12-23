@@ -3,7 +3,8 @@
 # both conformance example directories, buttermilk-go writes generated/, tests/ and agent/,
 # and:
 #
-# 1. `go vet` accepts all three, agent/'s placeholders included;
+# 1. `go vet` accepts all three, agent/'s placeholders included. One workspace, go.work,
+#    holds every example's module, so that Go checks them at the same time;
 # 2. tests/, run, prints exactly what buttermilk-reference records, each test's
 #    record, and exits as it does;
 # 3. for an example whose platform promises something, agent/promises_test.go
@@ -26,10 +27,17 @@ go test ./...
 go build -o "$out/buttermilk-go" .
 go build -o "$out/check-match" ./cmd/check-match
 
+examples() { printf '%s\0' "$conformance"/{examples,Reporter,failures}/*.bm; }
+# Runs a function on every example, four at a time.
+each() { examples | xargs -0 -n 1 -P 4 bash -euo pipefail -c "$1 \"\$1\"" _; }
+export conformance out buttermilk reference
+
 failed=0
-for path in "$conformance"/{examples,Reporter}/*.bm "$conformance"/failures/*.bm; do
+write_example() {
+  path=$1
   example=${path#"$conformance/"}
   dir="$out/${example%.bm}"
+  failed=0
   mkdir -p "$dir"
   "$buttermilk" ir "$path" > "$dir/program.json"
   "$out/buttermilk-go" "$dir/program.json" "$dir"
@@ -72,13 +80,39 @@ for path in "$conformance"/{examples,Reporter}/*.bm "$conformance"/failures/*.bm
       ! "$(dirname "$buttermilk")/buttermilk-lease-match-check" go "$dir/generated"; then
     failed=1
   fi
-  (cd "$dir" && go vet ./... && go build -o program ./tests)
+  return $failed
+}
+export -f write_example
+each write_example || failed=1
 
+# 1. Every example, in one workspace.
+cd "$out"
+modules=()
+packages=()
+for dir in {examples,Reporter,failures}/*/; do
+  modules+=("./${dir%/}")
+  packages+=("./$dir...")
+done
+{
+  echo 'go 1.22'
+  printf 'use %s\n' "${modules[@]}"
+} > go.work
+go vet "${packages[@]}"
+build_example() {
+  example=${1#"$conformance/"}
+  go build -o "$out/${example%.bm}/program" "./${example%.bm}/tests"
+}
+export -f build_example
+each build_example
+
+# 2. What each example records.
+run_example() {
+  path=$1
+  example=${path#"$conformance/"}
+  dir="$out/${example%.bm}"
   if [[ "$example" = failures/* ]]; then
-    if ! node "$conformance/check-expected-failure.mjs" "$reference" "$path" "$dir/program"; then
-      failed=1
-    fi
-    continue
+    node "$conformance/check-expected-failure.mjs" "$reference" "$path" "$dir/program"
+    return
   fi
 
   rcode=0; "$reference" "$path" > "$dir/expected.txt" || rcode=$?
@@ -91,29 +125,35 @@ for path in "$conformance"/{examples,Reporter}/*.bm "$conformance"/failures/*.bm
   else
     echo "✗ $example: Go differs from buttermilk-reference" >&2
     diff "$dir/expected.txt" "$dir/actual.txt" >&2 || true
+    return 1
+  fi
+}
+export -f run_example
+each run_example || failed=1
+
+# 3. The promises' tests, for each example whose platform promises something.
+for tests in "$out"/{examples,Reporter}/*/agent/promises_test.go; do
+  if [ ! -f "$tests" ]; then continue; fi
+  dir=${tests%/agent/promises_test.go}
+  example=${dir#"$out/"}.bm
+  fixtures="$here/testdata/promises/$(basename "$dir")"
+  cp "$fixtures"/kept/*.go "$dir/agent/"
+  (cd "$dir" && go test -c -o promises.test ./agent)
+  if ! "$dir/promises.test" > "$dir/kept.txt"; then
+    echo "✗ $example: the promises' tests fail an implementation that keeps them" >&2
+    cat "$dir/kept.txt" >&2
     failed=1
   fi
-
-  fixtures="$here/testdata/promises/$(basename "${example%.bm}")"
-  if [ -f "$dir/agent/promises_test.go" ]; then
-    cp "$fixtures"/kept/*.go "$dir/agent/"
-    (cd "$dir" && go test -c -o promises.test ./agent)
-    if ! "$dir/promises.test" > "$dir/kept.txt"; then
-      echo "✗ $example: the promises' tests fail an implementation that keeps them" >&2
-      cat "$dir/kept.txt" >&2
-      failed=1
-    fi
-    cp "$fixtures"/broken/*.go "$dir/agent/"
-    (cd "$dir" && go test -c -o promises.test ./agent)
-    code=0; "$dir/promises.test" > "$dir/broken.raw" || code=$?
-    grep -vE '^(--- FAIL|FAIL$|PASS$)' "$dir/broken.raw" > "$dir/broken.txt" || true
-    if [ "$code" = 1 ] && cmp -s "$fixtures/broken.txt" "$dir/broken.txt"; then
-      echo "✓ $example: its promises hold for an implementation that keeps them, and one that breaks one is reported"
-    else
-      echo "✗ $example: the promises' tests do not report the broken implementation as expected (exit $code)" >&2
-      diff "$fixtures/broken.txt" "$dir/broken.txt" >&2 || true
-      failed=1
-    fi
+  cp "$fixtures"/broken/*.go "$dir/agent/"
+  (cd "$dir" && go test -c -o promises.test ./agent)
+  code=0; "$dir/promises.test" > "$dir/broken.raw" || code=$?
+  grep -vE '^(--- FAIL|FAIL$|PASS$)' "$dir/broken.raw" > "$dir/broken.txt" || true
+  if [ "$code" = 1 ] && cmp -s "$fixtures/broken.txt" "$dir/broken.txt"; then
+    echo "✓ $example: its promises hold for an implementation that keeps them, and one that breaks one is reported"
+  else
+    echo "✗ $example: the promises' tests do not report the broken implementation as expected (exit $code)" >&2
+    diff "$fixtures/broken.txt" "$dir/broken.txt" >&2 || true
+    failed=1
   fi
 done
 
