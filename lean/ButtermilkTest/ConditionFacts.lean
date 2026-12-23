@@ -43,6 +43,27 @@ private def no (requirement condition argument : String) : List ErrorId :=
 #guard yes "n > 0" "0 <= a and a < 9" "a" == [.K4]
 #guard yes "n > 0" "0 < b and a < 9" "a" == [.K4]
 #guard yes "n > 0" "0 < p.x and p.y < 9" "p.y" == [.K4]
+-- A field stored as `int` has only the ends its comparisons gave, in either order.
+#guard yes "n > 0" "0 < p.x" "p.x" == []
+#guard yes "n > 0" "p.x > 0" "p.x" == []
+#guard no "n > 0" "p.x <= 0" "p.x" == []
+#guard yes "n > 0" "0 < p.x and p.x < 9" "p.x" == []
+#guard yes "n < 9" "0 < p.x and p.x < 9" "p.x" == []
+#guard yes "n > 0" "0 <= p.x and p.x != 0" "p.x" == []
+#guard yes "n > 0" "p.x != 0 and 0 <= p.x" "p.x" == []
+#guard yes "n > 0" "p.x == 1" "p.x" == []
+#guard yes "n == 5" "p.x == 5" "p.x" == []
+#guard yes "n == 5" "4 < p.x and p.x < 6" "p.x" == []
+#guard yes "n > 0" "0 <= p.x" "p.x" == [.K4]
+#guard yes "n > 0" "p.x < 9" "p.x" == [.K4]
+#guard yes "n > 0" "0 < p.x" "p.y" == [.K4]
+#guard no "n > 0" "0 < p.x" "p.x" == [.K4]
+#guard yes "n > 0" "p.x != 0" "p.x" == [.K4]
+#guard yes "n > 0" "0 < p.x or 0 < p.y" "p.x" == [.K4]
+-- No end is assumed: not even the largest `int`.
+#guard yes "n <= 2147483647" "0 < p.x" "p.x" == [.K4]
+#guard yes "n >= -2147483648" "p.x < 9" "p.x" == [.K4]
+
 -- After `and` fails, either side may still hold.
 #guard no "n > 0" "a <= 0 and b < 9" "a" == [.K4]
 #guard no "n > 0" "b < 9 and a <= 0" "a" == [.K4]
@@ -114,6 +135,20 @@ private def local_ (binding argument : String) : List ErrorId :=
 -- The message names what is left out.
 #guard (checkCommand "p.bm" (program "n != 5" "0 < a and a < 9 and a != 4" "use(a)" "seen")).stderr.contains
   "the known range is 1 to 8, except 4"
+
+#guard (checkCommand "p.bm" (program "n > 5" "0 < p.x" "use(p.x)" "seen")).stderr.contains
+  "the known lower bound is 1"
+
+-- The requirement can be on a field of the record passed, and the field can be nested.
+private def record (condition argument : String) : List ErrorId :=
+  verdict ("type N: int\nop N: <, -\ntype T: (hours: N)\ntype U: (task: T)\nfn plan(task: T): N\n  requires task.hours > 0\n" ++
+    "{ return task.hours }\nfn less(n: N): N { return n - 1 }\nentry fn run(a: T, b: T, u: U): N {\n  return if " ++ condition ++ " { plan(" ++ argument ++
+    ") } else if a.hours < b.hours { less(a.hours) } else { u.task.hours }\n}\n")
+#guard record "0 < a.hours" "a" == []
+#guard record "0 < a.hours" "b" == [.K4]
+#guard record "a.hours < 9" "a" == [.K4]
+#guard record "0 < u.task.hours" "u.task" == []
+#guard record "0 < u.task.hours" "a" == [.K4]
 
 -- A joined condition of many comparisons is read in little time.
 #guard yes "n > 0" (String.intercalate " and " (List.replicate 60 "a < 9") ++ " and 0 < a") "a" == []

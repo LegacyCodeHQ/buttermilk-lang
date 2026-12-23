@@ -127,7 +127,7 @@ theorem narrow_contains {bounds : Bounds} {op : Op} {taken : Bool} {limit x : In
   refine ⟨x, rfl, ?_, ?_⟩ <;>
     cases op <;> cases taken <;> simp [narrow, Op.test] at decision ⊢ <;> (repeat' split) <;> omega
 
-private def reversed : Op → Op
+def reversed : Op → Op
   | .less => .greater
   | .lessEqual => .greaterEqual
   | .greater => .less
@@ -137,7 +137,7 @@ private def reversed : Op → Op
 private theorem reversed_comparison (op : Op) : (reversed op).isComparison = op.isComparison := by
   cases op <;> rfl
 
-private theorem reversed_test {op : Op} (compares : op.isComparison = true) (a b : Result) :
+theorem reversed_test {op : Op} (compares : op.isComparison = true) (a b : Result) :
     (reversed op).test b a = op.test a b := by
   cases op <;> simp [Op.isComparison, Op.isOrdering, Op.isEquality] at compares <;> cases a <;> cases b <;>
     first

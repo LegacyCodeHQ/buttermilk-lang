@@ -1580,6 +1580,34 @@ comes from a parameter, a local value, a helper call, or a platform reply.
 When an ordering guard reads a field stored as `long`, the signed range
 comes from that read. It does not imply a narrower guarantee from the
 helper or platform. A new binding uses its own declared type and values.
+
+A field stored as `int` has no starting range, since a target may hold a sum
+beyond it. There a requirement at a call uses only the ends that the comparisons
+gave. `if 0 < task.hours` meets `requires hours > 0`, and does not meet
+`requires hours <= 2147483647`:
+
+```bm
+type Hours: int
+op Hours: <
+
+type Task: (hours: Hours)
+
+fn plan(hours: Hours): Hours
+  requires hours > 0
+{
+  return hours
+}
+
+entry fn start(task: Task): Hours {
+  return if 0 < task.hours {
+    plan(task.hours)
+  } else {
+    1
+  }
+}
+```
+
+Arithmetic on the field and guarantees on a result do not use these ends yet.
 Arithmetic and calls can use the refined interval only on the selected
 path.
 

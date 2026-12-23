@@ -34,8 +34,8 @@ def Edge.holds (edge : Edge) (env : Env) : Prop :=
 structure State where
   edges : List Edge := []
   aliases : List (String × Path) := []
-  /-- A number that a value is known not to be. -/
-  excluded : List (Path × Int) := []
+  /-- What a comparison with a literal said of a value: `task.hours > 0`. -/
+  limits : List (Path × Comparison × Int) := []
 
 def canonical (state : State) (path : Path) : Path :=
   match state.aliases.lookup path.root with
@@ -49,9 +49,17 @@ def AliasModels (state : State) (env : Env) : Prop :=
 def Models (state : State) (env : Env) : Prop :=
   (∀ edge ∈ state.edges, edge.holds env) ∧ AliasModels state env
 
-/-- Each excluded number differs from the number its path holds. -/
-def Excludes (state : State) (env : Env) : Prop :=
-  ∀ path n, (path, n) ∈ state.excluded → ∃ x, path.read env = some (.number x) ∧ x ≠ n
+def compare (op : Comparison) (x y : Int) : Bool :=
+  match op with
+  | .lt => decide (x < y) | .le => decide (x ≤ y)
+  | .gt => decide (x > y) | .ge => decide (x ≥ y)
+  | .eq => decide (x = y) | .ne => decide (x ≠ y)
+
+/-- Each limit holds of the number its path reads. Nothing is assumed of that number's
+size, so a field stored as `int` has only the ends its comparisons gave. -/
+def Limited (state : State) (env : Env) : Prop :=
+  ∀ path op n, (path, op, n) ∈ state.limits →
+    ∃ x, path.read env = some (.number x) ∧ compare op x n = true
 
 theorem canonical_read {state : State} {env : Env} (models : AliasModels state env) (path : Path) :
     (canonical state path).read env = path.read env := by
@@ -65,7 +73,7 @@ theorem canonical_read {state : State} {env : Env} (models : AliasModels state e
 def forget (state : State) (name : String) : State :=
   { edges := state.edges.filter fun e => e.left.root != name && e.right.root != name
     aliases := state.aliases.filter fun (alias, source) => alias != name && source.root != name
-    excluded := state.excluded.filter fun (path, _) => path.root != name }
+    limits := state.limits.filter fun (path, _) => path.root != name }
 
 def bindAlias (file : File) (visible : GuardScope) (state : State) (name ty : Name) (value : Value) : State :=
   let next := forget state name.text
@@ -96,28 +104,42 @@ private def guardFacts (file : File) (visible : GuardScope) (state : State) (fac
     else []
   | _, _ => []
 
-private def excludes : Op → Bool → Bool
-  | .notEqual, true | .equal, false => true
-  | _, _ => false
+private def outcome (op : Op) (taken : Bool) : Option Comparison :=
+  match op, taken with
+  | .less, true | .greaterEqual, false => some .lt
+  | .lessEqual, true | .greater, false => some .le
+  | .greater, true | .lessEqual, false => some .gt
+  | .greaterEqual, true | .less, false => some .ge
+  | .equal, true | .notEqual, false => some .eq
+  | .notEqual, true | .equal, false => some .ne
+  | _, _ => none
 
-private def excludedNumber (file : File) (visible : GuardScope) (state : State) (fact : BranchFact) :
-    List (Path × Int) :=
-  let from_ := fun (head : Name) (parts : List Name) (digits : String) =>
-    if excludes fact.op fact.taken && (visible.lookup head.text).isSome && intBacked file fact.type &&
+private theorem outcome_sound {op : Op} {taken : Bool} {comparison : Comparison} {x n : Int}
+    (known : outcome op taken = some comparison) (decision : op.test (.number x) (.number n) = taken) :
+    compare comparison x n = true := by
+  cases op <;> cases taken <;> simp [outcome] at known <;>
+    subst comparison <;> simp [compare, Op.test] at * <;> omega
+
+private def literalLimits (file : File) (visible : GuardScope) (state : State) (fact : BranchFact) :
+    List (Path × Comparison × Int) :=
+  let limit := fun (head : Name) (parts : List Name) (op : Op) (digits : String) =>
+    if (visible.lookup head.text).isSome && intBacked file fact.type &&
         (choiceOf? file fact.type head.text).isNone then
-      [(canonical state ⟨head.text, parts.map Name.text⟩, digits.toInt!)]
+      (outcome op fact.taken).toList.map fun comparison =>
+        (canonical state ⟨head.text, parts.map Name.text⟩, comparison, digits.toInt!)
     else []
   match fact.left, fact.right with
-  | .path head parts, .number digits _ | .number digits _, .path head parts => from_ head parts digits
+  | .path head parts, .number digits _ => limit head parts fact.op digits
+  | .number digits _, .path head parts => limit head parts (reversed fact.op) digits
   | _, _ => []
 
 private def refineFact (file : File) (visible : GuardScope) (state : State) (fact : BranchFact) : State :=
   { state with
     edges := (guardFacts file visible state fact).filter (!state.edges.contains ·) ++ state.edges
-    excluded := (excludedNumber file visible state fact).filter (!state.excluded.contains ·) ++ state.excluded }
+    limits := (literalLimits file visible state fact).filter (!state.limits.contains ·) ++ state.limits }
 
-/-- Remember what the comparisons behind a selected branch say of two values, and
-the numbers they rule out for one. -/
+/-- Remember what the comparisons behind a selected branch say of two values, or of
+one value and a literal. -/
 def refine (file : File) (visible : GuardScope) (state : State) (ty : String)
     (op : Op) (taken : Bool) (left right : Value) : State :=
   learn (refineFact file visible) (branchFacts ty op taken right left) state
@@ -229,15 +251,15 @@ theorem refine_sound {file : File} {visible : GuardScope} {state : State} {ty : 
   · exact guardFacts_sound bindings models.2 (List.mem_filter.mp added).1 holds
   · exact models.1 e previous
 
-private theorem excludedNumber_sound {file : File} {visible : GuardScope} {state : State} {fact : BranchFact}
-    {withMatch : Bool} {env : Env} {path : Path} {n : Int}
+private theorem literalLimits_sound {file : File} {visible : GuardScope} {state : State} {fact : BranchFact}
+    {withMatch : Bool} {env : Env} {path : Path} {comparison : Comparison} {n : Int}
     (bindings : GuardModels visible env) (aliases : AliasModels state env)
-    (known : (path, n) ∈ excludedNumber file visible state fact) (holds : fact.Holds file withMatch env) :
-    ∃ x, path.read env = some (.number x) ∧ x ≠ n := by
+    (known : (path, comparison, n) ∈ literalLimits file visible state fact) (holds : fact.Holds file withMatch env) :
+    ∃ x, path.read env = some (.number x) ∧ compare comparison x n = true := by
   obtain ⟨ty, op, taken, left, right⟩ := fact
   obtain ⟨a, b, first, second, decision⟩ := holds
   dsimp only at first second decision
-  unfold excludedNumber at known
+  unfold literalLimits at known
   dsimp only at known
   split at known
   all_goals try (simp at known; done)
@@ -245,35 +267,38 @@ private theorem excludedNumber_sound {file : File} {visible : GuardScope} {state
     split at known <;> try (simp at known; done)
     rename_i accepted
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at accepted
-    obtain ⟨⟨⟨apart, visibleHead⟩, numeric⟩, noChoice⟩ := accepted
-    simp only [List.mem_singleton, Prod.mk.injEq] at known
-    obtain ⟨rfl, rfl⟩ := known
+    obtain ⟨⟨visibleHead, numeric⟩, noChoice⟩ := accepted
+    obtain ⟨found, settled, same⟩ := List.mem_map.mp known
+    simp only [Prod.mk.injEq] at same
+    obtain ⟨rfl, rfl, rfl⟩ := same
+    rw [Option.mem_toList] at settled
     obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp visibleHead
     have bound := Option.isSome_iff_exists.mpr (bindings _ _ ht)
   · obtain ⟨x, rfl, read⟩ := read_bound_number numeric noChoice bound first
     cases second
-    exact ⟨x, (canonical_read aliases _).trans read, by
-      cases op <;> cases taken <;> simp_all [excludes, Op.test]⟩
+    exact ⟨x, (canonical_read aliases _).trans read, outcome_sound settled decision⟩
   · obtain ⟨x, rfl, read⟩ := read_bound_number numeric noChoice bound second
     cases first
-    exact ⟨x, (canonical_read aliases _).trans read, by
-      cases op <;> cases taken <;> simp_all [excludes, Op.test] <;> omega⟩
+    refine ⟨x, (canonical_read aliases _).trans read, outcome_sound settled ?_⟩
+    have compares : op.isComparison = true := by
+      cases op <;> cases taken <;> simp_all [outcome, reversed, Op.isComparison, Op.isOrdering, Op.isEquality]
+    exact (reversed_test compares _ _).trans decision
 
-theorem refine_excludes {file : File} {visible : GuardScope} {state : State} {ty : String}
+theorem refine_limited {file : File} {visible : GuardScope} {state : State} {ty : String}
     {op : Op} {taken withMatch : Bool} {left right : Value} {env : Env} {a b : Result}
-    (models : Excludes state env) (aliases : AliasModels state env) (bindings : GuardModels visible env)
+    (models : Limited state env) (aliases : AliasModels state env) (bindings : GuardModels visible env)
     (first : SourceEvaluates file withMatch env left ty a)
     (second : SourceEvaluates file withMatch env right ty b)
     (decision : op.test a b = taken) :
-    Excludes (refine file visible state ty op taken left right) env := by
-  refine (learn_sound (models := fun s => Excludes s env ∧ AliasModels s env)
+    Limited (refine file visible state ty op taken left right) env := by
+  refine (learn_sound (models := fun s => Limited s env ∧ AliasModels s env)
     (branchFacts_sound left first second decision) ⟨models, aliases⟩ ?_).1
   intro state fact ⟨models, aliases⟩ holds
   refine ⟨?_, aliases⟩
-  intro path n member
+  intro path op n member
   rcases List.mem_append.mp member with added | previous
-  · exact excludedNumber_sound bindings aliases (List.mem_filter.mp added).1 holds
-  · exact models path n previous
+  · exact literalLimits_sound bindings aliases (List.mem_filter.mp added).1 holds
+  · exact models path op n previous
 
 private theorem Path.read_bind {env : Env} {path : Path} {name : String} {r : Result}
     (different : path.root ≠ name) : path.read ((name, r) :: env) = path.read env := by
@@ -294,36 +319,36 @@ theorem forget_sound {state : State} {env : Env} {name : String} {r : Result}
         Path.read_bind (path := ⟨source.root, source.parts ++ parts⟩) retained.2]
     exact models.2 root source filtered.1 parts
 
-theorem forget_excludes {state : State} {env : Env} {name : String} {r : Result}
-    (models : Excludes state env) : Excludes (forget state name) ((name, r) :: env) := by
-  intro path n member
+theorem forget_limited {state : State} {env : Env} {name : String} {r : Result}
+    (models : Limited state env) : Limited (forget state name) ((name, r) :: env) := by
+  intro path op n member
   have filtered := List.mem_filter.mp member
-  obtain ⟨x, read, different⟩ := models path n filtered.1
-  exact ⟨x, (Path.read_bind (by simpa using filtered.2)).trans read, different⟩
+  obtain ⟨x, read, holds⟩ := models path op n filtered.1
+  exact ⟨x, (Path.read_bind (by simpa using filtered.2)).trans read, holds⟩
 
-theorem bindAlias_excludes {file : File} {visible : GuardScope} {state : State} {env : Env}
-    {name ty : Name} {value : Value} {r : Result} (models : Excludes state env) :
-    Excludes (bindAlias file visible state name ty value) ((name.text, r) :: env) := by
-  have forgotten : Excludes (forget state name.text) ((name.text, r) :: env) := forget_excludes models
+theorem bindAlias_limited {file : File} {visible : GuardScope} {state : State} {env : Env}
+    {name ty : Name} {value : Value} {r : Result} (models : Limited state env) :
+    Limited (bindAlias file visible state name ty value) ((name.text, r) :: env) := by
+  have forgotten : Limited (forget state name.text) ((name.text, r) :: env) := forget_limited models
   unfold bindAlias
   dsimp only
   repeat' split
   all_goals exact forgotten
 
-/-- The numbers a value read from this path is known not to be. -/
-def excludedAt (state : State) (path : Path) : List Int :=
-  state.excluded.filterMap fun (source, n) => if source = canonical state path then some n else none
+/-- What comparisons with literals said of the value at this path. -/
+def limitsAt (state : State) (path : Path) : List (Comparison × Int) :=
+  state.limits.filterMap fun (source, limit) => if source = canonical state path then some limit else none
 
-theorem excludedAt_sound {state : State} {env : Env} {path : Path} {n : Int}
-    (models : Excludes state env) (aliases : AliasModels state env) (known : n ∈ excludedAt state path) :
-    ∃ x, path.read env = some (.number x) ∧ x ≠ n := by
-  obtain ⟨⟨source, m⟩, member, found⟩ := List.mem_filterMap.mp known
+theorem limitsAt_sound {state : State} {env : Env} {path : Path} {op : Comparison} {n : Int}
+    (models : Limited state env) (aliases : AliasModels state env) (known : (op, n) ∈ limitsAt state path) :
+    ∃ x, path.read env = some (.number x) ∧ compare op x n = true := by
+  obtain ⟨⟨source, limit⟩, member, found⟩ := List.mem_filterMap.mp known
   dsimp only at found
   split at found <;> try contradiction
   rename_i same
   cases found
-  obtain ⟨x, read, different⟩ := models source n member
-  exact ⟨x, (canonical_read aliases path).symm.trans (same ▸ read), different⟩
+  obtain ⟨x, read, holds⟩ := models source op n member
+  exact ⟨x, (canonical_read aliases path).symm.trans (same ▸ read), holds⟩
 
 theorem bindAlias_sound {file : File} {visible : GuardScope} {state : State} {env : Env}
     {name ty : Name} {value : Value} {r : Result} {withMatch : Bool}
@@ -451,12 +476,6 @@ private theorem hasOrder_sound {state : State} {env : Env} {a b : Path} {x y : I
     rw [right] at read
     cases read
     cases strict <;> simp_all [ordered]
-
-def compare (op : Comparison) (x y : Int) : Bool :=
-  match op with
-  | .lt => decide (x < y) | .le => decide (x ≤ y)
-  | .gt => decide (x > y) | .ge => decide (x ≥ y)
-  | .eq => decide (x = y) | .ne => decide (x ≠ y)
 
 /-- Translate a checked comparison into its ordering links. An equality
 contributes both directions, while a disequality alone supplies no order. -/

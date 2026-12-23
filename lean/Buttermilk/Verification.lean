@@ -99,12 +99,12 @@ theorem verified_calls {withMatch : Bool} {file : File} (ok : verify file = [])
     (o : Obligation) (mem : o ∈ obligations file) (ordinary : o.receiver = none) (plain : o.field = none)
     {env : Env} {r : Result}
     (hs : Models o.scope env) (records : RecordModels o.records env)
-    (excluded : RelationalGuards.Excludes o.records.relations env)
+    (limited : RelationalGuards.Limited o.records.relations env)
     (aliases : RelationalGuards.AliasModels o.records.relations env)
     (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r = .number x ∧ Holds o.pre x :=
   preconditions_sound file (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).1 o mem ordinary plain hs
-    records excluded aliases he
+    records limited aliases he
 
 /-- Every accepted call with a requirement on a field of its argument meets it
 (notebook: reference/verification, "A field's range"). -/
@@ -112,14 +112,14 @@ theorem verified_field_calls {withMatch : Bool} {file : File} (ok : verify file 
     (o : Obligation) (mem : o ∈ obligations file) (ordinary : o.receiver = none) {field : Name}
     (onField : o.field = some field) (numeric : o.pre.fieldLiteral = none) {env : Env} {r : Result}
     (hs : Models o.scope env) (records : RecordModels o.records env)
-    (excluded : RelationalGuards.Excludes o.records.relations env)
+    (limited : RelationalGuards.Limited o.records.relations env)
     (aliases : RelationalGuards.AliasModels o.records.relations env)
     (facts : RecordEvidenceModels file o.records env) (shape : HasShape file r o.type)
     (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r.project (field :: o.pre.fieldTail) = some (.number x) ∧ Holds o.pre x :=
   fieldArgumentCheck_sound file o
     (obligation_passed file (List.append_eq_nil_iff.mp (contractErrorsOfVerified ok)).1 o mem)
-    ordinary onField numeric hs records excluded aliases facts shape (valid_listOK file valid) he
+    ordinary onField numeric hs records limited aliases facts shape (valid_listOK file valid) he
 
 /-- Every accepted text or choice field requirement holds for its argument. -/
 theorem verified_literal_field_calls {withMatch : Bool} {file : File} (ok : verify file = [])
