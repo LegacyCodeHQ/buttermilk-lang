@@ -25,12 +25,20 @@ make setup-hooks
 make check
 ```
 
-`make check` builds the notebook, then builds the Lean specification and runs its
-tests, including one that fails if anything assumes an axiom beyond Lean's three
-standard ones (`propext`, `Classical.choice`, `Quot.sound`). Last, it runs the
-tree-sitter grammar's corpus and reports drift: where the grammar and
-`buttermilk ast` differ, which does not fail it (`make tree-sitter`). `make setup-hooks`
-runs it before every commit. `make notebook-dev` serves the notebook locally.
+`make check` is the full gate in CI and can also run locally. It builds the
+notebook, checks the Lean specification and its axioms, compares the grammar
+with the Lean reader, and runs every target and editor check.
+
+`make setup-hooks` installs the pre-commit hook. It always checks the staged
+diff for whitespace errors and uses staged paths to select local checks.
+Markdown-only commits get the whitespace check. Lean changes run the Lean and
+model tests. Example or IR schema changes run formatting and IR conformance
+checks. Grammar changes run the tree-sitter corpus against the generated parser.
+Target changes run that target's unit tests, or the single end-to-end case for
+Blood. Notebook tooling and editor changes run their respective checks.
+The selected commands read the worktree. CI runs the complete matrix on the
+committed files, including generated code compilation and the Lean reader
+comparison. `make notebook-dev` serves the notebook locally.
 
 From `lean/`:
 

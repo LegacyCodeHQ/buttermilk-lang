@@ -65,7 +65,6 @@ jobs:
         with:
           path: ~/.cache/tree-sitter
           key: tree-sitter-v1-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-      # The same gate as the pre-commit hook: notebook, build, proofs, tests, axioms,
-      # and the tree-sitter grammar against the Lean reader.
+      # CI runs the full gate, including every target and the reader comparison.
       - name: Run every check
         run: make check

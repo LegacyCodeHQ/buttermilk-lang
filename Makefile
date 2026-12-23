@@ -1,10 +1,10 @@
-.PHONY: help lean notebook notebook-dev tree-sitter tree-sitter-strict conformance format typescript go java rust blood editors check setup-hooks
+.PHONY: help lean notebook notebook-dev tree-sitter tree-sitter-strict conformance format typescript go java rust blood editors pre-commit-test check setup-hooks
 
 # Each JavaScript project is an npm workspace (package.json lists them) with its own
 # scripts; these targets run them, and `check` runs every project's checks.
 
 help:
-	@echo "lean notebook notebook-dev tree-sitter tree-sitter-strict conformance format typescript go java rust blood editors check setup-hooks"
+	@echo "lean notebook notebook-dev tree-sitter tree-sitter-strict conformance format typescript go java rust blood editors pre-commit-test check setup-hooks"
 
 # Builds the specification and runs its tests; fails if a proof does not hold.
 # The Reporter proofs must also run when only their included source changes.
@@ -96,8 +96,11 @@ blood:
 	cd lean && lake build buttermilk buttermilk-reference
 	node targets/blood/check.mjs lean/.lake/build/bin/buttermilk lean/.lake/build/bin/buttermilk-reference
 
-check: notebook lean model-check tree-sitter conformance format typescript go java rust blood editors
+pre-commit-test:
+	bash scripts/test-pre-commit.sh
 
-# Runs `make check` before every commit.
+check: pre-commit-test notebook lean model-check tree-sitter conformance format typescript go java rust blood editors
+
+# Installs the hook that selects quick checks from staged paths.
 setup-hooks:
 	git config core.hooksPath .githooks

@@ -1,8 +1,49 @@
 #!/usr/bin/env bash
-# Runs the full gate before every commit: the notebook builds, and the Lean
-# specification builds, its proofs hold, its tests pass, and it assumes no axiom
-# beyond Lean's three standard ones.
+# Select local checks from the index. CI runs the full make check matrix.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
-make check
+
+git diff --cached --check --
+
+check_paths() {
+  local path
+  local lean=0 fixture=0 grammar=0 notebook=0 editors=0 hook=0
+  local typescript=0 go=0 java=0 rust=0 blood=0
+
+  while IFS= read -r -d '' path; do
+    if [[ "$path" == *.bm ]]; then fixture=1; fi
+    case "$path" in
+      *.md) ;;
+      targets/ir.schema.json|targets/conformance/*|scripts/check-format.mjs) fixture=1 ;;
+      lean/*|scripts/check-models.sh) lean=1 ;;
+      tree-sitter-buttermilk/*) grammar=1 ;;
+      notebook/*) notebook=1 ;;
+      editors/*) editors=1 ;;
+      .githooks/*|scripts/test-pre-commit.sh) hook=1 ;;
+      targets/typescript/*) typescript=1 ;;
+      targets/go/*) go=1 ;;
+      targets/java/*) java=1 ;;
+      targets/rust/*) rust=1 ;;
+      targets/blood/*) blood=1 ;;
+    esac
+  done
+
+  # Build tools use the worktree normally, including their nested Git commands.
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
+  if (( hook )); then make pre-commit-test; fi
+  if (( lean )); then make model-check; fi
+  if (( fixture )); then make format conformance; fi
+  if (( grammar )); then
+    (cd tree-sitter-buttermilk && ../node_modules/.bin/tree-sitter test --config-path config.json)
+  fi
+  if (( notebook )); then make notebook; fi
+  if (( editors )); then make editors; fi
+  if (( typescript )); then node --test targets/typescript/buttermilk-ts.test.ts; fi
+  if (( go )); then (cd targets/go && go test ./...); fi
+  if (( java )); then bash targets/java/check.sh --unit; fi
+  if (( rust )); then (cd targets/rust && cargo test --locked); fi
+  if (( blood )); then make blood; fi
+}
+
+# Treat renames as a removal and an addition so both paths select their checks.
+git diff --cached --name-only --no-renames -z -- | check_paths

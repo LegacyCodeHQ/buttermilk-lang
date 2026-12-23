@@ -14,14 +14,11 @@
 # Needs Java 21 or later: JAVA_HOME's, or else the one macOS or Homebrew has.
 #
 # Usage: check.sh <path to buttermilk> <path to buttermilk-reference>
+#        check.sh --unit
 set -euo pipefail
 
-buttermilk=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
-reference=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 here=$(cd "$(dirname "$0")" && pwd)
 conformance="$here/../conformance"
-out=$(mktemp -d)
-trap 'rm -rf "$out"' EXIT
 
 # The major version of the Java at $1, or 0.
 major() { "$1/bin/java" -XshowSettings:properties -version 2>&1 | awk -F' = ' '/java.specification.version/ { print $2 }' || echo 0; }
@@ -40,6 +37,16 @@ if [ -z "${JAVA_HOME:-}" ] || [ "$(major "$JAVA_HOME")" -lt 21 ]; then
 fi
 java="$JAVA_HOME/bin/java"
 javac="$JAVA_HOME/bin/javac"
+
+if [ "${1:-}" = "--unit" ]; then
+  cd "$here"
+  exec ./gradlew --quiet test
+fi
+
+buttermilk=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+reference=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
 
 cd "$here"
 ./gradlew --quiet test installDist
