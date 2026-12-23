@@ -220,8 +220,9 @@ entry fn listingOn(day: Day, start: Day, end: Day): Listing {
 `if (if a { if b { 1 } else { 0 } } else { 0 }) > 0 { x } else { y }`, with the
 numbers `1` and `0` of the primitive `int`, which no program can write there. So
 each branch is written, checked and generated once, and nothing new needs a
-meaning: every proof about `if` covers it. The verifier does not yet narrow
-[bounds](./verification#bounds-inside-a-conditional) from a joined condition.
+meaning: every proof about `if` covers it. The verifier narrows
+[bounds](./verification#bounds-inside-a-conditional) by each comparison that a
+branch settles.
 
 Reporter’s `completeThrough` advances its completed refresh counter only when
 the finished refresh is newer and was requested. The

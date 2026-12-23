@@ -21,6 +21,7 @@ import ButtermilkTest.Snapshots
 import ButtermilkTest.Division
 import ButtermilkTest.Multiplication
 import ButtermilkTest.Parentheses
+import ButtermilkTest.ConditionFacts
 import ButtermilkTest.JoinedConditions
 import ButtermilkTest.NumberEquality
 import ButtermilkTest.Claims

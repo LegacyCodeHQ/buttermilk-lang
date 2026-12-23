@@ -242,8 +242,8 @@ def estimateIn (file : File) (s : Scope) (fields : FieldScope) (ty : String) : V
   | .matchValue _ arms _ => estimateArmsIn file s fields ty arms
   | .ifValue op left right operandType ⟨yesSteps, yes⟩ ⟨noSteps, no⟩ _ =>
     hull
-      (estimateBodyIn file ty yes (refineBranchFields fields op.op true left right) (refineBranch file s operandType op.op true left right) (yesSteps.getD []))
-      (estimateBodyIn file ty no (refineBranchFields fields op.op false left right) (refineBranch file s operandType op.op false left right) (noSteps.getD []))
+      (estimateBodyIn file ty yes (refineBranchFields fields operandType op.op true left right) (refineBranch file s operandType op.op true left right) (yesSteps.getD []))
+      (estimateBodyIn file ty no (refineBranchFields fields operandType op.op false left right) (refineBranch file s operandType op.op false left right) (noSteps.getD []))
   | v => narrowToType file ty v (match atom file s fields file.values.length v ty with
     | some b => .known b
     | none => .unknown)
@@ -307,8 +307,8 @@ theorem estimateIn_sound {file : File} {s : Scope} {fields : FieldScope} {env : 
       dsimp only at body
       let yesScope := refineBranch file s operandType op.op true left right
       let noScope := refineBranch file s operandType op.op false left right
-      let yesFields := refineBranchFields fields op.op true left right
-      let noFields := refineBranchFields fields op.op false left right
+      let yesFields := refineBranchFields fields operandType op.op true left right
+      let noFields := refineBranchFields fields operandType op.op false left right
       change hull (estimateBodyIn file ty yesValue yesFields yesScope (yesSteps.getD []))
         (estimateBodyIn file ty noValue noFields noScope (noSteps.getD [])) = .known b at hb
       cases yesBound : estimateBodyIn file ty yesValue yesFields yesScope (yesSteps.getD []) <;>

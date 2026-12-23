@@ -109,8 +109,9 @@ theorem unknownParamScope_sound {file : File} :
 
 def hasLongFieldGuard (file : File) : Value → Bool
   | .ifValue op left right ty yes no _ =>
-    (op.op.isOrdering && file.storedPrimitive ty == "long" &&
-      (match left, right with
+    ((branchFacts ty op.op true right left ++ branchFacts ty op.op false right left).any fun fact =>
+      fact.op.isComparison && file.storedPrimitive fact.type == "long" &&
+      (match fact.left, fact.right with
        | .path _ (_ :: _), .number .. | .number .., .path _ (_ :: _) => true
        | _, _ => false)) ||
       hasLongFieldGuard file yes.result || hasLongFieldGuard file no.result

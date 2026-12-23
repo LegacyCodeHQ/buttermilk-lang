@@ -1,0 +1,121 @@
+import ButtermilkText.Command
+
+/-!
+# What a branch learns from its condition
+
+`and`, `or`, `==` and `!=` tell the verifier what holds inside each branch, and
+nothing more (notebook: reference/verification#bounds-inside-a-conditional). Each
+refusal here is code that could break a requirement.
+-/
+
+namespace ButtermilkTest.ConditionFacts
+
+open Buttermilk ButtermilkText
+
+private def verdict (text : String) : List ErrorId :=
+  match parseProgram text with
+  | .ok file => if (check file).isEmpty then (verify file).map (·.id) else [.P1]
+  | .error _ => [.P1]
+
+/-- A call of `use`, which needs `requirement`, in one branch of an `if`. -/
+private def program (requirement condition yes no : String) : String :=
+  "type N: int\nop N: <, <=, >, >=, ==, !=\ntype P: (x: N, y: N)\n" ++
+  "fn use(n: N): N\n  requires " ++ requirement ++ "\n{ return n }\n" ++
+  "fn all(a: N, b: N, c: N, p: P): N { return if a < b { 1 } else if a <= b { 1 } else if a > b { 1 } else if a >= b { 1 }" ++
+  " else if a == b { 1 } else if a != b { c } else if p.x < p.y { 1 } else { 1 } }\n" ++
+  "entry fn run(a: N, b: N, c: N, p: P): N {\n  let seen: N = all(a, b, c, p)\n  return if " ++ condition ++ " { " ++ yes ++ " } else { " ++ no ++ " }\n}\n"
+
+private def yes (requirement condition argument : String) : List ErrorId :=
+  verdict (program requirement condition s!"use({argument})" "seen")
+
+private def no (requirement condition argument : String) : List ErrorId :=
+  verdict (program requirement condition "seen" s!"use({argument})")
+
+-- After `and` holds, both sides hold, in any order and at any depth.
+#guard yes "n > 0" "0 < a and a < 9" "a" == []
+#guard yes "n < 9" "0 < a and a < 9" "a" == []
+#guard yes "n > 0" "a < 9 and 0 < a and b < c" "a" == []
+#guard yes "n > 0" "b < c and (a < 9 and 0 < a)" "a" == []
+#guard yes "n > 0" "(b < 3 or c < 3) and 0 < a" "a" == []
+-- A field stored as `long` starts from its range (reference/verification#ordering-guards-on-record-fields).
+#guard verdict ((program "n > 0" "0 < p.x and p.x < 9" "use(p.x)" "seen").replace "type N: int" "type N: long") == []
+#guard verdict ((program "n > 0" "0 <= p.x and p.x < 9" "use(p.x)" "seen").replace "type N: int" "type N: long") == [.K4]
+#guard yes "n > 0" "0 <= a and a < 9" "a" == [.K4]
+#guard yes "n > 0" "0 < b and a < 9" "a" == [.K4]
+#guard yes "n > 0" "0 < p.x and p.y < 9" "p.y" == [.K4]
+-- After `and` fails, either side may still hold.
+#guard no "n > 0" "a <= 0 and b < 9" "a" == [.K4]
+#guard no "n > 0" "b < 9 and a <= 0" "a" == [.K4]
+
+-- After `or` fails, both sides fail. After it holds, either may.
+#guard no "n > 0" "a <= 0 or 9 <= a" "a" == []
+#guard no "n < 9" "a <= 0 or 9 <= a" "a" == []
+#guard no "n > 0" "b < c or (9 <= a or a <= 0)" "a" == []
+#guard no "n > 0" "(b < c and c < 5) or a <= 0" "a" == []
+#guard yes "n > 0" "0 < a or b < 9" "a" == [.K4]
+#guard yes "n > 0" "b < 9 or 0 < a" "a" == [.K4]
+#guard yes "n > 0" "0 < a and b < 9 or c < 9" "a" == [.K4]
+#guard yes "n > 0" "(0 < a or b < 9) and c < 9" "a" == [.K4]
+#guard no "n > 0" "(a <= 0 or b < 9) and c < 9" "a" == [.K4]
+
+-- `==` leaves one number, and `!=` leaves one out.
+#guard yes "n > 0" "a == 1" "a" == []
+#guard yes "n > 0" "1 == a" "a" == []
+#guard yes "n > 0" "a == 0" "a" == [.K4]
+#guard yes "n == 5" "a == 5" "a" == []
+#guard yes "n == 5" "a == 6" "a" == [.K4]
+#guard no "n == 5" "a == 5" "a" == [.K4]
+#guard no "n == 5" "a != 5" "a" == []
+#guard yes "n != 5" "a != 5" "a" == []
+#guard yes "n != 5" "5 != a" "a" == []
+#guard no "n != 5" "a == 5" "a" == []
+#guard no "n != 5" "5 == a" "a" == []
+#guard yes "n != 5" "a != 6" "a" == [.K4]
+#guard yes "n != 5" "b != 5" "a" == [.K4]
+#guard no "n != 5" "a != 5" "a" == [.K4]
+#guard yes "n != 5" "a == 5" "a" == [.K4]
+#guard yes "n != 5" "a == b" "a" == [.K4]
+#guard yes "n != 5" "a != b" "a" == [.K4]
+#guard yes "n != 5" "p.x != 5" "p.x" == []
+#guard yes "n != 5" "p.x != 5" "p.y" == [.K4]
+
+-- Together, and with a bound that an excluded number moves.
+#guard yes "n != 5" "0 < a and a < 9 and a != 5" "a" == []
+#guard yes "n != 5" "0 < a and a < 9" "a" == [.K4]
+#guard no "n != 5" "a == 4 or a == 5" "a" == []
+#guard yes "n != 5" "a != 5 or b < 9" "a" == [.K4]
+#guard no "n != 5" "a == 5 and b < 9" "a" == [.K4]
+#guard yes "n > 0" "0 <= a and a != 0" "a" == []
+#guard yes "n > 0" "a != 0 and 0 <= a" "a" == []
+#guard yes "n > 2" "a != 1 and a != 2 and a != 0 and 0 <= a" "a" == []
+#guard yes "n > 2" "a != 1 and a != 0 and 0 <= a" "a" == [.K4]
+#guard verdict (program "n > 0" "a != 0" "if 0 <= a { use(a) } else { 1 }" "seen") == []
+
+-- The order of two values, from a comparison inside a joined condition.
+private def ordered (condition : String) : List ErrorId :=
+  verdict ("type N: int\nop N: <, <=, ==, !=\nfn le(a: N, b: N): N\n  requires a <= b\n" ++
+    "{ return if a <= 0 { a } else { b } }\nentry fn run(a: N, b: N, c: N): N {\n  return if " ++ condition ++
+    " { le(a, b) } else if a < b { 1 } else if a == b { 2 } else if a != c { 3 } else { 4 }\n}\n")
+#guard ordered "a < b and c < 5" == []
+#guard ordered "a == b" == []
+#guard ordered "a < b or c < 5" == [.K4]
+#guard ordered "a != b" == [.K4]
+#guard ordered "b < a and c < 5" == [.K4]
+
+-- What a name is known not to be follows an alias.
+private def local_ (binding argument : String) : List ErrorId :=
+  verdict (program "n != 5" "a != 5" s!"\n    let {binding}\n    use({argument})\n  " "seen")
+#guard local_ "d: N = a" "d" == []
+#guard local_ "d: N = b" "d" == [.K4]
+-- It ends with the branch.
+#guard verdict ((program "n != 5" "a < b" "1" "seen").replace "  return if a < b"
+  "  let d: N = if a != 5 { use(a) } else { 1 }\n  let e: N = use(a)\n  return if d < e") == [.K4]
+
+-- The message names what is left out.
+#guard (checkCommand "p.bm" (program "n != 5" "0 < a and a < 9 and a != 4" "use(a)" "seen")).stderr.contains
+  "the known range is 1 to 8, except 4"
+
+-- A joined condition of many comparisons is read in little time.
+#guard yes "n > 0" (String.intercalate " and " (List.replicate 60 "a < 9") ++ " and 0 < a") "a" == []
+
+end ButtermilkTest.ConditionFacts

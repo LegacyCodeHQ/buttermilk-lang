@@ -33,11 +33,10 @@ private def errors (text : String) : List ErrorId :=
 -- Text still has no order.
 #guard (errors (program "string" "<" "a < b")).contains .O2
 
--- Being equal to a number gives the verifier no bound yet: the call is refused,
--- never trusted.
+-- Being equal to a number bounds the name in that branch only.
 #guard (match parseProgram ("type N: int\nop N: ==\nfn positive(n: N): N requires n > 0 { return n }\n" ++
     "entry fn run(a: N): N { return if a == 1 { positive(a) } else { 1 } }\n") with
-  | .ok file => (verify file).map (·.id) == [.K4]
+  | .ok file => (verify file).isEmpty
   | .error _ => false)
 
 end ButtermilkTest.NumberEquality

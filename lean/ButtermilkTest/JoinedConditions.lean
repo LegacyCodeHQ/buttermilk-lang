@@ -100,8 +100,8 @@ private def errors (condition : String) : List ErrorId :=
 #guard (format (program "( 0<a or\n0 < b )and( a<b or 0<c)")).toOption ==
   some (program "(0 < a or 0 < b) and (a < b or 0 < c)")
 
--- The verifier takes both branches of a joined condition as possible: it never
--- trusts a bound the condition would give, and still checks what each branch does.
+-- The verifier checks what each branch does, with what the condition settled there
+-- (`ConditionFacts.lean`).
 private def bounded (condition value : String) : List ErrorId :=
   match parseProgram ("type N: int\nop N: <\nfn positive(n: N): N requires n > 0 { return n }\n" ++
     "entry fn run(a: N, b: N): N { return if " ++ condition ++ " { positive(" ++ value ++ ") } else { b } }\n") with
@@ -111,6 +111,6 @@ private def bounded (condition value : String) : List ErrorId :=
 #guard bounded "0 < a and a < b" "1" == []
 #guard bounded "0 < a and a < b" "0" == [.K4]
 #guard bounded "0 < a or a < b" "a" == [.K4]
-#guard bounded "0 < a and a < b" "a" == [.K4]
+#guard bounded "0 < a and a < b" "a" == []
 
 end ButtermilkTest.JoinedConditions

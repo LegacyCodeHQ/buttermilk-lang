@@ -349,9 +349,48 @@ An ordering predicate between a local integer name and an integer literal
 narrows the name's existing interval in each branch. For
 `if time <= 10`, the first branch has an upper bound of 10 and the `else`
 branch has a lower bound of 11. The same rule covers a literal on the left.
-Nested conditions intersect the bounds of their enclosing branch. A condition
-[joined by `and` or `or`](./operations#and-and-or) narrows nothing yet: nest two
-`if`s where a branch needs both bounds.
+Nested conditions intersect the bounds of their enclosing branch.
+
+`if time == 10` leaves only 10 in the first branch, and `if time != 10` does the
+same in its `else` branch. The other branch leaves 10 out. A number left out moves
+an endpoint when it is that endpoint, and is otherwise remembered for a
+requirement at a call: with `time` from 1 to 20, `if time != 10` meets
+`requires time != 10`. It belongs to the name or field path it was read from, and
+to an alias of it.
+
+A condition [joined by `and` or `or`](./operations#and-and-or) narrows by each
+comparison that the branch settles, in whatever order they are written:
+
+| | first branch | `else` branch |
+| --- | --- | --- |
+| `a and b` | both hold | nothing: either may have failed |
+| `a or b` | nothing: either may hold | both fail |
+
+```bm
+type Hour: int
+op Hour: <, !=
+
+fn book(hour: Hour): Hour
+  requires hour > 8
+  requires hour != 13
+{
+  return hour
+}
+
+entry fn request(hour: Hour): Hour {
+  return if 8 < hour and hour < 18 and hour != 13 {
+    book(hour)
+  } else {
+    9
+  }
+}
+```
+
+Without `hour != 13` the call fails K4: the known range is 9 to 17.
+
+Two uses of a number left out are not covered yet. A caller's own
+`requires hour != 13` does not meet the same requirement of a function it calls,
+and a branch does not prove `ensures result != 13`.
 
 Integer function parameters start with their declared representation's range.
 A contract or an estimated initializer can also supply a starting interval.
@@ -1511,8 +1550,8 @@ cannot use the shift to establish a guarantee or a later requirement.
 
 ## Ordering guards on record fields
 
-An ordering comparison between a field and a literal narrows that field
-inside each branch. For example, in the first branch of
+A comparison between a field and a literal narrows that field
+inside each branch, alone or [joined to others](#bounds-inside-a-conditional). For example, in the first branch of
 `if square.side < 9223372036854775807`, the verifier knows the side is at
 most 9223372036854775806. It checks each arithmetic step against the
 range known on that path. Using `<=` instead still allows the maximum and
@@ -1550,7 +1589,8 @@ Inside an ordering branch, the comparison on two named values can prove
 a call's relational requirement. The values can be names or fields.
 The other branch gets the complementary order. Swapping the operands
 swaps the order. A chain of comparisons can prove an order between its
-ends, and a strict link makes the resulting order strict.
+ends, and a strict link makes the resulting order strict. Where two values are
+equal, each is at most the other. Where they differ, no order follows.
 
 A local alias denotes the same value or field path as its source.
 Rebuilding a record creates a different value. A comparison applies

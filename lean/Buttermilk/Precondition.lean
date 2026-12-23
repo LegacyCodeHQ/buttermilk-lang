@@ -1468,6 +1468,12 @@ structure Obligation where
   /-- A requirement on this field of the argument, `requires square.side >= 0`. -/
   field : Option Name := none
 
+/-- The path of the required number inside the argument. -/
+def Obligation.required (o : Obligation) : List Name :=
+  match o.field with
+  | some field => field :: o.pre.fieldTail
+  | none => []
+
 /-- The type checker has already checked the arity and the clause subject. -/
 def obligation (file : File) (s : Scope) (records : RecordScope) (assumptions : List Predicate) (key : String) (args : List Value) : List Obligation :=
   match file.fnNamed? key, args with
@@ -1830,9 +1836,151 @@ private theorem fieldEvidenceFor_sound {file : File} {o : Obligation} {field : N
     initializerFieldEvidence_sound (rangeFieldEvidence_sound listOK) hs records facts known ev (.inl shape)
   exact ⟨x, by simpa [List.isEmpty_iff.mp single] using projected, Evidence.proves_sound proves contains⟩
 
+/-- The numbers that the conditions around a call rule out for what it requires: the
+argument, or the field of it that the requirement names. -/
+private def exclusions (file : File) (o : Obligation) : List Int :=
+  match o.receiver, o.arg with
+  | none, .path root parts =>
+    if (choiceOf? file o.type root.text).isNone then
+      RelationalGuards.excludedAt o.records.relations ⟨root.text, (parts ++ o.required).map Name.text⟩
+    else []
+  | _, _ => []
+
+private theorem exclusions_sound {file : File} {o : Obligation} {env : Env} {r : Result} {withMatch : Bool}
+    {n : Int} (known : n ∈ exclusions file o) (excluded : RelationalGuards.Excludes o.records.relations env)
+    (aliases : RelationalGuards.AliasModels o.records.relations env)
+    (ev : SourceEvaluates file withMatch env o.arg o.type r) :
+    ∃ x, r.project o.required = some (.number x) ∧ x ≠ n := by
+  unfold exclusions at known
+  split at known
+  · rename_i root parts _ shape
+    split at known
+    · rename_i noChoice
+      obtain ⟨x, read, different⟩ := RelationalGuards.excludedAt_sound excluded aliases known
+      rw [shape] at ev
+      exact ⟨x, RelationalGuards.read_evaluated_path (by simpa using noChoice) read ev, different⟩
+    · simp at known
+  · simp at known
+
+/-- Move the endpoints past excluded numbers. Each pass can uncover another. -/
+private def tighten (numbers : List Int) (bounds : Bounds) : Bounds :=
+  numbers.foldl (fun b _ => numbers.foldl (fun b n => narrow b .notEqual true n) b) bounds
+
+private theorem tighten_contains {numbers : List Int} {bounds : Bounds} {x : Int}
+    (lo : bounds.lo ≤ x) (hi : x ≤ bounds.hi) (apart : ∀ n ∈ numbers, x ≠ n) :
+    (tighten numbers bounds).lo ≤ x ∧ x ≤ (tighten numbers bounds).hi := by
+  have pass : ∀ (ns : List Int) (b : Bounds), (∀ n ∈ ns, x ≠ n) → b.lo ≤ x ∧ x ≤ b.hi →
+      let next := ns.foldl (fun b n => narrow b .notEqual true n) b
+      next.lo ≤ x ∧ x ≤ next.hi := by
+    intro ns
+    induction ns with
+    | nil => intro b _ within; exact within
+    | cons n rest ih =>
+      intro b apart within
+      obtain ⟨_, same, lo, hi⟩ := narrow_contains (op := .notEqual) (taken := true) (limit := n)
+        within.1 within.2 (by simpa [Op.test] using apart n (by simp))
+      cases same
+      exact ih _ (fun m member => apart m (by simp [member])) ⟨lo, hi⟩
+  have passes : ∀ (rounds : List Int) (b : Bounds), b.lo ≤ x ∧ x ≤ b.hi →
+      let next := rounds.foldl (fun b _ => numbers.foldl (fun b n => narrow b .notEqual true n) b) b
+      next.lo ≤ x ∧ x ≤ next.hi := by
+    intro rounds
+    induction rounds with
+    | nil => intro b within; exact within
+    | cons _ rest ih => intro b within; exact ih _ (pass numbers b apart within)
+  exact passes numbers bounds ⟨lo, hi⟩
+
+/-- What the known range and the excluded numbers prove together. -/
+private def excludedEvidence (file : File) (o : Obligation) : Option Evidence :=
+  let numbers := exclusions file o
+  if numbers.isEmpty then none else
+  let range : Evidence := match obligationEstimate file o with
+    | .known b => (tighten numbers b).evidence
+    | _ => { lo := none, hi := none }
+  let evidence := { range with excluded := numbers.find? (· == threshold o.pre) }
+  if evidence.proves o.pre then some evidence else none
+
+private theorem excludedEvidence_sound {file : File} {o : Obligation} {env : Env} {r : Result}
+    {withMatch : Bool} {evidence : Evidence} (known : excludedEvidence file o = some evidence)
+    (excluded : RelationalGuards.Excludes o.records.relations env)
+    (aliases : RelationalGuards.AliasModels o.records.relations env)
+    (estimate : ∀ b, obligationEstimate file o = .known b →
+      ∃ x, r.project o.required = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi)
+    (ev : SourceEvaluates file withMatch env o.arg o.type r) :
+    ∃ x, r.project o.required = some (.number x) ∧ Holds o.pre x := by
+  unfold excludedEvidence at known
+  dsimp only at known
+  split at known <;> try contradiction
+  rename_i some_
+  obtain ⟨first, present⟩ := List.exists_mem_of_ne_nil _ (by simpa using some_)
+  obtain ⟨x, projected, _⟩ := exclusions_sound present excluded aliases ev
+  have apart : ∀ n ∈ exclusions file o, x ≠ n := by
+    intro n member
+    obtain ⟨y, same, different⟩ := exclusions_sound member excluded aliases ev
+    rw [projected] at same
+    cases same
+    exact different
+  have without : ∀ n, (exclusions file o).find? (· == threshold o.pre) = some n → x ≠ n :=
+    fun n found => apart n (List.mem_of_find?_eq_some found)
+  split at known
+  · rename_i b bound
+    split at known <;> try contradiction
+    rename_i proves
+    obtain ⟨y, same, lo, hi⟩ := estimate b bound
+    rw [projected] at same
+    cases same
+    have within := tighten_contains lo hi apart
+    exact ⟨x, projected, Evidence.proves_sound proves
+      ⟨by simpa [Bounds.evidence] using within.1, by simpa [Bounds.evidence] using within.2, without⟩⟩
+  · split at known <;> try contradiction
+    rename_i proves
+    exact ⟨x, projected, Evidence.proves_sound proves ⟨by simp, by simp, without⟩⟩
+
+private theorem plainEstimate_sound {file : File} {o : Obligation} (ordinary : o.receiver = none)
+    (plain : o.field = none) {env : Env} {r : Result} {withMatch : Bool} {b : Bounds}
+    (hs : Models o.scope env) (records : RecordModels o.records env)
+    (ev : SourceEvaluates file withMatch env o.arg o.type r) (known : obligationEstimate file o = .known b) :
+    ∃ x, r.project o.required = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
+  obtain ⟨x, rfl, lo, hi⟩ := estimateCallIn_sound hs (recordFields_sound records) _
+    (by simpa [obligationEstimate, ordinary, plain] using known) ev
+  exact ⟨x, by simp [Obligation.required, plain, Result.project], lo, hi⟩
+
+private theorem fieldEstimate_sound {file : File} {o : Obligation} (ordinary : o.receiver = none)
+    {field : Name} (onField : o.field = some field) {env : Env} {r : Result} {withMatch : Bool} {b : Bounds}
+    (hs : Models o.scope env) (records : RecordModels o.records env) (listOK : ListOK file)
+    (shape : HasShape file r o.type) (ev : SourceEvaluates file withMatch env o.arg o.type r)
+    (known : obligationEstimate file o = .known b) :
+    ∃ x, r.project o.required = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
+  simp only [Obligation.required, onField]
+  by_cases single : o.pre.fieldTail.isEmpty = true
+  · obtain ⟨x, projected, lo, hi⟩ := fieldWithType_sound
+      (fun b known => receiverFieldEstimate_sound known hs records ev) ev
+      (by simpa [obligationEstimate, ordinary, onField, single] using known)
+    exact ⟨x, by simpa [List.isEmpty_iff.mp single] using projected, lo, hi⟩
+  · cases localBound : recordPathEstimate file o.scope o.records o.type (field :: o.pre.fieldTail) o.arg with
+    | unknown =>
+      exact nestedFieldEstimate_sound
+        (by simpa [obligationEstimate, ordinary, onField, single, localBound] using known) hs ev listOK shape
+    | overflow => simp [obligationEstimate, ordinary, onField, single, localBound] at known
+    | known bound =>
+      have same : bound = b := by simpa [obligationEstimate, ordinary, onField, single, localBound] using known
+      subst bound
+      exact recordPathEstimate_sound localBound hs records ev
+
+/-- The known range, and the numbers inside it that a condition rules out. -/
+private def describeRange (numbers : List Int) (bounds : Bounds) : String :=
+  let bounds := tighten numbers bounds
+  let inside := (numbers.filter fun n => decide (bounds.lo < n ∧ n < bounds.hi)).eraseDups
+  let except_ := if inside.isEmpty then "" else
+    ", except " ++ String.intercalate ", " (inside.reverse.map toString)
+  s!"the known range is {bounds.lo} to {bounds.hi}{except_}"
+
 /-- No proof is a compile-time failure, distinct from a known false comparison. -/
 private def numericArgumentOutcome (file : File) (o : Obligation) : Outcome :=
   match forwardedEvidence file o with
+  | some evidence => .proved evidence
+  | none =>
+  match excludedEvidence file o with
   | some evidence => .proved evidence
   | none =>
     let bad := fun (why : String) => Outcome.failed {
@@ -1859,7 +2007,7 @@ private def numericArgumentOutcome (file : File) (o : Obligation) : Outcome :=
       else
         match (fieldEvidenceFor file o).filter (·.proves o.pre) with
         | some e => .proved e
-        | none => bad s!"the known range is {b.lo} to {b.hi}"
+        | none => bad (describeRange (exclusions file o) b)
 
 private def literalFieldOutcome (file : File) (o : Obligation) (field : Name) (literal : Value) : Outcome :=
   let bad := fun (why : String) => Outcome.failed {
@@ -1894,19 +2042,24 @@ theorem argumentCheck_sound {withMatch : Bool} (file : File) (o : Obligation)
     (h : (argumentCheck file o).error? = none) (ordinary : o.receiver = none) (plain : o.field = none)
     {env : Env} {r : Result}
     (hs : Models o.scope env) (records : RecordModels o.records env)
+    (excluded : RelationalGuards.Excludes o.records.relations env)
+    (aliases : RelationalGuards.AliasModels o.records.relations env)
     (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r = .number x ∧ Holds o.pre x := by
   change (argumentOutcome file o).error? = none at h
   simp only [argumentOutcome, numericArgumentOutcome, forwardedEvidence, ordinary, plain] at h
+  split at h
+  · obtain ⟨x, projected, holds⟩ := excludedEvidence_sound (by assumption) excluded aliases
+      (fun _ known => plainEstimate_sound ordinary plain hs records he known) he
+    exact ⟨x, by simpa [Obligation.required, plain, Result.project] using projected, holds⟩
   split at h
   · simp [fieldEvidenceFor, ordinary, plain, Outcome.error?] at h
   · contradiction
   · rename_i b ha
     split at h
     · rename_i hlo
-      obtain ⟨x, hr, hloX, hhiX⟩ := estimateCallIn_sound hs (recordFields_sound records) _
-        (by simpa [obligationEstimate, ordinary, plain] using ha) he
-      exact ⟨x, hr, Evidence.proves_sound hlo (Bounds.evidence_contains hloX hhiX)⟩
+      obtain ⟨x, projected, hloX, hhiX⟩ := plainEstimate_sound ordinary plain hs records he ha
+      exact ⟨x, by simpa [Obligation.required, plain, Result.project] using projected, Evidence.proves_sound hlo (Bounds.evidence_contains hloX hhiX)⟩
     · simp [fieldEvidenceFor, ordinary, plain, Outcome.error?] at h
 
 /-- A proved field requirement holds for the field of the evaluated argument. -/
@@ -1914,12 +2067,17 @@ theorem fieldArgumentCheck_sound {withMatch : Bool} (file : File) (o : Obligatio
     (h : (argumentCheck file o).error? = none) (ordinary : o.receiver = none) {field : Name}
     (onField : o.field = some field) (numeric : o.pre.fieldLiteral = none) {env : Env} {r : Result}
     (hs : Models o.scope env) (records : RecordModels o.records env)
+    (excluded : RelationalGuards.Excludes o.records.relations env)
+    (aliases : RelationalGuards.AliasModels o.records.relations env)
     (facts : RecordEvidenceModels file o.records env) (shape : HasShape file r o.type)
     (listOK : ListOK file)
     (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r.project (field :: o.pre.fieldTail) = some (.number x) ∧ Holds o.pre x := by
   change (argumentOutcome file o).error? = none at h
   simp only [argumentOutcome, numericArgumentOutcome, forwardedEvidence, ordinary, onField, numeric] at h
+  split at h
+  · simpa [Obligation.required, onField] using excludedEvidence_sound (by assumption) excluded aliases
+      (fun _ known => fieldEstimate_sound ordinary onField hs records listOK shape he known) he
   split at h
   · split at h <;> try contradiction
     split at h <;> try contradiction
@@ -1928,24 +2086,9 @@ theorem fieldArgumentCheck_sound {withMatch : Bool} (file : File) (o : Obligatio
   · rename_i b ha
     split at h
     · rename_i hlo
-      by_cases single : o.pre.fieldTail.isEmpty = true
-      · obtain ⟨x, projected, lo, hi⟩ := fieldWithType_sound
-          (fun b known => receiverFieldEstimate_sound known hs records he) he
-          (by simpa [obligationEstimate, ordinary, onField, single] using ha)
-        exact ⟨x, by simpa [List.isEmpty_iff.mp single] using projected,
-          Evidence.proves_sound hlo (Bounds.evidence_contains lo hi)⟩
-      · cases localBound : recordPathEstimate file o.scope o.records o.type (field :: o.pre.fieldTail) o.arg with
-        | unknown =>
-          have known : nestedFieldEstimate file o.scope (field :: o.pre.fieldTail) o.type o.arg = .known b := by
-            simpa [obligationEstimate, ordinary, onField, single, localBound] using ha
-          obtain ⟨x, projected, lo, hi⟩ := nestedFieldEstimate_sound known hs he listOK shape
-          exact ⟨x, projected, Evidence.proves_sound hlo (Bounds.evidence_contains lo hi)⟩
-        | overflow => simp [obligationEstimate, ordinary, onField, single, localBound] at ha
-        | known bound =>
-          have same : bound = b := by simpa [obligationEstimate, ordinary, onField, single, localBound] using ha
-          subst bound
-          obtain ⟨x, projected, lo, hi⟩ := recordPathEstimate_sound localBound hs records he
-          exact ⟨x, projected, Evidence.proves_sound hlo (Bounds.evidence_contains lo hi)⟩
+      obtain ⟨x, projected, lo, hi⟩ := fieldEstimate_sound ordinary onField hs records listOK shape he ha
+      exact ⟨x, by simpa [Obligation.required, onField] using projected,
+        Evidence.proves_sound hlo (Bounds.evidence_contains lo hi)⟩
     · have accepted : ∃ e, fieldEvidenceFor file o = some e ∧ e.proves o.pre = true := by
         cases found : fieldEvidenceFor file o with
         | none => simp [found, Outcome.error?] at h
@@ -1991,6 +2134,8 @@ theorem sumArgumentCheck_sound {withMatch : Bool} (file : File) (o : Obligation)
   split at passed
   · exact forwardedEvidence_sound (by assumption) sum assumptions left right
   · try dsimp only at passed
+    have nothing : excludedEvidence file o = none := by simp [excludedEvidence, exclusions, sum]
+    simp only [nothing] at passed
     split at passed
     · simp [fieldEvidenceFor, sum, Outcome.error?] at passed
     · contradiction
@@ -2027,8 +2172,10 @@ theorem preconditions_sound {withMatch : Bool} (file : File) (ok : preErrors fil
     (o : Obligation) (mem : o ∈ obligations file) (ordinary : o.receiver = none) (plain : o.field = none)
     {env : Env} {r : Result}
     (hs : Models o.scope env) (records : RecordModels o.records env)
+    (excluded : RelationalGuards.Excludes o.records.relations env)
+    (aliases : RelationalGuards.AliasModels o.records.relations env)
     (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r = .number x ∧ Holds o.pre x := by
-  exact argumentCheck_sound file o (obligation_passed file ok o mem) ordinary plain hs records he
+  exact argumentCheck_sound file o (obligation_passed file ok o mem) ordinary plain hs records excluded aliases he
 
 end Buttermilk.Verification
