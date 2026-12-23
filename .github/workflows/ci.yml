@@ -42,6 +42,10 @@ jobs:
       # The Swift target's check needs Swift 6.0; the runner's image has a later one.
       - name: Show the Swift version
         run: swift --version
+      # The Dart target's check needs Dart 3.7 or later.
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
       - name: Install Blood 0.0.19
         run: |
           curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/2d107f137191b2c89b36998034017627a48fbf34/tools/install/install.sh -o "$RUNNER_TEMP/blood-install.sh"

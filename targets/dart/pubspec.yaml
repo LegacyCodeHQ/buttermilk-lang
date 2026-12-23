@@ -1,0 +1,6 @@
+# buttermilk-dart, the Dart target (notebook: targets/dart).
+name: buttermilk_dart
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.7.0

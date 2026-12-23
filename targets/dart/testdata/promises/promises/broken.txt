@@ -1,0 +1,10 @@
+PromiseBroken: Notifications.syncFailed broke its promise
+  promise: once it has run, current(path) == showing(outcome = outcome)
+  blaming: the implementation, agent/lib/notifications_impl.dart (NotificationsImpl.syncFailed)
+  calls:
+    1. syncFailed("a", ok)
+    2. syncFailed("a", failed)
+  then:
+    current("a") -> showing(outcome = ok)
+  so: it does not hold
+  (assuming the promise is right; if it cannot be kept, tell whoever wrote it)

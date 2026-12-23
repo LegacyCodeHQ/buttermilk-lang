@@ -77,6 +77,7 @@ together by `npm install` at the root. Problems left open on purpose are listed 
 | `targets/java/`           | Gradle project         | `buttermilk-java`, the Java target, and the check that what it writes passes `javac -Xlint:all -Werror` and runs as the Lean reference says (`check.sh`). Needs Java 21 |
 | `targets/rust/`           | Cargo crate            | `buttermilk-rust`, the Rust target, and the check that what it writes passes `cargo build` and `cargo clippy` with warnings as errors and runs as the Lean reference says (`check.sh`). Needs Rust 1.88 |
 | `targets/swift/`          | Swift package          | `buttermilk-swift`, the Swift target, and the check that what it writes passes `swift build` with warnings as errors and runs as the Lean reference says (`check.sh`). Needs Swift 6.0 |
+| `targets/dart/`           | Dart package           | `buttermilk-dart`, the Dart target, and the check that `dart analyze` reports nothing for what it writes and it runs as the Lean reference says (`check.sh`). Needs Dart 3.7, or Flutter with it |
 
 From the root, `npm run <script> -w <project>` runs one project's script, and
 `make` runs them together:
@@ -94,6 +95,7 @@ From the root, `npm run <script> -w <project>` runs one project's script, and
 | `make java`        | `buttermilk-java`'s tests, then every example through it with the recording implementations in `targets/java/check/`, against the reference |
 | `make rust`        | `buttermilk-rust`'s tests, then every example through it with the recording implementations it writes in `tests/`, against the reference |
 | `make swift`       | `buttermilk-swift`'s tests, then every example through it with the recording implementations it writes in `tests/`, against the reference |
+| `make dart`        | `buttermilk-dart`'s tests, then every example through it with the recording implementations it writes in `tests/`, against the reference |
 | `make blood`       | Compiles and runs generated Blood and compares its stock result with the Lean reference |
 | `make editors`     | The extension's tests; `npm run vscode:package` builds `editors/vscode/dist/buttermilk.vsix` |
 | `make check`       | All of them                                                 |
