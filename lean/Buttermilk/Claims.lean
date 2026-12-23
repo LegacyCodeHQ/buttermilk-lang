@@ -162,29 +162,30 @@ private theorem shiftedClauseValue {file : File} {env : Env} {result : Result}
 /-- An arithmetic claim in the helper's environment entails the ordinary
 comparison that is exported to callers. -/
 theorem selectedClaim_holds {file : File} {checked : Relations.ClaimCheck} {f : FnDecl} {c : Claim}
-    {fact : Predicate} {env : Env} {x y : Int} {input : Name} {root : Result}
+    {fact : Predicate} {env : Env} {x y : Int} {input : Name} {r root : Result}
     (selected : Relations.selectedClaim file checked f c = some fact)
     (models : Models (contractScope file f) env)
     (inputName : fact.parameter = some input) (distinct : input.text ≠ "result")
+    (part : r.project fact.subjectPath = some (.number x))
     (found : env.lookup input.text = some root)
     (projected : root.project (fact.field.toList ++ fact.fieldTail) = some (.number y))
-    (truth : expressionTrue file (("result", .number x) :: env) c = true) :
-    Relations.holds (("result", .number x) :: env) fact = true := by
+    (truth : expressionTrue file (("result", r) :: env) c = true) :
+    Relations.holds (("result", r) :: env) fact = true := by
   obtain ⟨head, parts, shift, bounds, cmp, given, shape, subject, _, parameter, path, known, consequence, operator⟩ :=
     Relations.selectedClaim_details selected
   rw [inputName] at parameter
   cases parameter
   obtain ⟨delta, read, lo, hi⟩ := RelationalOffsets.Offset.bounds_sound models known
   have lookup := beq_eq_false_iff_ne.mpr distinct
-  have baseValue : claimValue file (("result", .number x) :: env) (.path input parts) = some (.int y) := by
+  have baseValue : claimValue file (("result", r) :: env) (.path input parts) = some (.int y) := by
     simp [claimValue, List.lookup_cons, lookup, found, ← path, projected, ClaimValue.ofResult]
   have shifted := shiftedClauseValue baseValue read operator
   have actual : Relations.compare cmp x (y + delta) = true := by
     cases cmp <;> simpa [expressionTrue, given, shape, conditionValue, shifted, claimValue, subject,
-      List.lookup_cons, Result.project, ClaimValue.ofResult, compareClaim, Relations.compare,
+      List.lookup_cons, part, ClaimValue.ofResult, compareClaim, Relations.compare,
       RelationalGuards.compare] using truth
   have comparison := RelationalOffsets.exportOrder_sound consequence lo hi actual
-  simpa [Relations.holds, subject, inputName, List.lookup_cons, lookup, found, projected] using comparison
+  simpa [Relations.holds, subject, part, inputName, List.lookup_cons, lookup, found, projected] using comparison
 
 /-- A tag guard selects a payload before projecting it. Other conditions
 retain the ordinary expression semantics. -/

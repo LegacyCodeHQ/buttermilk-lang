@@ -1769,10 +1769,19 @@ Everything a whole result can go through, a part can: each branch of an `if` or 
 `match`, a local value, and a fold whose turns give a record. A turn that reads the
 part it was given knows the comparison of it.
 
-Two things are not built. A function that returns another function's record,
-`return windowOf(start, due, today)`, cannot use what that function guarantees of a
-part, and neither can a caller that reads `window.lastDay`. A guarantee about the whole
-result does reach both.
+A caller can use such a guarantee as it uses one about the whole result:
+
+```bm
+fn end(start: Day, due: Day, today: Day): Day
+  ensures result >= due
+{
+  let window: Window = windowOf(start, due, today)
+  return window.lastDay
+}
+```
+
+So can a function that returns the other's record, `return windowOf(start, due, today)`,
+and one that passes it on as an argument to a helper that compares with its part.
 
 `targets/conformance/examples/part_bounds.bm` is the example.
 

@@ -30,6 +30,19 @@ fn rowFor(milestone: Milestone, today: Day): Row
   return (title = milestone.title, window = window)
 }
 
+fn nextRow(milestone: Milestone, today: Day): Row
+  ensures result.window.lastDay >= milestone.day
+{
+  return rowFor(milestone, today)
+}
+
+fn estimate(milestone: Milestone, today: Day): Day
+  ensures result >= milestone.day
+{
+  let row: Row = nextRow(milestone, today)
+  return row.window.lastDay
+}
+
 fn last(milestones: Milestones, start: Best): Best
   ensures result.day >= start.day
 {
@@ -71,6 +84,18 @@ entry fn firstTitle(rows: Rows): Title {
 entry fn lastMilestone(milestones: Milestones, today: Day): Title {
   let best: Best = last(milestones, (title = "none", day = today))
   return best.title
+}
+
+entry fn estimated(milestone: Milestone, today: Day): Day {
+  return estimate(milestone, today)
+}
+
+test estimatedAhead {
+  estimated((title = "Alpha", day = 12), 8)
+}
+
+test estimatedLate {
+  estimated((title = "Alpha", day = 3), 8)
 }
 
 test rowsOfTwo {

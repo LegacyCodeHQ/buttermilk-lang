@@ -390,6 +390,8 @@ structure Predicate where
   field : Option Name := none
   fieldTail : List Name := []
   fieldLiteral : Option Value := none
+  /-- The part of the subject that an internal, checked relational fact compares. -/
+  subjectPath : List Name := []
   /-- The signed shift on the right of an internal, checked relational fact. -/
   relationShift : Int := 0
   deriving Repr

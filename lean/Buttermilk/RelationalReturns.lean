@@ -145,7 +145,7 @@ private def returned (goal : Goal) : Name :=
 private def provesCall (file : File) (facts : BindingFacts) (goal : Goal) (ty : String)
     (ctx : Context) (v : Value) : Bool :=
   let n := returned goal
-  provesPath file goal ty (ctx.bind file facts n ⟨ty, n.position⟩ v) n []
+  provesPath file goal ty (ctx.bind file facts n ⟨ty, n.position⟩ v) n goal.selected
 
 private def isBranch : Value → Bool
   | .ifValue .. | .matchValue .. | .forValue .. => true
@@ -201,7 +201,7 @@ private def provesGapPath (file : File) (goal : Goal) (ty : String) (ctx : Conte
 private def provesGapCall (file : File) (facts : BindingFacts) (goal : Goal) (ty : String)
     (ctx : Context) (v : Value) (reverse : Bool) (gap : Int) : Bool :=
   let n := returned goal
-  provesGapPath file goal ty (ctx.bind file facts n ⟨ty, n.position⟩ v) n [] reverse gap
+  provesGapPath file goal ty (ctx.bind file facts n ⟨ty, n.position⟩ v) n goal.selected reverse gap
 
 private def Goal.unshifted (goal : Goal) (order : Comparison) : Goal :=
   { goal with offset := .none, comparison := order }
@@ -262,9 +262,8 @@ private def check (file : File) (facts : BindingFacts) (goal : Goal) (kept : Lis
           ((turn.recordResult base acc goal.selected.isEmpty).recordPart base acc) (body.steps.getD []) body.result
     | none => false
   | _ + 1, ctx, [], v@(.call ..) | _ + 1, ctx, [], v@(.method ..) =>
-    goal.selected.isEmpty &&
-      (((goal.orderAt ctx).any fun order => provesCall file facts { goal with comparison := order } ty ctx v) ||
-      ((goal.gapAt ctx).any fun (reverse, gap) => provesGapCall file facts goal ty ctx v reverse gap))
+    ((goal.orderAt ctx).any fun order => provesCall file facts { goal with comparison := order } ty ctx v) ||
+    ((goal.gapAt ctx).any fun (reverse, gap) => provesGapCall file facts goal ty ctx v reverse gap)
   | _, _, _, _ => false
 
 mutual
@@ -419,7 +418,7 @@ private theorem Context.Models.recordResult {goal : Goal} {ctx : Context} {env :
         simp only [RelationalGuards.Path.read, Goal.target, lookup, Option.bind_some] at right
         have read : root.project goal.parts = some (.number y) :=
           (projectNames (b := goal.parts) (by simp [RelationalGuards.Path.names, Function.comp_def])).symm.trans right
-        simpa [Relations.holds, resultComparison, parts, List.lookup_cons, different', lookup, read] using cmp
+        simpa [Relations.holds, resultComparison, Result.project, parts, List.lookup_cons, different', lookup, read] using cmp
     · exact models.assumptions c old named
 
 private theorem Context.Models.recordPart {goal : Goal} {ctx : Context} {env : Env} {n : Name} {r : Result}
@@ -447,19 +446,25 @@ private theorem Context.Models.recordPart {goal : Goal} {ctx : Context} {env : E
       | exact ⟨y, x, readRight, readLeft, by simp [RelationalGuards.ordered]; omega⟩
   · exact models.relations.1 edge known
 
+/-- Reading a part of a name just given `r` reads that part of `r`. -/
+private theorem returned_part {env : Env} {name : String} {parts : List Name} {r a : Result}
+    (found : (Path.mk name (parts.map Name.text)).read ((name, r) :: env) = some a) : r.project parts = some a := by
+  simp only [RelationalGuards.Path.read, List.lookup_cons, beq_self_eq_true, Option.bind_some] at found
+  exact (projectNames (by simp [RelationalGuards.Path.names, Function.comp_def])).trans found
+
 private theorem provesCall_sound {file : File} {facts : BindingFacts} {goal : Goal} {ty : String}
     {ctx : Context} {env : Env} {v : Value} {r : Result} {y : Int}
     (helpers : BindingModels file facts) (models : ctx.Models env)
     (right : goal.target.read env = some (.number y))
     (checked : provesCall file facts goal ty ctx v = true)
     (ev : SourceEvaluates file true env v ty r) :
-    ∃ x, r = .number x ∧ Relations.compare goal.comparison x y = true := by
+    ∃ x, r.project goal.selected = some (.number x) ∧ Relations.compare goal.comparison x y = true := by
   have distinct : (returned goal).text ≠ goal.right.text := by
     intro same
     have lengths := congrArg String.length same
     simp [returned] at lengths
   obtain ⟨_, x, found, cmp⟩ := provesPath_read (models.bind helpers ev) (target_bind distinct right) checked
-  exact ⟨x, by simpa [RelationalGuards.Path.read, RelationalGuards.Path.names, Result.project] using found, cmp⟩
+  exact ⟨x, returned_part found, cmp⟩
 
 private theorem Goal.orderAt_sound {goal : Goal} {ctx : Context} {env : Env} {order : Comparison}
     (models : ctx.Models env) (selected : goal.orderAt ctx = some order) :
@@ -513,13 +518,13 @@ private theorem provesGapCall_sound {file : File} {facts : BindingFacts} {goal :
     (right : goal.target.read env = some (.number y))
     (checked : provesGapCall file facts goal ty ctx v reverse gap = true)
     (ev : SourceEvaluates file true env v ty r) :
-    ∃ x, r = .number x ∧ (if reverse then y + gap ≤ x else x + gap ≤ y) := by
+    ∃ x, r.project goal.selected = some (.number x) ∧ (if reverse then y + gap ≤ x else x + gap ≤ y) := by
   have distinct : (returned goal).text ≠ goal.right.text := by
     intro same
     have lengths := congrArg String.length same
     simp [returned] at lengths
   obtain ⟨_, x, found, cmp⟩ := provesGapPath_read (models.bind helpers ev) (target_bind distinct right) checked
-  exact ⟨x, by simpa [RelationalGuards.Path.read, RelationalGuards.Path.names, Result.project] using found, cmp⟩
+  exact ⟨x, returned_part found, cmp⟩
 
 /-- The selected part of `r` has the goal's comparison with `y`. -/
 private def Goal.Holds (goal : Goal) (env : Env) (y : Int) (r : Result) : Prop :=
@@ -675,20 +680,19 @@ private theorem check_sound {file : File} {facts : BindingFacts}
               started
             exact ⟨x, shift, result, read, ordered x y compared⟩
         case call | method =>
-          simp only [Bool.and_eq_true, List.isEmpty_iff, Bool.or_eq_true] at ok
-          obtain ⟨plain, ok⟩ := ok
+          simp only [Bool.or_eq_true] at ok
           rcases ok with ordinary | weighted
           · cases selected : goal.orderAt ctx <;> simp [selected] at ordinary
             rename_i order
             obtain ⟨shift, read, ordered⟩ := Goal.orderAt_sound models selected
             obtain ⟨x, result, cmp⟩ := provesCall_sound (goal := { goal with comparison := order }) helpers models right ordinary ev
-            exact ⟨x, shift, by simp [plain, Result.project, result], read, ordered x y cmp⟩
+            exact ⟨x, shift, result, read, ordered x y cmp⟩
           · cases selected : goal.gapAt ctx <;> simp [selected] at weighted
             rename_i pair
             obtain ⟨reverse, gap⟩ := pair
             obtain ⟨shift, read, ordered⟩ := Goal.gapAt_sound models selected
             obtain ⟨x, result, cmp⟩ := provesGapCall_sound helpers models right weighted ev
-            exact ⟨x, shift, by simp [plain, Result.project, result], read, ordered x y cmp⟩
+            exact ⟨x, shift, result, read, ordered x y cmp⟩
     | cons step rest =>
       cases step <;> simp only [check, Bool.and_eq_true, bne_iff_ne] at ok <;> try contradiction
       case bind n t v =>

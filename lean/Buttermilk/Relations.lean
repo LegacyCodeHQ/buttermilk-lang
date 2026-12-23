@@ -9,7 +9,8 @@ abbrev compare := RelationalGuards.compare
 /-- Resolve a requirement in the input environment, including a record field. -/
 def holds (env : Env) (c : Predicate) : Bool := (do
   let rhs ← c.parameter
-  let .number x ← env.lookup c.subject.text | none
+  let l ← env.lookup c.subject.text
+  let .number x ← l.project c.subjectPath | none
   let r ← env.lookup rhs.text
   let .number y ← r.project (c.field.toList ++ c.fieldTail) | none
   return compare c.comparison x (y + c.relationShift) : Option Bool).getD false
@@ -17,15 +18,16 @@ def holds (env : Env) (c : Predicate) : Bool := (do
 /-- Bind a checked numeric comparison to the result and to the argument's
 original field path. -/
 theorem boundComparison_holds {env : Env} {post : Predicate} {name root : Name}
-    {path : List Name} {value : Result} {x y : Int}
+    {path : List Name} {result value : Result} {x y : Int}
     (distinct : root.text ≠ name.text)
+    (selected : result.project post.subjectPath = some (.number x))
     (source : env.lookup root.text = some value)
     (argument : value.project path = some (.number y))
     (guarantee : compare post.comparison x (y + post.relationShift) = true) :
-    holds ((name.text, .number x) :: env)
+    holds ((name.text, result) :: env)
       { post with subject := name, parameter := some root, field := path.head?, fieldTail := path.drop 1 } = true := by
   cases path <;>
-    simp [holds, List.lookup_cons, beq_eq_false_iff_ne.mpr distinct, source, argument, guarantee]
+    simp [holds, List.lookup_cons, beq_eq_false_iff_ne.mpr distinct, selected, source, argument, guarantee]
 
 /-- A checked result comparison with no offset gives exactly the relation
 on the newly bound value and the argument path that supplied the input. -/
@@ -37,8 +39,8 @@ theorem binding_holds {env : Env} {post : Predicate} {name root : Name}
     (plain : threshold (relativeTarget post) = 0)
     (guarantee : Holds (relativeTarget post) (x - y)) :
     holds ((name.text, .number x) :: env)
-      { post with subject := name, parameter := some root, field := field, fieldTail := [], relationShift := 0 } = true := by
-  simp [holds, List.lookup_cons, beq_eq_false_iff_ne.mpr distinct, source, argument]
+      { post with subject := name, subjectPath := [], parameter := some root, field := field, fieldTail := [], relationShift := 0 } = true := by
+  simp [holds, Result.project, List.lookup_cons, beq_eq_false_iff_ne.mpr distinct, source, argument]
   cases h : post.comparison <;>
     simp only [Holds, plain] at guarantee <;> simp [compare, RelationalGuards.compare, relativeTarget, h] at * <;> omega
 
@@ -75,7 +77,7 @@ structure CallSite where
   directFacts : List Predicate := []
 
 private def matchesRule (name other : Name) (target source : Predicate) : Bool :=
-  source.subject.text == name.text && source.parameter.map (·.text) == some other.text &&
+  source.subject.text == name.text && source.subjectPath.isEmpty && source.parameter.map (·.text) == some other.text &&
   source.field.map (·.text) == target.field.map (·.text) && source.fieldTail.isEmpty && source.relationShift == 0 &&
   decide (source.comparison = target.comparison)
 
@@ -95,7 +97,7 @@ private def predicateEdges (state : RelationalGuards.State) (c : Predicate) : Li
   match c.parameter, RelationalOffsets.comparisonFromBounds c.comparison ⟨c.relationShift, c.relationShift⟩ with
   | some rhs, some order =>
     RelationalGuards.comparisonEdges order
-      (RelationalGuards.canonical state ⟨c.subject.text, []⟩)
+      (RelationalGuards.canonical state ⟨c.subject.text, c.subjectPath.map Name.text⟩)
       (RelationalGuards.canonical state ⟨rhs.text, (c.field.toList ++ c.fieldTail).map Name.text⟩)
   | _, _ => []
 
@@ -105,13 +107,16 @@ def withAssumptions (state : RelationalGuards.State) (assumptions : List Predica
 
 private theorem holds_paths {env : Env} {c : Predicate} {rhs : Name}
     (named : c.parameter = some rhs) (established : holds env c = true) :
-    ∃ x y, (RelationalGuards.Path.mk c.subject.text []).read env = some (.number x) ∧
+    ∃ x y, (RelationalGuards.Path.mk c.subject.text (c.subjectPath.map Name.text)).read env = some (.number x) ∧
       (RelationalGuards.Path.mk rhs.text ((c.field.toList ++ c.fieldTail).map Name.text)).read env = some (.number y) ∧
       compare c.comparison x (y + c.relationShift) = true := by
   cases left : env.lookup c.subject.text with
   | none => simp [holds, named, left] at established
   | some value =>
-    cases value <;> simp [holds, named, left] at established
+    cases part : value.project c.subjectPath with
+    | none => simp [holds, named, left, part] at established
+    | some number =>
+    cases number <;> simp [holds, named, left, part] at established
     case number x =>
       cases right : env.lookup rhs.text with
       | none => simp [right] at established
@@ -121,7 +126,8 @@ private theorem holds_paths {env : Env} {c : Predicate} {rhs : Name}
         | some field =>
           cases field <;> simp [right, read] at established
           case number y =>
-            refine ⟨x, y, by simp [RelationalGuards.Path.read, RelationalGuards.Path.names, left, Result.project],
+            refine ⟨x, y, Option.bind_eq_some_iff.mpr ⟨value, left,
+                (projectNames (b := c.subjectPath) (by simp [RelationalGuards.Path.names, Function.comp_def])).trans part⟩,
               Option.bind_eq_some_iff.mpr ⟨record, right, ?_⟩, established⟩
             exact (projectNames (b := c.field.toList ++ c.fieldTail) (by simp [RelationalGuards.Path.names, Function.comp_def])).trans read
 
@@ -151,7 +157,7 @@ private def gapEdges (state : RelationalGuards.State) (c : Predicate) : List Rel
   match c.parameter with
   | none => []
   | some rhs =>
-    let left := RelationalGuards.canonical state ⟨c.subject.text, []⟩
+    let left := RelationalGuards.canonical state ⟨c.subject.text, c.subjectPath.map Name.text⟩
     let right := RelationalGuards.canonical state ⟨rhs.text, (c.field.toList ++ c.fieldTail).map Name.text⟩
     match c.comparison with
     | .lt => [⟨left, right, 1 - c.relationShift⟩]
@@ -308,13 +314,13 @@ theorem passes_sound {file : File} {o : CallSite} {env : Env} {withMatch : Bool}
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, List.any_eq_true] at forward
     obtain ⟨⟨noX, noY⟩, c, mem, matched⟩ := forward
     simp only [matchesRule, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at matched
-    obtain ⟨⟨⟨⟨⟨name, other⟩, field⟩, tail⟩, shift⟩, op⟩ := matched
+    obtain ⟨⟨⟨⟨⟨⟨name, whole⟩, other⟩, field⟩, tail⟩, shift⟩, op⟩ := matched
     cases p : c.parameter with
     | none => simp [p] at other
     | some param =>
       simp [p] at other
       have h := ha c mem (by simp [p])
-      simp only [holds, p, name, other, op, tail, shift, Int.add_zero, List.append_nil, Option.bind_eq_bind, Option.bind] at h
+      simp only [holds, p, name, whole, Result.project, other, op, tail, shift, Int.add_zero, List.append_nil, Option.bind_eq_bind, Option.bind] at h
       cases a : env.lookup x.text with
       | none => simp [a] at h
       | some lhs =>
@@ -369,26 +375,26 @@ private def callParts : Value → Option (String × List Value)
 
 abbrev ClaimCheck := FnDecl → Claim → Bool
 
-private def writtenComparison (claim : Claim) : Option (Name × Comparison × Value) :=
+private def writtenComparison (claim : Claim) : Option (Name × List Name × Comparison × Value) :=
   match claim.given, claim.holds with
-  | none, .compare (.path subject []) comparison rhs => some (subject, comparison, rhs)
+  | none, .compare (.path subject selected) comparison rhs => some (subject, selected, comparison, rhs)
   | _, _ => none
 
 /-- Take a consequence that callers can put on the ordinary ordering graph. -/
 def selectedClaim (file : File) (checked : ClaimCheck) (f : FnDecl) (claim : Claim) : Option Predicate := do
-  let (subject, comparison, rhs) ← writtenComparison claim
-  guard (subject.text == "result" && checked f claim)
+  let (subject, subjectPath, comparison, rhs) ← writtenComparison claim
+  guard (subject.text == "result" && (followParts file f.result.text subjectPath).any (intBacked file) && checked f claim)
   let (input, parts, shift) ← RelationalOffsets.splitRight rhs
   let bounds ← shift.bounds (contractScope file f)
   let (order, retainedShift) ← RelationalOffsets.exportOrder comparison bounds
   return {
-    subject, comparison := order, parameter := some input, literal := "0", position := claim.keyword
+    subject, subjectPath, comparison := order, parameter := some input, literal := "0", position := claim.keyword
     field := parts.head?, fieldTail := parts.drop 1, relationShift := retainedShift }
 
 theorem selectedClaim_details {file : File} {checked : ClaimCheck} {f : FnDecl} {c : Claim} {fact : Predicate}
     (selected : selectedClaim file checked f c = some fact) :
     ∃ (input : Name) (parts : List Name) (shift : RelationalOffsets.Offset) (bounds : Bounds) (comparison : Comparison),
-      c.given = none ∧ c.holds = .compare (.path fact.subject []) comparison (shift.apply (.path input parts)) ∧
+      c.given = none ∧ c.holds = .compare (.path fact.subject fact.subjectPath) comparison (shift.apply (.path input parts)) ∧
       fact.subject.text = "result" ∧ checked f c = true ∧ fact.parameter = some input ∧
       fact.field.toList ++ fact.fieldTail = parts ∧
       shift.bounds (contractScope file f) = some bounds ∧
@@ -397,7 +403,7 @@ theorem selectedClaim_details {file : File} {checked : ClaimCheck} {f : FnDecl} 
         (op.op = .minus ∧ sub = true) ∨ (op.op = .plus ∧ sub = false)) := by
   unfold selectedClaim at selected
   simp only [Option.bind_eq_bind, Option.pure_def] at selected
-  obtain ⟨⟨subject, cmp, rhs⟩, written, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨⟨subject, path, cmp, rhs⟩, written, selected⟩ := Option.bind_eq_some_iff.mp selected
   simp only [guard] at selected
   split at selected <;> try contradiction
   rename_i allowed
@@ -407,7 +413,7 @@ theorem selectedClaim_details {file : File} {checked : ClaimCheck} {f : FnDecl} 
   obtain ⟨⟨order, retainedShift⟩, consequence, selected⟩ := Option.bind_eq_some_iff.mp selected
   cases selected
   obtain ⟨shape, operator⟩ := RelationalOffsets.splitRight_details parsed
-  have syntaxDetails : c.given = none ∧ c.holds = .compare (.path subject []) cmp rhs := by
+  have syntaxDetails : c.given = none ∧ c.holds = .compare (.path subject path) cmp rhs := by
     unfold writtenComparison at written
     split at written <;> try contradiction
     rename_i given comparison
@@ -415,11 +421,11 @@ theorem selectedClaim_details {file : File} {checked : ClaimCheck} {f : FnDecl} 
     exact ⟨given, comparison⟩
   simp only [Bool.and_eq_true, beq_iff_eq] at allowed
   exact ⟨input, parts, shift, bounds, cmp, syntaxDetails.1, syntaxDetails.2.trans (congrArg _ shape),
-    allowed.1, allowed.2, rfl, by cases parts <;> simp, known, consequence, operator⟩
+    allowed.1.1, allowed.2, rfl, by cases parts <;> simp, known, consequence, operator⟩
 
 /-- A checked clause in difference form has the same shift when transferred. -/
 def postFact (post : Predicate) : Predicate :=
-  { post with offsets := [], relationShift := threshold (relativeTarget post) }
+  { post with offsets := [], subjectPath := [], relationShift := threshold (relativeTarget post) }
 
 theorem postFact_holds {post : Predicate} {env : Env} {input : Name} {root : Result} {x y : Int}
     (named : post.parameter = some input)
@@ -430,7 +436,7 @@ theorem postFact_holds {post : Predicate} {env : Env} {input : Name} {root : Res
     holds env (postFact post) = true := by
   cases cmp : post.comparison <;>
     simp [Holds, relativeTarget, cmp] at checked <;>
-    simp [holds, postFact, named, left, right, projected, cmp, compare, RelationalGuards.compare, relativeTarget] <;>
+    simp [holds, postFact, Result.project, named, left, right, projected, cmp, compare, RelationalGuards.compare, relativeTarget] <;>
     omega
 
 /-- Numeric comparisons accepted by the two guarantee checkers. -/
@@ -449,7 +455,7 @@ private def transfer (file : File) (g : FnDecl) (args : List Value) (guards : Gu
   let (p, .path root path) ← (g.params.zip args).find? (·.1.name.text == input.text) | none
   let fields := post.field.toList ++ post.fieldTail
   let ty ← followParts file p.type.text fields
-  guard (ty == g.result.text && intBacked file ty && (guards.lookup root.text).isSome &&
+  guard (followParts file g.result.text post.subjectPath == some ty && intBacked file ty && (guards.lookup root.text).isSome &&
     root.text != localName.text && input.text != "result" && (choiceOf? file p.type.text root.text).isNone)
   let projection := path ++ fields
   return { post with
@@ -490,17 +496,19 @@ private def argumentName (name : Name) : Name :=
 
 private def composeFact (name intermediate : Name) (post inner : Predicate) : Option Predicate := do
   let original ← inner.parameter
-  guard (inner.subject.text == intermediate.text && original.text != name.text && original.text != intermediate.text)
+  guard (inner.subject.text == intermediate.text &&
+    inner.subjectPath.map Name.text == (post.field.toList ++ post.fieldTail).map Name.text && original.text != name.text && original.text != intermediate.text)
   let comparison ← composeOrder post.comparison inner.comparison
-  return { inner with subject := name, comparison, relationShift := post.relationShift + inner.relationShift }
+  return { inner with subject := name, subjectPath := post.subjectPath, comparison, relationShift := post.relationShift + inner.relationShift }
 
 private def nestedArgument (file : File) (g : FnDecl) (args : List Value)
     (post : Predicate) : Option Value := do
   guard (post.offsets.isEmpty && post.fields.isNone && post.sumField.isNone && post.addend.isNone &&
-    post.subject.text == "result" && post.field.isNone && post.fieldTail.isEmpty)
+    post.subject.text == "result")
   let input ← post.parameter
   let (param, value) ← (g.params.zip args).find? (·.1.name.text == input.text)
-  guard (param.type.text == g.result.text && intBacked file param.type.text && input.text != "result")
+  let ty ← followParts file param.type.text (post.field.toList ++ post.fieldTail)
+  guard (followParts file g.result.text post.subjectPath == some ty && intBacked file ty && input.text != "result")
   return value
 
 private def transferFacts (file : File) (g : FnDecl) (args : List Value) (scope : Scope)
@@ -615,10 +623,13 @@ private theorem transfer_sound {file : File} {g : FnDecl} {env : Env} {args : Li
   obtain ⟨arg, _, bound, ev⟩ := argumentBinding evaluated pairFound
   have truth := contract first.2
   have neq := beq_eq_false_iff_ne.mpr inputDifferent
-  cases r <;>
-    simp only [holds, first.2, List.lookup_cons, beq_self_eq_true, neq, parameter, bound,
-      Option.bind_eq_bind, Option.bind_some, Option.getD_none, Bool.false_eq_true] at truth <;> try contradiction
+  simp only [holds, first.2, List.lookup_cons, beq_self_eq_true, neq, parameter, bound,
+    Option.bind_eq_bind, Option.bind_some] at truth
+  cases part : r.project post.subjectPath <;> rw [part] at truth <;> try contradiction
+  rename_i number
+  cases number <;> try contradiction
   rename_i x
+  simp only [Option.bind_some] at truth
   cases read : arg.project (post.field.toList ++ post.fieldTail) <;> rw [read] at truth <;> try contradiction
   rename_i result
   cases result <;> try contradiction
@@ -632,12 +643,11 @@ private theorem transfer_sound {file : File} {g : FnDecl} {env : Env} {args : Li
       cases actual
       exact (project_append _ atPath).trans read
     | value _ missing _ _ _ _ => rw [lookup] at missing; contradiction
-  exact boundComparison_holds different lookup projected truth
+  exact boundComparison_holds different part lookup projected truth
 
 private theorem nestedArgument_details {file : File} {g : FnDecl} {args : List Value}
     {post : Predicate} {value : Value} (selected : nestedArgument file g args post = some value) :
     ∃ input param, post.subject.text = "result" ∧ post.parameter = some input ∧ input.text ≠ "result" ∧
-      post.field = none ∧ post.fieldTail = [] ∧
       (g.params.zip args).find? (·.1.name.text == input.text) = some (param, value) := by
   unfold nestedArgument at selected
   simp only [Option.bind_eq_bind, Option.pure_def, guard] at selected
@@ -646,18 +656,21 @@ private theorem nestedArgument_details {file : File} {g : FnDecl} {args : List V
   simp only [Option.bind_some] at selected
   obtain ⟨input, named, selected⟩ := Option.bind_eq_some_iff.mp selected
   obtain ⟨⟨param, arg⟩, found, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨ty, _, selected⟩ := Option.bind_eq_some_iff.mp selected
   split at selected <;> try contradiction
   rename_i typed
   simp only [Option.bind_some, Option.some.injEq] at selected
   subst value
-  simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, Option.isNone_iff_eq_none, List.isEmpty_iff] at eligible typed
-  exact ⟨input, param, eligible.1.1.2, named, typed.2, eligible.1.2, eligible.2, found⟩
+  simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at eligible typed
+  exact ⟨input, param, eligible.2, named, typed.2, found⟩
 
 private theorem composeFact_sound {env : Env} {name intermediate : Name} {post inner fact : Predicate}
-    {x middle : Int} (selected : composeFact name intermediate post inner = some fact)
+    {r arg : Result} {x middle : Int} (selected : composeFact name intermediate post inner = some fact)
+    (part : r.project post.subjectPath = some (.number x))
+    (argument : arg.project (post.field.toList ++ post.fieldTail) = some (.number middle))
     (outer : compare post.comparison x (middle + post.relationShift) = true)
-    (innerHolds : holds ((intermediate.text, .number middle) :: env) inner = true) :
-    holds ((name.text, .number x) :: env) fact = true := by
+    (innerHolds : holds ((intermediate.text, arg) :: env) inner = true) :
+    holds ((name.text, r) :: env) fact = true := by
   unfold composeFact at selected
   simp only [Option.bind_eq_bind, Option.pure_def, guard] at selected
   obtain ⟨original, parameter, selected⟩ := Option.bind_eq_some_iff.mp selected
@@ -667,18 +680,20 @@ private theorem composeFact_sound {env : Env} {name intermediate : Name} {post i
   obtain ⟨comparison, composed, equal⟩ := Option.bind_eq_some_iff.mp selected
   cases equal
   simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at names
-  have prior := beq_eq_false_iff_ne.mpr names.2
-  have next := beq_eq_false_iff_ne.mpr names.1.2
+  obtain ⟨⟨⟨subject, path⟩, distinct⟩, different⟩ := names
+  have prior := beq_eq_false_iff_ne.mpr different
+  have next := beq_eq_false_iff_ne.mpr distinct
+  have middlePart := (projectNames path).trans argument
   cases lookup : env.lookup original.text with
-  | none => simp [holds, parameter, names.1.1, List.lookup_cons, prior, lookup] at innerHolds
+  | none => simp [holds, parameter, subject, middlePart, List.lookup_cons, prior, lookup] at innerHolds
   | some root =>
     cases projected : root.project (inner.field.toList ++ inner.fieldTail) with
-    | none => simp [holds, parameter, names.1.1, List.lookup_cons, prior, lookup, projected] at innerHolds
+    | none => simp [holds, parameter, subject, middlePart, List.lookup_cons, prior, lookup, projected] at innerHolds
     | some result =>
       cases result <;>
-        simp [holds, parameter, names.1.1, List.lookup_cons, prior, lookup, projected] at innerHolds
+        simp [holds, parameter, subject, middlePart, List.lookup_cons, prior, lookup, projected] at innerHolds
       have final := composeOrder_sound composed outer innerHolds
-      simpa [holds, parameter, List.lookup_cons, next, lookup, projected] using final
+      simpa [holds, parameter, part, List.lookup_cons, next, lookup, projected] using final
 
 private def ChildrenModeled (file : File) (children : BindingFacts) (scope : Scope) (records : RecordScope)
     (assumptions : List Predicate) (env : Env) : Prop :=
@@ -701,16 +716,22 @@ private theorem transferFacts_sound {file : File} {g : FnDecl} {env : Env} {args
     exact transfer_sound modeled evaluated transferred contract
   · split at selected
     · rename_i nested
-      obtain ⟨input, param, resultName, named, distinct, noField, noTail, found⟩ := nestedArgument_details nested
+      obtain ⟨input, param, resultName, named, distinct, found⟩ := nestedArgument_details nested
       obtain ⟨arg, _, bound, ev⟩ := argumentBinding evaluated found
       obtain ⟨inner, available, composed⟩ := List.mem_filterMap.mp selected
       have innerHolds := modeledChildren ev inner available
       have outerHolds := contract resultName
       have different := beq_eq_false_iff_ne.mpr distinct
-      cases r <;> cases arg <;>
-        simp [holds, resultName, named, different, bound, noField, noTail, Result.project,
-          List.lookup_cons] at outerHolds
-      exact composeFact_sound composed outerHolds innerHolds
+      simp only [holds, resultName, named, different, bound, List.lookup_cons, beq_self_eq_true,
+        Option.bind_eq_bind, Option.bind_some] at outerHolds
+      cases part : r.project post.subjectPath <;> rw [part] at outerHolds <;> try contradiction
+      rename_i number
+      cases number <;> try contradiction
+      simp only [Option.bind_some] at outerHolds
+      cases argument : arg.project (post.field.toList ++ post.fieldTail) <;> rw [argument] at outerHolds <;> try contradiction
+      rename_i number
+      cases number <;> try contradiction
+      exact composeFact_sound composed part argument (by simpa using outerHolds) innerHolds
     · contradiction
 
 private theorem bindingFacts_for_call {file : File} {claims : ClaimCheck} {depth : Nat} {scope records assumptions n value}

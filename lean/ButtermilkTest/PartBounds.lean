@@ -59,6 +59,50 @@ private def looped (start turn : String) :=
 #guard ids (part "result.span.last >= due.last" (used ++
   "let span: Span = (first = later(due.last, today), last = today) return (own = used, span = span)")) == ["K5"]
 
+/-- A program where `end` calls `spanOf`, which promises `promise` of its result. -/
+private def caller (promise ensured body : String) : String :=
+  "type Day: int op Day: < type Span: (first: Day, last: Day) type Row: (own: Day, span: Span) type Days: list<Day> " ++
+  "fn later(a: Day, b: Day): Day ensures result >= a { return if a < b { b } else { a } } " ++
+  "fn spanOf(start: Day, due: Day): Span ensures " ++ promise ++ " { return (first = start, last = later(due, start)) } " ++
+  "fn lastOf(span: Span): Day ensures result >= span.last { return later(span.last, span.first) } " ++
+  "fn rowOf(start: Day, due: Span): Row ensures result.span.last >= due.last { return (own = start, span = spanOf(start, due.last)) } " ++
+  "fn end(days: Days, start: Day, due: Span): Day ensures " ++ ensured ++ " { " ++ body ++ " } " ++
+  "entry fn run(days: Days, start: Day, due: Span): Day { let r: Row = rowOf(start, due) let n: Day = lastOf(r.span) " ++
+  "let e: Day = end(days, start, due) return for day in days with acc = later(r.own, later(n, e)) { later(acc, day) } }"
+
+private def dayEnd := "result >= due.last"
+private def promised := "result.last >= due"
+private def folded := "let all: Day = for day in days with acc = start { later(acc, day) } "
+
+-- A caller reads the part that a helper promises.
+#guard ids (caller promised dayEnd (folded ++ "let s: Span = spanOf(all, due.last) return s.last")) == []
+#guard ids (caller promised dayEnd (folded ++ "let s: Span = spanOf(all, due.last) return later(s.last, s.first)")) == []
+#guard ids (caller promised dayEnd (folded ++ "let r: Row = rowOf(all, due) return r.span.last")) == []
+#guard ids (caller promised dayEnd (folded ++ "let r: Row = rowOf(all, due) let s: Span = r.span return s.last")) == []
+#guard ids (caller promised dayEnd "return for day in days with acc = due.last { let from: Day = later(day, start) let s: Span = spanOf(from, acc) s.last }") == []
+-- A helper's result passed straight to another helper.
+#guard ids (caller promised dayEnd (folded ++ "return lastOf(spanOf(all, due.last))")) == []
+
+-- What has no promise: another part, another argument, a promise the other way, a stricter comparison.
+#guard ids (caller promised dayEnd (folded ++ "let s: Span = spanOf(all, due.last) return s.first")) == ["K5"]
+#guard ids (caller promised dayEnd (folded ++ "let s: Span = spanOf(all, due.first) return s.last")) == ["K5"]
+#guard ids (caller promised dayEnd (folded ++ "let r: Row = rowOf(all, due) return later(r.own, r.span.first)")) == ["K5"]
+#guard ids (caller promised "result > due.last" (folded ++ "let s: Span = spanOf(all, due.last) return s.last")) == ["K5"]
+#guard ids (caller promised dayEnd (folded ++ "return lastOf(spanOf(all, due.first))")) == ["K5"]
+-- A promise the helper does not keep is refused, there and for the caller.
+#guard (ids (caller "result.first >= due" dayEnd (folded ++ "let s: Span = spanOf(all, due.last) return s.first"))).contains "K5"
+
+/-- A function that returns another's record keeps the promise about its part. -/
+private def passed (ensured body : String) : String :=
+  part ensured (used ++ body) |>.replace "fn row(" (
+    "fn spanOf(start: Day, due: Day): Span ensures result.last >= due { return (first = start, last = later(due, start)) } " ++
+    "fn rowOf(start: Day, due: Day): Row ensures result.span.last >= due { return (own = start, span = spanOf(start, due)) } fn row(")
+#guard ids (passed "result.span.last >= due.last" "return rowOf(used, due.last)") == []
+#guard ids (passed "result.span.last >= due.last - 1" "return rowOf(used, due.last)") == []
+#guard ids (passed "result.span.last >= due.last" "return if used < today { rowOf(used, due.last) } else { rowOf(today, due.last) }") == []
+#guard ids (passed "result.span.last >= due.last" "return rowOf(used, due.first)") == ["K5"]
+#guard ids (passed "result.span.first >= due.last" "return rowOf(used, due.last)") == ["K5"]
+
 -- The conformance example is checked as a whole program too.
 private def partBounds : String := include_str "../../targets/conformance/examples/part_bounds.bm"
 
