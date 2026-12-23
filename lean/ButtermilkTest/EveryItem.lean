@@ -240,6 +240,44 @@ private def yes := "later(x, r.day)"
 #guard ids (chosen "row.target == some(stage = early, id = id, size = size)" yes) == ["K2"]
 #guard ids (chosen "row.target == other(id = id)" yes) == ["K2"]
 
+/-- A program whose `f` promises `result` compares with `written` for each launch, and folds with `turn`. -/
+private def calls (written turn : String) (comparison : String := ">=") (condition : String := "") : String :=
+  "type Day: int op Day: < type Row: (day: Day) type Rows: list<Row> type Launch: (day: Day, own: Day) type Launches: list<Launch> " ++
+  "fn later(a: Day, b: Day): Day ensures result >= a ensures result >= b { return if a < b { b } else { a } } " ++
+  "fn sooner(a: Day, b: Day): Day ensures result <= a ensures result <= b { return if a < b { a } else { b } } " ++
+  "fn last(rows: Rows, launch: Launch, day: Day): Day { return for row in rows with x = later(launch.day, day) { later(x, row.day) } } " ++
+  "fn after(day: Day, limit: Day): Day { return if day < limit { limit } else { day } } " ++
+  "fn f(rows: Rows, launches: Launches, launch: Launch, day: Day): Day ensures result " ++ comparison ++ " " ++ written ++
+  " for k in launches" ++ condition ++ " { let start: Day = sooner(launch.day, last(rows, launch, day)) " ++
+  "return for l in launches with x = start { " ++ turn ++ " } } " ++
+  "entry fn run(rows: Rows, launches: Launches, launch: Launch, day: Day): Day " ++
+  "{ return sooner(f(rows, launches, launch, day), after(launch.own, 3)) }"
+
+private def lastOf := "last(rows, k, day)"
+
+-- The same call for the turn's own item: as an argument, saved, nested, and from a part of the item.
+#guard ids (calls lastOf "later(x, last(rows, l, day))") == []
+#guard ids (calls lastOf "let own: Day = last(rows, l, day) later(own, x)") == []
+#guard ids (calls lastOf "let one: Launch = l later(x, last(rows, one, day))") == []
+#guard ids (calls lastOf "later(x, later(last(rows, l, day), l.own))") == []
+#guard ids (calls "after(k.own, 5)" "later(x, after(l.own, 5))") == []
+#guard ids (calls "after(k.own, launch.day)" "let own: Day = l.own later(after(own, launch.day), x)") == []
+#guard ids (calls lastOf "sooner(x, last(rows, l, day))" "<=") == []
+#guard ids (calls lastOf "if l.day < launch.day { later(x, last(rows, l, day)) } else { x }" ">=" " when k.day < launch.day") == []
+
+-- Another call, another argument, a turn that skips the item, and a comparison the wrong way.
+#guard ids (calls lastOf "later(x, after(l.own, 5))") == ["K5"]
+#guard ids (calls lastOf "later(x, last(rows, launch, day))") == ["K5"]
+#guard ids (calls lastOf "later(x, last(rows, l, x))") == ["K5"]
+#guard ids (calls lastOf "sooner(x, last(rows, l, day))") == ["K5"]
+#guard ids (calls lastOf "last(rows, l, day)") == ["K5"]
+#guard ids (calls lastOf "later(x, last(rows, l, day))" ">") == ["K5"]
+#guard ids (calls "after(k.own, 5)" "later(x, after(l.own, 6))") == ["K5"]
+#guard ids (calls "after(k.own, 5)" "later(x, after(l.day, 5))") == ["K5"]
+#guard ids (calls lastOf "let own: Day = last(rows, launch, day) later(own, x)") == ["K5"]
+#guard ids (calls lastOf "if l.day < launch.day { later(x, last(rows, l, day)) } else { x }") == ["K5"]
+#guard ids (calls "last(rows, other, day)" "later(x, last(rows, l, day))") == ["K2"]
+
 -- The conformance examples are checked as whole programs too.
 private def everyItem : String := include_str "../../targets/conformance/examples/every_item.bm"
 

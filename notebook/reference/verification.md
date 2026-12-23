@@ -1884,6 +1884,40 @@ Lean proves that a refuted condition is false (`Cond.refuted_sound`,
 its tag and parts (`taggedOf_sound`), and `EveryItem.proves_sound` uses it. The
 example is `targets/conformance/examples/some_items.bm`.
 
+### Comparing every item with a call
+
+**Status:** Decided. Built for the folds described here.
+
+The right side can be a call that reads the item. A launch goes out after the ones
+before it, each at the day `ownEstimate` gives:
+
+```bm fragment
+fn estimate(rows: Rows, launches: Launches, launch: Launch, today: Day): Day
+  ensures result >= ownEstimate(rows, k, today) for k in launches when k.day < launch.day
+{
+  return for earlier in launches with day = launch.day {
+    if earlier.day < launch.day {
+      later(day, ownEstimate(rows, earlier, today))
+    } else {
+      day
+    }
+  }
+}
+```
+
+A turn meets it by making the same call: the same function, with the turn's item where the
+guarantee has its own, and the same parameters and numbers elsewhere. The same call gives the
+same value. The call can be saved to a local first, or be an argument of a helper like `later`
+that keeps its value. Another function or another argument is refused (K5).
+
+The function called gives a number and is no entry point. Its arguments are the item, a
+parameter, a part of either, or a number. Not built: passing such a guarantee on to a caller, a
+call in the condition, and a turn that compares the call's value itself instead of using a helper.
+
+Lean proves it from evaluation being deterministic (`callMeets_sound` in `EveryItem.lean`).
+The checker runs a call in a guarantee for at most 10,000 steps of depth, so the theorem takes as a
+premise that each call answers within them (`EveryItem.Answers`).
+
 ### Passing on a guarantee for every item
 
 **Status:** Decided. Built for the calls described here.

@@ -752,13 +752,28 @@ def Names.Hold (names : Names) (inputs env : Env) (item : Result) : Prop :=
   ∀ name operand, (name, operand) ∈ names → ∃ q, env.lookup name = some q ∧ operand.result inputs item = some q
 
 /-- A side of a branch's comparison, written where `type` is expected. -/
-private def sideOf (file : File) (names : Names) (type : String) : Value → Option Operand
+def sideOf (file : File) (names : Names) (type : String) : Value → Option Operand
   | .number text _ => some (.is (.int text.toInt!))
   | .text text _ => some (.is (.text text))
   | .path head parts =>
     if parts.isEmpty && (choiceOf? file type head.text).isSome then some (.is (.tag head.text))
     else (names.find? (·.1 == head.text)).map fun known => known.2.follow parts
   | _ => none
+
+/-- A parameter with an argument is bound. -/
+private theorem boundParam {name : String} : ∀ {params : List ParamDecl} {values : List Result},
+    params.length ≤ values.length → params.any (·.name.text == name) = true →
+    ((bindParams params values).lookup name).isSome = true
+  | [], _, _, known => by simp at known
+  | _ :: _, [], few, _ => by simp at few
+  | p :: ps, _ :: values, few, known => by
+    simp only [bindParams, List.lookup_cons]
+    split
+    · rfl
+    · rename_i other
+      have other : (p.name.text == name) = false := by simpa [BEq.comm] using other
+      simp only [List.any_cons, other, Bool.false_or] at known
+      exact boundParam (by simpa using few) known
 
 /-- What a comparison that came out as `truth` says. -/
 def branchFact (file : File) (names : Names) (op : Op) (type : String) (left right : Value) (truth : Bool) : List Fact :=
@@ -986,6 +1001,123 @@ theorem Names.Hold.bind (held : names.Hold inputs env v) {n type : String} {valu
         · exact old name operand member
       · exact old name operand member
   · exact old name operand member
+
+/-! ## A call that a guarantee compares with -/
+
+/-- What an operand is, whole. A fixed value is a number here. -/
+def Operand.Gives (inputs : Env) (item : Result) : Operand → Result → Prop
+  | .is (.int n), q => q = .number n
+  | .is _, _ => False
+  | o, q => o.result inputs item = some q
+
+def AllGive (inputs : Env) (item : Result) : List Operand → List Result → Prop
+  | [], [] => True
+  | o :: os, q :: qs => o.Gives inputs item q ∧ AllGive inputs item os qs
+  | _, _ => False
+
+theorem Operand.Gives.same {o : Operand} {a b : Result} (first : o.Gives inputs v a) (second : o.Gives inputs v b) : a = b := by
+  cases o with
+  | is key => cases key <;> simp_all [Operand.Gives]
+  | item | input => simp only [Operand.Gives] at first second; rw [first] at second; exact Option.some.inj second
+
+theorem AllGive.same : ∀ {os : List Operand} {a b : List Result}, AllGive inputs v os a → AllGive inputs v os b → a = b
+  | [], [], [], _, _ => rfl
+  | [], _ :: _, _, first, _ | [], _, _ :: _, _, first => by simp [AllGive] at first
+  | _ :: _, [], _, first, _ => by simp [AllGive] at first
+  | _ :: _, _ :: _, [], _, second => by simp [AllGive] at second
+  | _ :: _, _ :: _, _ :: _, first, second => by rw [first.1.same second.1, AllGive.same first.2 second.2]
+
+/-- The arguments of a call in a guarantee: numbers, and parts of the item and of parameters. -/
+def writtenArguments (file : File) (f : FnDecl) (item : String) : List Value → List String → Option (List Operand)
+  | [], [] => some []
+  | .number text _ :: args, _ :: types =>
+    match text.toInt?, writtenArguments file f item args types with
+    | some n, some more => some (.is (.int n) :: more)
+    | _, _ => none
+  | .path head parts :: args, type :: types =>
+    if (choiceOf? file type head.text).isNone && head.text != "result" &&
+        (head.text == item || f.params.any (·.name.text == head.text)) then
+      (writtenArguments file f item args types).map fun more =>
+        (if head.text == item then .item (parts.map Name.text) else .input head.text (parts.map Name.text)) :: more
+    else none
+  | _, _ => none
+
+/-- Whether a call in the body is given what the call in the guarantee is. -/
+def sameArguments (file : File) (names : Names) : List Operand → List String → List Value → Bool
+  | [], [], [] => true
+  | o :: os, type :: types, arg :: args =>
+    decide (sideOf file names type arg = some o) &&
+      (match o with | .is (.int _) => true | .is _ => false | _ => true) && sameArguments file names os types args
+  | _, _, _ => false
+
+private theorem number_key {q : Result} {n : Int} (fits : keyOf q = some (.int n)) : q = .number n := by
+  cases q <;> simp [keyOf] at fits
+  exact congrArg _ fits
+
+theorem sameArguments_sound (held : names.Hold inputs env v) : ∀ {os : List Operand} {types : List String}
+    {args : List Value} {rs : List Result}, SourceEvaluatesArgs file true env args types rs →
+    sameArguments file names os types args = true → AllGive inputs v os rs
+  | [], [], [], _, .nil, _ => trivial
+  | _ :: _, _ :: _, _ :: _, _, .cons first rest, same => by
+    simp only [sameArguments, Bool.and_eq_true, decide_eq_true_eq] at same
+    refine ⟨?_, sameArguments_sound held rest same.2⟩
+    rcases sideOf_result held same.1.1 first with ⟨key, rfl, fits⟩ | result
+    · cases key <;> simp at same
+      exact number_key fits
+    · split at same
+      · simp [Operand.result] at result
+      · simp at same
+      · rename_i o _ _ _
+        cases o <;> simp_all [Operand.Gives]
+  | [], _ :: _, _, _, _, same | [], [], _ :: _, _, _, same | _ :: _, [], _, _, _, same
+  | _ :: _, _ :: _, [], _, _, same => by simp [sameArguments] at same
+
+/-- The arguments a guarantee writes are what its operands lead to. -/
+theorem writtenArguments_sound {file : File} {f : FnDecl} {item : String} {args : List Result} {r : Result}
+    (count : args.length = f.params.length) :
+    ∀ {written : List Value} {types : List String} {os : List Operand} {rs : List Result},
+      writtenArguments file f item written types = some os →
+      SourceEvaluatesArgs file true ((item, v) :: ("result", r) :: bindParams f.params args) written types rs →
+      AllGive (bindParams f.params args) v os rs
+  | [], [], _, _, known, .nil => by cases known; trivial
+  | .number text _ :: _, _ :: _, _, _, known, .cons first rest => by
+    simp only [writtenArguments] at known
+    split at known <;> try contradiction
+    rename_i n more digits later
+    cases known
+    cases first
+    refine ⟨?_, writtenArguments_sound count later rest⟩
+    have read : text.toInt! = n := by
+      unfold String.toInt! String.Slice.toInt!
+      unfold String.toInt? at digits
+      rw [digits]
+    exact congrArg Result.number read
+  | .path head parts :: _, type :: _, _, _, known, .cons first rest => by
+    simp only [writtenArguments] at known
+    split at known <;> try contradiction
+    rename_i eligible
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, bne_iff_ne, Bool.or_eq_true] at eligible
+    obtain ⟨⟨untagged, notResult⟩, bound⟩ := eligible
+    obtain ⟨more, later, rfl⟩ := Option.map_eq_some_iff.mp known
+    refine ⟨?_, writtenArguments_sound count later rest⟩
+    cases first with
+    | tagAlone isTag => simp [isTag] at untagged
+    | param _ actual projected _ =>
+      by_cases same : head.text = item
+      · simp only [same, List.lookup_cons, beq_self_eq_true, Option.some.injEq] at actual
+        subst actual
+        simp [Operand.Gives, Operand.result, same, named_text, projected]
+      · simp only [List.lookup_cons, beq_eq_false_iff_ne.mpr same, beq_eq_false_iff_ne.mpr notResult] at actual
+        simp [Operand.Gives, Operand.result, same, named_text, actual, projected]
+    | value _ missing _ _ _ _ =>
+      exfalso
+      by_cases same : head.text = item
+      · simp [same, List.lookup_cons] at missing
+      · simp only [List.lookup_cons, beq_eq_false_iff_ne.mpr same, beq_eq_false_iff_ne.mpr notResult] at missing
+        have known : f.params.any (·.name.text == head.text) = true := by simpa [same] using bound
+        have some := boundParam (values := args) (by omega) known
+        simp [missing] at some
+  | [], _ :: _, _, _, known, _ => by simp [writtenArguments] at known
 
 /-! ## The condition of a function that is called -/
 

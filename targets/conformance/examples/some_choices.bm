@@ -8,6 +8,7 @@ type Target: noLaunch | partOf(launch: LaunchId)
 type Row: (heading: Day, target: Target)
 type Rows: list<Row>
 type Launch: (id: LaunchId, day: Day)
+type Launches: list<Launch>
 
 fn later(a: Day, b: Day): Day
   ensures result >= a
@@ -35,6 +36,22 @@ fn estimate(rows: Rows, launch: Launch): Day
   }
 }
 
+fn afterEarlier(rows: Rows, launches: Launches, launch: Launch): Day
+  ensures result >= estimate(rows, k) for k in launches when k.day < launch.day
+{
+  return for earlier in launches with day = estimate(rows, launch) {
+    if earlier.day < launch.day {
+      later(day, estimate(rows, earlier))
+    } else {
+      day
+    }
+  }
+}
+
+entry fn nextLaunchDay(rows: Rows, launches: Launches, launch: Launch): Day {
+  return afterEarlier(rows, launches, launch)
+}
+
 entry fn launchDay(rows: Rows, launch: Launch): Day {
   return estimate(rows, launch)
 }
@@ -45,4 +62,12 @@ test launchDayAfterDelay {
 
 test launchDaySkipsOtherLaunch {
   launchDay([(heading = 20, target = partOf(launch = "two"))], (id = "one", day = 12))
+}
+
+test nextLaunchWaitsForEarlier {
+  nextLaunchDay([(heading = 25, target = partOf(launch = "one"))], [(id = "one", day = 12), (id = "two", day = 20)], (id = "two", day = 20))
+}
+
+test nextLaunchDoesNotWaitForLater {
+  nextLaunchDay([(heading = 25, target = partOf(launch = "two"))], [(id = "one", day = 12), (id = "two", day = 20)], (id = "one", day = 12))
 }

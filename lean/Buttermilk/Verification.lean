@@ -90,7 +90,7 @@ theorem verified_claim {file : File} (hv : Valid file) (ok : verify file = []) {
   simp only [checkedClaim, pureFn, Bool.false_eq_true, ↓reduceIte] at this
   split at this
   · rename_i decision
-    exact returnRelationProved_sound (valid_listOK file hv) (Bool.and_eq_true_iff.mp decision).2
+    exact returnRelationProved_sound (valid_listOK file hv) (noStoredDefinedOps_of_valid hv) (Bool.and_eq_true_iff.mp decision).2
       shapes meets shape relationInputs he
   · exact claimOutcome_sound hv this shapes meets shape he
 

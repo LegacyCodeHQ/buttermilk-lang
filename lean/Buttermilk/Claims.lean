@@ -830,20 +830,23 @@ def returnRelationProved (file : File) (f : FnDecl) (c : Claim) : Bool :=
   if c.each.isSome then eachNamesOK file f c && EveryItem.proves file (returnClaimAt file file.fns.length) f c
   else (taggedRule? f c).isNone && RelationalReturns.proves file (returnClaimAt file file.fns.length) f c
 
-/-- The relational proof uses admitted inputs and models comparisons from checked callees. -/
+/-- The relational proof uses admitted inputs, models comparisons from checked callees, and
+takes a call that a guarantee compares every item with to have an answer. -/
 def RelationalReturnInputs (file : File) (f : FnDecl) (c : Claim) (args : List Result) : Prop :=
   returnRelationProved file f c = true →
     ArgsAdmitted file f f.params args ∧ FieldArgsAdmitted file f (bindParams f.params args) ∧
       Relations.CalleeComparisons file (returnClaimAt file file.fns.length) ∧
-        EveryItem.CalleeItems file (returnClaimAt file file.fns.length)
+        EveryItem.CalleeItems file (returnClaimAt file file.fns.length) ∧
+        ∀ r, SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r →
+          EveryItem.Answers file f c args r
 
 theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args : List Result} {r : Result}
-    (listOK : ListOK file) (checked : returnRelationProved file f c = true)
+    (listOK : ListOK file) (nsd : NoStoredDefinedOps file) (checked : returnRelationProved file f c = true)
     (shapes : ShapeArgs file args f.params) (meets : requirementsHold f args = true) (shape : HasShape file r f.result.text)
     (inputs : RelationalReturnInputs file f c args)
     (run : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
     claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
-  obtain ⟨admitted, fields, contracts, callees⟩ := inputs checked
+  obtain ⟨admitted, fields, contracts, callees, answers⟩ := inputs checked
   have helpers : RelationalReturns.BindingModels file (Relations.bindingFacts file (returnClaimAt file file.fns.length)) := by
     intro ctx env n t v result models ev c member _
     exact Relations.bindingFacts_sound models.guards contracts ev member
@@ -855,25 +858,13 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
       exact meets.1 pred mem
   unfold returnRelationProved at checked
   split at checked
-  · obtain ⟨goal, each, subject, item, items, x, written, holds, isResult, eachName, rootName, itemName, list, result, covered⟩ :=
-      EveryItem.proves_sound listOK helpers contracts callees (Bool.and_eq_true_iff.mp checked).2 shapes shape models run
-    have rootOther := beq_eq_false_iff_ne.mpr rootName
-    have eachOther := beq_eq_false_iff_ne.mpr (Ne.symm eachName)
-    have read : eachItems (("result", r) :: bindParams f.params args) (.path goal.root goal.parts) = some items := by
-      simp [eachItems, List.lookup_cons, rootOther, list]
+  · obtain ⟨each, root, parts, items, written, rootName, list, holds⟩ :=
+      EveryItem.proves_sound listOK nsd helpers contracts callees (answers r run) (Bool.and_eq_true_iff.mp checked).2 shapes
+        shape models run
+    have read : eachItems (("result", r) :: bindParams f.params args) (.path root parts) = some items := by
+      simp [eachItems, List.lookup_cons, beq_eq_false_iff_ne.mpr rootName, list]
     simp only [claimTrue, written, read, List.all_eq_true]
-    intro v member
-    obtain ⟨⟨y, part, compared⟩, conditions⟩ := covered v member
-    have answer : conditionValue file ((each.text, v) :: ("result", r) :: bindParams f.params args) c.holds =
-        some (Relations.compare goal.comparison x y) := by
-      cases cmp : goal.comparison <;>
-        simp [holds, conditionValue, claimValue, isResult, itemName, eachOther, List.lookup_cons,
-          result, part, ClaimValue.ofResult, compareClaim, Relations.compare, RelationalGuards.compare, cmp]
-    rcases conditions with ⟨given, owed⟩ | ⟨condition, given, value⟩
-    · simp [expressionTrue, given, answer, compared owed]
-    · cases owed : goal.given.value (bindParams f.params args) v with
-      | false => simp [expressionTrue, given, value, owed, answer]
-      | true => simp [expressionTrue, given, value, owed, answer, compared owed]
+    exact holds
   rename_i single
   simp only [Bool.not_eq_true, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] at single
   simp only [claimTrue, single]
