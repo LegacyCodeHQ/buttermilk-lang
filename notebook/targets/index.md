@@ -360,3 +360,15 @@ broke the contract, at that boundary.
 | | TypeScript | Go | Java | Rust |
 | --- | --- | --- | --- | --- |
 | Error | `BoundaryError`, thrown | `BoundaryError`, a panic | `BoundaryError`, thrown | `BoundaryError`, a panic (`panic_any`) |
+
+## Experimental Blood target
+
+The [Blood](https://blood-lang.org/) generator reads checked IR for one file.
+Its first output is a library. Entry functions are public and helpers are private.
+Each unrestricted int-backed type becomes a distinct public Blood struct with
+a single i32 field. The generator accepts integer literals, parameters, local
+bindings, direct calls and primitive subtraction on int-backed types. Subtraction
+wraps at the signed 32-bit boundary. Lean checks function contracts before
+emitting IR. The stock example compares the generated result with the Lean
+reference using Blood 0.0.19. The generator rejects unsupported constructs
+before writing output. See `targets/blood/README.md` for usage and verification limits.

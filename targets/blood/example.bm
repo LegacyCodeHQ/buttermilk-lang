@@ -1,0 +1,10 @@
+type Count: int
+
+fn identity(n: Count): Count {
+  return n
+}
+
+entry fn run(): Count {
+  let answer: Count = 42
+  return identity(answer)
+}
