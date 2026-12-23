@@ -78,6 +78,42 @@ at 32 bits and a `long` product at 64 bits
 ([Signed integers](../primitives/signed-integers)). A type with a range does not
 grant `*`, which could leave the range (O2).
 
+## Parentheses
+
+Parentheses around an operation make it one operand of another. It is worked
+out first, whatever the operators beside it:
+
+```bm
+type Hours: int
+op Hours: +, -, /
+
+fn wholeDays(hours: Hours, perDay: Hours): Hours {
+  return (hours + perDay - 1) / perDay
+}
+
+entry fn run(hours: Hours): Hours {
+  return wholeDays(hours, 8)
+}
+```
+
+Nine hours at eight a day are two whole days. Without the parentheses, only
+`1 / perDay` would be divided.
+
+- **They hold one operation**, `+`, `-`, `*` or `/`, whose operands can hold
+  parentheses in turn: `a - (b - c)`, `((a + b) / c + 1) * c`. The operation
+  has the type its context expects, as it does without them (O9).
+- **Parentheses that group nothing are an error** (P40): `(a)`, `(5)` and
+  `((a + b))` say no more than `a`, `5` and `(a + b)`. Around an operation they
+  are always allowed, even where the operators already group that way, as in
+  `a + (b * c)`.
+- **`(x = 0, y = 0)` is still a value's parts**: a name then `=` after `(` starts
+  parts, and anything else an operation.
+- **After a name, `(` is still a call or a tag**, on the next line too. A block
+  whose last value starts with `(`, after a step that ends in a name, reads as a
+  call and is refused. Bind the value with `let` and end with its name.
+- **They change only how a value is read.** The IR nests operations already, so
+  parentheses add nothing to it, or to what a target must support.
+
 ## Comparisons and conditionals
 
 A string-backed type opts into `==` and `!=` individually. The short form can
@@ -151,8 +187,8 @@ A name alone is a tag when the expected type has a choice of that tag, so
 `let l: Light = on` is the tag `on`, even when a value is also named `on`.
 Otherwise it is a declared value.
 
-A chain is read left to right, as in Rust: `a + b - c` is `(a + b) - c`. There
-are no parentheses yet.
+A chain is read left to right, as in Rust: `a + b - c` is `(a + b) - c`.
+Parentheses group it another way ([Parentheses](#parentheses)).
 
 Each side of `+` or `-` takes its type from context: in
 `let total: Meters = a + 1`, both `a` and `1` must be `Meters`.
@@ -202,13 +238,14 @@ op     = "op" name ":" opSym { "," opSym }
        | "op" name ":" opSym "(" name "," name ")" "=" value
 opSym  = "+" | "-" | "/"
 value  = quotient { ("+" | "-") quotient }
-quotient = term { "/" term }
-term   = ["-"] number | name "(" fields ")" | name { "." name } | "(" fields ")"
+quotient = term { ("*" | "/") term }
+term   = "(" value ")"                   -- an operation, not a lone term
+       | ["-"] number | name "(" fields ")" | name { "." name } | "(" fields ")"
 ```
 
 `op` is a keyword. `+`, `-`, `/`, and `.` are punctuation. For example, `a/b`
 reads as `a / b`. A minus before a number can mark a negative literal, as in
-`a / -2`. The reading errors are P12–P16 ([Errors](./errors#reading-errors)).
+`a / -2`. The reading errors are P12–P16 and P40 ([Errors](./errors#reading-errors)).
 
 ## Layout
 
@@ -232,5 +269,5 @@ the valid files.
 - Equality, and the built-in `Comparison: equal | unequal` it returns.
 - Operations on types with choices, once there is pattern matching.
 - Operations across types, such as `Meters / Seconds`.
-- Parentheses in values.
+- A part or a type's function after parentheses, `(a + b).x` or `(a + b).doubled()`.
 - Other arithmetic operations.

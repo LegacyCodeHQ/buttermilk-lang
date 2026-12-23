@@ -207,3 +207,49 @@ let a: M = 37 / 15 * 15 + 2 * 3
       right: (binary
         left: (number)
         right: (number)))))
+
+================================================================================
+Parentheses group one operation
+================================================================================
+
+type M: int
+op M: /, +, -
+
+let a: M = (9 + 8 - 1) / 8 - (2 - (3 / 1))
+
+--------------------------------------------------------------------------------
+
+(file
+  (type_decl
+    name: (name)
+    body: (name))
+  (op_decl
+    type: (name))
+  (value_decl
+    name: (name)
+    type: (name)
+    value: (binary
+      left: (binary
+        left: (group
+          (binary
+            left: (binary
+              left: (number)
+              right: (number))
+            right: (number)))
+        right: (number))
+      right: (group
+        (binary
+          left: (number)
+          right: (group
+            (binary
+              left: (number)
+              right: (number))))))))
+
+================================================================================
+Parentheses around a lone value are not read
+:error
+================================================================================
+
+let a: M = (5)
+
+--------------------------------------------------------------------------------

@@ -2502,6 +2502,37 @@
         ]
       }
     },
+    "group": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "("
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "binary"
+            },
+            {
+              "type": "ALIAS",
+              "content": {
+                "type": "SYMBOL",
+                "name": "_division"
+              },
+              "named": true,
+              "value": "binary"
+            }
+          ]
+        },
+        {
+          "type": "STRING",
+          "value": ")"
+        }
+      ]
+    },
     "_term": {
       "type": "CHOICE",
       "members": [
@@ -2536,6 +2567,10 @@
         {
           "type": "SYMBOL",
           "name": "fields"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "group"
         },
         {
           "type": "SYMBOL",
@@ -3182,6 +3217,10 @@
         {
           "type": "SYMBOL",
           "name": "fields"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "group"
         },
         {
           "type": "SYMBOL",

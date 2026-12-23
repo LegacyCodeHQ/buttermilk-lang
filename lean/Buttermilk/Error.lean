@@ -104,6 +104,8 @@ inductive ErrorId where
   | P38
   /-- `unwraps` after `requires` or `ensures`. -/
   | P39
+  /-- Parentheses around something other than one operation. -/
+  | P40
   /-- A contract needs one integer input and an integer result on a pure function. -/
   | K1
   /-- Wrong subject for a predicate. -/
@@ -376,6 +378,7 @@ def ErrorId.code : ErrorId → String
   | .P37 => "P37"
   | .P38 => "P38"
   | .P39 => "P39"
+  | .P40 => "P40"
   | .MA0 => "MA0"
   | .MA1 => "MA1"
   | .MA2 => "MA2"

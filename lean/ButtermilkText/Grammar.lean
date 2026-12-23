@@ -42,6 +42,7 @@ term   = [ "-" ] number                        -- a number, negative after "-"
        | Name "(" value ")"                    -- a conversion: Minute(minute / length * length)
        | name { "." name }                     -- a name, a tag, or a part of one
        | "(" field { "," field } ")"
+       | "(" arithmetic ")"                    -- one operation: (a + b) / c
        | "match" name "{" { arm } "}"
 arm    = name "=>" ( value | "{" { step } value "}" )
 field  = name "=" value
@@ -206,15 +207,15 @@ def comparisonAt? (i : Nat) : Option (Op × Nat) :=
 /-- An operation symbol in an `op` declaration. -/
 def opSymAt (i : Nat) : Except Error (OpSym × Nat) :=
   match ts[i]? with
-  | some (.plus, _) => .ok (⟨.plus, indexPos i⟩, i + 1)
-  | some (.minus, _) => .ok (⟨.minus, indexPos i⟩, i + 1)
-  | some (.slash, _) => .ok (⟨.divide, indexPos i⟩, i + 1)
-  | some (.star, _) => .ok (⟨.times, indexPos i⟩, i + 1)
-  | some (.word, "count") => .ok (⟨.count, indexPos i⟩, i + 1)
-  | some (.word, "first") => .ok (⟨.first, indexPos i⟩, i + 1)
-  | some (.word, "append") => .ok (⟨.append, indexPos i⟩, i + 1)
+  | some (.plus, _) => .ok ({ op := .plus, position := indexPos i }, i + 1)
+  | some (.minus, _) => .ok ({ op := .minus, position := indexPos i }, i + 1)
+  | some (.slash, _) => .ok ({ op := .divide, position := indexPos i }, i + 1)
+  | some (.star, _) => .ok ({ op := .times, position := indexPos i }, i + 1)
+  | some (.word, "count") => .ok ({ op := .count, position := indexPos i }, i + 1)
+  | some (.word, "first") => .ok ({ op := .first, position := indexPos i }, i + 1)
+  | some (.word, "append") => .ok ({ op := .append, position := indexPos i }, i + 1)
   | _ => match comparisonAt? ts i with
-    | some (op, next) => .ok (⟨op, indexPos i⟩, next)
+    | some (op, next) => .ok ({ op := op, position := indexPos i }, next)
     | none => .error (errorAt ts .P12 "expected an operation: `+`, `-`, `*`, `/`, a comparison such as `<` or `==`, `count`, `first` or `append`" "+" i)
 
 /-- More operations, each after `,`. -/
@@ -289,7 +290,7 @@ def chainAt (depth : Nat) : Nat → Value → Nat → Except Error (Value × Nat
     | some op => do
       let (right, j) ← termAt depth (i + 1)
       let (right, j) ← divideAt depth ts.size right j
-      chainAt depth count (.binary ⟨op, indexPos i⟩ left right) j
+      chainAt depth count (.binary { op, position := indexPos i } left right) j
     | none => .ok (left, i)
 termination_by count _ _ => (8 * depth + 7, count)
 
@@ -300,17 +301,41 @@ def divideAt (depth : Nat) : Nat → Value → Nat → Except Error (Value × Na
     if isAt ts .slash i || isAt ts .star i then do
       let op := if isAt ts .slash i then Op.divide else Op.times
       let (right, j) ← termAt depth (i + 1)
-      divideAt depth count (.binary ⟨op, indexPos i⟩ left right) j
+      divideAt depth count (.binary { op, position := indexPos i } left right) j
     else .ok (left, i)
 termination_by count _ _ => (8 * depth + 6, count)
+
+/-- After `(` at `i`: one operation and `)`, or a value's parts. A name then `=`
+starts parts; so does whatever starts no operand, for its error. -/
+def parenAt (depth i : Nat) : Except Error (Value × Nat) :=
+  let startsOperand := (isAt ts .word (i + 1) && !isAt ts .equals (i + 2)) ||
+    isAt ts .minus (i + 1) || isAt ts .openParen (i + 1)
+  let parts := fun (_ : Unit) => do
+    let (fields, j) ← fieldsAt depth ts.size (i + 1) []
+    .ok (Value.parts fields (indexPos i), j)
+  if startsOperand then do
+    let (value, j) ← valueAt depth (i + 1)
+    match value with
+    | .binary op left right =>
+      if op.grouped && isAt ts .closeParen j then
+        .error (errorAt ts .P40 "these parentheses group nothing" "(a + b) / c" i)
+      else if op.grouped then
+        .error (errorAt ts .P40 "expected an operation or `)`" ")" j)
+      else do
+        let j ← expectAt ts .closeParen .P40 "expected `)` after the operation in parentheses" ")" j
+        .ok (.binary { op with grouped := true } left right, j)
+    | _ =>
+      if isAt ts .closeParen j then
+        .error (errorAt ts .P40 "these parentheses group nothing" "(a + b) / c" i)
+      else parts ()
+  else parts ()
+termination_by (8 * depth + 2, 0)
 
 /-- One term: a number, text, a tag with parts, a call, a name and the parts it
 follows, or parts. A name, `(` and a part's name with `=` is a tag with parts; a
 name and `(` otherwise is a call. -/
 def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
-  if isAt ts .openParen i then do
-    let (fields, j) ← fieldsAt depth ts.size (i + 1) []
-    .ok (.parts fields (indexPos i), j)
+  if isAt ts .openParen i then parenAt depth i
   else if isAt ts .openBracket i then
     if isAt ts .closeBracket (i + 1) then .ok (.list [] (indexPos i), i + 2)
     else do
@@ -394,11 +419,11 @@ def conditionalAt : Nat → Nat → Except Error (Value × Nat)
       .error (errorAt ts .P34 "expected `else` after the first branch" "else { value }" k)
     else if ts[k + 1]? == some (.word, "if") then do
       let (noValue, next) ← conditionalAt depth (k + 1)
-      .ok (.ifValue ⟨op, indexPos j⟩ left right "" ⟨some yesSteps, yesValue⟩ ⟨none, noValue⟩ (indexPos i), next)
+      .ok (.ifValue { op, position := indexPos j } left right "" ⟨some yesSteps, yesValue⟩ ⟨none, noValue⟩ (indexPos i), next)
     else do
       let k ← expectAt ts .openBrace .P34 "expected `{` or `if` after `else`" "else { value }" (k + 1)
       let (noSteps, noValue, next) ← armBlockAt depth ts.size k []
-      .ok (.ifValue ⟨op, indexPos j⟩ left right "" ⟨some yesSteps, yesValue⟩ ⟨some noSteps, noValue⟩ (indexPos i), next)
+      .ok (.ifValue { op, position := indexPos j } left right "" ⟨some yesSteps, yesValue⟩ ⟨some noSteps, noValue⟩ (indexPos i), next)
 termination_by depth _ => (8 * depth + 5, 0)
 
 /-- The arms of a match, followed by its closing brace. -/

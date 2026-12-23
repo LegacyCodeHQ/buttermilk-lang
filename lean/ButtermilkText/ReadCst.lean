@@ -60,7 +60,9 @@ def valueShape : Value → Shape
   | .parts fields _ => fieldsShape fields
   | .tag _ fields => .node .tagValue (.token :: if fields.isEmpty then [] else [fieldsShape fields])
   | .path _ parts => if parts.isEmpty then .token else .node .path (.token :: parts.flatMap fun _ => [.token, .token])
-  | .binary _ left right => .node .binary [valueShape left, .token, valueShape right]
+  | .binary op left right =>
+    let operation := Shape.node .binary [valueShape left, .token, valueShape right]
+    if op.grouped then .node .group [.token, operation, .token] else operation
   | .call _ arguments => .node .call ([.token, .token] ++ sepBy (argShapes arguments) ++ [.token])
   | .convert _ value => .node .call [.token, .token, valueShape value, .token]
   | .range left right _ => .node .rangeValue [valueShape left, .token, .token, .token, valueShape right]

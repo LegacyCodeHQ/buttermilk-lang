@@ -308,6 +308,9 @@ export default grammar({
     _division: ($) =>
       prec.left(2, seq(field("left", $._quotient), field("operator", choice("/", "*")), field("right", $._term))),
 
+    // term = "(" arithmetic ")"   -- one operation: (a + b) / c
+    group: ($) => seq("(", choice($.binary, alias($._division, $.binary)), ")"),
+
     // term = [ "-" ] number
     //      | name "(" field { "," field } ")"   -- a tag with parts
     //      | name { "." name }                   -- a name, a tag, or a part of one
@@ -318,7 +321,7 @@ export default grammar({
     //      | term "." name "(" [ value { "," value } ] ")"  -- a type's function: price.doubled()
     _term: ($) =>
       choice(
-        $.number, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.list_value,
+        $.number, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.group, $.list_value,
         $.method_call, $.match_value, $.if_value, $.for_value,
       ),
 
@@ -405,7 +408,7 @@ export default grammar({
 
     _lead_term: ($) =>
       choice(
-        $.number, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.list_value,
+        $.number, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.group, $.list_value,
         alias($._lead_method_call, $.method_call), $.match_value, $.if_value, $.for_value,
       ),
 

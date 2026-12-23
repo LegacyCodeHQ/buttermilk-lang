@@ -120,7 +120,7 @@ def resolveTestLines (file : File) : List (String × String) → List TestLine �
 def Predicate.asClaim (c : Predicate) : Claim :=
   { holds := .compare
       (c.offsets.foldl (fun acc o =>
-        .binary ⟨if o.subtract then .minus else .plus, o.amount.position⟩ acc (.number o.amount.text o.amount.position))
+        .binary { op := if o.subtract then .minus else .plus, position := o.amount.position } acc (.number o.amount.text o.amount.position))
         (.path c.subject []))
       c.comparison
       (match c.parameter with

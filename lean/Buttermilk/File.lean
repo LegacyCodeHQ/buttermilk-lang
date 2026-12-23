@@ -176,7 +176,7 @@ def Value.mapPositions (f : Position → Position) : Value → Value
   | .tag name fields => .tag ⟨name.text, f name.position⟩ (Value.mapFields f fields)
   | .path name names => .path ⟨name.text, f name.position⟩ (Value.mapNames f names)
   | .binary sym left right =>
-    .binary ⟨sym.op, f sym.position⟩ (Value.mapPositions f left) (Value.mapPositions f right)
+    .binary { sym with position := f sym.position } (Value.mapPositions f left) (Value.mapPositions f right)
   | .call fn arguments => .call ⟨fn.text, f fn.position⟩ (Value.mapArgs f arguments)
   | .range left right position => .range (left.mapPositions f) (right.mapPositions f) (f position)
   | .list items position => .list (Value.mapArgs f items) (f position)
@@ -191,7 +191,7 @@ def Value.mapPositions (f : Position → Position) : Value → Value
       ⟨accumulator.text, f accumulator.position⟩ (Value.mapPositions f initial)
       (Value.mapBranch f body) (f position)
   | .ifValue op left right type yes no position =>
-    .ifValue ⟨op.op, f op.position⟩ (Value.mapPositions f left) (Value.mapPositions f right) type
+    .ifValue { op with position := f op.position } (Value.mapPositions f left) (Value.mapPositions f right) type
       (Value.mapBranch f yes) (Value.mapBranch f no) (f position)
   | .convert type value => .convert ⟨type.text, f type.position⟩ (Value.mapPositions f value)
 

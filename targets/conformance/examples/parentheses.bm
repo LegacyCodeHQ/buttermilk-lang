@@ -1,0 +1,52 @@
+type Hours: int
+op Hours: +, -, /, *
+
+type LargeCount: long
+op LargeCount: -, /, *
+
+type Point: (x: Hours, y: Hours)
+op Point: + (p, q) = (x = (p.x + q.x) / 2, y = p.y - (q.y - p.x))
+
+entry fn wholeDays(hours: Hours, perDay: Hours): Hours {
+  return (hours + perDay - 1) / perDay
+}
+
+entry fn rightGrouped(a: Hours, b: Hours, c: Hours): Hours {
+  return a - (b - c) + a / (b / c)
+}
+
+entry fn nested(a: Hours, b: Hours, c: Hours): Hours {
+  return ((a + b) / c + 1) * (c - (a - b))
+}
+
+entry fn wide(a: LargeCount, b: LargeCount, c: LargeCount): LargeCount {
+  return (a - (b - c)) * (a / (b / c))
+}
+
+entry fn middle(p: Point, q: Point): Point {
+  return p + q
+}
+
+test nineHoursAreTwoDays {
+  wholeDays(9, 8)
+}
+
+test groupsToTheRight {
+  rightGrouped(20, 7, 2)
+}
+
+test groupsInsideGroups {
+  nested(20, 7, 2)
+}
+
+test groupsUpToTheLargestInt {
+  wholeDays(2147483640, 8)
+}
+
+test groupsLargeCounts {
+  wide(9000000000, 7, 2)
+}
+
+test groupsInAnOperation {
+  middle((x = 4, y = 10), (x = 7, y = 3))
+}

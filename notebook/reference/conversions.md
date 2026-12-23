@@ -58,7 +58,7 @@ entry fn run(pushesPerHour: PushesPerHour, minute: Minute): Minute {
   primitive, `int` or `long`, and the conversion gives it the type.
 - **Inside a conversion**, a name, a part or a call of a function whose type
   the function unwraps is its stored number, and `+`, `-`, `*` and `/` apply
-  with no `op` line. A number literal is a number of the primitive. A conversion inside
+  with no `op` line, grouped with parentheses where needed. A number literal is a number of the primitive. A conversion inside
   another gives its type back, so it is unwrapped again if the function unwraps
   that type.
 - **Nothing else is allowed inside**: text, tags, records, lists, a call of a
@@ -113,7 +113,7 @@ holds on all 120 inputs.
 | W1  | `unwraps` names declared types stored as `int` or `long`, each once | Only a number can be unwrapped into arithmetic | `unwraps Minute`, not `unwraps Point` or `unwraps Minute, Minute` |
 | W2  | A conversion names a type its function unwraps | The signature shows every type the body steps inside | Add the type to `unwraps`, or remove the conversion |
 | W3  | Inside a conversion, a name, part or call has a type the function unwraps, stored as the conversion's primitive | Only the listed types may be opened, and an `int` and a `long` do not mix | `unwraps Minute, SlotLength`, then `Minute(minute / length)` |
-| W4  | Inside a conversion there are only numbers, `+`, `-`, `*`, `/`, names, parts, calls and conversions | A plain number exists only for arithmetic | Compute the rest outside, bind it with `let`, and convert the name |
+| W4  | Inside a conversion there are only numbers, `+`, `-`, `*`, `/`, parentheses around them, names, parts, calls and conversions | A plain number exists only for arithmetic | Compute the rest outside, bind it with `let`, and convert the name |
 | W5  | A conversion is in a function body | Only a function declares what it unwraps | Move it into a function with `unwraps` |
 | U15 | Each type `unwraps` names is converted to or unwrapped in the body | An unused permission hides what the function needs | Remove it from `unwraps` |
 | K8  | A conversion into a type with a range is proved to land in it for every admitted input | A range holds wherever its type appears; a conversion must not break it | Narrow the inputs with `requires`, or convert into a type that holds every result |

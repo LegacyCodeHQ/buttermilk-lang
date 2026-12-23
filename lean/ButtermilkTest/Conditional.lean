@@ -68,7 +68,7 @@ private def traceBranch (operation : String) (result : Value) : ConditionalBranc
 
 private def traceOperand (operation text : String) : Value :=
   let position := tracePosition
-  .ifValue ⟨.equal, position⟩ (.text "same" position) (.text "same" position) "Message"
+  .ifValue { op := .equal, position := position } (.text "same" position) (.text "same" position) "Message"
     (traceBranch operation (.text text position)) (traceBranch "skipped" (.text "unused" position)) position
 
 private theorem traceOperand_runs (operation text : String) :
@@ -79,7 +79,7 @@ private theorem traceOperand_runs (operation text : String) :
 
 -- Both operands complete, in order, before the chosen branch makes its call.
 example : Source.RunValue { decls := [] } [] 0 []
-    (.ifValue ⟨.notEqual, tracePosition⟩ (traceOperand "first" "x") (traceOperand "second" "y") "Message"
+    (.ifValue { op := .notEqual, position := tracePosition } (traceOperand "first" "x") (traceOperand "second" "y") "Message"
       (traceBranch "chosen" (.text "result" tracePosition)) (traceBranch "skipped" (.text "other" tracePosition)) tracePosition)
     "Message" [⟨"Console", "first", []⟩, ⟨"Console", "second", []⟩, ⟨"Console", "chosen", []⟩] (.text "result") :=
   .ifValue (traceOperand_runs "first" "x") (traceOperand_runs "second" "y") (.call .nil (.ret .text))

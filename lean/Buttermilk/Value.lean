@@ -102,6 +102,9 @@ def Op.canEvaluate (op : Op) (divisor : Int) : Bool :=
 structure OpSym where
   op : Op
   position : Position
+  /-- Whether parentheses are around it, `(a + b)`. They change what it is an operand
+  of, which the tree already says, so only the layout reads this. -/
+  grouped : Bool := false
   deriving DecidableEq, Repr
 
 /-- A step in a function body or a match arm. -/
