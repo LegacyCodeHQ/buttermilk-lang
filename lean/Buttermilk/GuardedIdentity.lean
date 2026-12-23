@@ -50,7 +50,7 @@ def recordType (file : File) (ty : String) : Bool :=
   | some { body := .parts _, .. } => true
   | _ => false
 
-private theorem textShape {file : File} {ty : String} {r : Result}
+theorem textShape {file : File} {ty : String} {r : Result}
     (checked : textBacked file ty = true) (shape : HasShape file r ty) : ∃ t, r = .text t := by
   unfold textBacked at checked
   split at checked <;> try contradiction

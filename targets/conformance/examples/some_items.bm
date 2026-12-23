@@ -1,0 +1,80 @@
+type Day: int
+op Day: <
+
+type LaunchId: string
+op LaunchId: ==
+
+type Status: open | done
+op Status: ==
+
+type Row: (heading: Day, status: Status, launch: LaunchId)
+type Rows: list<Row>
+type Launch: (id: LaunchId, day: Day)
+
+fn later(a: Day, b: Day): Day
+  ensures result >= a
+  ensures result >= b
+{
+  return if a < b {
+    b
+  } else {
+    a
+  }
+}
+
+fn estimate(rows: Rows, launch: Launch): Day
+  ensures result >= launch.day
+  ensures result >= row.heading for row in rows when row.status == open and row.launch == launch.id
+{
+  let latest: Day = for row in rows with day = launch.day {
+    if row.status == open and row.launch == launch.id {
+      later(day, row.heading)
+    } else {
+      day
+    }
+  }
+  return later(latest, launch.day)
+}
+
+fn lastToWatch(rows: Rows, today: Day): Day
+  ensures result >= row.heading for row in rows when row.status == open or row.heading < today
+{
+  return for row in rows with day = today {
+    match row.status {
+      open => later(day, row.heading)
+      done => if row.heading < today {
+        later(day, row.heading)
+      } else {
+        day
+      }
+    }
+  }
+}
+
+entry fn launchDay(rows: Rows, launch: Launch): Day {
+  return estimate(rows, launch)
+}
+
+entry fn watch(rows: Rows, today: Day): Day {
+  return lastToWatch(rows, today)
+}
+
+test launchDayOfNone {
+  launchDay([], (id = "one", day = 12))
+}
+
+test launchDayAfterDelay {
+  launchDay([(heading = 20, status = open, launch = "one"), (heading = 9, status = open, launch = "one")], (id = "one", day = 12))
+}
+
+test launchDaySkipsDone {
+  launchDay([(heading = 20, status = done, launch = "one"), (heading = 15, status = open, launch = "one")], (id = "one", day = 12))
+}
+
+test launchDaySkipsOtherLaunch {
+  launchDay([(heading = 20, status = open, launch = "two")], (id = "one", day = 12))
+}
+
+test watchOpen {
+  watch([(heading = 20, status = open, launch = "one"), (heading = 30, status = done, launch = "one")], 8)
+}

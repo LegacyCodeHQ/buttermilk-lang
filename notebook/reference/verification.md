@@ -1164,7 +1164,8 @@ entry fn run(pushesPerHour: PushesPerHour, minute: Minute): Minute {
   known compare only when the types are the same or both are numbers (K2).
 - **`for`** says a guarantee is about every item of a list:
   `ensures result >= row.day for row in rows`. See
-  [A guarantee for every item](#a-guarantee-for-every-item).
+  [A guarantee for every item](#a-guarantee-for-every-item). With `when` after the
+  list, it is about [some items](#a-guarantee-for-some-items).
 - **A guarantee restates no body (K7).** `result == C when …`, where the body
   itself returns `C` in one of its `match` arms or `if` branches, only copies the
   way the body takes to `C`, and is rejected. A guarantee earns its place by saying
@@ -1792,12 +1793,82 @@ such as `later(latest, today)`, or be the start of another fold. Every branch of
 a `match` has to establish the guarantee. The comparison is between a part of the result
 and a part of the item, both numbers.
 
-Not built: a caller using such a guarantee of a function it calls, `when` together with
-`for`, and a guarantee about every item of the result.
+Not built: a caller using such a guarantee of a function it calls, and a guarantee about
+every item of the result.
 
 Lean proves this by induction over the items (`EveryItem.proves_sound`), as part of
 `returnRelationProved_sound`. The example is
 `targets/conformance/examples/every_item.bm`.
+
+### A guarantee for some items
+
+**Status:** Decided. Built for the conditions described here.
+
+`when` after the list says which items the guarantee is about. A launch waits only for
+its own open rows:
+
+```bm
+type Day: int
+op Day: <
+
+type LaunchId: string
+op LaunchId: ==
+
+type Status: open | done
+op Status: ==
+
+type Row: (heading: Day, status: Status, launch: LaunchId)
+type Rows: list<Row>
+type Launch: (id: LaunchId, day: Day)
+
+fn later(a: Day, b: Day): Day
+  ensures result >= a
+  ensures result >= b
+{
+  return if a < b {
+    b
+  } else {
+    a
+  }
+}
+
+fn estimate(rows: Rows, launch: Launch): Day
+  ensures result >= row.heading for row in rows when row.status == open and row.launch == launch.id
+{
+  return for row in rows with latest = launch.day {
+    if row.status == open and row.launch == launch.id {
+      later(latest, row.heading)
+    } else {
+      latest
+    }
+  }
+}
+
+entry fn launchDay(rows: Rows, launch: Launch): Day {
+  return estimate(rows, launch)
+}
+```
+
+The condition joins comparisons with `and` and `or`, `and` binding tighter. Each
+compares a part of the item with a part of a parameter or with a written value, or
+two parts.
+
+A turn may now skip its item, but only on a path whose branches show the condition
+false: one side of an `and`, or both sides of an `or`. Here the `else` branch means the
+row is not open or belongs to another launch, and either is enough. Every turn still has
+to keep what earlier items gained. So testing `done` in place of `open` is refused, and
+so is skipping rows for a reason the condition does not give (K5).
+
+A branch says something through an `if`, with its own `and` and `or`, or a `match` on a
+part of the item, and through a local that holds such a part. Skipping fewer items than
+the condition allows is fine.
+
+Not built: arithmetic or a function call in the condition, and concluding from
+"not open" that a row of two statuses is `done`.
+
+Lean proves that a refuted condition is false (`Cond.refuted_sound`,
+`branchWays_sound` in `EachCondition.lean`), and `EveryItem.proves_sound` uses it. The
+example is `targets/conformance/examples/some_items.bm`.
 
 ### Comparing a part of the result
 

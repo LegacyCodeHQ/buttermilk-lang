@@ -181,7 +181,8 @@ export default grammar({
       prec.dynamic(-1, seq("ensures", $._claim_condition, optional(choice(
         seq("when", $._claim_condition),
         // The list whose every item the guarantee is about.
-        seq("for", field("item", $.name), "in", field("collection", choice($.name, $.path))),
+        seq("for", field("item", $.name), "in", field("collection", choice($.name, $.path)),
+          optional(seq("when", $._claim_condition))),
       )))),
     ),
     // Comparisons of two expressions, joined by `and` and `or`; the checker reads

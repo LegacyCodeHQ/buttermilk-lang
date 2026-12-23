@@ -1,7 +1,8 @@
 import ButtermilkTest.Verification
 import ButtermilkText.Command
 
-/-! A guarantee for every item of a list (notebook: reference/verification#a-guarantee-for-every-item). -/
+/-! A guarantee for every item of a list, or for some (notebook:
+reference/verification#a-guarantee-for-every-item). -/
 
 namespace ButtermilkTest.Verification
 
@@ -64,10 +65,9 @@ private def fold (turn : String) := uses ++ "return for r in rows with x = u { "
 #guard ids (every "result >= other.day for row in rows" (fold "later(x, r.day)")) == ["K2"]
 #guard ids (every "result >= row.none for row in rows" (fold "later(x, r.day)")) != []
 
--- A list written out is no name, and a condition does not go with `for` yet.
+-- A list written out is no name.
 #guard ids (every "result >= row.day for row in [day]" (fold "later(x, r.day)")) == ["P36"]
 #guard ids (every "result >= row.day for row of rows" (fold "later(x, r.day)")) == ["P36"]
-#guard ids (every "result >= row.day for row in rows when day == 1" (fold "later(x, r.day)")) == ["P19"]
 
 -- A guarantee for every item says nothing to a caller yet, and is not taken for one about the item's name.
 #guard ids (("type Day: int op Day: < type Row: (day: Day) type Rows: list<Row> " ++
@@ -76,10 +76,89 @@ private def fold (turn : String) := uses ++ "return for r in rows with x = u { "
   "fn g(rows: Rows, row: Row, day: Day): Day ensures result >= row.day { return if day < row.day { f(rows, day) } else { day } } " ++
   "entry fn run(rows: Rows, row: Row, day: Day): Day { return g(rows, row, day) }")) == ["K5"]
 
--- The conformance example is checked as a whole program too.
+/-- A program whose `f` promises `result >= row.day` for the rows that meet `condition`, and folds with `turn`. -/
+private def listed (condition turn : String) (promise : String := "result >= row.day") : String :=
+  "type Day: int op Day: < op Day: == type Id: string op Id: == type Status: open | done | late(by: Day) op Status: == " ++
+  "type Launch: (id: Id, day: Day) type Row: (day: Day, own: Day, status: Status, launch: Launch) type Rows: list<Row> " ++
+  "fn later(a: Day, b: Day): Day ensures result >= a ensures result >= b { return if a < b { b } else { a } } " ++
+  "fn f(rows: Rows, launch: Launch, day: Day): Day ensures " ++ promise ++ " for row in rows when " ++ condition ++
+  " { return for r in rows with x = later(launch.day, day) { " ++ turn ++ " } } " ++
+  "fn used(rows: Rows, id: Id, day: Day): Day { return for r in rows with x = day { " ++
+  "if r.status == done or r.launch.id == id or r.own == x { later(r.launch.day, x) } else { x } } } " ++
+  "fn known(row: Row): Day { return match row.status { open => row.day done => row.own late => row.status.by } } " ++
+  "entry fn run(rows: Rows, launch: Launch, row: Row, day: Day): Day { " ++
+  "return later(f(rows, launch, day), later(used(rows, launch.id, day), known(row))) }"
+
+private def takes := "later(x, r.day)"
+private def skipUnless (test : String) := "if " ++ test ++ " { " ++ takes ++ " } else { x }"
+private def skipIf (test : String) := "if " ++ test ++ " { x } else { " ++ takes ++ " }"
+
+-- One comparison, tested by `if` or by `match`, and a fold that skips nothing.
+#guard ids (listed "row.status == open" takes) == []
+#guard ids (listed "row.status == open" (skipUnless "r.status == open")) == []
+#guard ids (listed "row.status == open" (skipUnless "open == r.status")) == []
+#guard ids (listed "row.status == open" (skipIf "r.status == done")) == []
+#guard ids (listed "row.status != done" (skipIf "r.status == done")) == []
+#guard ids (listed "row.status == open" ("match r.status { open => " ++ takes ++ " done => x late => x }")) == []
+#guard ids (listed "row.status == open" ("let s: Status = r.status " ++ skipUnless "s == open")) == []
+#guard ids (listed "row.launch.id == launch.id" (skipUnless "launch.id == r.launch.id")) == []
+#guard ids (listed "row.launch.id == \"a\"" (skipUnless "r.launch.id == \"a\"")) == []
+#guard ids (listed "row.own < day" (skipUnless "r.own < day")) == []
+#guard ids (listed "row.own < day" (skipIf "day < r.own")) == []
+#guard ids (listed "row.own == 5" (skipIf "r.own < 5")) == []
+
+-- Wrong skips.
+#guard ids (listed "row.status == open" (skipIf "r.status == open")) == ["K5"]
+#guard ids (listed "row.status == open" (skipUnless "r.status == done")) == ["K5"]
+#guard ids (listed "row.status != done" (skipUnless "r.status == open")) == ["K5"]
+#guard ids (listed "row.status == open" ("match r.status { open => x done => " ++ takes ++ " late => x }")) == ["K5"]
+#guard ids (listed "row.launch.id == launch.id" (skipIf "launch.id == r.launch.id")) == ["K5"]
+#guard ids (listed "row.launch.id == \"a\"" (skipUnless "r.launch.id == \"b\"")) == ["K5"]
+#guard ids (listed "row.own < day" (skipUnless "r.own < x")) == ["K5"]
+#guard ids (listed "row.own < day" (skipUnless "r.day < day")) == ["K5"]
+#guard ids (listed "row.own == 5" (skipIf "r.own < 6")) == ["K5"]
+
+-- A turn that skips the right items still keeps what earlier ones gained.
+#guard ids (listed "row.status == open" "if r.status == open { later(x, r.day) } else { r.own }") == ["K5"]
+#guard ids (listed "row.status == open" "if r.status == open { r.day } else { x }") == ["K5"]
+
+-- Joined conditions.
+private def openAndOurs := "row.status == open and row.launch.id == launch.id"
+private def openOrOurs := "row.status == open or row.launch.id == launch.id"
+#guard ids (listed openAndOurs (skipUnless "r.status == open and r.launch.id == launch.id")) == []
+#guard ids (listed openAndOurs (skipUnless "r.launch.id == launch.id and r.status == open")) == []
+#guard ids (listed openAndOurs (skipUnless "r.status == open")) == []
+#guard ids (listed openAndOurs ("if r.status == open { " ++ skipUnless "r.launch.id == launch.id" ++ " } else { x }")) == []
+#guard ids (listed openAndOurs (skipUnless "r.status == open or r.launch.id == launch.id")) == []
+#guard ids (listed openAndOurs (skipUnless "r.status == open and r.own < day")) == ["K5"]
+#guard ids (listed openAndOurs (skipIf "r.status == open or r.launch.id == launch.id")) == ["K5"]
+#guard ids (listed openOrOurs (skipUnless "r.status == open or r.launch.id == launch.id")) == []
+#guard ids (listed openOrOurs ("if r.status == open { " ++ takes ++ " } else { " ++ skipUnless "r.launch.id == launch.id" ++ " }")) == []
+#guard ids (listed openOrOurs (skipUnless "r.status == open and r.launch.id == launch.id")) == ["K5"]
+#guard ids (listed openOrOurs (skipUnless "r.status == open")) == ["K5"]
+
+-- `and` binds tighter than `or`.
+private def joined := "row.status == open and row.launch.id == launch.id or row.own < day"
+#guard ids (listed joined (skipUnless "r.status == open and r.launch.id == launch.id or r.own < day")) == []
+#guard ids (listed joined (skipUnless "r.status == open and (r.launch.id == launch.id or r.own < day)")) == ["K5"]
+
+-- What a condition may read: the item and the parameters, whose types compare.
+#guard ids (listed "result == day" takes) != []
+#guard ids (listed "other.status == open" takes) == ["K2"]
+#guard ids (listed "row.status == shut" takes) == ["K2"]
+#guard ids (listed "row.status == day" takes) == ["K2"]
+#guard ids (listed "" takes) != []
+
+-- The conformance examples are checked as whole programs too.
 private def everyItem : String := include_str "../../targets/conformance/examples/every_item.bm"
 
 #guard (checkCommand "every_item.bm" everyItem).exit == 0
 #guard (checkCommand "every_item.bm" (everyItem.replace "if row.heading < earliest" "if earliest < row.heading")).exit != 0
+
+private def someItems : String := include_str "../../targets/conformance/examples/some_items.bm"
+
+#guard (checkCommand "some_items.bm" someItems).exit == 0
+#guard (checkCommand "some_items.bm" (someItems.replace "row.status == open and row.launch == launch.id {" "row.status == open or row.launch == launch.id {")).exit == 0
+#guard (checkCommand "some_items.bm" (someItems.replace "row.status == open and row.launch == launch.id {" "row.status == done and row.launch == launch.id {")).exit != 0
 
 end ButtermilkTest.Verification

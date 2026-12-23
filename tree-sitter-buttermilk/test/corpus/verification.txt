@@ -437,3 +437,45 @@ fn accept(order: Order): Count
           (name)
           (name)
           (name))))))
+
+================================================================================
+A guarantee holds for the items that meet a condition
+================================================================================
+
+fn estimate(rows: Rows, day: Day): Day
+  ensures result >= row.day for row in rows when row.status == open or row.day < day
+{
+  return day
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (fn_decl
+    name: (name)
+    params: (params
+      (param
+        name: (name)
+        type: (name))
+      (param
+        name: (name)
+        type: (name)))
+    result: (name)
+    (postcondition
+      left: (name)
+      right: (path
+        (name)
+        part: (name))
+      item: (name)
+      collection: (name)
+      left: (path
+        (name)
+        part: (name))
+      right: (name)
+      left: (path
+        (name)
+        part: (name))
+      right: (name))
+    body: (body
+      (return_step
+        value: (name)))))

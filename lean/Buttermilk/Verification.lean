@@ -91,7 +91,7 @@ theorem verified_claim {file : File} (hv : Valid file) (ok : verify file = []) {
   split at this
   · rename_i decision
     exact returnRelationProved_sound (valid_listOK file hv) (Bool.and_eq_true_iff.mp decision).2
-      shapes meets relationInputs he
+      shapes meets shape relationInputs he
   · exact claimOutcome_sound hv this shapes meets shape he
 
 /-- Every accepted obligation holds in all environments its bindings describe. -/
