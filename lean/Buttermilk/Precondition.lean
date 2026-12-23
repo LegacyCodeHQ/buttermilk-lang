@@ -1579,6 +1579,316 @@ private theorem comparedFields_sound {records : RecordScope} {env : Env} (models
       (projectNames (by simp [RelationalGuards.Path.names, same, Function.comp_def])).trans projection,
       within.1 _ above, within.2.1 _ below⟩
 
+/-- Everything known where a value is evaluated holds there. -/
+structure KnownAt (scope : Scope) (records : RecordScope) (env : Env) : Prop where
+  names : Models scope env
+  fields : RecordModels records env
+  guards : GuardModels records.guards env
+  relations : RelationalGuards.Models records.relations env
+  limited : RelationalGuards.Limited records.relations env
+
+theorem KnownAt.refine {file : File} {scope : Scope} {records : RecordScope} {env : Env} {ty : String}
+    {op : Op} {taken withMatch : Bool} {left right : Value} {a b : Result} (here : KnownAt scope records env)
+    (first : SourceEvaluates file withMatch env left ty a)
+    (second : SourceEvaluates file withMatch env right ty b) (decision : op.test a b = taken) :
+    KnownAt (refineBranch file scope ty op taken left right) (refineRecordBranch file records ty op taken left right) env :=
+  ⟨refineBranch_sound here.names first second decision,
+    refineRecordBranch_sound here.fields here.guards first second decision, here.guards,
+    RelationalGuards.refine_sound here.relations here.guards first second decision,
+    RelationalGuards.refine_limited here.limited here.relations.2 here.guards first second decision⟩
+
+/-- An end that needs both of these. -/
+private def bothEnds (f : Int → Int → Int) : Option Int → Option Int → Option Int
+  | some x, some y => some (f x y)
+  | _, _ => none
+
+private def sumRange (op : Op) (a b : Evidence) : Evidence :=
+  if op == .plus then { lo := bothEnds (· + ·) a.lo b.lo, hi := bothEnds (· + ·) a.hi b.hi }
+  else { lo := bothEnds (· - ·) a.lo b.hi, hi := bothEnds (· - ·) a.hi b.lo }
+
+/-- Whether a sum or difference must fit its representation. An end that is not known is
+still safe when the operation moves away from it: taking a positive number from one that
+fits cannot pass the largest. A `long` wraps, so it needs both ends. -/
+private def sumSafe (op : Op) (wide : Bool) (a b : Evidence) : Bool :=
+  let below := (sumRange op a b).lo.any fun lo => decide ((if wide then longMin else intMin) ≤ lo)
+  let above := (sumRange op a b).hi.any fun hi => decide (hi ≤ (if wide then longMax else intMax))
+  let falls := if op == .plus then a.hi.any (· ≤ 0) || b.hi.any (· ≤ 0) else b.lo.any (0 ≤ ·)
+  let rises := if op == .plus then a.lo.any (0 ≤ ·) || b.lo.any (0 ≤ ·) else b.hi.any (· ≤ 0)
+  (below && above) || (!wide && (below || rises) && (above || falls))
+
+/-- What is known of a sum or difference that fits. -/
+private def sumEvidence (op : Op) (wide : Bool) (a b : Evidence) : Option Evidence :=
+  if sumSafe op wide a b then some (sumRange op a b) else none
+
+private theorem sumEvidence_sound {op : Op} {wide : Bool} {a b e : Evidence} {x y : Int}
+    (kind : op = .plus ∨ op = .minus) (known : sumEvidence op wide a b = some e)
+    (hx : a.contains x) (hy : b.contains y) : e.contains (op.arithmetic wide x y) := by
+  unfold sumEvidence at known
+  split at known <;> try contradiction
+  rename_i safe
+  cases known
+  obtain ⟨alo, ahi, _⟩ := a
+  obtain ⟨blo, bhi, _⟩ := b
+  have hxl := hx.1
+  have hxh := hx.2.1
+  have hyl := hy.1
+  have hyh := hy.2.1
+  dsimp only at hxl hxh hyl hyh
+  rcases kind with rfl | rfl
+  · have same : Op.plus.arithmetic wide x y = x + y := by
+      cases wide with
+      | false => rfl
+      | true =>
+        cases alo <;> cases ahi <;> cases blo <;> cases bhi <;>
+          simp [sumSafe, sumRange, bothEnds] at safe hxl hxh hyl hyh
+        exact wrapInteger_exact true _ (by simp only [↓reduceIte]; omega) (by simp only [↓reduceIte]; omega)
+    rw [same]
+    cases alo <;> cases ahi <;> cases blo <;> cases bhi <;>
+      simp [Evidence.contains, sumRange, bothEnds] at hxl hxh hyl hyh ⊢ <;> omega
+  · have same : Op.minus.arithmetic wide x y = x - y := by
+      cases wide with
+      | false => rfl
+      | true =>
+        cases alo <;> cases ahi <;> cases blo <;> cases bhi <;>
+          simp [sumSafe, sumRange, bothEnds] at safe hxl hxh hyl hyh
+        exact wrapInteger_exact true _ (by simp only [↓reduceIte]; omega) (by simp only [↓reduceIte]; omega)
+    rw [same]
+    cases alo <;> cases ahi <;> cases blo <;> cases bhi <;>
+      simp [Evidence.contains, sumRange, bothEnds] at hxl hxh hyl hyh ⊢ <;> omega
+
+private def hullEvidence (a b : Evidence) : Evidence :=
+  { lo := bothEnds min a.lo b.lo, hi := bothEnds max a.hi b.hi }
+
+private theorem hullEvidence_contains {a b : Evidence} {x : Int} (either : a.contains x ∨ b.contains x) :
+    (hullEvidence a b).contains x := by
+  obtain ⟨alo, ahi, _⟩ := a
+  obtain ⟨blo, bhi, _⟩ := b
+  cases alo <;> cases ahi <;> cases blo <;> cases bhi <;>
+    simp [Evidence.contains, hullEvidence, bothEnds] at either ⊢ <;> omega
+
+/-- The range a name or part has before any comparison: a `long` read fits one. -/
+private def readRange (file : File) (ty : String) : Evidence :=
+  if file.storedPrimitive ty == "long" then { lo := some longMin, hi := some longMax }
+  else { lo := none, hi := none }
+
+private theorem readRange_sound {file : File} {ty : String} {env : Env} {head : Name} {parts : List Name}
+    {x : Int} {withMatch : Bool} (ev : SourceEvaluates file withMatch env (.path head parts) ty (.number x)) :
+    (readRange file ty).contains x := by
+  unfold readRange
+  split
+  · rename_i wide
+    have stored : ∃ t rep, file.typeNamed? ty = some t ∧ t.body = .stored rep ∧ rep.text = "long" := by
+      unfold File.storedPrimitive at wide
+      split at wide <;> simp_all
+    obtain ⟨t, rep, declared, representation, long⟩ := stored
+    have fits : admitsResult file ty (.number x) = true → InSignedLong x := by
+      intro admitted
+      simp [admitsResult, declared, representation, storedNumberAdmitted, long] at admitted
+      exact admitted.2
+    have range : InSignedLong x := by
+      cases ev with
+      | param _ _ _ admitted => exact fits admitted
+      | value _ _ _ _ _ admitted => exact fits admitted
+    simpa [Evidence.contains, InSignedLong] using range
+  · simp [Evidence.contains]
+
+/-- The known range of a value that has both ends. -/
+private def estimatedEvidence (file : File) (scope : Scope) (records : RecordScope) (ty : String) (value : Value) :
+    Option Evidence :=
+  match estimateCallIn file scope (comparedFields records) ty value with
+  | .known b => some b.evidence
+  | _ => none
+
+private theorem estimatedEvidence_sound {file : File} {scope : Scope} {records : RecordScope} {env : Env}
+    {ty : String} {withMatch : Bool} {value : Value} {e : Evidence} {r : Result} (here : KnownAt scope records env)
+    (known : estimatedEvidence file scope records ty value = some e)
+    (ev : SourceEvaluates file withMatch env value ty r) : ∃ x, r = .number x ∧ e.contains x := by
+  unfold estimatedEvidence at known
+  split at known <;> try contradiction
+  rename_i b found
+  cases known
+  obtain ⟨x, same, lo, hi⟩ := estimateCallIn_sound here.names
+    (comparedFields_sound here.fields here.limited here.relations.2) value found ev
+  exact ⟨x, same, Bounds.evidence_contains lo hi⟩
+
+/-- What comparisons with literals said of a name or part. -/
+private def pathLimits (file : File) (records : RecordScope) (ty : String) (root : Name) (parts : List Name) :
+    List (Comparison × Int) :=
+  if (choiceOf? file ty root.text).isNone then
+    RelationalGuards.limitsAt records.relations ⟨root.text, parts.map Name.text⟩
+  else []
+
+private theorem pathLimits_sound {file : File} {scope : Scope} {records : RecordScope} {env : Env} {ty : String}
+    {withMatch : Bool} {root : Name} {parts : List Name} {r : Result} (here : KnownAt scope records env)
+    (ev : SourceEvaluates file withMatch env (.path root parts) ty r) {op : Comparison} {n : Int}
+    (member : (op, n) ∈ pathLimits file records ty root parts) :
+    ∃ x, r = .number x ∧ RelationalGuards.compare op x n = true := by
+  unfold pathLimits at member
+  split at member
+  · rename_i noChoice
+    obtain ⟨x, read, holds⟩ := RelationalGuards.limitsAt_sound here.limited here.relations.2 member
+    have same := RelationalGuards.read_evaluated_path (suffix := []) (by simpa using noChoice)
+      (by simpa using read) ev
+    exact ⟨x, by simpa [Result.project] using same, holds⟩
+  · simp at member
+
+/-- What is known of a number, with either end missing: from its estimate, from the
+comparisons around it, and through sums and conditionals of such values. -/
+def valueEvidence (file : File) (scope : Scope) (records : RecordScope) (ty : String) (value : Value) :
+    Option Evidence :=
+  let estimate := estimatedEvidence file scope records ty value
+  match value with
+  | .path root parts =>
+    let limits := pathLimits file records ty root parts
+    if estimate.isNone && limits.isEmpty then none
+    else some (meetAll limits (estimate.getD (readRange file ty)))
+  | .binary op left right =>
+    estimate.orElse fun _ =>
+      if (op.op == .plus || op.op == .minus) && (file.definedOp? ty op.op).isNone then
+        (valueEvidence file scope records ty left).bind fun a =>
+          (valueEvidence file scope records ty right).bind (sumEvidence op.op (file.isLong ty) a)
+      else none
+  | .ifValue op left right operandType ⟨yesSteps, yes⟩ ⟨noSteps, no⟩ _ =>
+    estimate.orElse fun _ =>
+      if (yesSteps.getD []).isEmpty && (noSteps.getD []).isEmpty then
+        (valueEvidence file (refineBranch file scope operandType op.op true left right)
+            (refineRecordBranch file records operandType op.op true left right) ty yes).bind fun a =>
+          (valueEvidence file (refineBranch file scope operandType op.op false left right)
+            (refineRecordBranch file records operandType op.op false left right) ty no).map (hullEvidence a)
+      else none
+  | _ => estimate
+termination_by sizeOf value
+
+theorem valueEvidence_sound {file : File} {scope : Scope} {records : RecordScope} {env : Env} {ty : String}
+    {withMatch : Bool} (value : Value) {e : Evidence} {r : Result} (here : KnownAt scope records env)
+    (known : valueEvidence file scope records ty value = some e)
+    (ev : SourceEvaluates file withMatch env value ty r) : ∃ x, r = .number x ∧ e.contains x := by
+  have estimated : ∀ e, estimatedEvidence file scope records ty value = some e →
+      ∃ x, r = .number x ∧ e.contains x := fun _ found => estimatedEvidence_sound here found ev
+  unfold valueEvidence at known
+  dsimp only at known
+  generalize estimatedEvidence file scope records ty value = estimate at estimated known
+  cases shape : value <;> rw [shape] at known ev <;> dsimp only at known
+  case path root parts =>
+    split at known <;> try contradiction
+    rename_i something
+    cases known
+    have number : ∃ x, r = .number x := by
+      cases estimate with
+      | some e => exact (estimated e rfl).imp fun _ h => h.1
+      | none =>
+        obtain ⟨⟨op, n⟩, member⟩ := List.exists_mem_of_ne_nil (pathLimits file records ty root parts)
+          (by simpa using something)
+        exact (pathLimits_sound here ev member).imp fun _ h => h.1
+    obtain ⟨x, rfl⟩ := number
+    refine ⟨x, rfl, meetAll_contains ?_ ?_⟩
+    · cases estimate with
+      | some e =>
+        obtain ⟨y, same, within⟩ := estimated e rfl
+        cases same
+        exact within
+      | none => exact readRange_sound ev
+    · intro op n member
+      obtain ⟨y, same, holds⟩ := pathLimits_sound here ev member
+      cases same
+      exact holds
+  case binary op left right =>
+    cases estimate with
+    | some e' =>
+      simp only [Option.orElse_some, Option.some.injEq] at known
+      exact known ▸ estimated e' rfl
+    | none =>
+      simp only [Option.orElse_none] at known
+      split at known <;> try contradiction
+      rename_i primitive
+      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at primitive
+      obtain ⟨a, first, known⟩ := Option.bind_eq_some_iff.mp known
+      obtain ⟨b, second, known⟩ := Option.bind_eq_some_iff.mp known
+      cases ev with
+      | defined own _ _ _ => rw [primitive.2] at own; contradiction
+      | primitive _ _ evalL evalR | unwrapped _ _ _ _ evalL evalR =>
+        obtain ⟨x, sameX, hx⟩ := valueEvidence_sound left here first evalL
+        obtain ⟨y, sameY, hy⟩ := valueEvidence_sound right here second evalR
+        cases sameX
+        cases sameY
+        exact ⟨_, rfl, sumEvidence_sound primitive.1 known hx hy⟩
+  case ifValue op left right operandType yes no position =>
+    obtain ⟨yesSteps, yes⟩ := yes
+    obtain ⟨noSteps, no⟩ := no
+    dsimp only at known
+    cases estimate with
+    | some e' =>
+      simp only [Option.orElse_some, Option.some.injEq] at known
+      exact known ▸ estimated e' rfl
+    | none =>
+      simp only [Option.orElse_none] at known
+      split at known <;> try contradiction
+      rename_i plain
+      simp only [Bool.and_eq_true, List.isEmpty_iff] at plain
+      obtain ⟨a, first, known⟩ := Option.bind_eq_some_iff.mp known
+      obtain ⟨b, second, same⟩ := Option.map_eq_some_iff.mp known
+      subst same
+      cases ev with
+      | ifValue _ evalL evalR body =>
+        dsimp only at body
+        split at body
+        · rename_i holds
+          dsimp only at body
+          rw [plain.1] at body
+          cases body with
+          | ret result =>
+            obtain ⟨x, same, within⟩ := valueEvidence_sound yes (here.refine evalL evalR holds) first result
+            exact ⟨x, same, hullEvidence_contains (.inl within)⟩
+        · rename_i fails
+          dsimp only at body
+          rw [plain.2] at body
+          cases body with
+          | ret result =>
+            obtain ⟨x, same, within⟩ :=
+              valueEvidence_sound no (here.refine evalL evalR (by simpa using fails)) second result
+            exact ⟨x, same, hullEvidence_contains (.inr within)⟩
+  all_goals exact estimated e known
+termination_by sizeOf value
+decreasing_by
+  all_goals
+    rw [shape]
+    simp_wf
+    omega
+
+/-- The ends known of a value that has no range, kept under the name it is given. A name
+for another name or part shares what is known of that one. -/
+private def nameLimits (file : File) (scope : Scope) (records : RecordScope) (n t : Name) (v : Value) :
+    List (RelationalGuards.Path × Comparison × Int) :=
+  match v, estimateCallIn file scope (comparedFields records) t.text v with
+  | .path .., _ | _, .known _ => []
+  | _, _ =>
+    match valueEvidence file scope records t.text v with
+    | some e => (e.lo.toList.map fun lo => (⟨n.text, []⟩, .ge, lo)) ++ e.hi.toList.map fun hi => (⟨n.text, []⟩, .le, hi)
+    | none => []
+
+private theorem nameLimits_sound {file : File} {scope : Scope} {records : RecordScope} {env : Env} {n t : Name}
+    {v : Value} {r : Result} {withMatch : Bool} (here : KnownAt scope records env)
+    (ev : SourceEvaluates file withMatch env v t.text r) {path : RelationalGuards.Path} {op : Comparison} {k : Int}
+    (member : (path, op, k) ∈ nameLimits file scope records n t v) :
+    ∃ x, path.read ((n.text, r) :: env) = some (.number x) ∧ RelationalGuards.compare op x k = true := by
+  unfold nameLimits at member
+  split at member
+  · simp at member
+  · simp at member
+  · split at member
+    · rename_i e known
+      obtain ⟨x, rfl, within⟩ := valueEvidence_sound _ here known ev
+      rcases List.mem_append.mp member with low | high
+      · obtain ⟨lo, found, same⟩ := List.mem_map.mp low
+        cases same
+        exact ⟨x, by simp [RelationalGuards.Path.read, RelationalGuards.Path.names, Result.project],
+          by simpa [RelationalGuards.compare] using within.1 _ (Option.mem_toList.mp found)⟩
+      · obtain ⟨hi, found, same⟩ := List.mem_map.mp high
+        cases same
+        exact ⟨x, by simp [RelationalGuards.Path.read, RelationalGuards.Path.names, Result.project],
+          by simpa [RelationalGuards.compare] using within.2.1 _ (Option.mem_toList.mp found)⟩
+    · simp at member
+
 /-- Keep the bounds of a binding, using what is known of the fields its value reads. -/
 def bindWalkLocal (file : File) (s : Scope) (records : RecordScope) (n t : Name) (v : Value) : Scope :=
   (n.text, match estimateCallIn file s (comparedFields records) t.text v with
@@ -1601,9 +1911,10 @@ theorem bindWalkLocal_sound {file : File} {s : Scope} {records : RecordScope} {e
 records. Its guard can start from the representation of a parameter field. -/
 def bindWalkRecord (file : File) (s : Scope) (records : RecordScope)
     (n t : Name) (v : Value) : RecordScope :=
+  let relations := RelationalGuards.bindAlias file records.guards records.relations n t v
   let bound := { bindRecord file s records n t v with
     guards := (n.text, t.text) :: records.guards
-    relations := RelationalGuards.bindAlias file records.guards records.relations n t v }
+    relations := { relations with limits := nameLimits file s records n t v ++ relations.limits } }
   if hasLongFieldGuard file v then
     { bound with interval := fun root path =>
         match path with
@@ -1640,6 +1951,27 @@ theorem bindWalkRecord_sound {file : File} {s : Scope} {records : RecordScope}
       · exact standard _ _ _ known
     · exact standard _ _ _ known
   · exact standard _ _ _ known
+
+/-- What is known before a binding, and of its value, is known after it. -/
+theorem KnownAt.bind {file : File} {s : Scope} {records : RecordScope} {env : Env} {n t : Name} {v : Value}
+    {r : Result} {withMatch : Bool} (here : KnownAt s records env)
+    (ev : SourceEvaluates file withMatch env v t.text r) :
+    KnownAt (bindWalkLocal file s records n t v) (bindWalkRecord file s records n t v) ((n.text, r) :: env) := by
+  refine ⟨bindWalkLocal_sound here.names here.fields here.limited here.relations.2 ev,
+    bindWalkRecord_sound here.names here.fields here.guards ev, ?_, ?_, ?_⟩
+  · unfold bindWalkRecord
+    split <;> exact here.guards.bind _ _ _
+  · unfold bindWalkRecord
+    split <;> exact RelationalGuards.bindAlias_sound here.relations here.guards ev
+  · have limits : ∀ path op k, (path, op, k) ∈ nameLimits file s records n t v ++
+        (RelationalGuards.bindAlias file records.guards records.relations n t v).limits →
+        ∃ x, path.read ((n.text, r) :: env) = some (.number x) ∧ RelationalGuards.compare op x k = true := by
+      intro path op k member
+      rcases List.mem_append.mp member with added | previous
+      · exact nameLimits_sound here ev added
+      · exact RelationalGuards.bindAlias_limited here.limited path op k previous
+    unfold bindWalkRecord
+    split <;> exact limits
 
 /-- Bind a name whose value is not known: a platform's reply, or what a loop gives each
 turn. What was known of an earlier value of the name is forgotten, and a comparison can
@@ -2071,9 +2403,15 @@ private theorem fieldEstimate_sound {file : File} {o : Obligation} (ordinary : o
       subst bound
       exact recordPathEstimate_sound localBound hs records ev
 
+/-- What proves a requirement on the argument itself, though an end of it is not known. -/
+private def plainEvidence (file : File) (o : Obligation) : Option Evidence :=
+  match o.receiver, o.field with
+  | none, none => valueEvidence file o.scope o.records o.type o.arg
+  | _, _ => none
+
 /-- The known ends, and the numbers between them that a condition leaves out. -/
 private def describeRange (file : File) (o : Obligation) : Option String :=
-  let range := limitedRange file o
+  let range := (plainEvidence file o).getD (limitedRange file o)
   let ends := match range.lo, range.hi with
     | some lo, some hi => some s!"the known range is {lo} to {hi}"
     | some lo, none => some s!"the known lower bound is {lo}"
@@ -2093,6 +2431,9 @@ private def numericArgumentOutcome (file : File) (o : Obligation) : Outcome :=
   | some evidence => .proved evidence
   | none =>
   match conditionEvidence file o with
+  | some evidence => .proved evidence
+  | none =>
+  match (plainEvidence file o).filter (·.proves o.pre) with
   | some evidence => .proved evidence
   | none =>
     let bad := fun (why : String) => Outcome.failed {
@@ -2153,17 +2494,24 @@ represented by its scope. -/
 theorem argumentCheck_sound {withMatch : Bool} (file : File) (o : Obligation)
     (h : (argumentCheck file o).error? = none) (ordinary : o.receiver = none) (plain : o.field = none)
     {env : Env} {r : Result}
-    (hs : Models o.scope env) (records : RecordModels o.records env)
-    (limited : RelationalGuards.Limited o.records.relations env)
-    (aliases : RelationalGuards.AliasModels o.records.relations env)
+    (here : KnownAt o.scope o.records env)
     (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r = .number x ∧ Holds o.pre x := by
+  have known := here
+  obtain ⟨hs, records, guards, relations, limited⟩ := here
+  have aliases := relations.2
   change (argumentOutcome file o).error? = none at h
   simp only [argumentOutcome, numericArgumentOutcome, forwardedEvidence, ordinary, plain] at h
   split at h
   · obtain ⟨x, projected, holds⟩ := conditionEvidence_sound (by assumption) limited aliases
       (fun _ known => plainEstimate_sound ordinary plain hs records limited aliases he known) he
     exact ⟨x, by simpa [Obligation.required, plain, Result.project] using projected, holds⟩
+  split at h
+  · rename_i proved
+    obtain ⟨evidence, proves⟩ := Option.filter_eq_some_iff.mp proved
+    obtain ⟨x, same, within⟩ := valueEvidence_sound o.arg known
+      (by simpa [plainEvidence, ordinary, plain] using evidence) he
+    exact ⟨x, same, Evidence.proves_sound proves within⟩
   split at h
   · simp [fieldEvidenceFor, ordinary, plain, Outcome.error?] at h
   · contradiction
@@ -2178,18 +2526,20 @@ theorem argumentCheck_sound {withMatch : Bool} (file : File) (o : Obligation)
 theorem fieldArgumentCheck_sound {withMatch : Bool} (file : File) (o : Obligation)
     (h : (argumentCheck file o).error? = none) (ordinary : o.receiver = none) {field : Name}
     (onField : o.field = some field) (numeric : o.pre.fieldLiteral = none) {env : Env} {r : Result}
-    (hs : Models o.scope env) (records : RecordModels o.records env)
-    (limited : RelationalGuards.Limited o.records.relations env)
-    (aliases : RelationalGuards.AliasModels o.records.relations env)
+    (here : KnownAt o.scope o.records env)
     (facts : RecordEvidenceModels file o.records env) (shape : HasShape file r o.type)
     (listOK : ListOK file)
     (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r.project (field :: o.pre.fieldTail) = some (.number x) ∧ Holds o.pre x := by
+  obtain ⟨hs, records, guards, relations, limited⟩ := here
+  have aliases := relations.2
   change (argumentOutcome file o).error? = none at h
   simp only [argumentOutcome, numericArgumentOutcome, forwardedEvidence, ordinary, onField, numeric] at h
   split at h
   · simpa [Obligation.required, onField] using conditionEvidence_sound (by assumption) limited aliases
       (fun _ known => fieldEstimate_sound ordinary onField hs records listOK shape he known) he
+  have nothing : plainEvidence file o = none := by simp [plainEvidence, ordinary, onField]
+  simp only [nothing, Option.filter_none] at h
   split at h
   · split at h <;> try contradiction
     split at h <;> try contradiction
@@ -2247,7 +2597,8 @@ theorem sumArgumentCheck_sound {withMatch : Bool} (file : File) (o : Obligation)
   · exact forwardedEvidence_sound (by assumption) sum assumptions left right
   · try dsimp only at passed
     have nothing : conditionEvidence file o = none := by simp [conditionEvidence, conditionLimits, sum]
-    simp only [nothing] at passed
+    have neither : plainEvidence file o = none := by simp [plainEvidence, sum]
+    simp only [nothing, neither, Option.filter_none] at passed
     split at passed
     · simp [fieldEvidenceFor, sum, Outcome.error?] at passed
     · contradiction
@@ -2283,11 +2634,9 @@ of its argument in an environment represented by its lexical scope. -/
 theorem preconditions_sound {withMatch : Bool} (file : File) (ok : preErrors file = [])
     (o : Obligation) (mem : o ∈ obligations file) (ordinary : o.receiver = none) (plain : o.field = none)
     {env : Env} {r : Result}
-    (hs : Models o.scope env) (records : RecordModels o.records env)
-    (limited : RelationalGuards.Limited o.records.relations env)
-    (aliases : RelationalGuards.AliasModels o.records.relations env)
+    (here : KnownAt o.scope o.records env)
     (he : SourceEvaluates file withMatch env o.arg o.type r) :
     ∃ x, r = .number x ∧ Holds o.pre x := by
-  exact argumentCheck_sound file o (obligation_passed file ok o mem) ordinary plain hs records limited aliases he
+  exact argumentCheck_sound file o (obligation_passed file ok o mem) ordinary plain here he
 
 end Buttermilk.Verification

@@ -150,7 +150,7 @@ private def record (condition argument : String) : List ErrorId :=
 #guard record "0 < u.task.hours" "u.task" == []
 #guard record "0 < u.task.hours" "a" == [.K4]
 
--- Arithmetic on an `int` field needs both ends.
+-- Arithmetic on an `int` field uses the ends that are known, when the result must fit.
 private def sum (requirement condition argument : String) : List ErrorId :=
   verdict ("type N: int\nop N: <, +, -\ntype T: (hours: N, spent: N)\nfn plan(n: N): N\n  requires " ++ requirement ++
     "\n{ return n }\nfn less(n: N, m: N): N { return n - m + 1 }\nentry fn run(t: T): N {\n  return if " ++ condition ++
@@ -159,8 +159,32 @@ private def sum (requirement condition argument : String) : List ErrorId :=
 #guard sum "n > 0" "0 < t.hours and t.hours < 9" "t.hours - 1" == [.K4]
 #guard sum "n < 9" "0 < t.hours and t.hours < 8" "t.hours + 1" == []
 #guard sum "n < 9" "0 < t.hours and t.hours < 9" "t.hours + 1" == [.K4]
-#guard sum "n > 0" "1 < t.hours" "t.hours - 1" == [.K4]
-#guard sum "n > 0" "1 < t.hours and t.spent < 9" "t.hours - 1" == [.K4]
+#guard sum "n > 0" "1 < t.hours" "t.hours - 1" == []
+#guard sum "n > 0" "0 < t.hours" "t.hours - 1" == [.K4]
+#guard sum "n > 0" "1 < t.hours and t.spent < 9" "t.hours - 1" == []
+#guard sum "n > 0" "1 < t.spent and t.hours < 9" "t.hours - 1" == [.K4]
+-- Adding may pass the largest `int`, and taking away may pass the smallest.
+#guard sum "n > 0" "0 < t.hours" "t.hours + 1" != []
+#guard sum "n < 9" "t.hours < 9" "t.hours - 1" != []
+#guard sum "n < 9" "t.hours < 8" "t.hours + 1" == []
+#guard sum "n < 9" "t.hours < 9" "t.hours + 1" == [.K4]
+#guard sum "n > 0" "2 < t.hours" "t.hours - 1 - 1" == []
+#guard sum "n > 0" "1 < t.hours" "t.hours - 1 - 1" == [.K4]
+#guard sum "n > 0" "1 < t.hours" "t.hours - 1 + 1" != []
+#guard sum "n > 0" "0 < t.hours and 0 < t.spent" "t.hours + t.spent" != []
+#guard sum "n > 0" "4 < t.hours and t.spent < 4" "t.hours - t.spent" != []
+#guard sum "n > 0" "4 < t.hours and 0 < t.spent and t.spent < 4" "t.hours - t.spent" == []
+#guard sum "n > 0" "4 < t.hours and t.spent < 9 and 0 < t.spent" "t.hours - t.spent" == [.K4]
+-- A `long` wraps, and starts from its own ends.
+private def wideSum (requirement condition argument : String) : List ErrorId :=
+  verdict ("type N: long\nop N: <, +, -\ntype T: (hours: N)\nplatform Clock {\n  fn now(): N\n}\nfn plan(n: N): N\n  requires " ++
+    requirement ++ "\n{ return n }\nfn less(n: N): N { return n - 1 + 1 }\nentry fn run(t: T): N needs { Clock } {\n" ++
+    "  let v: N = Clock.now()\n  return if " ++ condition ++ " { plan(" ++ argument ++ ") } else { less(t.hours) }\n}\n")
+#guard wideSum "n > 0" "1 < v" "v - 1" == []
+#guard wideSum "n > 0" "0 < v" "v - 1" == [.K4]
+#guard wideSum "n > 0" "0 < v" "v + 1" != []
+#guard wideSum "n > 0" "0 < v and v < 9223372036854775807" "v + 1" == []
+#guard wideSum "n < 9" "v < 9" "v - 1" != []
 #guard sum "n > 0" "1 < t.hours or t.hours < 9" "t.hours - 1" == [.K4]
 #guard sum "n > 0" "4 < t.hours and t.hours < 9 and 0 < t.spent and t.spent < 5" "t.hours - t.spent" == []
 #guard sum "n > 0" "4 < t.hours and t.hours < 9 and 0 < t.spent and t.spent < 6" "t.hours - t.spent" == [.K4]

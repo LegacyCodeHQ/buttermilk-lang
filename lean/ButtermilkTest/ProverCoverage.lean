@@ -65,7 +65,9 @@ private def uses : List Use := [
   { name := "sum, one end", code := "if K { above(V - 1) } else { 1 }", safe := "1 < V", weak := "0 < V" },
   { name := "named sum", code := "if K {\n let r: N = V - 1\n above(r)\n} else { 1 }", safe := "1 < V and V < 9", weak := "0 < V and V < 9" },
   { name := "two values", code := "if K { ordered(w, V) } else { 1 }", safe := "w <= V", weak := "V <= w" },
-  { name := "result of if", code := "above(if K { V } else { 1 })", safe := "0 < V", weak := "0 <= V" }]
+  { name := "result of if", code := "above(if K { V } else { 1 })", safe := "0 < V", weak := "0 <= V" },
+  { name := "named sum, one end", code := "if K {\n let r: N = V - 1\n above(r)\n} else { 1 }", safe := "1 < V", weak := "0 < V" },
+  { name := "let in an if", code := "above(if K {\n let r: N = V\n r\n} else { 1 })", safe := "0 < V", weak := "0 <= V" }]
 
 private def program (kind : Kind) (use : Use) (check : String) : String :=
   "type N: " ++ kind.storage ++ "\nop N: <, <=, ==, !=, +, -\ntype S: a | b\ntype Ns: list<N>\ntype T: (h: N)\n" ++
@@ -126,25 +128,32 @@ info: 1. argument
 13. named sum
 14. two values
 15. result of if
-                  1    2    3    4    5    6    7    8    9    10   11   12   13   14   15
-input             yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes
-int field         yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  yes  yes  gap
-long field        yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap
-nested field      yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  yes  yes  gap
-let name          yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes
-let of a field    yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  gap  gap  yes  gap
-field of a let    yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  yes  yes  gap
-function result   yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  gap  gap  yes  gap
-platform reply    yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  gap  gap  yes  gap
-field of a reply  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  yes  yes  gap
-loop item         yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  gap  gap  yes  gap
-field of an item  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  yes  yes  gap
-loop total        yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  gap  gap  yes  gap
-let in a loop     yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  gap  gap  yes  gap
+16. named sum, one end
+17. let in an if
+                  1    2    3    4    5    6    7    8    9    10   11   12   13   14   15   16   17
+input             yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes
+int field         yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap
+long field        yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap
+nested field      yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap
+let name          yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes
+let of a field    yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap
+field of a let    yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap
+function result   yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap
+platform reply    yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap
+field of a reply  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap
+loop item         yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap
+field of an item  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap
+loop total        yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap
+let in a loop     yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap
 -/
 #guard_msgs in
 #eval IO.println table
 
 #guard (table.splitOn "UNSAFE").length == 1
+
+-- The same holds where every number is a `long`.
+#guard (values.map ({ · with storage := "long" })).all fun kind =>
+  uses.all fun use => cell kind use ==
+    cell (values.find? (·.name == kind.name) |>.getD kind) use
 
 end ButtermilkTest.ProverCoverage

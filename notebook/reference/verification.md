@@ -1607,10 +1607,14 @@ entry fn start(task: Task): Hours {
 }
 ```
 
-Arithmetic in an argument needs both ends. After
-`if 1 < task.hours and task.hours < 9`, the call `plan(task.hours - 1)` is
-accepted, and so is `plan(rest)` after `let rest: Hours = task.hours - 1`. With
-only `1 < task.hours` neither is. Guarantees on a result do not use these ends yet.
+Arithmetic uses whichever ends are known, when its result must fit the
+representation. After `if 1 < task.hours`, the call `plan(task.hours - 1)` is
+accepted: taking one away cannot pass the largest number. `plan(task.hours + 1)`
+is not, because it could, until a comparison gives an upper end. A `long` wraps,
+so arithmetic on one needs both ends, and every `long` that is read starts with
+its own. The same ends pass through a conditional value and a name:
+`let rest: Hours = task.hours - 1` keeps them for `rest`. Guarantees on a result
+do not use them yet.
 
 A loop's item and its accumulator start each turn with nothing known. A comparison
 inside the loop narrows either of them, or a field of the item, for the rest of that
