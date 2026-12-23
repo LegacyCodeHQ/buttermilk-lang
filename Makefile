@@ -114,7 +114,10 @@ blood:
 pre-commit-test:
 	bash scripts/test-pre-commit.sh
 
-check: pre-commit-test notebook lean model-check tree-sitter conformance format typescript go java rust swift dart blood editors
+# Runs every check above, those that share nothing at the same time.
+# `make check CHECK_JOBS=1` runs them one at a time.
+check:
+	bash scripts/check.sh
 
 # Installs the hook that selects quick checks from staged paths.
 setup-hooks:

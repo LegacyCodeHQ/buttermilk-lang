@@ -29,6 +29,10 @@ make check
 notebook, checks the Lean specification and its axioms, compares the grammar
 with the Lean reader, and runs every target and editor check.
 
+Lean builds first; then the checks that share nothing run at the same time, one
+for every four processors (`scripts/check.sh`). A check's output is shown only when
+it fails, and the others still run. `make check CHECK_JOBS=1` runs one at a time.
+
 `make setup-hooks` installs the pre-commit hook. It always checks the staged
 diff for whitespace errors and uses staged paths to select local checks.
 A notebook page also gets the formatting check, which reads its `bm` examples;
