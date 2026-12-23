@@ -16,6 +16,7 @@ lean:
 
 .PHONY: model-check
 model-check: lean
+	cd lean && lake build buttermilk buttermilk-reference
 	bash scripts/check-models.sh
 
 notebook:

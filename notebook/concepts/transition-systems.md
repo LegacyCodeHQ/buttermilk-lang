@@ -397,3 +397,15 @@ has arbitrary length, so require zero matching calls in its body.
 This deliberately conservative check covers every completed execution
 of the selected lowered body, independent of answers or example traces.
 It says nothing about delivery or retries inside a platform adapter.
+
+## Checking several suites against one program
+
+Decided. `buttermilk-model --batch FILE CONFIG OUT RULES...` checks one
+program and its imported sources once per invocation. The saved model must
+refer to that program. Each equations file starts with fresh bindings, so
+two suites can use the same name without sharing assumptions. A failed
+suite, failed model check or snapshot difference fails the run.
+
+The batch uses the same lowered program for the snapshot recordings,
+reference output and target IR. Use a fresh output directory for each run
+and consume its files only after success. Nothing is cached across edits.

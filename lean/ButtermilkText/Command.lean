@@ -160,20 +160,24 @@ def snapshotDifferences (recorded kept : List Recording) : List String :=
 snapshot file, `kept` the snapshot folder's files when it exists, by test. It
 prints nothing when every test records what its snapshot has; otherwise each
 difference. -/
+def compareRecordings (name : String) (recorded : List Recording)
+    (kept : Option (List (String × String))) : Outcome :=
+  let folder := snapshotFolder name
+  let review := s!"review the recordings, then run `buttermilk test --update {name}` to keep them in `{folder}`"
+  match kept with
+  | none => { stdout := "", stderr := s!"error: `{folder}` does not exist: {review}", exit := 1 }
+  | some files =>
+    match snapshotDifferences recorded (files.map fun (test, text) => readSnapshot test text) with
+    | [] => { stdout := "", stderr := "", exit := 0 }
+    | differences =>
+      { stdout := "", stderr := "\n\n".intercalate differences ++ s!"\n\nif the change is meant: {review}", exit := 1 }
+
 def testCommand (name text : String) (sources : List (String × String))
     (kept : Option (List (String × String))) : Outcome :=
   match recordings name text sources with
   | .error outcome => outcome
   | .ok recorded =>
-    let folder := snapshotFolder name
-    let review := s!"review the recordings, then run `buttermilk test --update {name}` to keep them in `{folder}`"
-    match kept with
-    | none => { stdout := "", stderr := s!"error: `{folder}` does not exist: {review}", exit := 1 }
-    | some files =>
-      match snapshotDifferences recorded (files.map fun (test, text) => readSnapshot test text) with
-      | [] => { stdout := "", stderr := "", exit := 0 }
-      | differences =>
-        { stdout := "", stderr := "\n\n".intercalate differences ++ s!"\n\nif the change is meant: {review}", exit := 1 }
+    compareRecordings name recorded kept
 
 /-- What `buttermilk test --update` says it changed: the tests it recorded for the
 first time, those whose recordings changed, and those it dropped, by name. -/

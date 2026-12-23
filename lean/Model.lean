@@ -1,10 +1,11 @@
+import ButtermilkText.SnapshotIO
 import ButtermilkText
 import ButtermilkText.Equations
 import Buttermilk.ModelCheck
 
 open Buttermilk ButtermilkText
 
-private def checkedFile (path : String) (run : File → IO UInt32) : IO UInt32 := do
+private def checkedProgram (path : String) (run : ButtermilkText.Program → IO UInt32) : IO UInt32 := do
   let text ← IO.FS.readFile path
   let sources ← loadSources ((System.FilePath.mk path).parent.getD ".") text
   match readProgram text sources with
@@ -14,19 +15,23 @@ private def checkedFile (path : String) (run : File → IO UInt32) : IO UInt32 :
     if !errors.isEmpty then
       IO.eprintln (renderAll errors)
       return 2
-    run p.forIR
+    run p
 
-private def checkModel (args : List String) : IO UInt32 := do
+private def checkModel (args : List String) (prepared : Option File := none) : IO UInt32 := do
   let path :: initial :: limit :: checks := args
     | IO.eprintln "usage: buttermilk-model FILE INITIAL DEPTH [checks...]"
       return 2
   let some depth := limit.toNat? | IO.eprintln "expected a natural depth"; return 2
-  checkedFile path fun file => do
+  let run : File → IO UInt32 := fun file => do
     match ModelCheck.run file initial depth checks with
     | .error e => IO.eprintln e; return 2
     | .ok (code, summary) => IO.println summary; return code.toUInt32
+  match prepared with
+  | some file => run file
+  | none => checkedProgram path fun p => run p.forIR
 
-private def saved (config : System.FilePath) : IO UInt32 := do
+private def saved (config : System.FilePath)
+    (prepared : Option (String × File) := none) : IO UInt32 := do
   let text ← IO.FS.readFile config
   let lines := ((text.splitOn "\n").map (·.trimAscii.toString)).filter fun line =>
     !line.isEmpty && !line.startsWith "#"
@@ -39,12 +44,52 @@ private def saved (config : System.FilePath) : IO UInt32 := do
     IO.eprintln s!"{config}: expected at least one assertion"
     return 2
   let path := config.parent.getD "." / file
-  checkModel (path.toString :: initial :: depth :: rules)
+  let args := path.toString :: initial :: depth :: rules
+  match prepared with
+  | none => checkModel args
+  | some (source, checked) =>
+    unless (← IO.FS.realPath path) == (← IO.FS.realPath source) do
+      IO.eprintln s!"{config} must refer to {source}"
+      return 2
+    checkModel args (some checked)
+
+private def batch (source config : String) (out : System.FilePath) (rules : List String) : IO UInt32 := do
+  let name := (System.FilePath.mk source).fileName.getD source
+  if let some error := fileNameOutcome? name then
+    IO.eprintln error.stderr
+    return error.exit
+  checkedProgram source fun program => do
+    let file := program.forIR
+    let ir := IR.lowerSource name file
+    let mut records := []
+    for (test, lines) in IR.runTestsIR ir do
+      let some lines := lines | IO.eprintln s!"test {test} did not run"; return 1
+      records := (test, lines) :: records
+    let recorded := records.reverse
+    let snapshots := compareRecordings name recorded (← readSnapshots (snapshotPath source))
+    if snapshots.exit != 0 then
+      IO.eprintln snapshots.stderr
+      return snapshots.exit
+    for path in rules do
+      match Equations.verify file (← IO.FS.readFile path) with
+      | .ok message => IO.println message
+      | .error e => IO.eprintln s!"{path}: {e}"; return 1
+    let code ← saved config (some (source, file))
+    if code != 0 then return code
+    let stem := stemOf name
+    IO.FS.createDirAll out
+    IO.FS.writeFile (out / "program.json")
+      ((programJson ir (program.fileOf stem) (program.files stem)).pretty ++ "\n")
+    IO.FS.writeFile (out / "reference.txt") (String.join (recorded.map fun r => snapshotText r.2))
+    return 0
 
 def main (args : List String) : IO UInt32 := do
   try
     match args with
-    | ["--equations", path, spec] => checkedFile path fun file => do
+    | "--batch" :: source :: config :: out :: first :: more => batch source config out (first :: more)
+    | "--batch" :: _ => IO.eprintln "usage: buttermilk-model --batch FILE CONFIG OUT RULES..."; return 2
+    | ["--equations", path, spec] => checkedProgram path fun program => do
+      let file := program.forIR
       match Equations.verify file (← IO.FS.readFile spec) with
       | .ok message => IO.println message; return 0
       | .error e => IO.eprintln e; return 1

@@ -1,3 +1,4 @@
+import ButtermilkText.SnapshotIO
 import ButtermilkText
 import ButtermilkLsp.Server
 
@@ -95,22 +96,6 @@ def fmt (path : String) : IO UInt32 := do
         | .error e =>
           IO.eprintln s!"error: cannot write `{path}`: {cannotRead e}"
           pure 1
-
-/-- The snapshot folder of a program, next to it. -/
-def snapshotPath (path : String) : System.FilePath :=
-  ((System.FilePath.mk path).parent.getD ".") / snapshotFolder (fileNameOf path)
-
-/-- The snapshot files in a folder, by test, when the folder exists. -/
-def readSnapshots (folder : System.FilePath) : IO (Option (List (String × String))) := do
-  match ← (folder.readDir).toBaseIO with
-  | .error _ => pure none
-  | .ok entries =>
-    let mut kept := []
-    for entry in entries do
-      if entry.path.extension == some "snapshot" then
-        if let some test := entry.path.fileStem then
-          kept := kept ++ [(test, ← IO.FS.readFile entry.path)]
-    pure (some (kept.mergeSort fun a b => a.1 ≤ b.1))
 
 /-- Write a test's snapshot files and remove those of tests that are gone. -/
 def writeSnapshots (folder : System.FilePath) (update : SnapshotUpdate) : IO Unit := do
