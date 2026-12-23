@@ -1836,8 +1836,7 @@ keeps it, or come from a function that guarantees it. After `when`, only the bra
 argument is refused (K5).
 
 The function called gives a number and is no entry point. Its arguments are parameters, parts of
-them, or numbers. The call is on the right side. Not built: an amount added to it, and a call
-in the condition.
+them, or numbers. The call is on the right side. Not built: an amount added to it.
 
 Lean proves it as `EveryItem.proves_call_sound`, on the same assumptions as
 [comparing every item with a call](#comparing-every-item-with-a-call). The example is
@@ -1982,14 +1981,88 @@ A branch says something through an `if`, with its own `and` and `or`, or a `matc
 part of the item, and through a local that holds such a part. Skipping fewer items than
 the condition allows is fine.
 
-Not built: arithmetic or a function call in the condition, a choice or a record with
-parts inside another's parts, and concluding from
-"not open" that a row of two statuses is `done`.
+Not built: arithmetic in the condition, a choice or a record with parts inside another's
+parts, and concluding from "not open" that a row of two statuses is `done`.
 
 Lean proves that a refuted condition is false (`Cond.refuted_sound`,
 `branchWays_sound` in `EachCondition.lean`), and that a choice's comparison is those of
 its tag and parts (`taggedOf_sound`), and `EveryItem.proves_sound` uses it. The
 example is `targets/conformance/examples/some_items.bm`.
+
+### A call in a condition
+
+**Status:** Decided. Built for the calls described here.
+
+After `when`, a side of a comparison can be a call. A milestone waits for the ones it lists,
+and a function says which those are:
+
+```bm
+type Day: int
+op Day: <
+
+type MilestoneId: string
+op MilestoneId: ==
+
+type MilestoneIds: list<MilestoneId>
+type Milestone: (day: Day, waitsFor: MilestoneIds)
+type Row: (id: MilestoneId, heading: Day)
+type Rows: list<Row>
+type Waits: yes | no
+op Waits: ==
+
+fn later(a: Day, b: Day): Day
+  ensures result >= a
+  ensures result >= b
+{
+  return if a < b {
+    b
+  } else {
+    a
+  }
+}
+
+fn waitsOn(milestone: Milestone, id: MilestoneId): Waits {
+  return for other in milestone.waitsFor with waits = no {
+    if other == id {
+      yes
+    } else {
+      waits
+    }
+  }
+}
+
+fn afterOthers(milestone: Milestone, rows: Rows): Day
+  ensures result >= row.heading for row in rows when waitsOn(milestone, row.id) == yes
+{
+  return for row in rows with day = milestone.day {
+    if waitsOn(milestone, row.id) == yes {
+      later(day, row.heading)
+    } else {
+      day
+    }
+  }
+}
+
+entry fn expectedDay(milestone: Milestone, rows: Rows): Day {
+  return afterOthers(milestone, rows)
+}
+```
+
+A branch that makes the same call says how it came out: the same function, given the same
+parts of the item and of parameters, and the same numbers. It can be saved to a local first,
+and tested with `if` or `match`. Another function or another argument says nothing about the
+condition, so skipping an item for it is refused (K5). What the function does inside is not
+looked at.
+
+The function called gives a number, a text or a choice, and is no entry point. A call is a
+whole side: it is not written inside a tag's parts. This works for every condition: about a
+list's items, about the inputs alone, and when a caller passes a guarantee on.
+
+A call means the value it evaluates to, and evaluation is deterministic (`answer_eq` in
+`EachCondition.lean`). As for a call that a guarantee compares with, the theorem takes as a
+premise that each call in the condition answers with a value of its type
+(`EachCondition.ConditionAnswers`). The example is
+`targets/conformance/examples/waiting_milestones.bm`.
 
 ### Comparing every item with a call
 
@@ -2019,8 +2092,7 @@ that keeps its value. Another function or another argument is refused (K5).
 
 The function called gives a number and is no entry point. Its arguments are the item, a
 parameter, a part of either, or a number. A caller can pass the guarantee on, given the same
-arguments. Not built: a call in the condition, and a turn that compares the call's value itself
-instead of using a helper.
+arguments. Not built: a turn that compares the call's value itself instead of using a helper.
 
 Lean proves it from evaluation being deterministic (`callMeets_sound` in `EveryItem.lean`).
 The checker runs a call in a guarantee for at most 10,000 steps of depth, so the theorem takes as a

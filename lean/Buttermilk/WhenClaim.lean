@@ -58,9 +58,9 @@ def proves (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (c : Claim
 
 private theorem owed_sound {file : File} {facts : BindingFacts} (helpers : BindingModels file facts)
     {inputs : Env} {v : Result} {y : Int} {goal : Goal} {cond : Cond} {ty : String} (plain : goal.offset = .none)
-    (holds : cond.value inputs v = true) :
-    ∀ fuel {ctx : Context} {env : Env} {names : Names} {known steps ret r}, ctx.Models env → names.Hold inputs env v →
-      known.Hold inputs v → goal.target.read env = some (.number y) →
+    (holds : cond.value file inputs v = true) :
+    ∀ fuel {ctx : Context} {env : Env} {names : Names} {known steps ret r}, ctx.Models env → names.Hold file inputs env v →
+      known.Hold file inputs v → goal.target.read env = some (.number y) →
       owed file facts goal cond ty fuel ctx names known steps ret = true →
       SourceEvaluatesBody file true env steps ret ty r →
       ∃ x, r.project goal.selected = some (.number x) ∧ Relations.compare goal.comparison x y = true
@@ -111,7 +111,9 @@ private theorem owed_sound {file : File} {facts : BindingFacts} (helpers : Bindi
 
 /-- A proved comparison holds on every input its condition does. -/
 theorem proves_sound {file : File} {claims : Relations.ClaimCheck} {f : FnDecl} {c : Claim} {args : List Result}
-    {r : Result} (listOK : ListOK file) (helpers : BindingModels file (Relations.bindingFacts file claims))
+    {r : Result} (listOK : ListOK file) (nsd : NoStoredDefinedOps file)
+    (answers : ∀ condition, c.given = some condition →
+      EachCondition.ConditionAnswers file (("result", r) :: bindParams f.params args) condition) (helpers : BindingModels file (Relations.bindingFacts file claims))
     (checked : proves file claims f c = true) (shapes : ShapeArgs file args f.params) (shape : HasShape file r f.result.text)
     (models : (RelationalReturns.inputs file f).Models (bindParams f.params args))
     (run : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
@@ -139,8 +141,8 @@ theorem proves_sound {file : File} {claims : Relations.ClaimCheck} {f : FnDecl} 
     simp only [RelationalGuards.Path.read, Goal.target, found, Option.bind_some]
     rwa [projectNames (b := goal.parts) (by simp [RelationalGuards.Path.names, Function.comp_def])]
   obtain ⟨x, whole⟩ := RelationalReturns.goalFor_number listOK chosen shape
-  have names : (inputNames cond).Hold (bindParams f.params args) (bindParams f.params args) r := by
-    intro name operand member
+  have names : (inputNames cond).Hold file (bindParams f.params args) (bindParams f.params args) r := by
+    refine ⟨nsd, fun name operand member => ?_⟩
     obtain ⟨other, read, eq⟩ := List.mem_map.mp member
     cases eq
     obtain ⟨param, declared⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp bound name read)
@@ -152,8 +154,8 @@ theorem proves_sound {file : File} {claims : Relations.ClaimCheck} {f : FnDecl} 
     simp only [conditionValue, claimValue, subject, List.lookup_cons, beq_self_eq_true, whole, Option.map_some,
       beq_eq_false_iff_ne.mpr distinct, found, projected, ClaimValue.ofResult]
     cases goal.comparison <;> simp [compareClaim, Relations.compare, RelationalGuards.compare]
-  have value := condOf_sound (.whole f args r) listOK shapes shape conditions
-  cases met : cond.value (bindParams f.params args) r with
+  have value := condOf_sound (.whole f args r) listOK nsd shapes shape (answers _ when) conditions
+  cases met : cond.value file (bindParams f.params args) r with
   | false => simp [expressionTrue, when, value, met, answer]
   | true =>
     obtain ⟨x', result, compared⟩ := owed_sound helpers plain met _ models names ⟨[], by simp, by simp⟩ read checked run

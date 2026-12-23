@@ -835,7 +835,7 @@ def returnRelationProved (file : File) (f : FnDecl) (c : Claim) : Bool :=
   else (taggedRule? f c).isNone && RelationalReturns.proves file (returnClaimAt file file.fns.length) f c
 
 /-- The relational proof uses admitted inputs, models comparisons from checked callees, and
-takes a call that a guarantee compares with to have an answer. -/
+takes a call that a guarantee compares with, or that its condition reads, to have an answer. -/
 def RelationalReturnInputs (file : File) (f : FnDecl) (c : Claim) (args : List Result) : Prop :=
   returnRelationProved file f c = true →
     ArgsAdmitted file f f.params args ∧ FieldArgsAdmitted file f (bindParams f.params args) ∧
@@ -882,7 +882,7 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
   · rename_i conditional
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at checked
     simpa [comparisonTrue, checked.1.1] using
-      (WhenClaim.proves_sound listOK helpers checked.2 shapes shape models run).2
+      (WhenClaim.proves_sound listOK nsd (fun condition when => ((answers r run).1 condition when).1 single) helpers checked.2 shapes shape models run).2
   simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, RelationalReturns.proves] at checked
   obtain ⟨plain, proved⟩ := checked
   cases selected : RelationalReturns.goalFor file f c with

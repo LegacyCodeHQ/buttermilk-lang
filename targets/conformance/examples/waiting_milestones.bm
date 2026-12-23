@@ -1,0 +1,285 @@
+type Day: int
+op Day: <
+
+type Hours: int
+op Hours: <, +
+
+type DayCount: int
+type Estimate: hours(amount: Hours) | days(count: DayCount)
+type Progress: open | done
+op Progress: ==
+
+type Timing: untimed | dueOn(day: Day) | takes(estimate: Estimate) | dueAndTakes(day: Day, estimate: Estimate)
+type Task: (progress: Progress, timing: Timing)
+type Tasks: list<Task>
+type MilestoneId: string
+op MilestoneId: ==
+
+type MilestoneIds: list<MilestoneId>
+type Milestone: (id: MilestoneId, day: Day, progress: Progress, waitsFor: MilestoneIds, tasks: Tasks)
+type Milestones: list<Milestone>
+type Row: (milestone: Milestone, heading: Day)
+type Rows: list<Row>
+op Rows: append
+
+type Waits: yes | no
+op Waits: ==
+
+fn later(a: Day, b: Day): Day
+  ensures result >= a
+  ensures result >= b
+{
+  return if a < b {
+    b
+  } else {
+    a
+  }
+}
+
+fn dueDay(task: Task, otherwise: Day): Day {
+  return match task.timing {
+    untimed => otherwise
+    dueOn => task.timing.day
+    takes => otherwise
+    dueAndTakes => task.timing.day
+  }
+}
+
+fn hoursOf(count: DayCount): Hours
+  unwraps DayCount, Hours
+{
+  return Hours(count * 8)
+}
+
+fn hoursFor(estimate: Estimate): Hours {
+  return match estimate {
+    hours => estimate.amount
+    days => hoursOf(estimate.count)
+  }
+}
+
+fn hoursLeft(task: Task): Hours {
+  return if task.progress == open {
+    match task.timing {
+      untimed => 0
+      dueOn => 0
+      takes => hoursFor(task.timing.estimate)
+      dueAndTakes => hoursFor(task.timing.estimate)
+    }
+  } else {
+    0
+  }
+}
+
+fn milestoneHours(milestone: Milestone): Hours {
+  return match milestone.progress {
+    open => for task in milestone.tasks with total = 0 {
+      total + hoursLeft(task)
+    }
+    done => 0
+  }
+}
+
+fn milestoneHoursBy(milestones: Milestones, day: Day): Hours {
+  return for milestone in milestones with total = 0 {
+    if day < milestone.day {
+      total
+    } else {
+      total + milestoneHours(milestone)
+    }
+  }
+}
+
+fn looseHoursBy(loose: Tasks, day: Day): Hours {
+  return for task in loose with total = 0 {
+    match task.timing {
+      untimed => total
+      dueOn => total
+      takes => total
+      dueAndTakes => if day < task.timing.day {
+        total
+      } else {
+        total + hoursLeft(task)
+      }
+    }
+  }
+}
+
+fn dayAfter(today: Day, hours: Hours): Day
+  unwraps Day, Hours
+{
+  return Day(today + (hours + 7) / 8)
+}
+
+fn workDone(milestone: Milestone, milestones: Milestones, loose: Tasks, today: Day): Day {
+  return if 0 < milestoneHours(milestone) {
+    dayAfter(today, milestoneHoursBy(milestones, milestone.day) + looseHoursBy(loose, milestone.day))
+  } else {
+    today
+  }
+}
+
+fn openHeading(milestone: Milestone, milestones: Milestones, loose: Tasks, today: Day): Day
+  ensures result >= milestone.day
+  ensures result >= today
+  ensures result >= workDone(milestone, milestones, loose, today)
+  ensures result >= dueDay(t, milestone.day) for t in milestone.tasks when t.progress == open
+{
+  let start: Day = later(milestone.day, today)
+  let latest: Day = for task in milestone.tasks with day = start {
+    if task.progress == open {
+      later(day, dueDay(task, milestone.day))
+    } else {
+      day
+    }
+  }
+  return later(later(latest, start), workDone(milestone, milestones, loose, today))
+}
+
+fn heading(milestone: Milestone, milestones: Milestones, loose: Tasks, today: Day): Day
+  ensures result >= milestone.day
+  ensures result == milestone.day when milestone.progress == done
+  ensures result >= today when milestone.progress == open
+  ensures result >= workDone(milestone, milestones, loose, today) when milestone.progress == open
+  ensures result >= dueDay(t, milestone.day) for t in milestone.tasks when t.progress == open and milestone.progress == open
+{
+  return match milestone.progress {
+    open => openHeading(milestone, milestones, loose, today)
+    done => milestone.day
+  }
+}
+
+fn waitsOn(milestone: Milestone, id: MilestoneId): Waits {
+  return for other in milestone.waitsFor with waits = no {
+    if other == id {
+      yes
+    } else {
+      waits
+    }
+  }
+}
+
+fn afterOthers(milestone: Milestone, rows: Rows, own: Day): Day
+  ensures result >= own
+  ensures result >= row.heading for row in rows when row.milestone.progress == open and waitsOn(milestone, row.milestone.id) == yes
+{
+  return for row in rows with day = own {
+    if row.milestone.progress == open and waitsOn(milestone, row.milestone.id) == yes {
+      later(day, row.heading)
+    } else {
+      day
+    }
+  }
+}
+
+fn expected(milestone: Milestone, rows: Rows, milestones: Milestones, loose: Tasks, today: Day): Day
+  ensures result >= workDone(milestone, milestones, loose, today) when milestone.progress == open
+  ensures result >= row.heading for row in rows when milestone.progress == open and row.milestone.progress == open and waitsOn(milestone, row.milestone.id) == yes
+{
+  return match milestone.progress {
+    open => afterOthers(milestone, rows, heading(milestone, milestones, loose, today))
+    done => milestone.day
+  }
+}
+
+fn start(milestones: Milestones): Rows {
+  return for milestone in milestones with rows = [] {
+    rows.append((milestone = milestone, heading = milestone.day))
+  }
+}
+
+fn round(rows: Rows, milestones: Milestones, loose: Tasks, today: Day): Rows {
+  return for milestone in milestones with next = [] {
+    next.append((milestone = milestone, heading = expected(milestone, rows, milestones, loose, today)))
+  }
+}
+
+fn settled(milestones: Milestones, loose: Tasks, today: Day): Rows {
+  return for milestone in milestones with rows = start(milestones) {
+    round(rows, milestones, loose, today)
+  }
+}
+
+entry fn expectedDay(milestone: Milestone, milestones: Milestones, loose: Tasks, today: Day): Day {
+  return expected(milestone, settled(milestones, loose, today), milestones, loose, today)
+}
+
+test onItsDay {
+  expectedDay((id = "m", day = 10, progress = open, waitsFor = [], tasks = []), [(id = "m", day = 10, progress = open, waitsFor = [], tasks = [])], [], 5)
+}
+
+test waitsForLastOpenTask {
+  expectedDay((id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = dueOn(day = 13)), (progress = open, timing = dueOn(day = 11))]), [(id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = dueOn(day = 13)), (progress = open, timing = dueOn(day = 11))])], [], 5)
+}
+
+test doneTaskDoesNotHoldItBack {
+  expectedDay((id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = done, timing = dueOn(day = 13))]), [(id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = done, timing = dueOn(day = 13))])], [], 5)
+}
+
+test taskWithoutDeadline {
+  expectedDay((id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = untimed)]), [(id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = untimed)])], [], 5)
+}
+
+test lateMovesToToday {
+  expectedDay((id = "m", day = 10, progress = open, waitsFor = [], tasks = []), [(id = "m", day = 10, progress = open, waitsFor = [], tasks = [])], [], 12)
+}
+
+test doneKeepsItsDay {
+  expectedDay((id = "m", day = 10, progress = done, waitsFor = [], tasks = [(progress = open, timing = dueOn(day = 13))]), [(id = "m", day = 10, progress = done, waitsFor = [], tasks = [(progress = open, timing = dueOn(day = 13))])], [], 12)
+}
+
+test partDayCountsAsWhole {
+  expectedDay((id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))]), [(id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))])], [], 10)
+}
+
+test earlierWorkComesFirst {
+  expectedDay((id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))]), [(id = "m", day = 8, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = days(count = 2)))]), (id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))])], [], 10)
+}
+
+test laterWorkDoesNotCount {
+  expectedDay((id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))]), [(id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))]), (id = "m", day = 11, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))])], [], 10)
+}
+
+test doneWorkDoesNotCount {
+  expectedDay((id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))]), [(id = "m", day = 8, progress = done, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = days(count = 2)))]), (id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))])], [], 10)
+}
+
+test looseWorkDueByThenCounts {
+  expectedDay((id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))]), [(id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))])], [(progress = open, timing = dueAndTakes(day = 9, estimate = hours(amount = 5)))], 10)
+}
+
+test looseWorkDueLaterWaits {
+  expectedDay((id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))]), [(id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))])], [(progress = open, timing = dueAndTakes(day = 12, estimate = hours(amount = 5)))], 10)
+}
+
+test milestoneWithNoWorkDoesNotWait {
+  expectedDay((id = "m", day = 10, progress = open, waitsFor = [], tasks = []), [(id = "m", day = 8, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = days(count = 2)))])], [], 10)
+}
+
+test spareDaysAbsorbTheWork {
+  expectedDay((id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))]), [(id = "m", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))])], [], 5)
+}
+
+test waitsForLateOne {
+  expectedDay((id = "b", day = 11, progress = open, waitsFor = ["a"], tasks = []), [(id = "a", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 40)))]), (id = "b", day = 11, progress = open, waitsFor = ["a"], tasks = []), (id = "c", day = 20, progress = open, waitsFor = ["b"], tasks = [])], [], 8)
+}
+
+test delayPassesDownTheChain {
+  expectedDay((id = "c", day = 12, progress = open, waitsFor = ["b"], tasks = []), [(id = "a", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 40)))]), (id = "b", day = 11, progress = open, waitsFor = ["a"], tasks = []), (id = "c", day = 12, progress = open, waitsFor = ["b"], tasks = [])], [], 8)
+}
+
+test spareDaysAbsorbTheDelay {
+  expectedDay((id = "c", day = 20, progress = open, waitsFor = ["b"], tasks = []), [(id = "a", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 40)))]), (id = "b", day = 11, progress = open, waitsFor = ["a"], tasks = []), (id = "c", day = 20, progress = open, waitsFor = ["b"], tasks = [])], [], 8)
+}
+
+test doesNotWaitForDoneOne {
+  expectedDay((id = "b", day = 11, progress = open, waitsFor = ["a"], tasks = []), [(id = "a", day = 15, progress = done, waitsFor = [], tasks = []), (id = "b", day = 11, progress = open, waitsFor = ["a"], tasks = [])], [], 8)
+}
+
+test orderInTheListDoesNotMatter {
+  expectedDay((id = "c", day = 12, progress = open, waitsFor = ["b"], tasks = []), [(id = "c", day = 12, progress = open, waitsFor = ["b"], tasks = []), (id = "b", day = 11, progress = open, waitsFor = ["a"], tasks = []), (id = "a", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 40)))])], [], 8)
+}
+
+test doesNotWaitForUnrelated {
+  expectedDay((id = "b", day = 11, progress = open, waitsFor = ["a"], tasks = []), [(id = "z", day = 30, progress = open, waitsFor = [], tasks = []), (id = "a", day = 10, progress = open, waitsFor = [], tasks = [(progress = open, timing = takes(estimate = hours(amount = 40)))]), (id = "b", day = 11, progress = open, waitsFor = ["a"], tasks = [])], [], 8)
+}
