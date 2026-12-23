@@ -14,13 +14,13 @@ cat > "$scratch/bin/record" <<'MOCK'
 printf '%s %s\n' "${0##*/}" "$*"
 MOCK
 chmod +x "$scratch/bin/record"
-for tool in make node go bash cargo; do
+for tool in make node go bash cargo swift; do
   ln -s record "$scratch/bin/$tool"
 done
 
 cd "$scratch/repo"
 git init -q
-mkdir -p lean notebook targets/go targets/rust targets/java targets/typescript targets/blood tree-sitter-buttermilk node_modules/.bin
+mkdir -p lean notebook targets/go targets/rust targets/java targets/typescript targets/swift targets/dart targets/blood tree-sitter-buttermilk node_modules/.bin
 ln -s "$scratch/bin/record" node_modules/.bin/tree-sitter
 printf 'lean source\n' >lean/Existing.lean
 printf 'rust source\n' >targets/rust/removed.rs
@@ -52,8 +52,10 @@ git add lean/Existing.lean
 printf 'example\n' >targets/blood/example.bm
 printf 'go source\n' >targets/go/main.go
 printf 'TS source\n' >targets/typescript/main.ts
+printf 'Swift source\n' >targets/swift/main.swift
+printf 'Dart source\n' >targets/dart/main.dart
 printf 'grammar\n' >tree-sitter-buttermilk/grammar.js
-git add targets/blood/example.bm targets/go/main.go targets/typescript/main.ts tree-sitter-buttermilk/grammar.js
+git add targets/blood/example.bm targets/go/main.go targets/typescript/main.ts targets/swift/main.swift targets/dart/main.dart tree-sitter-buttermilk/grammar.js
 git mv targets/rust/removed.rs targets/java/moved.java
 expect 'make model-check
 make format conformance
@@ -62,6 +64,8 @@ node --test targets/typescript/buttermilk-ts.test.ts
 go test ./...
 bash targets/java/check.sh --unit
 cargo test --locked
+swift test
+bash targets/dart/check.sh --unit
 make blood'
 
 printf 'bad spacing \n' >'notebook/quick guide.md'

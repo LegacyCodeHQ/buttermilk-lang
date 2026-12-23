@@ -8,7 +8,7 @@ git diff --cached --check --
 check_paths() {
   local path
   local lean=0 fixture=0 page=0 grammar=0 notebook=0 editors=0 hook=0
-  local typescript=0 go=0 java=0 rust=0 blood=0
+  local typescript=0 go=0 java=0 rust=0 swift=0 dart=0 blood=0
 
   while IFS= read -r -d '' path; do
     if [[ "$path" == *.bm ]]; then fixture=1; fi
@@ -25,6 +25,8 @@ check_paths() {
       targets/go/*) go=1 ;;
       targets/java/*) java=1 ;;
       targets/rust/*) rust=1 ;;
+      targets/swift/*) swift=1 ;;
+      targets/dart/*) dart=1 ;;
       targets/blood/*) blood=1 ;;
     esac
   done
@@ -44,6 +46,8 @@ check_paths() {
   if (( go )); then (cd targets/go && go test ./...); fi
   if (( java )); then bash targets/java/check.sh --unit; fi
   if (( rust )); then (cd targets/rust && cargo test --locked); fi
+  if (( swift )); then (cd targets/swift && swift test); fi
+  if (( dart )); then bash targets/dart/check.sh --unit; fi
   if (( blood )); then make blood; fi
 }
 
