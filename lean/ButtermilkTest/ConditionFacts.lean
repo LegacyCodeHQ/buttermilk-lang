@@ -182,6 +182,25 @@ private def named (requirement condition value argument : String) : List ErrorId
 #guard named "n > 0" "1 < t.spent and t.spent < 9" "t.hours - 1" "rest" == [.K4]
 #guard named "n > 0" "0 < t.hours and t.hours < 9" "t.hours" "rest" == []
 
+-- A check inside a loop counts for that turn and that name only.
+private def loop (body : String) : List ErrorId :=
+  verdict ("type N: int\nop N: <, +\ntype Ns: list<N>\ntype T: (h: N, all: Ns)\ntype Ts: list<T>\n" ++
+    "fn plan(n: N): N\n  requires n > 0\n{ return n }\nfn use(a: N, b: N): N { return if a < b { a + b } else { a } }\n" ++
+    "fn whole(t: T): N { return for m in t.all with inner = 0 { inner + m } }\n" ++
+    "entry fn other(t: T): N { return whole(t) }\nentry fn run(ts: Ts, n: N): N {\n  return " ++ body ++ "\n}\n")
+#guard loop "for t in ts with sum = 0 { if 0 < t.h { sum + plan(t.h) } else { use(sum, n) } }" == []
+#guard loop "for t in ts with sum = 0 { if 0 < t.h { sum + plan(n) } else { use(sum, n) } }" == [.K4]
+#guard loop "for t in ts with sum = 0 { if 0 < t.h { plan(sum) } else { use(sum, n) } }" == [.K4]
+#guard loop "for t in ts with sum = 0 { if 0 < sum { plan(sum) } else { use(t.h, n) } }" == []
+-- What holds where a loop starts says nothing of its item or its total.
+#guard loop "if 0 < n { for t in ts with sum = n { use(t.h, plan(n)) + sum } } else { 1 }" == []
+#guard loop "if 0 < n { for t in ts with sum = n { use(t.h, plan(sum)) } } else { 1 }" == [.K4]
+#guard loop "if 0 < n { for t in ts with sum = n { use(sum, plan(t.h)) } } else { 1 }" == [.K4]
+-- A loop inside a loop.
+#guard loop "for t in ts with sum = 0 { if 0 < t.h { for m in t.all with inner = sum { use(m, inner) + plan(t.h) } } else { n } }" == []
+#guard loop "for t in ts with sum = 0 { if 0 < t.h { for m in t.all with inner = sum { use(t.h, inner) + plan(m) } } else { n } }" == [.K4]
+#guard loop "for t in ts with sum = 0 { for m in t.all with inner = sum { if 0 < m { use(t.h, inner) + plan(m) } else { n } } }" == []
+
 -- A joined condition of many comparisons is read in little time.
 #guard yes "n > 0" (String.intercalate " and " (List.replicate 60 "a < 9") ++ " and 0 < a") "a" == []
 

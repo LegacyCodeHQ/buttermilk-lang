@@ -1641,6 +1641,24 @@ theorem bindWalkRecord_sound {file : File} {s : Scope} {records : RecordScope}
     · exact standard _ _ _ known
   · exact standard _ _ _ known
 
+/-- Bind a name whose value is not known: a platform's reply, or what a loop gives each
+turn. What was known of an earlier value of the name is forgotten, and a comparison can
+then say something of this one. -/
+def bindUnknown (records : RecordScope) (name type : String) : RecordScope :=
+  { updateRecord records name (fun _ => .unknown) with guards := (name, type) :: records.guards }
+
+theorem bindUnknown_sound {records : RecordScope} {env : Env} {name type : String} {r : Result}
+    (models : RecordModels records env) (guards : GuardModels records.guards env)
+    (relations : RelationalGuards.Models records.relations env)
+    (limited : RelationalGuards.Limited records.relations env) :
+    RecordModels (bindUnknown records name type) ((name, r) :: env) ∧
+      GuardModels (bindUnknown records name type).guards ((name, r) :: env) ∧
+      RelationalGuards.Models (bindUnknown records name type).relations ((name, r) :: env) ∧
+      RelationalGuards.Limited (bindUnknown records name type).relations ((name, r) :: env) :=
+  ⟨RecordModels.bind (fields := fun _ => .unknown) (paths := fun _ => .unknown) (facts := fun _ => none)
+      (literals := fun _ => none) models (by simp) (by simp),
+    guards.bind _ _ _, RelationalGuards.forget_sound relations, RelationalGuards.forget_limited limited⟩
+
 mutual
 /-- Visit the expression itself, then its subexpressions in their own scopes. -/
 def walkValue (visit : WalkVisitor α) (file : File) (s : Scope) (records : RecordScope)
@@ -1656,10 +1674,10 @@ def walkValue (visit : WalkVisitor α) (file : File) (s : Scope) (records : Reco
   | .tag _ fields | .parts fields _ => walkFields visit file s records assumptions fields
   | .list vs _ => walkArguments visit file s records assumptions vs
   | .matchValue _ arms _ => walkArms visit file s records assumptions arms
-  | .forValue item collection _ accumulator initial body _ =>
+  | .forValue item collection collectionType accumulator initial body _ =>
     walkValue visit file s records assumptions collection ++ walkValue visit file s records assumptions initial ++
       walkBranch visit file ((accumulator.text, none) :: (item.text, none) :: s)
-        (updateRecord (updateRecord records item.text (fun _ => .unknown)) accumulator.text (fun _ => .unknown))
+        (bindUnknown (bindUnknown records item.text ((file.iterationItem? collectionType).getD "")) accumulator.text "")
         (forgetSumName accumulator.text (forgetSumName item.text assumptions)) body
   | .ifValue op left right operandType yes no _ =>
     walkValue visit file s records assumptions left ++ walkValue visit file s records assumptions right ++
@@ -1702,7 +1720,7 @@ def walkBody (visit : WalkVisitor α) (file : File) (ret : Value) : Scope → Re
   | s, records, assumptions, .ask n t _ _ args :: rest =>
     walkArguments visit file s records assumptions args ++
       walkBody visit file ret ((n.text, none) :: s)
-        { updateRecord records n.text (fun _ => .unknown) with guards := (n.text, t.text) :: records.guards }
+        (bindUnknown records n.text t.text)
         (forgetSumName n.text assumptions) rest
 termination_by _ _ _ steps => sizeOf ret + sizeOf steps
 end

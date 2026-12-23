@@ -1611,6 +1611,11 @@ Arithmetic in an argument needs both ends. After
 `if 1 < task.hours and task.hours < 9`, the call `plan(task.hours - 1)` is
 accepted, and so is `plan(rest)` after `let rest: Hours = task.hours - 1`. With
 only `1 < task.hours` neither is. Guarantees on a result do not use these ends yet.
+
+A loop's item and its accumulator start each turn with nothing known. A comparison
+inside the loop narrows either of them, or a field of the item, for the rest of that
+branch. In `for task in tasks with total = 0`, the branch after `if 0 < task.hours`
+can call `plan(task.hours)`. The next turn has to check again.
 Arithmetic and calls can use the refined interval only on the selected
 path.
 

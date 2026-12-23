@@ -137,9 +137,9 @@ field of a let    yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  ye
 function result   yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  gap  gap  yes  gap
 platform reply    yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  gap  gap  yes  gap
 field of a reply  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  yes  yes  gap
-loop item         gap  gap  gap  gap  gap  gap  gap  gap  gap  gap  gap  gap  gap  gap  gap
-field of an item  gap  gap  gap  gap  gap  gap  gap  gap  gap  gap  gap  gap  gap  gap  gap
-loop total        gap  gap  gap  gap  gap  gap  gap  gap  gap  gap  gap  gap  gap  gap  gap
+loop item         yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  gap  gap  yes  gap
+field of an item  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  yes  yes  gap
+loop total        yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  gap  gap  yes  gap
 let in a loop     yes  yes  yes  yes  yes  yes  yes  yes  yes  yes  gap  gap  gap  yes  gap
 -/
 #guard_msgs in
