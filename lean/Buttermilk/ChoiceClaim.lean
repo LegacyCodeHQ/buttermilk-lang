@@ -37,16 +37,17 @@ open EachCondition (Operand Cond Names Ways sideOf sideOf_result condOf condOf_s
   keyOf signsOf)
 open RelationalReturns (Context BindingModels bodyDepth)
 
-/-- What a guarantee says of the choice returned. Each choice named has no parts. -/
+/-- What a guarantee says of the choice returned. A choice is named
+alone, whatever its parts hold. -/
 inductive Test where
   | is (tag : String)
   | isnt (tag : String)
   | both (left right : Test)
   | either (left right : Test)
 
-/-- The choice without parts that a value is. -/
-def plain : Result → Option String
-  | .tag name [] => some name
+/-- The choice a value is, whatever its parts hold. -/
+def chosen : Result → Option String
+  | .tag name _ => some name
   | _ => none
 
 def Test.eval (choice : Option String) : Test → Bool
@@ -94,12 +95,12 @@ private def Test.refusal (operand : Operand) : Test → Cond
 
 private theorem Test.refusal_sound {file : File} {inputs : Env} {v r : Result} {operand : Operand}
     (known : operand.key file inputs v = keyOf r) :
-    ∀ {t : Test}, t.eval (plain r) = false → (t.refusal operand).value file inputs v = true
+    ∀ {t : Test}, t.eval (chosen r) = false → (t.refusal operand).value file inputs v = true
   | .is _, _ => rfl
   | .isnt tag, refused => by
     simp only [Test.eval, bne_eq_false_iff_eq] at refused
     have key : keyOf r = some (.tag tag) := by
-      unfold plain at refused
+      unfold chosen at refused
       split at refused <;> simp at refused
       subst refused
       rfl
@@ -119,7 +120,7 @@ structure Goal where
 private def testOf (file : File) (f : FnDecl) : Condition → Option Test
   | .compare (.path subject []) comparison (.path tag []) =>
     if subject.text == "result" && tag.text != "result" && !f.params.any (·.name.text == tag.text) &&
-        (choiceOf? file f.result.text tag.text).any (·.parts.isEmpty) then
+        (choiceOf? file f.result.text tag.text).isSome then
       match comparison with
       | .eq => some (.is tag.text)
       | .ne => some (.isnt tag.text)
@@ -154,7 +155,7 @@ private def allows (file : File) (claims : Relations.ClaimCheck) (facts : Bindin
     known.refute goal.given ||
     (sideOf file names type ret).any (fun operand => known.refute (goal.test.refusal operand)) ||
     match ret with
-    | .tag tag fields => goal.test.eval (if fields.isEmpty then some tag.text else none)
+    | .tag tag _ => goal.test.eval (some tag.text)
     | .path name [] => if (choiceOf? file type name.text).isSome then goal.test.eval (some name.text) else kept.contains name.text
     | .ifValue op left right operandType yes no _ =>
       allows file claims facts goal fuel (ctx.refine file operandType op.op true left right) names kept
@@ -198,10 +199,10 @@ def CalleeChoices (file : File) (claims : Relations.ClaimCheck) : Prop :=
     SourceEvaluatesArgs file true env args types rs →
     SourceEvaluatesBody file true (bindParams g.params rs) g.steps g.returnValue g.result.text r →
     c ∈ g.claims → claims g c = true → goalFor file g c = some goal →
-    ∀ v, goal.given.value file (bindParams g.params rs) v = true → goal.test.eval (plain r) = true
+    ∀ v, goal.given.value file (bindParams g.params rs) v = true → goal.test.eval (chosen r) = true
 
 private def Kept (test : Test) (env : Env) (kept : List String) : Prop :=
-  ∀ name ∈ kept, ∃ q, env.lookup name = some q ∧ test.eval (plain q) = true
+  ∀ name ∈ kept, ∃ q, env.lookup name = some q ∧ test.eval (chosen q) = true
 
 private theorem Kept.bind {test : Test} {env : Env} {kept : List String} {name : String} {q : Result} (has : Kept test env kept) :
     Kept test ((name, q) :: env) (kept.filter (· != name)) := by
@@ -223,7 +224,7 @@ private theorem allows_sound {file : File} {claims : Relations.ClaimCheck} {fact
     ∀ fuel {ctx : Context} {env : Env} {names : Names} {kept : List String} {known : Ways} {type : String} {steps : List Step}
       {ret : Value} {r : Result}, ctx.Models env → names.Hold file inputs env v → Kept goal.test env kept → known.Hold file inputs v →
       allows file claims facts goal fuel ctx names kept known type steps ret = true →
-      SourceEvaluatesBody file true env steps ret type r → goal.test.eval (plain r) = true
+      SourceEvaluatesBody file true env steps ret type r → goal.test.eval (chosen r) = true
   | 0, _, _, _, _, _, _, _, _, _, _, _, _, _, ok, _ => by simp [allows] at ok
   | fuel + 1, ctx, env, names, kept, known, type, steps, ret, r, models, held, has, said, ok, run => by
     have again := @allows_sound file claims facts helpers callees goal inputs v owed fuel
@@ -255,7 +256,7 @@ private theorem allows_sound {file : File} {claims : Relations.ClaimCheck} {fact
           rcases sideOf_result held side ev with ⟨key, rfl, fits⟩ | result
           · simp [Operand.key_is, fits]
           · exact EachCondition.result_key result
-        cases refused : goal.test.eval (plain r) with
+        cases refused : goal.test.eval (chosen r) with
         | true => rfl
         | false =>
           have holds := Test.refusal_sound (inputs := inputs) (v := v) key refused
@@ -263,15 +264,11 @@ private theorem allows_sound {file : File} {claims : Relations.ClaimCheck} {fact
           contradiction
       · split at ok
         · cases ev with
-          | tag evaluated =>
-            generalize file.choicePartTypes _ _ = types at evaluated
-            cases evaluated with
-            | nil => simpa [plain] using ok
-            | cons => simpa [plain] using ok
+          | tag _ => simpa [chosen] using ok
         · split at ok
           · rename_i isTag
             cases ev with
-            | tagAlone _ => simpa [plain] using ok
+            | tagAlone _ => simpa [chosen] using ok
             | param free _ _ _ => simp [free rfl] at isTag
             | value free _ _ _ _ _ => simp [free rfl] at isTag
           · rename_i untagged
@@ -309,7 +306,7 @@ private theorem allows_sound {file : File} {claims : Relations.ClaimCheck} {fact
         · simp only [Bool.and_eq_true] at ok
           cases ev with
           | forValue _ _ _ first fold =>
-            refine fold.keeps (holds := fun q => goal.test.eval (plain q) = true) (fun {value state next} met turn => ?_)
+            refine fold.keeps (holds := fun q => goal.test.eval (chosen q) = true) (fun {value state next} met turn => ?_)
               (again models held has said ok.1 (.ret first))
             refine again models.bindUnknown.bindUnknown (Names.Hold.drop (Names.Hold.drop held)) ?_ said ok.2 turn
             intro name member
@@ -331,7 +328,7 @@ private theorem allows_sound {file : File} {claims : Relations.ClaimCheck} {fact
 
 private theorem testOf_sound {file : File} {f : FnDecl} {args : List Result} {r : Result} (shape : HasShape file r f.result.text) :
     ∀ {c : Condition} {t : Test}, testOf file f c = some t →
-      conditionValue file (("result", r) :: bindParams f.params args) c = some (t.eval (plain r)) := by
+      conditionValue file (("result", r) :: bindParams f.params args) c = some (t.eval (chosen r)) := by
   intro c
   induction c with
   | compare left comparison right =>
@@ -345,12 +342,10 @@ private theorem testOf_sound {file : File} {f : FnDecl} {args : List Result} {r 
       simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, Bool.not_eq_true'] at eligible
       obtain ⟨⟨⟨isResult, notResult⟩, notParam⟩, choice⟩ := eligible
       have absent : (bindParams f.params args).lookup tag.text = none := absentInput _ _ _ notParam
-      obtain ⟨name, fields, rfl⟩ := resultChoice (Option.isSome_of_any choice) shape
-      have same : (plain (.tag name fields) == some tag.text) = decide (Result.tag name fields = .tag tag.text []) := by
-        cases fields <;> simp [plain, Bool.beq_eq_decide_eq]
+      obtain ⟨name, fields, rfl⟩ := resultChoice choice shape
       cases comparison <;> simp at known <;> subst known <;>
         simp [conditionValue, claimValue, isResult, notResult, absent, List.lookup_cons, beq_eq_false_iff_ne.mpr, Result.project,
-          ClaimValue.ofResult, compareClaim, Test.eval, same, bne]
+          ClaimValue.ofResult, compareClaim, Test.eval, chosen, Bool.beq_eq_decide_eq, bne]
     all_goals rename_i same; cases same
   | both a b left right | either a b left right =>
     intro t known

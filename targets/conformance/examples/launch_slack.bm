@@ -1,7 +1,9 @@
 type Day: int
+op Day: <
+
 type SpareDays: int
 type Waits: yes | no
-type Slack: noWait | spare(days: SpareDays)
+type Slack: noWait | spare(days: SpareDays) | late(days: SpareDays)
 type Report: (launchDay: Day, slack: Slack)
 type Reports: list<Report>
 
@@ -11,10 +13,23 @@ fn daysBetween(last: Day, day: Day): SpareDays
   return SpareDays(day - last)
 }
 
-fn slackFor(last: Day, launchDay: Day, waits: Waits): Slack {
+fn slackBy(last: Day, launchDay: Day): Slack
+  ensures result != spare when launchDay < last
+  ensures result != late when last <= launchDay
+{
+  return if launchDay < last {
+    late(days = daysBetween(launchDay, last))
+  } else {
+    spare(days = daysBetween(last, launchDay))
+  }
+}
+
+fn slackFor(last: Day, launchDay: Day, waits: Waits): Slack
+  ensures result != spare when launchDay < last
+{
   return match waits {
     no => noWait
-    yes => spare(days = daysBetween(last, launchDay))
+    yes => slackBy(last, launchDay)
   }
 }
 

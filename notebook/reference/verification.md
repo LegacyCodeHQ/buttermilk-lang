@@ -1137,7 +1137,9 @@ entry fn run(pushesPerHour: PushesPerHour, minute: Minute): Minute {
   or `==` and `!=` between two values, such as a result and a tag:
   `ensures result != retrySync`.
 - **A bare name** is a parameter, `result`, or a tag of the type it is compared
-  with (K2).
+  with (K2). A tag that has parts is compared by its name alone: `result == late` holds of
+  `late(days = 2)`. Inside a written value, `got(what = moved)`, every part of a tag has to be
+  written (K2).
 - **A clause form is read as one:** `ensures result <= minute` keeps its own
   proof by ranges. A guarantee the clause forms do not read, and every guarantee
   after it, is read as an expression. So is a clause form on a function the clause
@@ -1860,13 +1862,48 @@ path has one where it does any of these:
 - A branch shows the value is not the choice: `if status == ready { … } else { status }`.
 
 Where the branches rule the condition out, nothing is owed. The guarantee compares `result` with
-choices that have no parts, with `==` and `!=`, joined by `and` and `or`. The condition is written
+choices named alone, with `==` and `!=`, joined by `and` and `or`. The condition is written
 as it is for [a comparison](#a-comparison-under-a-condition). A guarantee that a function returns
 a choice it writes itself still [restates its body](#contracts-as-expressions) (K7), as
 `result == atRisk when launch.day < expected` does on `planned`.
 
-Not built: a part of the result, `result.status != onTrack`, a choice with parts, and every item
-of a returned list.
+A choice named alone is that choice, whatever its parts hold. So a guarantee can say which of two
+answers a function gives and leave the number inside to the body:
+
+```bm
+type Day: int
+op Day: <
+
+type SpareDays: int
+type Slack: spare(days: SpareDays) | late(days: SpareDays)
+
+fn daysBetween(last: Day, day: Day): SpareDays
+  unwraps Day, SpareDays
+{
+  return SpareDays(day - last)
+}
+
+fn slackFor(last: Day, day: Day): Slack
+  ensures result != spare when day < last
+  ensures result != late when last <= day
+{
+  return if day < last {
+    late(days = daysBetween(day, last))
+  } else {
+    spare(days = daysBetween(last, day))
+  }
+}
+
+entry fn launchSlack(last: Day, day: Day): Slack {
+  return slackFor(last, day)
+}
+```
+
+Nothing here says how many days. The subtraction could leave the range of an `int`
+([Overflow](../primitives/integers#overflow)), but the comparison alone decides which answer is
+given.
+
+Not built: a part of the result, `result.status != onTrack`, and every item of a returned list.
 
 Lean proves it as `ChoiceClaim.proves_sound`, as part of `returnRelationProved_sound`. The
 called function's guarantee is a premise, `ChoiceClaim.CalleeChoices`, as it is for

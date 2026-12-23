@@ -69,6 +69,42 @@ private def folded (start turn : String) := "return for day in days with s = " +
 #guard ids (shows late (folded call "onTrack")) == ["K5"]
 #guard ids (shows late (folded "onTrack" call)) == ["K5"]
 
+-- A choice named alone is that choice, whatever its parts hold.
+private def split_ (promise : String) (day := "int") (more := "") : String :=
+  "type Day: " ++ day ++ " op Day: < type Slack: none | spare(day: Day) | late(day: Day) type Has: yes | no " ++
+  "fn slack(last: Day, day: Day): Slack ensures " ++ promise ++ " { return if day < last { late(day = last) } else { spare(day = day) } } " ++
+  "fn pick(has: Has, last: Day, day: Day): Slack " ++ more ++ " { return match has { yes => slack(last, day) no => none } } " ++
+  "entry fn run(has: Has, last: Day, day: Day): Slack { return pick(has, last, day) }"
+#guard ids (split_ "result != spare when day < last") == []
+#guard ids (split_ "result != late when last <= day") == []
+#guard ids (split_ "result != none") == []
+#guard ids (split_ "result == spare or result == late") == []
+#guard ids (split_ "result != late when day < last") == ["K5"]
+#guard ids (split_ "result != spare") == ["K5"]
+#guard ids (split_ "result == late when day < last") == ["K7"]
+-- Passed on by a caller.
+#guard ids (split_ "result != spare when day < last" "int" "ensures result != spare when day < last") == []
+#guard ids (split_ "result != spare when day < last" "int" "ensures result != late when day < last") == ["K5"]
+-- It means the same where every input is run.
+#guard ids (split_ "result != spare when day < last" "int in 0..<9") == []
+#guard ids (split_ "result == spare or result == late" "int in 0..<9") == []
+#guard ids (split_ "result != late when day < last" "int in 0..<9") == ["K5"]
+#guard ids (split_ "result != late" "int in 0..<9") == ["K5"]
+#guard ids (split_ "result == late when day < last" "int in 0..<9") == ["K7"]
+
+-- In a condition it is that choice too, on either side. Inside a value it is refused: a value is compared with all it holds.
+private def wraps (promise : String) : String :=
+  "type Day: int in 0..<9 type In: here | moved(day: Day) type Out: got(what: In) | lost(what: In) " ++
+  "fn wrap(what: In): Out ensures " ++ promise ++ " { return match what { here => got(what = what) moved => lost(what = what) } } " ++
+  "entry fn run(what: In): Out { return wrap(what) }"
+#guard ids (wraps "result != lost when what == here") == []
+#guard ids (wraps "result != got when what == moved") == []
+#guard ids (wraps "result != lost when what == moved") == ["K5"]
+#guard ids (wraps "result != lost when moved == what") == ["K5"]
+#guard ids (wraps "result != lost(what = here)") == []
+#guard ids (wraps "result != got(what = here)") == ["K5"]
+#guard ids (wraps "result != got(what = moved)") == ["K2"]
+
 -- A guarantee still restates no body.
 #guard ids (shows "result == atRisk when launch.day < expected" (using_ call)) == ["K7"]
 

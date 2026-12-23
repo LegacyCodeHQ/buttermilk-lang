@@ -799,6 +799,14 @@ private theorem plainTag {type tag : String} {choice : ChoiceDecl} {fields : Lis
     cases parts
     rfl
 
+/-- The value of a choice without parts is its name alone. -/
+theorem fieldsNone {type tag name : String} {fields : List (String × Result)}
+    (plain : (choiceOf? file type name).any (·.parts.isEmpty) = true) (shape : HasShape file (.tag tag fields) type)
+    (same : tag = name) : fields = [] := by
+  subst same
+  obtain ⟨choice, found, none⟩ := (Option.any_eq_true ..).mp plain
+  exact plainTag found (List.isEmpty_iff.mp none) shape
+
 private theorem compare_text (c : Comparison) (only : (decide (c = .eq) || decide (c = .ne)) = true) (a b : String) :
     compareClaim c (.other (.text a)) (.other (.text b)) = some ((signsOf c).test (.text a) (.text b)) := by
   cases c <;> simp at only <;> by_cases h : a = b <;> simp [compareClaim, signsOf, Signs.test, h]
@@ -901,14 +909,14 @@ private theorem partAtoms_value {env : Env} (reads : Reads f item args v env) (l
     (shape : HasShape file v itemType) {o : Operand} {c : Comparison} :
     ∀ {ps : List PartDecl} {written : List (Name × Value)} {atoms : List Atom},
       partAtoms file f item itemType o c ps written = some atoms →
-      ∃ rs, claimFields file env written = some rs ∧
+      ∃ rs, claimFields file env written = some rs ∧ (rs = [] ↔ ps = []) ∧
         ∀ fields, ShapeParts file fields ps →
           (∀ p ∈ ps, (o.follow [p.name]).result file (bindParams f.params args) v = fields.lookup p.name.text) →
           (c = .eq → atoms.all (·.value file (bindParams f.params args) v) = decide (fields = rs)) ∧
           (c = .ne → atoms.any (·.value file (bindParams f.params args) v) = !decide (fields = rs))
   | [], [], _, known => by
     cases known
-    refine ⟨[], by simp [claimFields], fun fields parts _ => ?_⟩
+    refine ⟨[], by simp [claimFields], by simp, fun fields parts _ => ?_⟩
     cases parts
     simp
   | [], _ :: _, _, known => by simp [partAtoms] at known
@@ -922,8 +930,8 @@ private theorem partAtoms_value {env : Env} (reads : Reads f item args v env) (l
     rename_i a more first later
     cases known
     obtain ⟨b, value, compared⟩ := partAtom_value reads listOK shapes shape first
-    obtain ⟨rs, values, others⟩ := partAtoms_value reads listOK shapes shape later
-    refine ⟨(name.text, b.toResult) :: rs, by simp [claimFields, value, values], fun fields parts reads => ?_⟩
+    obtain ⟨rs, values, _, others⟩ := partAtoms_value reads listOK shapes shape later
+    refine ⟨(name.text, b.toResult) :: rs, by simp [claimFields, value, values], by simp, fun fields parts reads => ?_⟩
     cases parts with
     | cons same head tail =>
       rename_i q fields
@@ -969,7 +977,7 @@ private theorem taggedOf_sound {env : Env} (reads : Reads f item args v env) (li
     rcases result with ⟨_, _, other⟩ | result
     · exact absurd rfl (other type)
     · exact result
-  obtain ⟨rs, values, compared⟩ := partAtoms_value reads listOK shapes shape parts
+  obtain ⟨rs, values, empty, compared⟩ := partAtoms_value reads listOK shapes shape parts
   have rightValue : claimValue file env (.tag name written) = some (.other (.tag name.text rs)) := by
     simp [claimValue, values]
   by_cases same : tag = name.text
@@ -990,21 +998,25 @@ private theorem taggedOf_sound {env : Env} (reads : Reads f item args v env) (li
       rw [follow_result [p.name] result]
       simp only [Result.project]
       cases fields.lookup p.name.text <;> rfl)
+    have both : fields = [] ↔ rs = [] := by
+      rw [empty]
+      generalize choice.parts = declaredParts at declared
+      cases declared <;> simp
     split at known <;> try contradiction
     · cases known
       rw [allOf, truth.1 rfl]
       by_cases eq : fields = rs <;>
-        simp [conditionValue, leftValue, rightValue, ClaimValue.ofResult, compareClaim, eq, eq_comm (a := rs),
+        simp [conditionValue, leftValue, rightValue, ClaimValue.ofResult, compareClaim, sameValue_tag both, sameValue_tag both.symm, eq, eq_comm (a := rs),
           Cond.value, Atom.value, key, keyOf, Operand.key_is, signsOf, Signs.test]
     · cases known
       rw [anyOf, truth.2 rfl]
       by_cases eq : fields = rs <;>
-        simp [conditionValue, leftValue, rightValue, ClaimValue.ofResult, compareClaim, eq, eq_comm (a := rs),
+        simp [conditionValue, leftValue, rightValue, ClaimValue.ofResult, compareClaim, sameValue_tag both, sameValue_tag both.symm, eq, eq_comm (a := rs),
           Cond.value, Atom.value, key, keyOf, Operand.key_is, signsOf, Signs.test]
   · split at known <;> try contradiction
     all_goals
       cases known
-      simp [conditionValue, leftValue, rightValue, ClaimValue.ofResult, compareClaim, allOf, anyOf, same, Ne.symm same,
+      simp [conditionValue, leftValue, rightValue, ClaimValue.ofResult, compareClaim, allOf, anyOf, same, sameValue_apart (Ne.symm same),
         Cond.value, Atom.value, key, keyOf, Operand.key_is, signsOf, Signs.test]
 
 /-- A condition read here always has an answer, and it is the one the claim gives. -/

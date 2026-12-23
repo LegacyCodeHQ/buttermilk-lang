@@ -66,6 +66,14 @@ def claimFields (file : File) (env : List (String × Result)) : List (Name × Va
 termination_by fields => sizeOf fields
 end
 
+/-- Whether two values that are no integers are the same as a claim reads them. A choice
+named alone is that choice whatever its parts hold: `result == late` is true of
+`late(days = 2)`. A value of a choice with parts always has them, so one without them is
+the name alone. -/
+def sameValue : Result → Result → Bool
+  | .tag a [], .tag b _ | .tag a _, .tag b [] => a == b
+  | a, b => decide (a = b)
+
 /-- Whether two sides compare as the claim says: integers in any order, other
 values only as equal or not. Sides that do not compare have no answer. -/
 def compareClaim (comparison : Comparison) : ClaimValue → ClaimValue → Option Bool
@@ -75,8 +83,37 @@ def compareClaim (comparison : Comparison) : ClaimValue → ClaimValue → Optio
     | .le => decide (a ≤ b) | .eq => decide (a = b) | .ne => decide (a ≠ b)
   | .other a, .other b =>
     match comparison with
-    | .eq => some (decide (a = b)) | .ne => some (decide (a ≠ b)) | _ => none
+    | .eq => some (sameValue a b) | .ne => some (!sameValue a b) | _ => none
   | _, _ => none
+
+@[simp] theorem sameValue_text (a b : String) : sameValue (.text a) (.text b) = decide (a = b) := by
+  simp [sameValue]
+
+@[simp] theorem sameValue_parts (a b : List (String × Result)) : sameValue (.parts a) (.parts b) = decide (a = b) := by
+  simp [sameValue]
+
+@[simp] theorem sameValue_named (a b : String) (fields : List (String × Result)) :
+    sameValue (.tag a fields) (.tag b []) = decide (a = b) := by
+  cases fields <;> simp [sameValue, Bool.beq_eq_decide_eq]
+
+@[simp] theorem sameValue_name (a b : String) (fields : List (String × Result)) :
+    sameValue (.tag a []) (.tag b fields) = decide (a = b) := by
+  simp [sameValue, Bool.beq_eq_decide_eq]
+
+/-- Two choices with parts are the same with the same parts. -/
+theorem sameValue_tag {a b : String} {xs ys : List (String × Result)} (both : xs = [] ↔ ys = []) :
+    sameValue (.tag a xs) (.tag b ys) = decide (Result.tag a xs = .tag b ys) := by
+  cases xs <;> cases ys <;> simp_all [sameValue, Bool.beq_eq_decide_eq]
+
+/-- Different choices are different values. -/
+@[simp] theorem sameValue_apart {a b : String} (apart : a ≠ b) (xs ys : List (String × Result)) :
+    sameValue (.tag a xs) (.tag b ys) = false := by
+  cases xs <;> cases ys <;> simp [sameValue, apart]
+
+@[simp] theorem sameValue_refl (r : Result) : sameValue r r = true := by
+  cases r with
+  | tag a fields => rw [sameValue_tag Iff.rfl]; simp
+  | _ => simp [sameValue]
 
 /-- Whether a condition holds in an environment, when each of its comparisons has
 an answer. -/

@@ -362,6 +362,14 @@ def partTypesOf (file : File) (type : Option String) (tag : Option String) : Lis
     | _ => []
   | none, _ => []
 
+/-- Whether a value names a choice that has parts alone. A whole side may, `result == late`; a
+part written inside a value may not, since it is compared with all it holds. -/
+private def namesPartsAlone (file : File) (f : FnDecl) (type : String) : Value → Bool
+  | .path head [] =>
+    !(head.text == "result" || f.params.any (·.name.text == head.text)) &&
+      (choiceOf? file type head.text).any (!·.parts.isEmpty)
+  | _ => false
+
 mutual
 /-- Every bare name a side reads is a parameter, `result`, or a tag of the type it
 is compared with; a tag or a record written with parts is one of that type, and
@@ -390,7 +398,8 @@ def claimFieldsOK (file : File) (f : FnDecl) (types : List (String × String)) :
   | [] => types.isEmpty
   | (name, v) :: rest =>
     match types with
-    | (part, type) :: more => name.text == part && claimNamesOK file f (some type) v && claimFieldsOK file f more rest
+    | (part, type) :: more => name.text == part && !namesPartsAlone file f type v && claimNamesOK file f (some type) v &&
+      claimFieldsOK file f more rest
     | [] => false
 termination_by fields => sizeOf fields
 end
@@ -439,7 +448,13 @@ def restatedResult? (file : File) (f : FnDecl) (c : Claim) : Option Value :=
   if c.given.isNone then none else
   let written := (writtenResults 64 f.returnValue).filter (fixedValue f) |>.filterMap
     fun v => (claimValue file [] v).map (·.toResult)
+  let tags := (writtenResults 64 f.returnValue).filterMap fun
+    | .tag tag _ => some tag.text
+    | _ => none
   (claimedResults f c).find? fun v =>
+    (match v with
+    | .path head [] => tags.contains head.text
+    | _ => false) ||
     match claimValue file [] v with
     | some a => written.contains a.toResult
     | none => false
@@ -606,6 +621,7 @@ private theorem tagGuardValue {file : File} {f : FnDecl} {guard : OrderingClaim.
   refine ⟨decide (Result.tag tag fields = .tag guard.tag.text []), ?_, ?_⟩
   · simp [OrderingClaim.TagGuard.condition, conditionValue, claimValue, headName, tagName, lookup, read, absent,
       List.lookup_cons, beq_eq_false_iff_ne.mpr, ClaimValue.ofResult, compareClaim]
+    exact EachCondition.fieldsNone valid valueShape
   · intro same
     have equal := of_decide_eq_true same
     exact ⟨[], equal ▸ claimPathRead lookup read⟩
@@ -686,6 +702,7 @@ private theorem orderingProves_sound {file : File} {f : FnDecl} {c : Claim} {arg
       some (decide (Result.tag tag fields ≠ .tag q.numeric.excluded.text [])) := by
     simp [goal, resultName, conditionValue, claimValue, excludedName, notBound, List.lookup_cons,
       beq_eq_false_iff_ne.mpr, Result.project, ClaimValue.ofResult, compareClaim]
+    exact fun more same => more (EachCondition.fieldsNone declared shape same)
   have tagValue : ∃ truth,
       (q.tag.map (conditionValue file (("result", .tag tag fields) :: bindParams f.params args) ∘
         OrderingClaim.TagGuard.condition)).getD (some true) = some truth ∧
@@ -1067,7 +1084,10 @@ theorem keptFold_claim_holds {file : File} {f : FnDecl} {c : Claim}
       have final := ends hr steps (kept ▸ bound) startFree accFree tagSome bodySteps bodyKeeps
       subst final
       simp [claimValue, sameStart, sameTag, hStart, hTag, bound, Result.project, compareClaim, kept, resultValue]
-    · simp [claimValue, sameStart, sameTag, hStart, hTag, bound, Result.project, aValue, compareClaim, kept]
+    · obtain ⟨name, fields, rfl⟩ := resultChoice tagSome aShape
+      have apart : name ≠ tag.text := fun same =>
+        kept (by rw [EachCondition.fieldsNone tagOk aShape same, same])
+      simp [claimValue, sameStart, sameTag, hStart, hTag, bound, Result.project, ClaimValue.ofResult, compareClaim, apart]
 
 /-- `keptFold_claim_holds` of the evaluation the checks reason about. -/
 private theorem keptFold_claim_eval {file : File} {f : FnDecl} {c : Claim}
