@@ -909,15 +909,15 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
       · intro pred mem _
         simp only [requirementsHold, Bool.and_eq_true, List.all_eq_true] at meets
         exact meets.1 pred mem
-    obtain ⟨x, shift, rfl, amount, shifted⟩ := RelationalReturns.provesBody_sound helpers models read proved run
+    obtain ⟨x, shift, selected, amount, shifted⟩ := RelationalReturns.provesBody_sound helpers models read proved run
     have different : (goal.right.text == "result") = false := beq_eq_false_iff_ne.mpr distinct
-    let env := ("result", Result.number x) :: bindParams f.params args
+    let env := ("result", r) :: bindParams f.params args
     have base : claimValue file env (.path goal.right goal.parts) = some (.int y) := by
       simp [env, claimValue, List.lookup_cons, different, found, projected, ClaimValue.ofResult]
     have shiftedValue := shiftedClauseValue base amount opKind
     change claimTrue file f env c = true
-    have leftValue : claimValue file env (.path goal.subject []) = some (.int x) := by
-      simp [env, claimValue, subject, Result.project, ClaimValue.ofResult]
+    have leftValue : claimValue file env (.path goal.subject goal.selected) = some (.int x) := by
+      simp [env, claimValue, subject, selected, ClaimValue.ofResult]
     cases cmp : goal.comparison <;>
       simpa [claimTrue, env, plain, expressionTrue, given, holds, conditionValue, leftValue, shiftedValue,
         compareClaim, Relations.compare, RelationalGuards.compare, cmp] using shifted

@@ -1725,12 +1725,56 @@ returns `milestone.day` alone is refused, since it can be earlier than `day`. So
 `latest + milestone.day`, since a sum of two numbers can be less than either.
 
 The body can use everything a return can: an `if`, a `match`, a local value, a checked
-helper, or another fold. A fold saved to a local carries the
-comparison too.
+helper, or another fold. A fold saved to a local carries the comparison too.
 
 Lean proves this by induction over the turns, for any number of items
 (`SourceEvaluatesFor.keeps`), as part of `returnRelationProved_sound`. The example is
 `targets/conformance/examples/fold_bounds.bm`.
+
+### Comparing a part of the result
+
+A guarantee can compare a part of the result, `result.lastDay`, at any depth. The proof
+looks at the value written for that part:
+
+```bm
+type Day: int
+op Day: <
+
+type Window: (startBy: Day, lastDay: Day)
+
+fn later(a: Day, b: Day): Day
+  ensures result >= a
+{
+  return if a < b {
+    b
+  } else {
+    a
+  }
+}
+
+fn windowOf(start: Day, due: Day, today: Day): Window
+  ensures result.lastDay >= due
+{
+  return (startBy = start, lastDay = later(due, today))
+}
+
+entry fn days(start: Day, due: Day, today: Day): Day {
+  let window: Window = windowOf(start, due, today)
+  return later(window.startBy, window.lastDay)
+}
+```
+
+Here it proves the comparison of `later(due, today)`, as if that were the whole result.
+Everything a whole result can go through, a part can: each branch of an `if` or a
+`match`, a local value, and a fold whose turns give a record. A turn that reads the
+part it was given knows the comparison of it.
+
+Two things are not built. A function that returns another function's record,
+`return windowOf(start, due, today)`, cannot use what that function guarantees of a
+part, and neither can a caller that reads `window.lastDay`. A guarantee about the whole
+result does reach both.
+
+`targets/conformance/examples/part_bounds.bm` is the example.
 
 ### Transporting a checked helper guarantee
 

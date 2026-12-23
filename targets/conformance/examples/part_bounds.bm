@@ -1,0 +1,94 @@
+type Day: int
+op Day: <
+
+type Title: string
+op Title: ==
+
+type Milestone: (title: Title, day: Day)
+type Milestones: list<Milestone>
+type Window: (startBy: Day, lastDay: Day)
+type Row: (title: Title, window: Window)
+type Rows: list<Row>
+op Rows: append
+
+type Best: (title: Title, day: Day)
+
+fn later(a: Day, b: Day): Day
+  ensures result >= a
+{
+  return if a < b {
+    b
+  } else {
+    a
+  }
+}
+
+fn rowFor(milestone: Milestone, today: Day): Row
+  ensures result.window.lastDay >= milestone.day
+{
+  let window: Window = (startBy = today, lastDay = later(milestone.day, today))
+  return (title = milestone.title, window = window)
+}
+
+fn last(milestones: Milestones, start: Best): Best
+  ensures result.day >= start.day
+{
+  return for milestone in milestones with best = start {
+    if best.day < milestone.day {
+      (title = milestone.title, day = milestone.day)
+    } else {
+      best
+    }
+  }
+}
+
+entry fn rows(milestones: Milestones, today: Day): Rows {
+  return for milestone in milestones with acc = [] {
+    acc.append(rowFor(milestone, today))
+  }
+}
+
+entry fn lastDay(rows: Rows, today: Day): Day {
+  return for row in rows with day = today {
+    if row.window.startBy < row.window.lastDay {
+      later(day, row.window.lastDay)
+    } else {
+      day
+    }
+  }
+}
+
+entry fn firstTitle(rows: Rows): Title {
+  return for row in rows with title = "none" {
+    if title == "none" {
+      row.title
+    } else {
+      title
+    }
+  }
+}
+
+entry fn lastMilestone(milestones: Milestones, today: Day): Title {
+  let best: Best = last(milestones, (title = "none", day = today))
+  return best.title
+}
+
+test rowsOfTwo {
+  rows([(title = "Alpha", day = 3), (title = "Beta", day = 12)], 8)
+}
+
+test lastDayOfRows {
+  lastDay([(title = "Alpha", window = (startBy = 8, lastDay = 12))], 8)
+}
+
+test firstTitleOfRows {
+  firstTitle([(title = "Alpha", window = (startBy = 8, lastDay = 12)), (title = "Beta", window = (startBy = 8, lastDay = 9))])
+}
+
+test lastOfNone {
+  lastMilestone([], 8)
+}
+
+test lastOfThree {
+  lastMilestone([(title = "Alpha", day = 9), (title = "Beta", day = 12), (title = "Gamma", day = 10)], 8)
+}

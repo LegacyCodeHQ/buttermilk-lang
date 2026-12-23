@@ -92,6 +92,7 @@ import ButtermilkTest.TaggedClaim
 import ButtermilkTest.OrderingClaim
 import ButtermilkTest.StickyFold
 import ButtermilkTest.FoldBounds
+import ButtermilkTest.PartBounds
 import ButtermilkTest.RangedTypes
 import ButtermilkTest.FieldRanges
 import ButtermilkTest.Axioms
