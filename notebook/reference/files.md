@@ -69,3 +69,13 @@ The checker reports no N1 exactly when the name follows the rule:
 - A file whose name does not end in `.bm`.
 - Where the error's position points, since a file name has no line or column.
 - More than one file, and how one file uses another.
+
+## Lookup cost
+
+Decided. Resolving many positions in one parse can use one array of
+significant tokens. A position beyond its end still resolves to the end of
+the source. Compiled name lookups may stop at the first matching declaration
+without building the full list of types or functions. This includes types
+inside platforms, in source order, even before duplicate names are diagnosed.
+Check equivalence to the list definitions in Lean. These changes leave the
+set of inputs examined by the verifier unchanged.

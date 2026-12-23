@@ -322,4 +322,44 @@ Formatting moves text, so it changes positions and must change nothing else. -/
 def File.erase (file : File) : File := file.mapPositions fun _ => ⟨0, 0⟩
 -- #endregion erase
 
+-- Keep the list definitions for proofs. Compiled lookups stop at the first
+-- match without rebuilding every declaration list on each evaluation.
+private def File.findFn (file : File) (name : String) : Option FnDecl :=
+  file.decls.findSome? fun
+    | .fn f => if f.name.text == name then some f else none
+    | _ => none
+
+@[csimp] private theorem File.findFn_eq : @File.fnNamed? = @File.findFn := by
+  funext file name
+  unfold fnNamed? fns findFn
+  induction file.decls with
+  | nil => rfl
+  | cons d ds ih =>
+    cases d <;> simp only [List.filterMap_cons, List.findSome?_cons, List.find?_cons] <;>
+      simp_all <;> split <;> simp_all
+
+private def File.findType (file : File) (name : String) : Option TypeDecl :=
+  file.decls.findSome? fun
+    | .type t => if t.name.text == name then some t else none
+    | .platform p => p.items.findSome? fun
+      | .type _ t => if t.name.text == name then some t else none
+      | .op _ => none
+    | _ => none
+
+@[csimp] private theorem File.findType_eq : @File.typeNamed? = @File.findType := by
+  funext file name
+  simp only [typeNamed?, allTypes, builtinTypes, List.append_nil, types, List.find?_flatMap, findType]
+  congr 1
+  funext d
+  cases d with
+  | platform p =>
+    simp only [Decl.typeDecls, PlatformDecl.types]
+    induction p.items with
+    | nil => rfl
+    | cons i rest ih =>
+      cases i <;> simp only [List.filterMap_cons, List.map_cons, List.findSome?_cons, List.find?_cons] <;>
+        simp_all <;> split <;> simp_all
+  | type t => simp [Decl.typeDecls]
+  | _ => rfl
+
 end Buttermilk

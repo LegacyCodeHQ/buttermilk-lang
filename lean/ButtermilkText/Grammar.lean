@@ -1248,11 +1248,19 @@ theorem parseToks_no_quote (ts : Array Tok) (g : File) (h : parseToks ts = .ok g
 def significant (lexemes : List Lexeme) : List Lexeme :=
   lexemes.filter (·.kind != .whitespace)
 
+-- Build one index per parse. The same fallback covers errors at end of input.
+private def resolvePosition (index : Array Lexeme) (endOfText p : Position) : Position :=
+  (index[p.column]?.map (·.position)).getD endOfText
+
+theorem resolvePosition_eq (tokens : List Lexeme) (e p : Position) :
+    resolvePosition tokens.toArray e p = (tokens[p.column]?.map (·.position)).getD e := by
+  simp [resolvePosition]
+
 /-- Read lexemes into a file: their significant tokens, by kind and text, with each
 token index then replaced by where that token starts, or `endOfText` past the last. -/
 def parseTokens (lexemes : List Lexeme) (endOfText : Position) : Except Error File :=
   let sig := significant lexemes
-  let resolve := fun (p : Position) => ((sig[p.column]?).map (·.position)).getD endOfText
+  let resolve := resolvePosition sig.toArray endOfText
   match parseToks (sig.map fun l => (l.kind, l.text)).toArray with
   | .ok file => .ok (file.mapPositions resolve)
   | .error e => .error { e with position := resolve e.position }
