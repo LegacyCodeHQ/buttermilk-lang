@@ -36,6 +36,8 @@ def rangeResult (start upper : Int) : Result :=
 def Op.test : Op → Result → Result → Bool
   | .equal, .text a, .text b => a == b
   | .notEqual, .text a, .text b => a != b
+  | .equal, .number a, .number b => a == b
+  | .notEqual, .number a, .number b => a != b
   | .less, .number a, .number b => decide (a < b)
   | .lessEqual, .number a, .number b => decide (a ≤ b)
   | .greater, .number a, .number b => decide (a > b)

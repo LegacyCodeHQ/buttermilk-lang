@@ -116,9 +116,26 @@ Nine hours at eight a day are two whole days. Without the parentheses, only
 
 ## Comparisons and conditionals
 
-A string-backed type opts into `==` and `!=` individually. The short form can
-list both with a comma. Each operator compares the exact strings held by two
-expressions of the same declared type. Custom comparison bodies are deferred.
+A type stored as `string`, `int` or `long` opts into `==` and `!=` individually.
+The short form can list both with a comma. Each operator compares the exact
+strings, or the numbers, held by two expressions of the same declared type. A
+type with a range can grant them, since neither leaves the range. Custom
+comparison bodies are deferred.
+
+```bm
+type Day: int
+op Day: ==
+
+type Due: today | anotherDay
+
+entry fn due(deadline: Day, today: Day): Due {
+  return if deadline == today {
+    today
+  } else {
+    anotherDay
+  }
+}
+```
 
 A type stored as `int` or `long` can opt into each of `<`, `<=`, `>`, and `>=`
 individually, using the same short form. The operands have the same declared
@@ -303,7 +320,7 @@ the valid files.
 
 ## Not decided yet
 
-- Equality, and the built-in `Comparison: equal | unequal` it returns.
+- Equality of values with parts, choices and lists.
 - Operations on types with choices, once there is pattern matching.
 - Operations across types, such as `Meters / Seconds`.
 - Parentheses around comparisons in a condition, `(a < b or c < d) and e < f`.

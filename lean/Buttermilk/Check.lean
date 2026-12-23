@@ -602,14 +602,14 @@ private def armLocalErrors (file : File) (scope : ValueScope) (name : Name) (ste
 
 /-- The named type of a comparison, and its opted-in operator. -/
 private def comparisonErrors (file : File) (op : OpSym) (type : String) : List Error :=
-  let representation := if op.op.isOrdering then "int" else "string"
+  let representations := if op.op.isOrdering then "`int`- or `long`" else "`int`-, `long`- or `string`"
   let badType : List Error := [{
-    id := .IF1, message := s!"this comparison requires a declared `{representation}`-backed type",
+    id := .IF1, message := s!"this comparison requires a declared {representations}-backed type",
     position := op.position, found := .text op.op.symbol,
-    fix := s!"compare values of the same declared `{representation}`-backed type" }]
+    fix := s!"compare values of the same declared {representations}-backed type" }]
   match file.typeNamed? type with
   | some { body := .stored repr, .. } =>
-    if (repr.text == representation || (op.op.isOrdering && repr.text == "long")) && op.op.isComparison then
+    if (repr.text == "int" || repr.text == "long" || (op.op.isEquality && repr.text == "string")) && op.op.isComparison then
       if file.declaredOps.contains (type, op.op) then [] else [{
         id := .O4, message := s!"`{type}` does not declare `{op.op.symbol}`",
         position := op.position, found := .text op.op.symbol,
@@ -1148,20 +1148,19 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
     match t.body, d.form with
     | .stored r, .short ops =>
       if r.text == "int" then
-        (ops.filter (fun o => o.op.onList || o.op.isEquality)).map fun o => {
+        (ops.filter (·.op.onList)).map fun o => {
           id := .O2
-          message := if o.op.onList then s!"`{d.type.text}` is no list, so it has no `{o.op.symbol}`"
-                     else s!"`{o.op.symbol}` requires a string-backed type"
+          message := s!"`{d.type.text}` is no list, so it has no `{o.op.symbol}`"
           position := o.position
           found := .text o.op.symbol
-          fix := "+, -, /, <, <=, >, or >=" }
+          fix := "+, -, *, /, <, <=, >, >=, ==, or !=" }
       else if r.text == "long" then
-        (ops.filter (fun o => !((o.op == .plus || o.op == .minus || o.op == .divide || o.op == .times) || o.op.isOrdering))).map fun o => {
+        (ops.filter (fun o => !((o.op == .plus || o.op == .minus || o.op == .divide || o.op == .times) || o.op.isComparison))).map fun o => {
           id := .O2
           message := s!"`{o.op.symbol}` is unavailable for a long-backed type"
           position := o.position
           found := .text o.op.symbol
-          fix := "+, -, /, <, <=, >, or >=" }
+          fix := "+, -, *, /, <, <=, >, >=, ==, or !=" }
       else if r.text == "string" then
         (ops.filter (!·.op.isEquality)).map fun o => {
           id := .O2

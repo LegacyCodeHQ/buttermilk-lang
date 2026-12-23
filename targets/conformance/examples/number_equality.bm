@@ -1,0 +1,115 @@
+type Day: int
+op Day: ==, !=, /, -
+
+type Total: long
+op Total: ==, !=, +
+
+type Minute: int in 0..<60
+op Minute: ==
+
+type Answer: same | different
+
+entry fn sameDay(a: Day, b: Day): Answer {
+  return if a == b {
+    same
+  } else {
+    different
+  }
+}
+
+entry fn otherDay(a: Day, b: Day): Answer {
+  return if a != b {
+    different
+  } else {
+    same
+  }
+}
+
+entry fn sameTotal(a: Total, b: Total): Answer {
+  return if a == b {
+    same
+  } else {
+    different
+  }
+}
+
+entry fn wrapsTo(a: Total, b: Total): Answer {
+  return if a + 1 != b {
+    different
+  } else {
+    same
+  }
+}
+
+entry fn onTheHour(minute: Minute): Answer {
+  return if minute == 0 {
+    same
+  } else {
+    different
+  }
+}
+
+entry fn leavesNothing(a: Day, b: Day): Answer {
+  return if a == 0 or a - a / b == b and b != 0 {
+    same
+  } else {
+    different
+  }
+}
+
+entry fn zeroFromBelow(a: Day): Answer {
+  let half: Day = a / 2
+  return if 0 == half {
+    same
+  } else {
+    different
+  }
+}
+
+test equalDays {
+  sameDay(1000, 1000)
+}
+
+test unequalDays {
+  sameDay(-1000, 1000)
+}
+
+test largestDays {
+  sameDay(2147483647, 2147483647)
+}
+
+test differentDays {
+  otherDay(7, 8)
+}
+
+test sameDays {
+  otherDay(7, 7)
+}
+
+test nearlyEqualTotals {
+  sameTotal(9007199254740993, 9007199254740992)
+}
+
+test equalTotals {
+  sameTotal(9007199254740993, 9007199254740993)
+}
+
+test wrappedTotal {
+  wrapsTo(9223372036854775807, -9223372036854775808)
+}
+
+test hour {
+  onTheHour(0)
+}
+
+test pastTheHour {
+  onTheHour(1)
+}
+
+test joined {
+  leavesNothing(12, 6)
+}
+
+test minusZeroIsZero {
+  zeroFromBelow(-1)
+}
