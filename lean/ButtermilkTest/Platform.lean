@@ -58,9 +58,14 @@ private def makeReply :=
   "entry fn reply(body: Body): Reply {\n  return if body == \"\" { missing } else { found(body = body) }\n}\n"
 private def outputReply := replyBody ++ "platform Http { out " ++ replyChoice ++ "}\n" ++ makeReply
 
--- Only the output choice delegates reads of its fields to the framework.
+-- The caller of an entry point reads the fields of its result, whether or not a platform declares the type.
 #guard all outputReply == []
-#guard all (replyBody ++ replyChoice ++ makeReply) == [.U3]
+#guard all (replyBody ++ replyChoice ++ makeReply) == []
+-- A field that stays inside the program must be read, unless a platform's `out` type declares it.
+private def innerReply := (makeReply.replace "entry fn" "fn") ++
+  "entry fn known(body: Body): Known {\n  let made: Reply = reply(body)\n  return match made { missing => no found => yes }\n}\ntype Known: yes | no\n"
+#guard all (replyBody ++ replyChoice ++ innerReply) == [.U3]
+#guard all (replyBody ++ "platform Http { out " ++ replyChoice ++ "}\n" ++ innerReply) == []
 #guard all (outputReply.replace "{ missing }" "{ found(body = body) }") == [.U2]
 
 #guard (match parseProgram outputReply with

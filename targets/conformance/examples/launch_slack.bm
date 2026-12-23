@@ -1,0 +1,35 @@
+type Day: int
+type SpareDays: int
+type Waits: yes | no
+type Slack: noWait | spare(days: SpareDays)
+type Report: (launchDay: Day, slack: Slack)
+type Reports: list<Report>
+
+fn daysBetween(last: Day, day: Day): SpareDays
+  unwraps Day, SpareDays
+{
+  return SpareDays(day - last)
+}
+
+fn slackFor(last: Day, launchDay: Day, waits: Waits): Slack {
+  return match waits {
+    no => noWait
+    yes => spare(days = daysBetween(last, launchDay))
+  }
+}
+
+entry fn reports(last: Day, launchDay: Day, waits: Waits): Reports {
+  return [(launchDay = launchDay, slack = slackFor(last, launchDay, waits))]
+}
+
+test spareDays {
+  reports(10, 14, yes)
+}
+
+test late {
+  reports(16, 14, yes)
+}
+
+test nothingToWaitFor {
+  reports(10, 14, no)
+}

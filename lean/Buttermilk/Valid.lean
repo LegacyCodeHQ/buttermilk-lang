@@ -953,6 +953,8 @@ inductive Use where
   | handles (type tag : String)
   /-- A value supplied by an external caller or a platform operation. -/
   | input (type : String)
+  /-- A value an entry point returns to its caller, which reads it. -/
+  | output (type : String)
   /-- A part, by reading it: of a type with parts, or of the choice with this tag. -/
   | part (type : String) (tag : Option String) (part : String)
   /-- A top-level value, by its name. -/
@@ -1284,37 +1286,44 @@ def Decl.uses (file : File) : Decl → List Use
   | .op d => .type d.type.text :: d.bodyUses file
   | .fn f =>
     .type f.result.text :: f.params.map (fun p => Use.type p.type.text) ++
-      (if f.entry then f.params.map (fun p => Use.input p.type.text) else []) ++
+      (if f.entry then Use.output f.result.text :: f.params.map (fun p => Use.input p.type.text) else []) ++
       f.needs.map (fun n => Use.contract n.text) ++ f.bodyUses file ++
       f.claims.flatMap (fun c => (c.holds.comparisons ++ (c.given.map (·.comparisons)).getD []).flatMap
         (fun (l, _, r) => (claimCalls l ++ claimCalls r).map Use.fn))
   | .test _ => []
 
-/-- Every choice reachable inside an input type can arrive from the boundary.
-Follow each declared type once, including recursive types. -/
-private def inputChoices (file : File) : Nat → List String → List String → List Use
+/-- Every declared type reachable from the types pending: each type named, its parts'
+types and its items' type. Follow each declared type once, including recursive types. -/
+private def reachableTypes (file : File) : Nat → List String → List String → List TypeDecl
   | 0, _, _ => []
   | _, _, [] => []
   | fuel + 1, seen, type :: pending =>
-    if seen.contains type then inputChoices file (fuel + 1) seen pending
+    if seen.contains type then reachableTypes file (fuel + 1) seen pending
     else
       match file.typeNamed? type with
-      | none => inputChoices file (fuel + 1) seen pending
+      | none => reachableTypes file (fuel + 1) seen pending
       | some t =>
         let children := match t.body with
           | .list item _ | .range item => [item.text]
           | _ => t.partDecls.map (fun (_, part) => part.type.text)
-        t.choiceDecls.map (fun choice => Use.choice type choice.tag.text) ++
-          inputChoices file fuel (type :: seen) (children ++ pending)
+        t :: reachableTypes file fuel (type :: seen) (children ++ pending)
 termination_by fuel _ pending => (fuel, pending.length)
 
-/-- What the whole file uses. -/
+/-- What the whole file uses. What crosses the boundary has its other end outside the
+program: every choice inside an input can arrive (U2), and every part inside an entry
+point's result is read by its caller (U3). -/
 def File.uses (file : File) : List Use :=
   let uses := file.decls.flatMap (Decl.uses file)
-  let inputs := uses.filterMap fun
+  let reached := fun types => reachableTypes file file.allTypes.length [] types
+  let inputs := reached (uses.filterMap fun
     | .input type => some type
-    | _ => none
-  uses ++ inputChoices file file.allTypes.length [] inputs
+    | _ => none)
+  let outputs := reached (uses.filterMap fun
+    | .output type => some type
+    | _ => none)
+  uses ++
+    inputs.flatMap (fun t => t.choiceDecls.map fun c => Use.choice t.name.text c.tag.text) ++
+    outputs.flatMap (fun t => t.partDecls.map fun (tag, part) => Use.part t.name.text tag part.name.text)
 
 /-- A platform type must be used (U1). Output-only choices need a program
 source (U2). Input-only parts need a program read (U3). -/

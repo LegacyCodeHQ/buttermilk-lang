@@ -148,7 +148,7 @@ that nothing uses.
 | ---- | ------------ |
 | A type | A value, a part, a list, an `op` line or a function names it |
 | A choice | A value is written with its tag, or that choice can arrive from outside the program |
-| A part | Something reads it, `p.x`, or prints a value that holds it, nested parts too |
+| A part | Something reads it, `p.x`, prints a value that holds it, or an entry point returns one, nested parts too |
 | A value | Another value, an operation's result or `main` names it |
 | An operation | `+` or `-` is used on a value of its type |
 | A value `main` declares | A later step, or `return`, names it |
@@ -181,6 +181,36 @@ an entry point (U13): without one, nothing in it is used. Once a file can use
 another, a file without an entry point is fine when a program's entry points use
 what it declares. M2 stays: a file has at most one `main`.
 
+What an entry point returns leaves the program, so its caller reads it, and the
+program cannot see how. Every part inside the result counts as read, through
+choices, lists and nested parts:
+
+```bm
+type Day: int
+type SpareDays: int
+type Slack: noWait | spare(days: SpareDays)
+
+fn daysBetween(last: Day, day: Day): SpareDays
+  unwraps Day, SpareDays
+{
+  return SpareDays(day - last)
+}
+
+entry fn launchSlack(last: Day, launchDay: Day, waits: Waits): Slack {
+  return match waits {
+    no => noWait
+    yes => spare(days = daysBetween(last, launchDay))
+  }
+}
+
+type Waits: yes | no
+```
+
+Nothing here reads `days`; the caller does, as `out` platform types already
+allow ([Platform types](./platform-types)). The result's choices still need a
+source (U2), since the caller reads the result and does not make it. A part that
+only a parameter or an inner function's result holds must still be read.
+
 Built-in types, such as `Count`, are never unused.
 
 A parameter that the result never uses is named `_`, as in Rust, Go and Kotlin:
@@ -190,7 +220,7 @@ A parameter that the result never uses is named `_`, as in Rust, Go and Kotlin:
 | -- | ---- | ------------- |
 | U1 | A type is used | Use it, or remove it |
 | U2 | A type's choice has a source: the program constructs it, an entry point receives it, or a platform call returns it | Supply it, or remove it |
-| U3 | A part is read | Read it, or remove it |
+| U3 | A part is read: by the program, by printing, or by the caller an entry point returns it to | Read it, or remove it |
 | U4 | A value is used | Use it, or remove it |
 | U5 | An operation is used | Use it, or remove it |
 | U6 | A value `main` declares is used by a later step or its `return` | Use it, or remove it |

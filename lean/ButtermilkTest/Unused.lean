@@ -56,6 +56,22 @@ def printing (body : String) (v : String) : String :=
 #guard unused ("type Meters: int\ntype Shape: circle(radius: Meters) | dot\n" ++
   "let s: Shape = circle(radius = 1)\nlet d: Shape = dot\n" ++ printing "  Console.print(d)\n" "s") == []
 
+-- U3: an entry point's result is read by its caller, every part of it, through choices,
+-- lists and types of their own type.
+#guard unused "type Day: int\ntype Pair: (a: Day, b: Day)\nentry fn pair(day: Day): Pair {\n  return (a = day, b = day)\n}" == []
+#guard unused ("type Day: int\ntype Slack: noWait | spare(days: Day)\ntype Slacks: list<Slack>\ntype Report: (slacks: Slacks)\n" ++
+  "entry fn report(day: Day): Report {\n  return (slacks = [noWait, spare(days = day)])\n}") == []
+#guard unused ("type Day: int\ntype Tree: leaf | node(day: Day, left: Tree, right: Tree)\n" ++
+  "entry fn tree(day: Day): Tree {\n  return node(day = day, left = leaf, right = leaf)\n}") == []
+-- Its choices still need a source (U2): the caller reads the result, it does not make it.
+#guard unused "type Day: int\ntype Slack: noWait | spare(days: Day)\nentry fn slack(day: Day): Slack {\n  return spare(days = day)\n}" ==
+  [(.U2, "noWait")]
+-- What an entry point receives, and what another function returns, must still be read.
+#guard unused "type Day: int\ntype Pair: (a: Day, b: Day)\nentry fn first(pair: Pair): Day {\n  return pair.a\n}" ==
+  [(.U3, "b")]
+#guard unused ("type Day: int\ntype Pair: (a: Day, b: Day)\nfn pair(day: Day): Pair {\n  return (a = day, b = day)\n}\n" ++
+  "entry fn first(day: Day): Day {\n  let both: Pair = pair(day)\n  return both.a\n}") == [(.U3, "b")]
+
 -- A type of a part of its own type is not used by itself.
 #guard unused ("type Meters: int\ntype Path: step(rest: Path) | end\n") ==
   [(.U1, "Meters"), (.U1, "Path"), (.U2, "step"), (.U2, "end"), (.U3, "rest"), (.U13, "")]

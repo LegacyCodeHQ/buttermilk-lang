@@ -65,8 +65,9 @@ This rule applies both to a bare tag and to a tag with fields. An `in out`
 choice can be received and constructed in the same program.
 
 A match on any choice covers every declared tag. Reading one tag's field
-does not count as reading the fields of another tag. Ordinary declared
-choices keep their existing source and unused-field rules.
+does not count as reading the fields of another tag. An ordinary declared
+choice needs a source for each tag, and its fields are read by the program or
+by the caller of an entry point that returns it ([Unused](./effects#unused)).
 
 ```bm
 type Body: string

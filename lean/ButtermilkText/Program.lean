@@ -60,7 +60,7 @@ def Use.owner : Use → Option String
   | .fn n => some ((n.splitOn ".").headD n)
   | .contractOp c _ => some c
   | .part t _ _ | .choice t _ | .handles t _ | .op t _ => some t
-  | .inScope _ | .input _ => none
+  | .inScope _ | .input _ | .output _ => none
 
 /-- The files a file's imports reach, directly or not, each once, the program's
 order kept. -/
