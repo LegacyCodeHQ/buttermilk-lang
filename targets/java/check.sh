@@ -54,9 +54,12 @@ tool="$here/build/install/buttermilk-java/bin/buttermilk-java"
 mkdir -p "$out/match-check"
 "$javac" -Xlint:all -Werror -d "$out/match-check" "$here/check-match/MatchCheck.java"
 
-failed=0
-for path in "$conformance"/{examples,Reporter}/*.bm "$conformance"/failures/*.bm; do
+# Each example on its own, four at a time.
+export here conformance out buttermilk reference java javac tool
+run_example() {
+  path=$1
   example=${path#"$conformance/"}
+  failed=0
   dir="$out/${example%.bm}"
   mkdir -p "$dir/classes" "$dir/agent-classes"
   "$buttermilk" ir "$path" > "$dir/program.json"
@@ -109,7 +112,7 @@ for path in "$conformance"/{examples,Reporter}/*.bm "$conformance"/failures/*.bm
     if ! node "$conformance/check-expected-failure.mjs" "$reference" "$path" "$java" -cp "$dir/classes" tests.TestRunner; then
       failed=1
     fi
-    continue
+    return $failed
   fi
 
   rcode=0; "$reference" "$path" > "$dir/expected.txt" || rcode=$?
@@ -146,7 +149,11 @@ for path in "$conformance"/{examples,Reporter}/*.bm "$conformance"/failures/*.bm
       failed=1
     fi
   fi
-done
+  return $failed
+}
+export -f run_example
+failed=0
+printf '%s\0' "$conformance"/{examples,Reporter,failures}/*.bm | xargs -0 -n 1 -P 4 bash -euo pipefail -c 'run_example "$1"' _ || failed=1
 
 if [ "$failed" != 0 ]; then exit 1; fi
 echo "javac accepts every program, and each records the calls buttermilk-reference records"
