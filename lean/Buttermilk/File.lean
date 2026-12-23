@@ -289,6 +289,7 @@ def Decl.mapPositions (f : Position → Position) : Decl → Decl
             claims := m.claims.map fun c =>
               ({ holds := c.holds.mapValues (·.mapPositions f),
                  given := c.given.map (·.mapValues (·.mapPositions f)),
+                 each := c.each.map fun e => ⟨e.item.mapPosition f, e.collection.mapPositions f⟩,
                  keyword := f c.keyword, form := c.form.map locate } : Claim),
             params := m.params.map fun p => { name := p.name.mapPosition f, type := p.type.mapPosition f },
             result := m.result.mapPosition f,

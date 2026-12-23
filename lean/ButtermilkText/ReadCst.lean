@@ -199,11 +199,12 @@ def clauseShape (kind : NodeKind) : Option Predicate → List Shape
 
 /-- A guarantee written as expressions: `ensures`, each comparison with its
 comparison's one or two tokens, `and` or `or` between them, and `when` before the
-condition it applies under. -/
+condition it applies under or `for` before the list whose every item it is about. -/
 def claimShape (c : Claim) : Shape :=
   if let some p := c.form then (clauseShape .postcondition (some p)).headD (.node .postcondition []) else
   .node .postcondition ([.token] ++ conditionShapes c.holds ++
-    (match c.given with | some g => [.token] ++ conditionShapes g | none => []))
+    (match c.given with | some g => [.token] ++ conditionShapes g | none => []) ++
+    (match c.each with | some e => [.token, .token, .token, valueShape e.collection] | none => []))
 
 /-- A declaration's shape. -/
 def declShape : Decl → Shape

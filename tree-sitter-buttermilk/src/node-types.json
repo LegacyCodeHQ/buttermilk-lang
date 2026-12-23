@@ -2536,7 +2536,31 @@
           }
         ]
       },
+      "collection": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "path",
+            "named": true
+          }
+        ]
+      },
       "input_field": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      },
+      "item": {
         "multiple": false,
         "required": false,
         "types": [

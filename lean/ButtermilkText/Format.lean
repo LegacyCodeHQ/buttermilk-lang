@@ -172,7 +172,7 @@ def ordinaryGap (c : FmtCtx) (prev next : Tok) (rest : List Tok) : Gap :=
   else if next.1 == .closeBrace then
     if c.needs then .space else .line (c.depth - 1)
   else if next == (.word, "else") || next == (.word, "with") ||
-      (next == (.word, "in") && c.depth > 0 && c.decl != "platform") then .space
+      (next == (.word, "in") && (c.depth > 0 || c.clause) && c.decl != "platform") then .space
   else if next == (.word, "in") && c.depth == 0 && c.decl == "type" &&
       (following.any fun f => f.1 == .minus || (f.1 == .word && isNumber f.2)) then .space
   else if prev.1 == .openBrace && c.depth > 0 && !c.needs then .line c.depth

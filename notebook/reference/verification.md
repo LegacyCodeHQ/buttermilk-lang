@@ -1162,6 +1162,9 @@ entry fn run(pushesPerHour: PushesPerHour, minute: Minute): Minute {
   whose sides do not compare, such as a tag with a number, fails the guarantee,
   in its condition too, so no input escapes it that way. Two sides whose types are
   known compare only when the types are the same or both are numbers (K2).
+- **`for`** says a guarantee is about every item of a list:
+  `ensures result >= row.day for row in rows`. See
+  [A guarantee for every item](#a-guarantee-for-every-item).
 - **A guarantee restates no body (K7).** `result == C when …`, where the body
   itself returns `C` in one of its `match` arms or `if` branches, only copies the
   way the body takes to `C`, and is rejected. A guarantee earns its place by saying
@@ -1495,7 +1498,8 @@ Java programs on particular inputs and compare them with the reference.
 
 - How to handle unannotated functions, impossible preconditions and calls
   from entry points whose inputs come from outside Buttermilk.
-- Whether to add local `assert` statements, quantifiers, proof hints or
+- Whether to add local `assert` statements, quantifiers beyond
+  [a guarantee for every item](#a-guarantee-for-every-item), proof hints or
   specifications for platform operations. Recursion would also need a way
   to prove termination.
 - Whether a condition shared by every use of a type belongs on the type
@@ -1730,6 +1734,70 @@ helper, or another fold. A fold saved to a local carries the comparison too.
 Lean proves this by induction over the turns, for any number of items
 (`SourceEvaluatesFor.keeps`), as part of `returnRelationProved_sound`. The example is
 `targets/conformance/examples/fold_bounds.bm`.
+
+### A guarantee for every item
+
+**Status:** Decided. Built for the folds described here.
+
+A guarantee can be about every item of a list, with the words a fold uses:
+
+```bm
+type Day: int
+op Day: <
+
+type Row: (heading: Day)
+type Rows: list<Row>
+
+fn later(a: Day, b: Day): Day
+  ensures result >= a
+  ensures result >= b
+{
+  return if a < b {
+    b
+  } else {
+    a
+  }
+}
+
+fn estimate(rows: Rows, day: Day): Day
+  ensures result >= day
+  ensures result >= row.heading for row in rows
+{
+  return for row in rows with latest = day {
+    later(latest, row.heading)
+  }
+}
+
+entry fn launchDay(rows: Rows, day: Day): Day {
+  return estimate(rows, day)
+}
+```
+
+`row` is a name for the guarantee alone, so it needs to be a new one, and `rows` is a
+parameter or a part of one that is a list (K2). With no items there is nothing to meet.
+
+A fold over the list establishes the guarantee when each turn's result does two things:
+
+- It meets the guarantee for the turn's own item: `later(latest, row.heading)` is at
+  least `row.heading`.
+- It is at least the turn's start, so that what earlier items gained is not lost:
+  `later(latest, row.heading)` is at least `latest`.
+
+Turning the comparison around by mistake, `if row.heading < latest { … } else { latest }`,
+fails the first, and returning `row.heading` alone fails the second (K5). A guarantee with
+`<=` or `==` needs each turn's result to be at most, or equal to, its start.
+
+The fold's result can be saved to a local, changed afterwards by something that keeps it,
+such as `later(latest, today)`, or be the start of another fold. Every branch of an `if` or
+a `match` has to establish the guarantee. The comparison is between a part of the result
+and a part of the item, both numbers.
+
+Not built: a caller using such a guarantee of a function it calls, `when` together with
+`for`, and a guarantee about every item of the result.
+
+Lean proves this by induction over the items (`EveryItem.proves_sound`), as part of
+`returnRelationProved_sound`. The example is
+`targets/conformance/examples/every_item.bm`.
 
 ### Comparing a part of the result
 

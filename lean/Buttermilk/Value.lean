@@ -396,15 +396,26 @@ structure Predicate where
   relationShift : Int := 0
   deriving Repr
 
+/-- The list whose every item a guarantee is about: `for row in plan.rows` (notebook:
+reference/verification, A guarantee for every item). -/
+structure ClaimEach where
+  /-- The name the guarantee gives each item. -/
+  item : Name
+  /-- The list, a path: `plan.rows`. -/
+  collection : Value
+  deriving Repr
+
 /-- A guarantee written as comparisons of expressions, `ensures result == minute
-/ length * length`, perhaps only `when` a condition holds (notebook:
-reference/verification, Contracts as expressions). Its arithmetic is mathematical;
-`result` is what the function returns. -/
+/ length * length`, perhaps only `when` a condition holds, or one `for` each item of
+a list (notebook: reference/verification, Contracts as expressions). Its arithmetic is
+mathematical; `result` is what the function returns. -/
 structure Claim where
   /-- What the function guarantees of its result. -/
   holds : Condition
   /-- The condition after `when`: the guarantee is owed only on inputs where it holds. -/
   given : Option Condition := none
+  /-- After `for`: the guarantee holds for every item of this list. -/
+  each : Option ClaimEach := none
   /-- Where `ensures` is, for diagnostics. -/
   keyword : Position
   /-- The clause form it was written in, when it was one: kept for its layout. -/

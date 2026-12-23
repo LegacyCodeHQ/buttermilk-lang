@@ -54,6 +54,7 @@ import Buttermilk.Precondition
 import Buttermilk.Relations
 import Buttermilk.FieldPostcondition
 import Buttermilk.TaggedClaim
+import Buttermilk.EveryItem
 import Buttermilk.OrderingClaim
 import Buttermilk.GuardedIdentity
 import Buttermilk.RelationalOffsets

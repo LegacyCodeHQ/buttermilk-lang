@@ -6,6 +6,7 @@ import Buttermilk.TaggedClaim
 import Buttermilk.OrderingClaim
 import Buttermilk.GuardedIdentity
 import Buttermilk.RelationalReturns
+import Buttermilk.EveryItem
 import Buttermilk.StickyFold
 import Buttermilk.Effects
 
@@ -189,10 +190,28 @@ theorem selectedClaim_holds {file : File} {checked : Relations.ClaimCheck} {f : 
 
 /-- A tag guard selects a payload before projecting it. Other conditions
 retain the ordinary expression semantics. -/
-def claimTrue (file : File) (f : FnDecl) (env : Env) (c : Claim) : Bool :=
+def comparisonTrue (file : File) (f : FnDecl) (env : Env) (c : Claim) : Bool :=
   match taggedRule? f c, env with
   | some q, ("result", r) :: args => q.holds args r
   | _, _ => expressionTrue file env c
+
+/-- The items of the list a path leads to. -/
+def eachItems (env : Env) : Value → Option (List Result)
+  | .path head parts =>
+    match (env.lookup head.text).bind (·.project parts) with
+    | some (.list items) => some items
+    | _ => none
+  | _ => none
+
+/-- Whether a guarantee holds in an environment. One written `for` each item of a list
+holds when it does with the item's name bound to every item. -/
+def claimTrue (file : File) (f : FnDecl) (env : Env) (c : Claim) : Bool :=
+  match c.each with
+  | none => comparisonTrue file f env c
+  | some each =>
+    match eachItems env each.collection with
+    | some items => items.all fun item => expressionTrue file ((each.item.text, item) :: env) c
+    | none => false
 
 /-- How deep a parameter's type may nest types inside it before the check stops. -/
 def domainDepth : Nat := 8
@@ -399,7 +418,7 @@ def requirementsHold (f : FnDecl) (args : List Result) : Bool :=
 /-- The function, run on arguments, gives a result on which the claim holds. -/
 def holdsOn (file : File) (f : FnDecl) (c : Claim) (args : List Result) : Bool :=
   match evalSourceBody file true claimFuel (bindParams f.params args) f.steps f.returnValue f.result.text with
-  | some r => claimTrue file f (("result", r) :: bindParams f.params args) c
+  | some r => comparisonTrue file f (("result", r) :: bindParams f.params args) c
   | none => false
 
 /-- The most inputs a claim is checked on one by one. -/
@@ -835,8 +854,31 @@ private theorem guardedIdentityProves_sound {file : File} {f : FnDecl} {c : Clai
     exact Result.parts.inj same
   · simp [expressionTrue, given, holds, checkedGuard, checkedResult, different]
 
+/-- A guarantee `for` each item names its items with a name of its own, goes over a list
+a parameter holds, and reads names it may. -/
+def eachNamesOK (file : File) (f : FnDecl) (c : Claim) : Bool :=
+  c.each.all fun each =>
+    match each.collection with
+    | .path root parts =>
+      each.item.text != "result" && !f.params.any (·.name.text == each.item.text) &&
+        (EveryItem.itemType file f root parts).any fun type =>
+          claimComparisonsOK file { f with params := ⟨each.item, ⟨type, each.item.position⟩⟩ :: f.params } c
+    | _ => false
+
+/-- Why a guarantee for every item is refused when the proof of one does not accept it. -/
+private def eachError (file : File) (f : FnDecl) (c : Claim) : Error :=
+  if eachNamesOK file f c then {
+    id := .K5, position := c.keyword, found := .text "ensures"
+    message := s!"cannot prove this guarantee of `{f.name.text}` for every item"
+    fix := "go over the whole list, and have each turn's result meet the guarantee for its own item and keep what it was given" }
+  else {
+    id := .K2, position := c.keyword, found := .text "ensures"
+    message := s!"this guarantee of `{f.name.text}` needs a list a parameter holds, a new name for its items, and names it may read"
+    fix := "write it as `ensures result >= row.day for row in rows`, where `rows` is a parameter" }
+
 /-- A guarded payload can be verified structurally, including unbounded lists. -/
 def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
+  if c.each.isSome then .failed (eachError file f c) else
   match taggedRule? f c with
   | none =>
     if orderingProves file f c then .proved { lo := none, hi := none } else
@@ -874,7 +916,8 @@ private def returnClaimAt (file : File) : Nat → Relations.ClaimCheck
       ((taggedRule? f c).isNone && RelationalReturns.proves file (returnClaimAt file depth) f c)
 
 def returnRelationProved (file : File) (f : FnDecl) (c : Claim) : Bool :=
-  (taggedRule? f c).isNone && RelationalReturns.proves file (returnClaimAt file file.fns.length) f c
+  if c.each.isSome then eachNamesOK file f c && EveryItem.proves file (returnClaimAt file file.fns.length) f c
+  else (taggedRule? f c).isNone && RelationalReturns.proves file (returnClaimAt file file.fns.length) f c
 
 /-- The relational proof uses admitted inputs and models comparisons from checked callees. -/
 def RelationalReturnInputs (file : File) (f : FnDecl) (c : Claim) (args : List Result) : Prop :=
@@ -892,8 +935,30 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
   have helpers : RelationalReturns.BindingModels file (Relations.bindingFacts file (returnClaimAt file file.fns.length)) := by
     intro ctx env n t v result models ev c member _
     exact Relations.bindingFacts_sound models.guards contracts ev member
-  simp only [returnRelationProved, Bool.and_eq_true, Option.isNone_iff_eq_none,
-    RelationalReturns.proves] at checked
+  have models : (RelationalReturns.inputs file f).Models (bindParams f.params args) := by
+    refine ⟨contractScope_sound admitted, paramRecords_sound fields, parameterGuards_sound shapes, ?_, ?_⟩
+    · simp [RelationalReturns.inputs, paramRecords, RelationalGuards.Models, RelationalGuards.AliasModels]
+    · intro pred mem _
+      simp only [requirementsHold, Bool.and_eq_true, List.all_eq_true] at meets
+      exact meets.1 pred mem
+  unfold returnRelationProved at checked
+  split at checked
+  · obtain ⟨goal, each, subject, item, items, written, given, holds, isResult, eachName, rootName, itemName, list, covered⟩ :=
+      EveryItem.proves_sound listOK helpers (Bool.and_eq_true_iff.mp checked).2 shapes models run
+    have rootOther := beq_eq_false_iff_ne.mpr rootName
+    have eachOther := beq_eq_false_iff_ne.mpr (Ne.symm eachName)
+    have read : eachItems (("result", r) :: bindParams f.params args) (.path goal.root goal.parts) = some items := by
+      simp [eachItems, List.lookup_cons, rootOther, list]
+    simp only [claimTrue, written, read, List.all_eq_true]
+    intro v member
+    obtain ⟨x, y, result, part, compared⟩ := covered v member
+    cases cmp : goal.comparison <;>
+      simpa [expressionTrue, given, holds, conditionValue, claimValue, isResult, itemName, eachOther, List.lookup_cons,
+        result, part, ClaimValue.ofResult, compareClaim, Relations.compare, RelationalGuards.compare, cmp] using compared
+  rename_i single
+  simp only [Bool.not_eq_true, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] at single
+  simp only [claimTrue, single]
+  simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, RelationalReturns.proves] at checked
   obtain ⟨plain, proved⟩ := checked
   cases selected : RelationalReturns.goalFor file f c with
   | none => simp [selected] at proved
@@ -904,23 +969,17 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
     have read : goal.target.read (bindParams f.params args) = some (.number y) := by
       simp only [RelationalGuards.Path.read, RelationalReturns.Goal.target, found, Option.bind_some]
       rwa [projectNames (b := goal.parts) (by simp [RelationalGuards.Path.names, Function.comp_def])]
-    have models : (RelationalReturns.inputs file f).Models (bindParams f.params args) := by
-      refine ⟨contractScope_sound admitted, paramRecords_sound fields, parameterGuards_sound shapes, ?_, ?_⟩
-      · simp [RelationalReturns.inputs, paramRecords, RelationalGuards.Models, RelationalGuards.AliasModels]
-      · intro pred mem _
-        simp only [requirementsHold, Bool.and_eq_true, List.all_eq_true] at meets
-        exact meets.1 pred mem
     obtain ⟨x, shift, selected, amount, shifted⟩ := RelationalReturns.provesBody_sound helpers models read proved run
     have different : (goal.right.text == "result") = false := beq_eq_false_iff_ne.mpr distinct
     let env := ("result", r) :: bindParams f.params args
     have base : claimValue file env (.path goal.right goal.parts) = some (.int y) := by
       simp [env, claimValue, List.lookup_cons, different, found, projected, ClaimValue.ofResult]
     have shiftedValue := shiftedClauseValue base amount opKind
-    change claimTrue file f env c = true
+    change comparisonTrue file f env c = true
     have leftValue : claimValue file env (.path goal.subject goal.selected) = some (.int x) := by
       simp [env, claimValue, subject, selected, ClaimValue.ofResult]
     cases cmp : goal.comparison <;>
-      simpa [claimTrue, env, plain, expressionTrue, given, holds, conditionValue, leftValue, shiftedValue,
+      simpa [comparisonTrue, env, plain, expressionTrue, given, holds, conditionValue, leftValue, shiftedValue,
         compareClaim, Relations.compare, RelationalGuards.compare, cmp] using shifted
 
 /-- Entry points specify their observable runs. Pure helpers specify values. -/
@@ -996,7 +1055,7 @@ theorem keptFold_claim_holds {file : File} {f : FnDecl} {c : Claim}
       choiceOf? file f.result.text start.text = none → choiceOf? file f.result.text acc.text = none →
       (choiceOf? file f.result.text tag).isSome → body.steps.getD [] = [] →
       keeps acc.text tag keepsFuel body.result = true → r = .tag tag []) :
-    claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
+    comparisonTrue file f (("result", r) :: bindParams f.params args) c = true := by
   unfold keptFold? at k
   split at k
   case h_2 => contradiction
@@ -1037,7 +1096,7 @@ theorem keptFold_claim_holds {file : File} {f : FnDecl} {c : Claim}
     simp [List.lookup_cons, beq_false_of_ne tagNotResult, tagUnbound]
   have taggedNone : taggedRule? f c = none := by
     simp [taggedRule?, hh, hg]
-  simp only [claimTrue, taggedNone, expressionTrue, hg, hh, Option.map_some, conditionValue,
+  simp only [comparisonTrue, taggedNone, expressionTrue, hg, hh, Option.map_some, conditionValue,
     holdsKnown _ rfl, tagValue]
   cases bound : (bindParams f.params args).lookup start.text with
   | none =>
@@ -1067,7 +1126,7 @@ private theorem keptFold_claim_eval {file : File} {f : FnDecl} {c : Claim}
     (k : keptFold? file f c = true) {args : List Result} (shapes : ShapeArgs file args f.params)
     {r : Result} (shape : HasShape file r f.result.text)
     (run : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
-    claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
+    comparisonTrue file f (("result", r) :: bindParams f.params args) c = true := by
   refine keptFold_claim_holds k shapes shape ?_
   intro _ _ _ _ _ _ _ _ returned steps bound startFree accFree tagSome bodySteps bodyKeeps
   rw [steps, returned] at run
@@ -1094,27 +1153,32 @@ theorem claimOutcome_sound {file : File} (hv : Valid file) {f : FnDecl} {c : Cla
     claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
   unfold claimOutcome at ok
   split at ok
+  · simp [Outcome.error?] at ok
+  rename_i single
+  simp only [Bool.not_eq_true, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] at single
+  simp only [claimTrue, single]
+  split at ok
   case h_2 q selected =>
     split at ok
     · contradiction
     split at ok
     · rename_i checked
       simp only [Bool.and_eq_true] at checked
-      simp only [claimTrue, selected]
+      simp only [comparisonTrue, selected]
       exact TaggedRule.proves_sound checked.1 shapes he
     · contradiction
   rename_i plain
   split at ok
   · rename_i ordering
-    simp only [claimTrue, plain]
+    simp only [comparisonTrue, plain]
     exact orderingProves_sound (valid_listOK file hv) ordering shapes shape he
   split at ok
   · rename_i identity
-    simp only [claimTrue, plain]
+    simp only [comparisonTrue, plain]
     exact guardedIdentityProves_sound (valid_listOK file hv) identity shapes shape he
   split at ok
   · rename_i e known
-    simp only [claimTrue, plain]
+    simp only [comparisonTrue, plain]
     exact projectionClaimEvidence_sound (valid_listOK file hv) known shapes shape he
   split at ok
   · contradiction

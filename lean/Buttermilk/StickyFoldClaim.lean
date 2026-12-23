@@ -15,11 +15,12 @@ open Buttermilk.Source
 
 /-- Where K9 accepts a claim of `f`, the claim holds for every result of a run. -/
 theorem keptFold_claim_sound {file : File} {f : FnDecl} {c : Claim}
-    (k : keptFold? file f c = true) {args : List Result} (shapes : ShapeArgs file args f.params)
+    (single : c.each = none) (k : keptFold? file f c = true) {args : List Result} (shapes : ShapeArgs file args f.params)
     {answers : List Answer} {depth : Nat} {calls : List Call} {r : Result}
     (shape : HasShape file r f.result.text)
     (run : RunBody file answers depth (bindParams f.params args) f.steps f.returnValue f.result.text calls r) :
     claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
+  simp only [claimTrue, single]
   refine keptFold_claim_holds k shapes shape ?_
   intro _ _ _ _ _ _ _ _ returned steps bound startFree accFree tagSome bodySteps bodyKeeps
   rw [steps, returned] at run

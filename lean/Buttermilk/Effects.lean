@@ -446,6 +446,7 @@ private def goalFor (file : File) (f : FnDecl) : Condition → Option Goal
   | condition => (EntryReturnFields.goalFor file f condition).map (.path ∘ .construct)
 
 def contract (file : File) (f : FnDecl) (c : Claim) : Option (GuardFacts × Goal) := do
+  guard c.each.isNone
   if let some rule := ReplyHandoffs.fromClaim file f c then
     return ({}, .handoff rule)
   let facts ← match c.given with

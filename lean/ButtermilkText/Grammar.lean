@@ -1034,12 +1034,22 @@ private def formGuaranteesAt (params : List String) : Nat → Nat → Except Err
     | .error _ => pure ([], i)
 
 /-- A guarantee written as expressions: `ensures left <= right`, comparisons joined
-by `and` and `or`, and perhaps `when` and the condition it applies under. -/
+by `and` and `or`, and perhaps `when` and the condition it applies under, or `for` and
+the list it is about every item of. -/
 private def claimAt (i : Nat) : Except Error (Claim × Nat) := do
   let (holds, j) ← disjunctionAt ts ts.size (i + 1)
   if ts[j]? == some (.word, "when") then
     let (given, k) ← disjunctionAt ts ts.size (j + 1)
     return ({ holds, given := some given, keyword := indexPos i }, k)
+  else if ts[j]? == some (.word, "for") then
+    let example_ := "ensures result >= row.day for row in rows"
+    let (item, k) ← nameAt ts .P36 "expected an item name after `for`" example_ (j + 1)
+    if ts[k]? != some (.word, "in") then
+      throw (errorAt ts .P36 "expected `in` after the item name" example_ k)
+    let (collection, k) ← valueAt ts ts.size (k + 1)
+    match collection with
+    | .path .. => return ({ holds, each := some ⟨item, collection⟩, keyword := indexPos i }, k)
+    | _ => throw (errorAt ts .P36 "expected the name of a list after `in`" example_ (j + 3))
   else return ({ holds, keyword := indexPos i }, j)
 
 /-- The guarantees written as expressions, each after `ensures`. -/

@@ -376,9 +376,9 @@ private def callParts : Value → Option (String × List Value)
 abbrev ClaimCheck := FnDecl → Claim → Bool
 
 private def writtenComparison (claim : Claim) : Option (Name × List Name × Comparison × Value) :=
-  match claim.given, claim.holds with
-  | none, .compare (.path subject selected) comparison rhs => some (subject, selected, comparison, rhs)
-  | _, _ => none
+  match claim.each, claim.given, claim.holds with
+  | none, none, .compare (.path subject selected) comparison rhs => some (subject, selected, comparison, rhs)
+  | _, _, _ => none
 
 /-- Take a consequence that callers can put on the ordinary ordering graph. -/
 def selectedClaim (file : File) (checked : ClaimCheck) (f : FnDecl) (claim : Claim) : Option Predicate := do
@@ -416,7 +416,7 @@ theorem selectedClaim_details {file : File} {checked : ClaimCheck} {f : FnDecl} 
   have syntaxDetails : c.given = none ∧ c.holds = .compare (.path subject path) cmp rhs := by
     unfold writtenComparison at written
     split at written <;> try contradiction
-    rename_i given comparison
+    rename_i _ given comparison
     cases written
     exact ⟨given, comparison⟩
   simp only [Bool.and_eq_true, beq_iff_eq] at allowed

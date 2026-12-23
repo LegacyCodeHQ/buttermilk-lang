@@ -264,6 +264,42 @@ fn step(shown: Shown, attempt: Attempt): Step
         value: (name)))))
 
 ================================================================================
+A guarantee holds for every item of a list
+================================================================================
+
+fn estimate(plan: Plan, day: Day): Day
+  ensures result >= row.day for row in plan.rows
+{
+  return day
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (fn_decl
+    name: (name)
+    params: (params
+      (param
+        name: (name)
+        type: (name))
+      (param
+        name: (name)
+        type: (name)))
+    result: (name)
+    (postcondition
+      left: (name)
+      right: (path
+        (name)
+        part: (name))
+      item: (name)
+      collection: (path
+        (name)
+        part: (name)))
+    body: (body
+      (return_step
+        value: (name)))))
+
+================================================================================
 An operation promises and assumes
 ================================================================================
 

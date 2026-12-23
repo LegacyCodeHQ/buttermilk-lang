@@ -1278,15 +1278,58 @@
                 "type": "CHOICE",
                 "members": [
                   {
-                    "type": "SEQ",
+                    "type": "CHOICE",
                     "members": [
                       {
-                        "type": "STRING",
-                        "value": "when"
+                        "type": "SEQ",
+                        "members": [
+                          {
+                            "type": "STRING",
+                            "value": "when"
+                          },
+                          {
+                            "type": "SYMBOL",
+                            "name": "_claim_condition"
+                          }
+                        ]
                       },
                       {
-                        "type": "SYMBOL",
-                        "name": "_claim_condition"
+                        "type": "SEQ",
+                        "members": [
+                          {
+                            "type": "STRING",
+                            "value": "for"
+                          },
+                          {
+                            "type": "FIELD",
+                            "name": "item",
+                            "content": {
+                              "type": "SYMBOL",
+                              "name": "name"
+                            }
+                          },
+                          {
+                            "type": "STRING",
+                            "value": "in"
+                          },
+                          {
+                            "type": "FIELD",
+                            "name": "collection",
+                            "content": {
+                              "type": "CHOICE",
+                              "members": [
+                                {
+                                  "type": "SYMBOL",
+                                  "name": "name"
+                                },
+                                {
+                                  "type": "SYMBOL",
+                                  "name": "path"
+                                }
+                              ]
+                            }
+                          }
+                        ]
                       }
                     ]
                   },

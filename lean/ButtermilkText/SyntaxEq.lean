@@ -260,7 +260,7 @@ instance : DecidableEq Value := fun a b =>
   else isFalse fun e => h (e ▸ Value.same_refl a)
 
 deriving instance DecidableEq for StepOf, MatchArm, ConditionalBranch, Condition, OpForm, ValueDecl, OpDecl,
-  ParamDecl, Promise, Assumption, ContractOpDecl, ClauseOffset, FieldAddend, Predicate, Claim, FnDecl,
+  ParamDecl, Promise, Assumption, ContractOpDecl, ClauseOffset, FieldAddend, Predicate, ClaimEach, Claim, FnDecl,
   TestLine, TestDecl, PlatformItem, PlatformDecl, Decl, Import, File
 
 end Buttermilk

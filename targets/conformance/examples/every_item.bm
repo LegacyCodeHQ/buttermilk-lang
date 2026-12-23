@@ -1,0 +1,93 @@
+type Day: int
+op Day: <
+
+type Title: string
+type Row: (title: Title, heading: Day)
+type Rows: list<Row>
+type Plan: (rows: Rows, launch: Day)
+type Span: (first: Day, last: Day)
+
+fn later(a: Day, b: Day): Day
+  ensures result >= a
+  ensures result >= b
+{
+  return if a < b {
+    b
+  } else {
+    a
+  }
+}
+
+fn estimate(plan: Plan, today: Day): Day
+  ensures result >= plan.launch
+  ensures result >= row.heading for row in plan.rows
+{
+  let latest: Day = for row in plan.rows with day = plan.launch {
+    later(day, row.heading)
+  }
+  return later(latest, today)
+}
+
+fn spanOf(rows: Rows, day: Day): Span
+  ensures result.first <= row.heading for row in rows
+  ensures result.last >= row.heading for row in rows
+{
+  let first: Day = for row in rows with earliest = day {
+    if row.heading < earliest {
+      row.heading
+    } else {
+      earliest
+    }
+  }
+  let last: Day = for row in rows with latest = day {
+    later(latest, row.heading)
+  }
+  return (first = first, last = last)
+}
+
+entry fn launchDay(plan: Plan, today: Day): Day {
+  return estimate(plan, today)
+}
+
+entry fn span(rows: Rows, day: Day): Span {
+  return spanOf(rows, day)
+}
+
+entry fn startsBefore(rows: Rows, day: Day): Day {
+  let span: Span = spanOf(rows, day)
+  return if span.first < day {
+    span.first
+  } else {
+    span.last
+  }
+}
+
+entry fn titles(rows: Rows): Title {
+  return for row in rows with last = "none" {
+    row.title
+  }
+}
+
+test launchDayOfNone {
+  launchDay((rows = [], launch = 12), 8)
+}
+
+test launchDayAfterDelay {
+  launchDay((rows = [(title = "Alpha", heading = 20), (title = "Beta", heading = 9)], launch = 12), 8)
+}
+
+test spanOfThree {
+  span([(title = "Alpha", heading = 10), (title = "Beta", heading = 3), (title = "Gamma", heading = 15)], 9)
+}
+
+test startsBeforeThree {
+  startsBefore([(title = "Alpha", heading = 10), (title = "Beta", heading = 3), (title = "Gamma", heading = 15)], 9)
+}
+
+test startsBeforeNone {
+  startsBefore([], 9)
+}
+
+test lastTitle {
+  titles([(title = "Alpha", heading = 10), (title = "Beta", heading = 3)])
+}

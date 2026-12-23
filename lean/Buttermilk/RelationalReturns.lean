@@ -214,7 +214,7 @@ private def givenPart (file : File) (ty part : String) (fields : List (Name × V
   ((fields.zip (file.partTypes ty)).find? (·.1.1.text == part)).map fun (field, type) => (field.2, type)
 
 /-- A path, and each path left after following its first parts, apart from the empty one. -/
-private def suffixes : List Name → List (List Name)
+def suffixes : List Name → List (List Name)
   | [] => []
   | part :: rest => (part :: rest) :: suffixes rest
 
@@ -304,9 +304,12 @@ private def stepsDepth : List Step → Nat
 termination_by steps => sizeOf steps
 end
 
+/-- As many turns as following a body to every value it can return takes. -/
+def bodyDepth (steps : List Step) (ret : Value) : Nat := stepsDepth steps + valueDepth ret
+
 def provesBody (file : File) (facts : BindingFacts) (goal : Goal) (ty : String)
     (ctx : Context) (ret : Value) (steps : List Step) : Bool :=
-  check file facts goal [] ty (stepsDepth steps + valueDepth ret) ctx steps ret
+  check file facts goal [] ty (bodyDepth steps ret) ctx steps ret
 
 def proves (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (c : Claim) : Bool :=
   (goalFor file f c).any fun goal =>
