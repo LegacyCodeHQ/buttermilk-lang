@@ -1607,7 +1607,10 @@ entry fn start(task: Task): Hours {
 }
 ```
 
-Arithmetic on the field and guarantees on a result do not use these ends yet.
+Arithmetic in an argument needs both ends. After
+`if 1 < task.hours and task.hours < 9`, the call `plan(task.hours - 1)` is
+accepted. With only `1 < task.hours` it is not. Guarantees on a result, and names
+bound to such arithmetic, do not use these ends yet.
 Arithmetic and calls can use the refined interval only on the selected
 path.
 

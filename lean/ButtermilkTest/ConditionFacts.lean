@@ -150,6 +150,25 @@ private def record (condition argument : String) : List ErrorId :=
 #guard record "0 < u.task.hours" "u.task" == []
 #guard record "0 < u.task.hours" "a" == [.K4]
 
+-- Arithmetic on an `int` field needs both ends.
+private def sum (requirement condition argument : String) : List ErrorId :=
+  verdict ("type N: int\nop N: <, +, -\ntype T: (hours: N, spent: N)\nfn plan(n: N): N\n  requires " ++ requirement ++
+    "\n{ return n }\nfn less(n: N, m: N): N { return n - m + 1 }\nentry fn run(t: T): N {\n  return if " ++ condition ++
+    " { plan(" ++ argument ++ ") } else { less(t.hours, t.spent) }\n}\n")
+#guard sum "n > 0" "1 < t.hours and t.hours < 9" "t.hours - 1" == []
+#guard sum "n > 0" "0 < t.hours and t.hours < 9" "t.hours - 1" == [.K4]
+#guard sum "n < 9" "0 < t.hours and t.hours < 8" "t.hours + 1" == []
+#guard sum "n < 9" "0 < t.hours and t.hours < 9" "t.hours + 1" == [.K4]
+#guard sum "n > 0" "1 < t.hours" "t.hours - 1" == [.K4]
+#guard sum "n > 0" "1 < t.hours and t.spent < 9" "t.hours - 1" == [.K4]
+#guard sum "n > 0" "1 < t.hours or t.hours < 9" "t.hours - 1" == [.K4]
+#guard sum "n > 0" "4 < t.hours and t.hours < 9 and 0 < t.spent and t.spent < 5" "t.hours - t.spent" == []
+#guard sum "n > 0" "4 < t.hours and t.hours < 9 and 0 < t.spent and t.spent < 6" "t.hours - t.spent" == [.K4]
+-- The sum itself must still fit.
+#guard sum "n > 0" "0 < t.hours and t.hours <= 2147483647" "t.hours + 1" != []
+#guard (sum "n > 0" "0 < t.hours and t.hours < 2147483648" "t.hours + 1") != []
+#guard sum "n > 0" "0 < t.hours and t.hours < 2147483647" "t.hours + 1" == []
+
 -- A joined condition of many comparisons is read in little time.
 #guard yes "n > 0" (String.intercalate " and " (List.replicate 60 "a < 9") ++ " and 0 < a") "a" == []
 

@@ -1749,6 +1749,90 @@ def firstToken : Value → String
   | .ifValue .. => "if"
   | .forValue .. => "for"
 
+/-- Intersect the known ends with one comparison. A number left out moves an end only
+when it is that end. -/
+private def meet (e : Evidence) : Comparison × Int → Evidence
+  | (.gt, n) => { e with lo := some (max (e.lo.getD (n + 1)) (n + 1)) }
+  | (.ge, n) => { e with lo := some (max (e.lo.getD n) n) }
+  | (.lt, n) => { e with hi := some (min (e.hi.getD (n - 1)) (n - 1)) }
+  | (.le, n) => { e with hi := some (min (e.hi.getD n) n) }
+  | (.eq, n) => { e with lo := some (max (e.lo.getD n) n), hi := some (min (e.hi.getD n) n) }
+  | (.ne, n) =>
+    { e with lo := e.lo.map (fun lo => if lo = n then n + 1 else lo)
+             hi := e.hi.map (fun hi => if hi = n then n - 1 else hi) }
+
+private theorem meet_contains {e : Evidence} {op : Comparison} {n x : Int} (within : e.contains x)
+    (holds : RelationalGuards.compare op x n = true) : (meet e (op, n)).contains x := by
+  obtain ⟨lo, hi, excluded⟩ := e
+  obtain ⟨above, below, apart⟩ := within
+  dsimp only at above below
+  cases op <;> refine ⟨?_, ?_, apart⟩ <;> intro limit known <;>
+    simp only [RelationalGuards.compare, decide_eq_true_eq] at holds <;>
+    cases lo <;> cases hi <;>
+    simp [meet] at known above below <;> (try split at known) <;> omega
+
+/-- Intersect with every comparison. Each pass can uncover an end that another
+comparison moves, so the order in which they were written does not matter. -/
+private def meetAll (limits : List (Comparison × Int)) (e : Evidence) : Evidence :=
+  limits.foldl (fun e _ => limits.foldl meet e) e
+
+private theorem meetAll_contains {limits : List (Comparison × Int)} {e : Evidence} {x : Int}
+    (within : e.contains x) (holds : ∀ op n, (op, n) ∈ limits → RelationalGuards.compare op x n = true) :
+    (meetAll limits e).contains x := by
+  have pass : ∀ (ls : List (Comparison × Int)) (e : Evidence),
+      (∀ op n, (op, n) ∈ ls → RelationalGuards.compare op x n = true) → e.contains x →
+      (ls.foldl meet e).contains x := by
+    intro ls
+    induction ls with
+    | nil => intro e _ within; exact within
+    | cons limit rest ih =>
+      intro e holds within
+      exact ih _ (fun op n member => holds op n (by simp [member]))
+        (meet_contains within (holds limit.1 limit.2 (by simp)))
+  have passes : ∀ (rounds : List (Comparison × Int)) (e : Evidence), e.contains x →
+      (rounds.foldl (fun e _ => limits.foldl meet e) e).contains x := by
+    intro rounds
+    induction rounds with
+    | nil => intro e within; exact within
+    | cons _ rest ih => intro e within; exact ih _ (pass limits e holds within)
+  exact passes limits e within
+
+/-- The known field ranges, and those that comparisons with literals gave both ends of. -/
+private def comparedFields (records : RecordScope) : FieldScope := fun root path =>
+  (recordFields records root path).orElse fun _ =>
+    let range := meetAll (RelationalGuards.limitsAt records.relations ⟨root, path⟩) { lo := none, hi := none }
+    match range.lo, range.hi with
+    | some lo, some hi => some ⟨lo, hi⟩
+    | _, _ => none
+
+private theorem comparedFields_sound {records : RecordScope} {env : Env} (models : RecordModels records env)
+    (limited : RelationalGuards.Limited records.relations env)
+    (aliases : RelationalGuards.AliasModels records.relations env) :
+    FieldModels (comparedFields records) env := by
+  intro root path b known
+  cases prior : recordFields records root path with
+  | some bounds => exact recordFields_sound models root path b (by simpa [comparedFields, prior] using known)
+  | none =>
+    simp only [comparedFields, prior, Option.orElse_none] at known
+    split at known <;> try contradiction
+    rename_i lo hi above below
+    cases known
+    have present : RelationalGuards.limitsAt records.relations ⟨root, path⟩ ≠ [] := by
+      intro none_
+      simp [none_, meetAll] at above
+    obtain ⟨⟨op, n⟩, member⟩ := List.exists_mem_of_ne_nil _ present
+    obtain ⟨x, read, _⟩ := RelationalGuards.limitsAt_sound limited aliases member
+    have within := meetAll_contains (e := { lo := none, hi := none }) (x := x) (by simp [Evidence.contains])
+      (fun op n member => by
+        obtain ⟨y, same, holds⟩ := RelationalGuards.limitsAt_sound limited aliases member
+        rw [read] at same
+        cases same
+        exact holds)
+    obtain ⟨record, lookup, projection⟩ := Option.bind_eq_some_iff.mp read
+    exact ⟨record, x, lookup, fun parts same =>
+      (projectNames (by simp [RelationalGuards.Path.names, same, Function.comp_def])).trans projection,
+      within.1 _ above, within.2.1 _ below⟩
+
 private def obligationEstimate (file : File) (o : Obligation) : Estimate :=
   let argument := estimateCall file o.scope o.type o.arg
   match o.receiver with
@@ -1761,7 +1845,7 @@ private def obligationEstimate (file : File) (o : Obligation) : Estimate :=
         match recordPathEstimate file o.scope o.records o.type (field :: o.pre.fieldTail) o.arg with
         | .unknown => nestedFieldEstimate file o.scope (field :: o.pre.fieldTail) o.type o.arg
         | known => known
-    | none => estimateCallIn file o.scope (recordFields o.records) o.type o.arg
+    | none => estimateCallIn file o.scope (comparedFields o.records) o.type o.arg
   | some (receiver, ty, field) =>
     match receiverFieldEstimate file o.scope o.records ty field receiver, argument with
     | .known left, .known right => .known ⟨left.lo + right.lo, left.hi + right.hi⟩
@@ -1863,54 +1947,6 @@ private theorem conditionLimits_sound {file : File} {o : Obligation} {env : Env}
     · simp at known
   · simp at known
 
-/-- Intersect the known ends with one comparison. A number left out moves an end only
-when it is that end. -/
-private def meet (e : Evidence) : Comparison × Int → Evidence
-  | (.gt, n) => { e with lo := some (max (e.lo.getD (n + 1)) (n + 1)) }
-  | (.ge, n) => { e with lo := some (max (e.lo.getD n) n) }
-  | (.lt, n) => { e with hi := some (min (e.hi.getD (n - 1)) (n - 1)) }
-  | (.le, n) => { e with hi := some (min (e.hi.getD n) n) }
-  | (.eq, n) => { e with lo := some (max (e.lo.getD n) n), hi := some (min (e.hi.getD n) n) }
-  | (.ne, n) =>
-    { e with lo := e.lo.map (fun lo => if lo = n then n + 1 else lo)
-             hi := e.hi.map (fun hi => if hi = n then n - 1 else hi) }
-
-private theorem meet_contains {e : Evidence} {op : Comparison} {n x : Int} (within : e.contains x)
-    (holds : RelationalGuards.compare op x n = true) : (meet e (op, n)).contains x := by
-  obtain ⟨lo, hi, excluded⟩ := e
-  obtain ⟨above, below, apart⟩ := within
-  dsimp only at above below
-  cases op <;> refine ⟨?_, ?_, apart⟩ <;> intro limit known <;>
-    simp only [RelationalGuards.compare, decide_eq_true_eq] at holds <;>
-    cases lo <;> cases hi <;>
-    simp [meet] at known above below <;> (try split at known) <;> omega
-
-/-- Intersect with every comparison. Each pass can uncover an end that another
-comparison moves, so the order in which they were written does not matter. -/
-private def meetAll (limits : List (Comparison × Int)) (e : Evidence) : Evidence :=
-  limits.foldl (fun e _ => limits.foldl meet e) e
-
-private theorem meetAll_contains {limits : List (Comparison × Int)} {e : Evidence} {x : Int}
-    (within : e.contains x) (holds : ∀ op n, (op, n) ∈ limits → RelationalGuards.compare op x n = true) :
-    (meetAll limits e).contains x := by
-  have pass : ∀ (ls : List (Comparison × Int)) (e : Evidence),
-      (∀ op n, (op, n) ∈ ls → RelationalGuards.compare op x n = true) → e.contains x →
-      (ls.foldl meet e).contains x := by
-    intro ls
-    induction ls with
-    | nil => intro e _ within; exact within
-    | cons limit rest ih =>
-      intro e holds within
-      exact ih _ (fun op n member => holds op n (by simp [member]))
-        (meet_contains within (holds limit.1 limit.2 (by simp)))
-  have passes : ∀ (rounds : List (Comparison × Int)) (e : Evidence), e.contains x →
-      (rounds.foldl (fun e _ => limits.foldl meet e) e).contains x := by
-    intro rounds
-    induction rounds with
-    | nil => intro e within; exact within
-    | cons _ rest ih => intro e within; exact ih _ (pass limits e holds within)
-  exact passes limits e within
-
 /-- The known range, where there is one, with what the conditions add. -/
 private def limitedRange (file : File) (o : Obligation) : Evidence :=
   meetAll (conditionLimits file o) (match obligationEstimate file o with
@@ -1969,9 +2005,11 @@ private theorem conditionEvidence_sound {file : File} {o : Obligation} {env : En
 private theorem plainEstimate_sound {file : File} {o : Obligation} (ordinary : o.receiver = none)
     (plain : o.field = none) {env : Env} {r : Result} {withMatch : Bool} {b : Bounds}
     (hs : Models o.scope env) (records : RecordModels o.records env)
+    (limited : RelationalGuards.Limited o.records.relations env)
+    (aliases : RelationalGuards.AliasModels o.records.relations env)
     (ev : SourceEvaluates file withMatch env o.arg o.type r) (known : obligationEstimate file o = .known b) :
     ∃ x, r.project o.required = some (.number x) ∧ b.lo ≤ x ∧ x ≤ b.hi := by
-  obtain ⟨x, rfl, lo, hi⟩ := estimateCallIn_sound hs (recordFields_sound records) _
+  obtain ⟨x, rfl, lo, hi⟩ := estimateCallIn_sound hs (comparedFields_sound records limited aliases) _
     (by simpa [obligationEstimate, ordinary, plain] using known) ev
   exact ⟨x, by simp [Obligation.required, plain, Result.project], lo, hi⟩
 
@@ -2088,7 +2126,7 @@ theorem argumentCheck_sound {withMatch : Bool} (file : File) (o : Obligation)
   simp only [argumentOutcome, numericArgumentOutcome, forwardedEvidence, ordinary, plain] at h
   split at h
   · obtain ⟨x, projected, holds⟩ := conditionEvidence_sound (by assumption) limited aliases
-      (fun _ known => plainEstimate_sound ordinary plain hs records he known) he
+      (fun _ known => plainEstimate_sound ordinary plain hs records limited aliases he known) he
     exact ⟨x, by simpa [Obligation.required, plain, Result.project] using projected, holds⟩
   split at h
   · simp [fieldEvidenceFor, ordinary, plain, Outcome.error?] at h
@@ -2096,7 +2134,7 @@ theorem argumentCheck_sound {withMatch : Bool} (file : File) (o : Obligation)
   · rename_i b ha
     split at h
     · rename_i hlo
-      obtain ⟨x, projected, hloX, hhiX⟩ := plainEstimate_sound ordinary plain hs records he ha
+      obtain ⟨x, projected, hloX, hhiX⟩ := plainEstimate_sound ordinary plain hs records limited aliases he ha
       exact ⟨x, by simpa [Obligation.required, plain, Result.project] using projected, Evidence.proves_sound hlo (Bounds.evidence_contains hloX hhiX)⟩
     · simp [fieldEvidenceFor, ordinary, plain, Outcome.error?] at h
 
