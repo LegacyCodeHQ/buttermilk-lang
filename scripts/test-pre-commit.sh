@@ -39,7 +39,14 @@ expect() {
 printf 'unstaged Lean edit\n' >>lean/Existing.lean
 printf 'new guide\n' >'notebook/quick guide.md'
 git add 'notebook/quick guide.md'
+expect 'make format'
+git reset -q 'notebook/quick guide.md'
+
+mkdir -p dev
+printf 'notes\n' >dev/notes.md
+git add dev/notes.md
 expect ''
+git add 'notebook/quick guide.md'
 
 git add lean/Existing.lean
 printf 'example\n' >targets/blood/example.bm

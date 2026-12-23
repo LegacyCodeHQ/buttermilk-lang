@@ -31,7 +31,8 @@ with the Lean reader, and runs every target and editor check.
 
 `make setup-hooks` installs the pre-commit hook. It always checks the staged
 diff for whitespace errors and uses staged paths to select local checks.
-Markdown-only commits get the whitespace check. Lean changes run the Lean and
+A notebook page also gets the formatting check, which reads its `bm` examples;
+other Markdown files get the whitespace check alone. Lean changes run the Lean and
 model tests. Example or IR schema changes run formatting and IR conformance
 checks. Grammar changes run the tree-sitter corpus against the generated parser.
 Target changes run that target's unit tests, or the single end-to-end case for
