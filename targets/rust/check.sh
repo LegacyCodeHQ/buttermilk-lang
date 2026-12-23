@@ -4,11 +4,13 @@
 # generated/, tests/ and agent/, and:
 #
 # 1. `cargo build`, with every warning an error, accepts all three, agent/'s
-#    placeholders included, and so does `cargo clippy` where it is installed;
+#    placeholders included, and so does `cargo clippy` where it is installed. One
+#    workspace holds every example's crates, so that Cargo builds them at the same
+#    time;
 # 2. tests/, run, prints exactly what buttermilk-reference records, each test's
 #    record, and exits as it does;
-# 3. for an example whose platform promises something, agent/tests/promises.rs
-#    passes with testdata/promises/<example>/kept/'s implementation, and reports
+# 3. for an example whose platform promises something, agent/tests/promises.rs, in
+#    the workspace written for it, passes with testdata/promises/<example>/kept/'s implementation, and reports
 #    exactly testdata/promises/<example>/broken.txt with broken/'s;
 # 4. once, an application depends on the generated/ and agent/ crates of two
 #    programs that declare the same names, points.bm and meters.bm, and builds
@@ -48,15 +50,43 @@ promises_test() {
     | sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' | tail -n 1
 }
 
-failed=0
-for path in "$conformance"/{examples,Reporter}/*.bm "$conformance"/failures/*.bm; do
+examples() { printf '%s\0' "$conformance"/{examples,Reporter,failures}/*.bm; }
+
+# 1. Every example, written into a workspace of its own, and its crates copied into
+# the one that holds them all.
+all="$out/all"
+export buttermilk reference generator conformance out all
+write_example() {
+  example=${1#"$conformance/"}
+  dir="$out/${example%.bm}"
+  crates="$all/$(basename "$dir")"
+  mkdir -p "$dir" "$crates"
+  "$buttermilk" ir "$1" > "$dir/program.json"
+  "$generator" "$dir/program.json" "$dir"
+  cp -R "$dir/generated" "$dir/tests" "$dir/agent" "$crates/"
+}
+export -f write_example
+examples | xargs -0 -n 1 -P 4 bash -euo pipefail -c 'write_example "$1"' _
+
+{
+  echo '[workspace]'
+  echo 'resolver = "3"'
+  echo 'members = ['
+  for crates in "$all"/*/; do
+    for crate in generated tests agent; do echo "  \"$(basename "$crates")/$crate\","; done
+  done
+  echo ']'
+} > "$all/Cargo.toml"
+(cd "$all" && cargo build -q --workspace --all-targets)
+if [ "$clippy" = 1 ]; then (cd "$all" && cargo clippy -q --workspace --all-targets); fi
+
+# 2. What each example records.
+run_example() {
+  path=$1
   example=${path#"$conformance/"}
   dir="$out/${example%.bm}"
   # The program's name, as its packages start: long_values.bm's is long-values.
-  program=$(basename "${example%.bm}" | tr _ -)
-  mkdir -p "$dir"
-  "$buttermilk" ir "$path" > "$dir/program.json"
-  "$generator" "$dir/program.json" "$dir"
+  runner="$CARGO_TARGET_DIR/debug/$(basename "$dir" | tr _ -)-tests"
   args=("$dir/program.json" "$dir/generated")
   case "$example" in
     Reporter/finish_import.bm) args+=(module:finish_import) ;;
@@ -88,53 +118,53 @@ for path in "$conformance"/{examples,Reporter}/*.bm "$conformance"/failures/*.bm
     examples/minutes.bm) args+=(module:minutes) ;;
     examples/folds.bm) args+=(fold:trace fold:addRange fold:traceRange fold:last fold:advanceRange) ;;
   esac
-  if ! node "$conformance/rust-match-check.mjs" "${args[@]}"; then
-    failed=1
-  fi
-  (cd "$dir" && cargo build -q --workspace --all-targets)
-  if [ "$clippy" = 1 ]; then (cd "$dir" && cargo clippy -q --workspace --all-targets); fi
+  node "$conformance/rust-match-check.mjs" "${args[@]}" || return 1
 
   if [[ "$example" = failures/* ]]; then
-    if ! node "$conformance/check-expected-failure.mjs" "$reference" "$path" "$CARGO_TARGET_DIR/debug/$program-tests"; then
-      failed=1
-    fi
-    continue
+    node "$conformance/check-expected-failure.mjs" "$reference" "$path" "$runner"
+    return
   fi
 
-  rcode=0; "$reference" "$path" > "$dir/expected.txt" || rcode=$?
-  echo "exit $rcode" >> "$dir/expected.txt"
-  code=0; "$CARGO_TARGET_DIR/debug/$program-tests" > "$dir/actual.txt" || code=$?
+  code=0; "$reference" "$path" > "$dir/expected.txt" || code=$?
+  echo "exit $code" >> "$dir/expected.txt"
+  code=0; "$runner" > "$dir/actual.txt" || code=$?
   echo "exit $code" >> "$dir/actual.txt"
-
   if cmp -s "$dir/expected.txt" "$dir/actual.txt"; then
     echo "✓ $example"
   else
     echo "✗ $example: Rust differs from buttermilk-reference" >&2
     diff "$dir/expected.txt" "$dir/actual.txt" >&2 || true
+    return 1
+  fi
+}
+export -f run_example
+failed=0
+examples | xargs -0 -n 1 -P 4 bash -euo pipefail -c 'run_example "$1"' _ || failed=1
+
+# 3. The promises' tests, for each example whose platform promises something.
+for tests in $(grep -l '^fn check<' "$out"/{examples,Reporter}/*/agent/tests/promises.rs); do
+  dir=${tests%/agent/tests/promises.rs}
+  example=${dir#"$out/"}.bm
+  program=$(basename "$dir" | tr _ -)
+  fixtures="$here/testdata/promises/$(basename "$dir")"
+  cp "$fixtures"/kept/*.rs "$dir/agent/src/"
+  if ! "$(cd "$dir" && promises_test "$program")" > "$dir/kept.txt"; then
+    echo "✗ $example: the promises' tests fail an implementation that keeps them" >&2
+    cat "$dir/kept.txt" >&2
     failed=1
   fi
-
-  fixtures="$here/testdata/promises/$(basename "${example%.bm}")"
-  if grep -q '^fn check<' "$dir/agent/tests/promises.rs"; then
-    cp "$fixtures"/kept/*.rs "$dir/agent/src/"
-    if ! "$(cd "$dir" && promises_test "$program")" > "$dir/kept.txt"; then
-      echo "✗ $example: the promises' tests fail an implementation that keeps them" >&2
-      cat "$dir/kept.txt" >&2
-      failed=1
-    fi
-    cp "$fixtures"/broken/*.rs "$dir/agent/src/"
-    code=0; "$(cd "$dir" && promises_test "$program")" > "$dir/broken.txt" || code=$?
-    if [ "$code" = 1 ] && cmp -s "$fixtures/broken.txt" "$dir/broken.txt"; then
-      echo "✓ $example: its promises hold for an implementation that keeps them, and one that breaks one is reported"
-    else
-      echo "✗ $example: the promises' tests do not report the broken implementation as expected (exit $code)" >&2
-      diff "$fixtures/broken.txt" "$dir/broken.txt" >&2 || true
-      failed=1
-    fi
+  cp "$fixtures"/broken/*.rs "$dir/agent/src/"
+  code=0; "$(cd "$dir" && promises_test "$program")" > "$dir/broken.txt" || code=$?
+  if [ "$code" = 1 ] && cmp -s "$fixtures/broken.txt" "$dir/broken.txt"; then
+    echo "✓ $example: its promises hold for an implementation that keeps them, and one that breaks one is reported"
+  else
+    echo "✗ $example: the promises' tests do not report the broken implementation as expected (exit $code)" >&2
+    diff "$fixtures/broken.txt" "$dir/broken.txt" >&2 || true
+    failed=1
   fi
 done
 
-# Two programs in one application. points.bm and meters.bm each declare Meters
+# 4. Two programs in one application. points.bm and meters.bm each declare Meters
 # and main; each was written above into a workspace of its own, as an agent
 # would. The application depends on both programs' crates by path.
 app="$out/app"

@@ -39,10 +39,10 @@ run_checks pre-commit-test model-check
 # The longest first. Checks on one line share files, so they run in order: the
 # notebook, the grammar and the editors each generate the grammar.
 xargs -P "$jobs" -L 1 bash -c 'run_checks "$@"' _ <<'CHECKS' || { echo "make check failed" >&2; exit 1; }
-rust
 java
-swift
 go
+swift
+rust
 notebook tree-sitter editors
 typescript
 dart
