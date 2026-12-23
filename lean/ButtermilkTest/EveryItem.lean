@@ -200,6 +200,46 @@ private def owedId := "result >= row.day for row in plan.rows when row.id == id"
 -- A guarantee that is not proved gives its caller nothing.
 #guard ids (caller "result <= row.day for row in plan.rows" "return f(plan.rows, id, id, day)" "result <= row.day for row in rows") == ["K5", "K5"]
 
+/-- A program whose rows are for a launch and a stage, or for none; `f` promises `result >= row.day`
+for the rows that meet `condition`, and folds with a turn that is `taken` for a row with them and `missing` for one without. -/
+private def chosen (condition taken : String) (missing : String := "x") : String :=
+  "type Day: int op Day: < type Id: string op Id: == type Stage: early | late op Stage: == " ++
+  "type Target: none | some(id: Id, stage: Stage, size: Day) type Row: (day: Day, target: Target) type Rows: list<Row> " ++
+  "fn later(a: Day, b: Day): Day ensures result >= a ensures result >= b { return if a < b { b } else { a } } " ++
+  "fn f(rows: Rows, id: Id, size: Day): Day ensures result >= row.day for row in rows when " ++ condition ++
+  " { let start: Day = if id == \"z\" { size } else { later(size, size) } return for r in rows with x = start { match r.target { none => " ++ missing ++ " some => " ++ taken ++ " } } } " ++
+  "fn used(row: Row, id: Id): Day { return match row.target { none => row.day " ++
+  "some => if row.target.id == id and row.target.stage == early { row.target.size } else { row.day } } } " ++
+  "entry fn run(rows: Rows, row: Row, id: Id, size: Day): Day { return later(f(rows, id, size), used(row, id)) }"
+
+private def all3 := "row.target == some(id = id, stage = early, size = size)"
+private def yes := "later(x, r.day)"
+
+-- A choice with its parts, written on either side: the tag, and each part.
+#guard ids (chosen all3 yes) == []
+#guard ids (chosen all3 ("if r.target.id == id and r.target.stage == early { " ++ yes ++ " } else { x }")) == []
+#guard ids (chosen "some(id = id, stage = early, size = size) == row.target" ("if r.target.id == id { " ++ yes ++ " } else { x }")) == []
+#guard ids (chosen all3 ("if r.target.stage == late { x } else { " ++ yes ++ " }")) == []
+#guard ids (chosen "row.target == some(id = \"a\", stage = early, size = 5)" ("if r.target.size < 5 { x } else { " ++ yes ++ " }")) == []
+#guard ids (chosen "row.target == none" "x" yes) == []
+
+-- Skipping a row the promise is about.
+#guard ids (chosen all3 "x") == ["K5"]
+#guard ids (chosen all3 ("if r.target.id == id { x } else { " ++ yes ++ " }")) == ["K5"]
+#guard ids (chosen all3 ("if r.target.stage == late { " ++ yes ++ " } else { x }")) == ["K5"]
+#guard ids (chosen "row.target == some(id = \"a\", stage = early, size = 5)" ("if r.target.size < 6 { x } else { " ++ yes ++ " }")) == ["K5"]
+#guard ids (chosen "row.target == none" yes) == ["K5"]
+
+-- `!=` leaves out only the row that has them all.
+#guard ids (chosen "row.target != some(id = id, stage = early, size = size)" yes yes) == []
+#guard ids (chosen "row.target != some(id = id, stage = early, size = size)" yes) == ["K5"]
+#guard ids (chosen "row.target != some(id = id, stage = early, size = size)" ("if r.target.id == id { x } else { " ++ yes ++ " }") yes) == ["K5"]
+
+-- Parts there are, in order.
+#guard ids (chosen "row.target == some(id = id, stage = early)" yes) == ["K2"]
+#guard ids (chosen "row.target == some(stage = early, id = id, size = size)" yes) == ["K2"]
+#guard ids (chosen "row.target == other(id = id)" yes) == ["K2"]
+
 -- The conformance examples are checked as whole programs too.
 private def everyItem : String := include_str "../../targets/conformance/examples/every_item.bm"
 

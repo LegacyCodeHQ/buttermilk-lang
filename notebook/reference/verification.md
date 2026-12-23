@@ -1853,7 +1853,17 @@ entry fn launchDay(rows: Rows, launch: Launch): Day {
 
 The condition joins comparisons with `and` and `or`, `and` binding tighter. Each
 compares a part of the item with a part of a parameter or with a written value, or
-two parts.
+two parts. A choice can be compared with its parts, as for a row that need not have a
+launch:
+
+```bm fragment
+type Target: noLaunch | partOf(launch: LaunchId)
+
+  ensures result >= row.heading for row in rows when row.target == partOf(launch = launch.id)
+```
+
+That is two comparisons: the row's `target` is a `partOf`, and its `launch` is
+`launch.id`. A `match` arm for `noLaunch` shows the first false.
 
 A turn may now skip its item, but only on a path whose branches show the condition
 false: one side of an `and`, or both sides of an `or`. Here the `else` branch means the
@@ -1865,11 +1875,13 @@ A branch says something through an `if`, with its own `and` and `or`, or a `matc
 part of the item, and through a local that holds such a part. Skipping fewer items than
 the condition allows is fine.
 
-Not built: arithmetic or a function call in the condition, and concluding from
+Not built: arithmetic or a function call in the condition, a choice or a record with
+parts inside another's parts, and concluding from
 "not open" that a row of two statuses is `done`.
 
 Lean proves that a refuted condition is false (`Cond.refuted_sound`,
-`branchWays_sound` in `EachCondition.lean`), and `EveryItem.proves_sound` uses it. The
+`branchWays_sound` in `EachCondition.lean`), and that a choice's comparison is those of
+its tag and parts (`taggedOf_sound`), and `EveryItem.proves_sound` uses it. The
 example is `targets/conformance/examples/some_items.bm`.
 
 ### Passing on a guarantee for every item

@@ -1,0 +1,48 @@
+type Day: int
+op Day: <
+
+type LaunchId: string
+op LaunchId: ==
+
+type Target: noLaunch | partOf(launch: LaunchId)
+type Row: (heading: Day, target: Target)
+type Rows: list<Row>
+type Launch: (id: LaunchId, day: Day)
+
+fn later(a: Day, b: Day): Day
+  ensures result >= a
+  ensures result >= b
+{
+  return if a < b {
+    b
+  } else {
+    a
+  }
+}
+
+fn estimate(rows: Rows, launch: Launch): Day
+  ensures result >= row.heading for row in rows when row.target == partOf(launch = launch.id)
+{
+  return for row in rows with latest = launch.day {
+    match row.target {
+      noLaunch => latest
+      partOf => if row.target.launch == launch.id {
+        later(latest, row.heading)
+      } else {
+        latest
+      }
+    }
+  }
+}
+
+entry fn launchDay(rows: Rows, launch: Launch): Day {
+  return estimate(rows, launch)
+}
+
+test launchDayAfterDelay {
+  launchDay([(heading = 20, target = partOf(launch = "one")), (heading = 30, target = noLaunch)], (id = "one", day = 12))
+}
+
+test launchDaySkipsOtherLaunch {
+  launchDay([(heading = 20, target = partOf(launch = "two"))], (id = "one", day = 12))
+}
