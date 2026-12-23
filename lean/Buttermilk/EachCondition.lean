@@ -265,6 +265,16 @@ def Cond.inputs : Cond → List String
   | .atom a => a.left.inputs ++ a.right.inputs
   | .both a b | .either a b => a.inputs ++ b.inputs
 
+/-- Whether a condition reads inputs alone, so it says the same of any item. -/
+def Cond.itemless : Cond → Bool
+  | .always => true
+  | .atom a => sides a.left && sides a.right
+  | .both a b | .either a b => a.itemless && b.itemless
+where
+  sides : Operand → Bool
+    | .item _ => false
+    | _ => true
+
 /-! ## Reading a condition -/
 
 def Operand.follow (parts : List Name) : Operand → Operand
@@ -1083,11 +1093,11 @@ theorem sameArguments_sound (held : names.Hold inputs env v) : ∀ {os : List Op
   | _ :: _, _ :: _, [], _, _, same => by simp [sameArguments] at same
 
 /-- The arguments a guarantee writes are what its operands lead to. -/
-theorem writtenArguments_sound {file : File} {f : FnDecl} {item : String} {args : List Result} {r : Result}
-    (count : args.length = f.params.length) :
+theorem writtenArguments_sound {file : File} {f : FnDecl} {item : String} {args : List Result} {env : Env}
+    (reads : Reads f item args v env) (count : args.length = f.params.length) :
     ∀ {written : List Value} {types : List String} {os : List Operand} {rs : List Result},
       writtenArguments file f item written types = some os →
-      SourceEvaluatesArgs file true ((item, v) :: ("result", r) :: bindParams f.params args) written types rs →
+      SourceEvaluatesArgs file true env written types rs →
       AllGive (bindParams f.params args) v os rs
   | [], [], _, _, known, .nil => by cases known; trivial
   | .number text _ :: _, _ :: _, _, _, known, .cons first rest => by
@@ -1096,7 +1106,7 @@ theorem writtenArguments_sound {file : File} {f : FnDecl} {item : String} {args 
     rename_i n more digits later
     cases known
     cases first
-    refine ⟨?_, writtenArguments_sound count later rest⟩
+    refine ⟨?_, writtenArguments_sound reads count later rest⟩
     have read : text.toInt! = n := by
       unfold String.toInt! String.Slice.toInt!
       unfold String.toInt? at digits
@@ -1109,21 +1119,21 @@ theorem writtenArguments_sound {file : File} {f : FnDecl} {item : String} {args 
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, bne_iff_ne, Bool.or_eq_true] at eligible
     obtain ⟨⟨untagged, notResult⟩, bound⟩ := eligible
     obtain ⟨more, later, rfl⟩ := Option.map_eq_some_iff.mp known
-    refine ⟨?_, writtenArguments_sound count later rest⟩
+    refine ⟨?_, writtenArguments_sound reads count later rest⟩
     cases first with
     | tagAlone isTag => simp [isTag] at untagged
     | param _ actual projected _ =>
       by_cases same : head.text = item
-      · simp only [same, List.lookup_cons, beq_self_eq_true, Option.some.injEq] at actual
-        subst actual
+      · rw [same, reads.here] at actual
+        cases actual
         simp [Operand.Gives, Operand.result, same, named_text, projected]
-      · simp only [List.lookup_cons, beq_eq_false_iff_ne.mpr same, beq_eq_false_iff_ne.mpr notResult] at actual
+      · rw [reads.other _ same notResult] at actual
         simp [Operand.Gives, Operand.result, same, named_text, actual, projected]
     | value _ missing _ _ _ _ =>
       exfalso
       by_cases same : head.text = item
-      · simp [same, List.lookup_cons] at missing
-      · simp only [List.lookup_cons, beq_eq_false_iff_ne.mpr same, beq_eq_false_iff_ne.mpr notResult] at missing
+      · simp [same, reads.here] at missing
+      · rw [reads.other _ same notResult] at missing
         have known : f.params.any (·.name.text == head.text) = true := by simpa [same] using bound
         have some := boundParam (values := args) (by omega) known
         simp [missing] at some

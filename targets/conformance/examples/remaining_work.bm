@@ -1,0 +1,200 @@
+type Day: int
+op Day: <
+
+type Hours: int
+op Hours: <, +
+
+type DayCount: int
+type Estimate: hours(amount: Hours) | days(count: DayCount)
+type Progress: open | done
+op Progress: ==
+
+type Timing: untimed | dueOn(day: Day) | takes(estimate: Estimate) | dueAndTakes(day: Day, estimate: Estimate)
+type Task: (progress: Progress, timing: Timing)
+type Tasks: list<Task>
+type Milestone: (day: Day, progress: Progress, tasks: Tasks)
+type Milestones: list<Milestone>
+
+fn later(a: Day, b: Day): Day
+  ensures result >= a
+  ensures result >= b
+{
+  return if a < b {
+    b
+  } else {
+    a
+  }
+}
+
+fn dueDay(task: Task, otherwise: Day): Day {
+  return match task.timing {
+    untimed => otherwise
+    dueOn => task.timing.day
+    takes => otherwise
+    dueAndTakes => task.timing.day
+  }
+}
+
+fn hoursOf(count: DayCount): Hours
+  unwraps DayCount, Hours
+{
+  return Hours(count * 8)
+}
+
+fn hoursFor(estimate: Estimate): Hours {
+  return match estimate {
+    hours => estimate.amount
+    days => hoursOf(estimate.count)
+  }
+}
+
+fn hoursLeft(task: Task): Hours {
+  return if task.progress == open {
+    match task.timing {
+      untimed => 0
+      dueOn => 0
+      takes => hoursFor(task.timing.estimate)
+      dueAndTakes => hoursFor(task.timing.estimate)
+    }
+  } else {
+    0
+  }
+}
+
+fn milestoneHours(milestone: Milestone): Hours {
+  return match milestone.progress {
+    open => for task in milestone.tasks with total = 0 {
+      total + hoursLeft(task)
+    }
+    done => 0
+  }
+}
+
+fn milestoneHoursBy(milestones: Milestones, day: Day): Hours {
+  return for milestone in milestones with total = 0 {
+    if day < milestone.day {
+      total
+    } else {
+      total + milestoneHours(milestone)
+    }
+  }
+}
+
+fn looseHoursBy(loose: Tasks, day: Day): Hours {
+  return for task in loose with total = 0 {
+    match task.timing {
+      untimed => total
+      dueOn => total
+      takes => total
+      dueAndTakes => if day < task.timing.day {
+        total
+      } else {
+        total + hoursLeft(task)
+      }
+    }
+  }
+}
+
+fn dayAfter(today: Day, hours: Hours): Day
+  unwraps Day, Hours
+{
+  return Day(today + (hours + 7) / 8)
+}
+
+fn workDone(milestone: Milestone, milestones: Milestones, loose: Tasks, today: Day): Day {
+  return if 0 < milestoneHours(milestone) {
+    dayAfter(today, milestoneHoursBy(milestones, milestone.day) + looseHoursBy(loose, milestone.day))
+  } else {
+    today
+  }
+}
+
+fn openHeading(milestone: Milestone, milestones: Milestones, loose: Tasks, today: Day): Day
+  ensures result >= milestone.day
+  ensures result >= today
+  ensures result >= workDone(milestone, milestones, loose, today)
+  ensures result >= dueDay(t, milestone.day) for t in milestone.tasks when t.progress == open
+{
+  let start: Day = later(milestone.day, today)
+  let latest: Day = for task in milestone.tasks with day = start {
+    if task.progress == open {
+      later(day, dueDay(task, milestone.day))
+    } else {
+      day
+    }
+  }
+  return later(later(latest, start), workDone(milestone, milestones, loose, today))
+}
+
+fn heading(milestone: Milestone, milestones: Milestones, loose: Tasks, today: Day): Day
+  ensures result >= milestone.day
+  ensures result == milestone.day when milestone.progress == done
+  ensures result >= today when milestone.progress == open
+  ensures result >= workDone(milestone, milestones, loose, today) when milestone.progress == open
+  ensures result >= dueDay(t, milestone.day) for t in milestone.tasks when t.progress == open and milestone.progress == open
+{
+  return match milestone.progress {
+    open => openHeading(milestone, milestones, loose, today)
+    done => milestone.day
+  }
+}
+
+entry fn expectedDay(milestone: Milestone, milestones: Milestones, loose: Tasks, today: Day): Day {
+  return heading(milestone, milestones, loose, today)
+}
+
+test onItsDay {
+  expectedDay((day = 10, progress = open, tasks = []), [(day = 10, progress = open, tasks = [])], [], 5)
+}
+
+test waitsForLastOpenTask {
+  expectedDay((day = 10, progress = open, tasks = [(progress = open, timing = dueOn(day = 13)), (progress = open, timing = dueOn(day = 11))]), [(day = 10, progress = open, tasks = [(progress = open, timing = dueOn(day = 13)), (progress = open, timing = dueOn(day = 11))])], [], 5)
+}
+
+test doneTaskDoesNotHoldItBack {
+  expectedDay((day = 10, progress = open, tasks = [(progress = done, timing = dueOn(day = 13))]), [(day = 10, progress = open, tasks = [(progress = done, timing = dueOn(day = 13))])], [], 5)
+}
+
+test taskWithoutDeadline {
+  expectedDay((day = 10, progress = open, tasks = [(progress = open, timing = untimed)]), [(day = 10, progress = open, tasks = [(progress = open, timing = untimed)])], [], 5)
+}
+
+test lateMovesToToday {
+  expectedDay((day = 10, progress = open, tasks = []), [(day = 10, progress = open, tasks = [])], [], 12)
+}
+
+test doneKeepsItsDay {
+  expectedDay((day = 10, progress = done, tasks = [(progress = open, timing = dueOn(day = 13))]), [(day = 10, progress = done, tasks = [(progress = open, timing = dueOn(day = 13))])], [], 12)
+}
+
+test partDayCountsAsWhole {
+  expectedDay((day = 10, progress = open, tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))]), [(day = 10, progress = open, tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))])], [], 10)
+}
+
+test earlierWorkComesFirst {
+  expectedDay((day = 10, progress = open, tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))]), [(day = 8, progress = open, tasks = [(progress = open, timing = takes(estimate = days(count = 2)))]), (day = 10, progress = open, tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))])], [], 10)
+}
+
+test laterWorkDoesNotCount {
+  expectedDay((day = 10, progress = open, tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))]), [(day = 10, progress = open, tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))]), (day = 11, progress = open, tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))])], [], 10)
+}
+
+test doneWorkDoesNotCount {
+  expectedDay((day = 10, progress = open, tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))]), [(day = 8, progress = done, tasks = [(progress = open, timing = takes(estimate = days(count = 2)))]), (day = 10, progress = open, tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))])], [], 10)
+}
+
+test looseWorkDueByThenCounts {
+  expectedDay((day = 10, progress = open, tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))]), [(day = 10, progress = open, tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))])], [(progress = open, timing = dueAndTakes(day = 9, estimate = hours(amount = 5)))], 10)
+}
+
+test looseWorkDueLaterWaits {
+  expectedDay((day = 10, progress = open, tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))]), [(day = 10, progress = open, tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))])], [(progress = open, timing = dueAndTakes(day = 12, estimate = hours(amount = 5)))], 10)
+}
+
+test milestoneWithNoWorkDoesNotWait {
+  expectedDay((day = 10, progress = open, tasks = []), [(day = 8, progress = open, tasks = [(progress = open, timing = takes(estimate = days(count = 2)))])], [], 10)
+}
+
+test spareDaysAbsorbTheWork {
+  expectedDay((day = 10, progress = open, tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))]), [(day = 10, progress = open, tasks = [(progress = open, timing = takes(estimate = hours(amount = 20)))])], [], 5)
+}

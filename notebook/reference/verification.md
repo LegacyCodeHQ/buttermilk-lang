@@ -1787,6 +1787,62 @@ function it calls.
 Lean proves it as `WhenClaim.proves_sound`. The example is
 `targets/conformance/examples/owed_branches.bm`.
 
+### A comparison with a call
+
+**Status:** Decided. Built for the calls described here.
+
+A guarantee can compare the result with what another function gives. A task cannot be ready
+before its work is done:
+
+```bm
+type Hours: int
+type Day: int
+op Day: <
+
+type Task: (due: Day, left: Hours)
+
+fn later(a: Day, b: Day): Day
+  ensures result >= a
+  ensures result >= b
+{
+  return if a < b {
+    b
+  } else {
+    a
+  }
+}
+
+fn workDone(today: Day, left: Hours): Day
+  unwraps Day, Hours
+{
+  return Day(today + (left + 7) / 8)
+}
+
+fn ready(task: Task, today: Day): Day
+  ensures result >= workDone(today, task.left)
+{
+  return later(task.due, workDone(today, task.left))
+}
+
+entry fn readyDay(task: Task, today: Day): Day {
+  return ready(task, today)
+}
+```
+
+What a function returns has the comparison where it is that call, given the same arguments, or
+where it compares with something that has it. It can be saved to a local, start a loop that
+keeps it, or come from a function that guarantees it. After `when`, only the branches the
+[condition](#a-comparison-under-a-condition) leaves need it. Another function or another
+argument is refused (K5).
+
+The function called gives a number and is no entry point. Its arguments are parameters, parts of
+them, or numbers. The call is on the right side. Not built: an amount added to it, and a call
+in the condition.
+
+Lean proves it as `EveryItem.proves_call_sound`, on the same assumptions as
+[comparing every item with a call](#comparing-every-item-with-a-call). The example is
+`targets/conformance/examples/remaining_work.bm`.
+
 ### A guarantee for every item
 
 **Status:** Decided. Built for the folds described here.
@@ -1963,7 +2019,8 @@ that keeps its value. Another function or another argument is refused (K5).
 
 The function called gives a number and is no entry point. Its arguments are the item, a
 parameter, a part of either, or a number. A caller can pass the guarantee on, given the same
-arguments. Not built: a call in the condition, and a turn that compares the call's value itself instead of using a helper.
+arguments. Not built: a call in the condition, and a turn that compares the call's value itself
+instead of using a helper.
 
 Lean proves it from evaluation being deterministic (`callMeets_sound` in `EveryItem.lean`).
 The checker runs a call in a guarantee for at most 10,000 steps of depth, so the theorem takes as a

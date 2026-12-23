@@ -825,15 +825,17 @@ private def returnClaimAt (file : File) : Nat → Relations.ClaimCheck
   | depth + 1 => fun f c =>
     if c.each.isSome then eachNamesOK file f c && EveryItem.proves file (returnClaimAt file depth) f c
     else (claimOutcome file f c).error?.isNone ||
-      ((taggedRule? f c).isNone && RelationalReturns.proves file (returnClaimAt file depth) f c)
+      ((taggedRule? f c).isNone && (RelationalReturns.proves file (returnClaimAt file depth) f c ||
+        claimComparisonsOK file f c && EveryItem.proves file (returnClaimAt file depth) f c))
 
 def returnRelationProved (file : File) (f : FnDecl) (c : Claim) : Bool :=
   if c.each.isSome then eachNamesOK file f c && EveryItem.proves file (returnClaimAt file file.fns.length) f c
+  else if (taggedRule? f c).isNone && claimComparisonsOK file f c && EveryItem.proves file (returnClaimAt file file.fns.length) f c then true
   else if c.given.isSome then (taggedRule? f c).isNone && claimComparisonsOK file f c && WhenClaim.proves file (returnClaimAt file file.fns.length) f c
   else (taggedRule? f c).isNone && RelationalReturns.proves file (returnClaimAt file file.fns.length) f c
 
 /-- The relational proof uses admitted inputs, models comparisons from checked callees, and
-takes a call that a guarantee compares every item with to have an answer. -/
+takes a call that a guarantee compares with to have an answer. -/
 def RelationalReturnInputs (file : File) (f : FnDecl) (c : Claim) (args : List Result) : Prop :=
   returnRelationProved file f c = true →
     ArgsAdmitted file f f.params args ∧ FieldArgsAdmitted file f (bindParams f.params args) ∧
@@ -860,8 +862,9 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
       exact meets.1 pred mem
   unfold returnRelationProved at checked
   split at checked
-  · obtain ⟨each, root, parts, items, written, rootName, list, holds⟩ :=
-      EveryItem.proves_sound listOK nsd helpers contracts callees (answers r run) (Bool.and_eq_true_iff.mp checked).2 shapes
+  · rename_i listed
+    obtain ⟨each, root, parts, items, written, rootName, list, holds⟩ :=
+      EveryItem.proves_sound listOK nsd helpers contracts callees (answers r run) listed (Bool.and_eq_true_iff.mp checked).2 shapes
         shape models run
     have read : eachItems (("result", r) :: bindParams f.params args) (.path root parts) = some items := by
       simp [eachItems, List.lookup_cons, beq_eq_false_iff_ne.mpr rootName, list]
@@ -870,6 +873,11 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
   rename_i single
   simp only [Bool.not_eq_true, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] at single
   simp only [claimTrue, single]
+  split at checked
+  · rename_i proved
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at proved
+    simpa [comparisonTrue, proved.1.1] using
+      EveryItem.proves_call_sound listOK nsd helpers contracts callees (answers r run) single proved.2 shapes shape models run
   split at checked
   · rename_i conditional
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at checked
