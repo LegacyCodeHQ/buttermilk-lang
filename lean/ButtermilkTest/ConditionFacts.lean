@@ -169,6 +169,19 @@ private def sum (requirement condition argument : String) : List ErrorId :=
 #guard (sum "n > 0" "0 < t.hours and t.hours < 2147483648" "t.hours + 1") != []
 #guard sum "n > 0" "0 < t.hours and t.hours < 2147483647" "t.hours + 1" == []
 
+-- The sum keeps its range under a name, and so does the field.
+private def named (requirement condition value argument : String) : List ErrorId :=
+  verdict ("type N: int\nop N: <, -\ntype T: (hours: N, spent: N)\nfn plan(n: N): N\n  requires " ++ requirement ++
+    "\n{ return n }\nfn less(n: N, m: N): N { return n - m }\nentry fn run(t: T): N {\n  return if " ++ condition ++
+    " {\n    let rest: N = " ++ value ++ "\n    let last: N = rest - 1\n    less(plan(" ++ argument ++
+    "), last)\n  } else { less(t.hours, t.spent) }\n}\n")
+#guard named "n > 0" "1 < t.hours and t.hours < 9" "t.hours - 1" "rest" == []
+#guard named "n > 0" "2 < t.hours and t.hours < 9" "t.hours - 1" "last" == []
+#guard named "n > 0" "1 < t.hours and t.hours < 9" "t.hours - 1" "last" == [.K4]
+#guard named "n > 0" "0 < t.hours and t.hours < 9" "t.hours - 1" "rest" == [.K4]
+#guard named "n > 0" "1 < t.spent and t.spent < 9" "t.hours - 1" "rest" == [.K4]
+#guard named "n > 0" "0 < t.hours and t.hours < 9" "t.hours" "rest" == []
+
 -- A joined condition of many comparisons is read in little time.
 #guard yes "n > 0" (String.intercalate " and " (List.replicate 60 "a < 9") ++ " and 0 < a") "a" == []
 

@@ -1495,6 +1495,108 @@ structure WalkVisitor (α : Type) where
   onValue : VisitValue α
   onBinding : BindingFacts := fun _ _ _ _ _ => []
 
+/-- Intersect the known ends with one comparison. A number left out moves an end only
+when it is that end. -/
+private def meet (e : Evidence) : Comparison × Int → Evidence
+  | (.gt, n) => { e with lo := some (max (e.lo.getD (n + 1)) (n + 1)) }
+  | (.ge, n) => { e with lo := some (max (e.lo.getD n) n) }
+  | (.lt, n) => { e with hi := some (min (e.hi.getD (n - 1)) (n - 1)) }
+  | (.le, n) => { e with hi := some (min (e.hi.getD n) n) }
+  | (.eq, n) => { e with lo := some (max (e.lo.getD n) n), hi := some (min (e.hi.getD n) n) }
+  | (.ne, n) =>
+    { e with lo := e.lo.map (fun lo => if lo = n then n + 1 else lo)
+             hi := e.hi.map (fun hi => if hi = n then n - 1 else hi) }
+
+private theorem meet_contains {e : Evidence} {op : Comparison} {n x : Int} (within : e.contains x)
+    (holds : RelationalGuards.compare op x n = true) : (meet e (op, n)).contains x := by
+  obtain ⟨lo, hi, excluded⟩ := e
+  obtain ⟨above, below, apart⟩ := within
+  dsimp only at above below
+  cases op <;> refine ⟨?_, ?_, apart⟩ <;> intro limit known <;>
+    simp only [RelationalGuards.compare, decide_eq_true_eq] at holds <;>
+    cases lo <;> cases hi <;>
+    simp [meet] at known above below <;> (try split at known) <;> omega
+
+/-- Intersect with every comparison. Each pass can uncover an end that another
+comparison moves, so the order in which they were written does not matter. -/
+private def meetAll (limits : List (Comparison × Int)) (e : Evidence) : Evidence :=
+  limits.foldl (fun e _ => limits.foldl meet e) e
+
+private theorem meetAll_contains {limits : List (Comparison × Int)} {e : Evidence} {x : Int}
+    (within : e.contains x) (holds : ∀ op n, (op, n) ∈ limits → RelationalGuards.compare op x n = true) :
+    (meetAll limits e).contains x := by
+  have pass : ∀ (ls : List (Comparison × Int)) (e : Evidence),
+      (∀ op n, (op, n) ∈ ls → RelationalGuards.compare op x n = true) → e.contains x →
+      (ls.foldl meet e).contains x := by
+    intro ls
+    induction ls with
+    | nil => intro e _ within; exact within
+    | cons limit rest ih =>
+      intro e holds within
+      exact ih _ (fun op n member => holds op n (by simp [member]))
+        (meet_contains within (holds limit.1 limit.2 (by simp)))
+  have passes : ∀ (rounds : List (Comparison × Int)) (e : Evidence), e.contains x →
+      (rounds.foldl (fun e _ => limits.foldl meet e) e).contains x := by
+    intro rounds
+    induction rounds with
+    | nil => intro e within; exact within
+    | cons _ rest ih => intro e within; exact ih _ (pass limits e holds within)
+  exact passes limits e within
+
+/-- The known field ranges, and those that comparisons with literals gave both ends of. -/
+private def comparedFields (records : RecordScope) : FieldScope := fun root path =>
+  (recordFields records root path).orElse fun _ =>
+    let range := meetAll (RelationalGuards.limitsAt records.relations ⟨root, path⟩) { lo := none, hi := none }
+    match range.lo, range.hi with
+    | some lo, some hi => some ⟨lo, hi⟩
+    | _, _ => none
+
+private theorem comparedFields_sound {records : RecordScope} {env : Env} (models : RecordModels records env)
+    (limited : RelationalGuards.Limited records.relations env)
+    (aliases : RelationalGuards.AliasModels records.relations env) :
+    FieldModels (comparedFields records) env := by
+  intro root path b known
+  cases prior : recordFields records root path with
+  | some bounds => exact recordFields_sound models root path b (by simpa [comparedFields, prior] using known)
+  | none =>
+    simp only [comparedFields, prior, Option.orElse_none] at known
+    split at known <;> try contradiction
+    rename_i lo hi above below
+    cases known
+    have present : RelationalGuards.limitsAt records.relations ⟨root, path⟩ ≠ [] := by
+      intro none_
+      simp [none_, meetAll] at above
+    obtain ⟨⟨op, n⟩, member⟩ := List.exists_mem_of_ne_nil _ present
+    obtain ⟨x, read, _⟩ := RelationalGuards.limitsAt_sound limited aliases member
+    have within := meetAll_contains (e := { lo := none, hi := none }) (x := x) (by simp [Evidence.contains])
+      (fun op n member => by
+        obtain ⟨y, same, holds⟩ := RelationalGuards.limitsAt_sound limited aliases member
+        rw [read] at same
+        cases same
+        exact holds)
+    obtain ⟨record, lookup, projection⟩ := Option.bind_eq_some_iff.mp read
+    exact ⟨record, x, lookup, fun parts same =>
+      (projectNames (by simp [RelationalGuards.Path.names, same, Function.comp_def])).trans projection,
+      within.1 _ above, within.2.1 _ below⟩
+
+/-- Keep the bounds of a binding, using what is known of the fields its value reads. -/
+def bindWalkLocal (file : File) (s : Scope) (records : RecordScope) (n t : Name) (v : Value) : Scope :=
+  (n.text, match estimateCallIn file s (comparedFields records) t.text v with
+    | .known b => some b
+    | _ => none) :: s
+
+theorem bindWalkLocal_sound {file : File} {s : Scope} {records : RecordScope} {env : Env} {n t : Name}
+    {v : Value} {r : Result} {withMatch : Bool} (hs : Models s env) (hr : RecordModels records env)
+    (limited : RelationalGuards.Limited records.relations env)
+    (aliases : RelationalGuards.AliasModels records.relations env)
+    (ev : SourceEvaluates file withMatch env v t.text r) :
+    Models (bindWalkLocal file s records n t v) ((n.text, r) :: env) :=
+  hs.bind n.text (by
+    intro b hb
+    split at hb <;> try contradiction
+    cases hb
+    exact estimateCallIn_sound hs (comparedFields_sound hr limited aliases) v (by assumption) ev)
+
 /-- A conditional binding keeps only intervals that cover both returned
 records. Its guard can start from the representation of a parameter field. -/
 def bindWalkRecord (file : File) (s : Scope) (records : RecordScope)
@@ -1593,7 +1695,7 @@ def walkBody (visit : WalkVisitor α) (file : File) (ret : Value) : Scope → Re
   | s, records, assumptions, [] => walkValue visit file s records assumptions ret
   | s, records, assumptions, .bind n t v :: rest =>
     walkValue visit file s records assumptions v ++
-      walkBody visit file ret (bindLocal file s n t v) (bindWalkRecord file s records n t v)
+      walkBody visit file ret (bindWalkLocal file s records n t v) (bindWalkRecord file s records n t v)
         (visit.onBinding s records assumptions n v ++ forgetSumName n.text assumptions) rest
   | s, records, assumptions, .call _ _ args :: rest =>
     walkArguments visit file s records assumptions args ++ walkBody visit file ret s records assumptions rest
@@ -1610,7 +1712,7 @@ def walkTest (visit : WalkVisitor α) (file : File) :
   | _, _, _, [] => []
   | s, records, assumptions, .bind n t v :: rest =>
     walkValue visit file s records assumptions v ++
-      walkTest visit file (bindLocal file s n t v) (bindWalkRecord file s records n t v)
+      walkTest visit file (bindWalkLocal file s records n t v) (bindWalkRecord file s records n t v)
         (visit.onBinding s records assumptions n v ++ forgetSumName n.text assumptions) rest
   | s, records, assumptions, .run _ args :: rest =>
     walkArguments visit file s records assumptions args ++ walkTest visit file s records assumptions rest
@@ -1748,90 +1850,6 @@ def firstToken : Value → String
   | .matchValue .. => "match"
   | .ifValue .. => "if"
   | .forValue .. => "for"
-
-/-- Intersect the known ends with one comparison. A number left out moves an end only
-when it is that end. -/
-private def meet (e : Evidence) : Comparison × Int → Evidence
-  | (.gt, n) => { e with lo := some (max (e.lo.getD (n + 1)) (n + 1)) }
-  | (.ge, n) => { e with lo := some (max (e.lo.getD n) n) }
-  | (.lt, n) => { e with hi := some (min (e.hi.getD (n - 1)) (n - 1)) }
-  | (.le, n) => { e with hi := some (min (e.hi.getD n) n) }
-  | (.eq, n) => { e with lo := some (max (e.lo.getD n) n), hi := some (min (e.hi.getD n) n) }
-  | (.ne, n) =>
-    { e with lo := e.lo.map (fun lo => if lo = n then n + 1 else lo)
-             hi := e.hi.map (fun hi => if hi = n then n - 1 else hi) }
-
-private theorem meet_contains {e : Evidence} {op : Comparison} {n x : Int} (within : e.contains x)
-    (holds : RelationalGuards.compare op x n = true) : (meet e (op, n)).contains x := by
-  obtain ⟨lo, hi, excluded⟩ := e
-  obtain ⟨above, below, apart⟩ := within
-  dsimp only at above below
-  cases op <;> refine ⟨?_, ?_, apart⟩ <;> intro limit known <;>
-    simp only [RelationalGuards.compare, decide_eq_true_eq] at holds <;>
-    cases lo <;> cases hi <;>
-    simp [meet] at known above below <;> (try split at known) <;> omega
-
-/-- Intersect with every comparison. Each pass can uncover an end that another
-comparison moves, so the order in which they were written does not matter. -/
-private def meetAll (limits : List (Comparison × Int)) (e : Evidence) : Evidence :=
-  limits.foldl (fun e _ => limits.foldl meet e) e
-
-private theorem meetAll_contains {limits : List (Comparison × Int)} {e : Evidence} {x : Int}
-    (within : e.contains x) (holds : ∀ op n, (op, n) ∈ limits → RelationalGuards.compare op x n = true) :
-    (meetAll limits e).contains x := by
-  have pass : ∀ (ls : List (Comparison × Int)) (e : Evidence),
-      (∀ op n, (op, n) ∈ ls → RelationalGuards.compare op x n = true) → e.contains x →
-      (ls.foldl meet e).contains x := by
-    intro ls
-    induction ls with
-    | nil => intro e _ within; exact within
-    | cons limit rest ih =>
-      intro e holds within
-      exact ih _ (fun op n member => holds op n (by simp [member]))
-        (meet_contains within (holds limit.1 limit.2 (by simp)))
-  have passes : ∀ (rounds : List (Comparison × Int)) (e : Evidence), e.contains x →
-      (rounds.foldl (fun e _ => limits.foldl meet e) e).contains x := by
-    intro rounds
-    induction rounds with
-    | nil => intro e within; exact within
-    | cons _ rest ih => intro e within; exact ih _ (pass limits e holds within)
-  exact passes limits e within
-
-/-- The known field ranges, and those that comparisons with literals gave both ends of. -/
-private def comparedFields (records : RecordScope) : FieldScope := fun root path =>
-  (recordFields records root path).orElse fun _ =>
-    let range := meetAll (RelationalGuards.limitsAt records.relations ⟨root, path⟩) { lo := none, hi := none }
-    match range.lo, range.hi with
-    | some lo, some hi => some ⟨lo, hi⟩
-    | _, _ => none
-
-private theorem comparedFields_sound {records : RecordScope} {env : Env} (models : RecordModels records env)
-    (limited : RelationalGuards.Limited records.relations env)
-    (aliases : RelationalGuards.AliasModels records.relations env) :
-    FieldModels (comparedFields records) env := by
-  intro root path b known
-  cases prior : recordFields records root path with
-  | some bounds => exact recordFields_sound models root path b (by simpa [comparedFields, prior] using known)
-  | none =>
-    simp only [comparedFields, prior, Option.orElse_none] at known
-    split at known <;> try contradiction
-    rename_i lo hi above below
-    cases known
-    have present : RelationalGuards.limitsAt records.relations ⟨root, path⟩ ≠ [] := by
-      intro none_
-      simp [none_, meetAll] at above
-    obtain ⟨⟨op, n⟩, member⟩ := List.exists_mem_of_ne_nil _ present
-    obtain ⟨x, read, _⟩ := RelationalGuards.limitsAt_sound limited aliases member
-    have within := meetAll_contains (e := { lo := none, hi := none }) (x := x) (by simp [Evidence.contains])
-      (fun op n member => by
-        obtain ⟨y, same, holds⟩ := RelationalGuards.limitsAt_sound limited aliases member
-        rw [read] at same
-        cases same
-        exact holds)
-    obtain ⟨record, lookup, projection⟩ := Option.bind_eq_some_iff.mp read
-    exact ⟨record, x, lookup, fun parts same =>
-      (projectNames (by simp [RelationalGuards.Path.names, same, Function.comp_def])).trans projection,
-      within.1 _ above, within.2.1 _ below⟩
 
 private def obligationEstimate (file : File) (o : Obligation) : Estimate :=
   let argument := estimateCall file o.scope o.type o.arg
