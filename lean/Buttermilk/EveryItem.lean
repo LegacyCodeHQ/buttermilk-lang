@@ -23,19 +23,22 @@ namespace Buttermilk.Verification.EveryItem
 open EachCondition (Operand AllGive writtenArguments sameArguments passedArguments Cond Names Ways condOf condOf_sound branchWays armFact branchWays_sound armFact_sound)
 open RelationalReturns (Context BindingModels provesBody provesBody_sound suffixes bodyDepth)
 
-/-- What the result is compared with: a part of the item, or a call given operands. -/
+/-- What the result is compared with: a part of the item, a part of an input, or a call given operands. -/
 inductive Right where
   | part (field : List Name)
+  | input (name : Name) (parts : List Name)
   | call (fn : String) (args : List Operand)
 
 /-- The inputs it reads. -/
 def Right.inputs : Right → List String
   | .part _ => []
+  | .input name _ => [name.text]
   | .call _ args => args.flatMap fun | .input name _ => [name] | _ => []
 
 /-- It is the number `y` for an item. -/
 def Right.Gives (file : File) (inputs : Env) (item : Result) : Right → Int → Prop
   | .part field, y => item.project field = some (.number y)
+  | .input name parts, y => (inputs.lookup name.text).bind (·.project parts) = some (.number y)
   | .call fn args, y => ∃ g rs, file.fnNamed? fn = some g ∧ AllGive file inputs item args rs ∧
       SourceEvaluatesBody file true (bindParams g.params rs) g.steps g.returnValue g.result.text (.number y)
 
@@ -57,14 +60,18 @@ def itemType (file : File) (f : FnDecl) (root : Name) (parts : List Name) : Opti
   return item.text
 
 /-- Which items a guarantee is about: every one, without `when`. -/
-private def givenFor (file : File) (f : FnDecl) (item type : String) : Option Condition → Option Cond
+def givenFor (file : File) (f : FnDecl) (item type : String) : Option Condition → Option Cond
   | none => some .always
   | some condition => condOf file f item type condition
 
 /-- The right side of a guarantee about items of a type. -/
-private def rightFor (file : File) (f : FnDecl) (each type : String) : Value → Option Right
+def rightFor (file : File) (f : FnDecl) (each type : String) : Value → Option Right
   | .path item field =>
-    if item.text == each && (followParts file type field).any (intBacked file) then some (.part field) else none
+    if item.text == each then
+      if (followParts file type field).any (intBacked file) then some (.part field) else none
+    else if item.text != "result" && (OrderingClaim.inputType file f.params item field).any (intBacked file) then
+      some (.input item field)
+    else none
   | .call fn args =>
     match file.fnNamed? fn.text with
     | none => none
@@ -73,6 +80,13 @@ private def rightFor (file : File) (f : FnDecl) (each type : String) : Value →
         (writtenArguments file f each args (g.params.map (·.type.text))).map (.call fn.text)
       else none
   | _ => none
+
+/-- Whether a guarantee about no list is one this proof takes: it compares with a call, or with
+an input under a condition. Without a condition, the ordering proof takes an input. -/
+private def alone (condition : Option Condition) : Value → Bool
+  | .call .. => true
+  | .path head _ => condition.isSome && head.text != "result"
+  | _ => false
 
 def goalFor (file : File) (f : FnDecl) (claim : Claim) : Option Goal :=
   match claim.each, claim.holds with
@@ -88,14 +102,16 @@ def goalFor (file : File) (f : FnDecl) (claim : Claim) : Option Goal :=
           some ⟨some (root, parts), selected, comparison, right, given⟩
         else none
       | _, _ => none
-  | none, .compare (.path subject selected) comparison (.call fn args) =>
-    match givenFor file f "result" f.result.text claim.given, rightFor file f "result" f.result.text (.call fn args) with
+  | none, .compare (.path subject selected) comparison written =>
+    if alone claim.given written then
+    match givenFor file f "result" f.result.text claim.given, rightFor file f "result" f.result.text written with
     | some given, some right =>
       if subject.text == "result" && (followParts file f.result.text selected).any (intBacked file) && given.itemless &&
           (given.inputs ++ right.inputs).all (fun name => (f.params.find? (·.name.text == name)).isSome) then
         some ⟨none, selected, comparison, right, given⟩
       else none
     | _, _ => none
+    else none
   | _, _ => none
 
 /-- What a result must be to one that has a comparison to have it too. -/
@@ -112,7 +128,7 @@ private def Goal.against (goal : Goal) (comparison : Comparison) (name : Name) (
 private def Goal.of (goal : Goal) (selected : List Name) : Goal := { goal with selected }
 
 /-- The inputs that have to stay as they were. -/
-private def Goal.reads (goal : Goal) : List String := goal.given.inputs ++ goal.right.inputs
+def Goal.reads (goal : Goal) : List String := goal.given.inputs ++ goal.right.inputs
 
 private def Goal.isList (goal : Goal) (file : File) (type : String) : Value → Bool
   | .path head parts => (goal.over.any fun (root, own) => head.text == root.text && parts.map Name.text == own.map Name.text) &&
@@ -128,7 +144,7 @@ private def implies : Comparison → Comparison → Bool
   | .eq, .le | .eq, .ge | .lt, .le | .lt, .ne | .gt, .ge | .gt, .ne => true
   | a, b => decide (a = b)
 
-private def sameParts (a b : List Name) : Bool := a.map Name.text == b.map Name.text
+def sameParts (a b : List Name) : Bool := a.map Name.text == b.map Name.text
 
 /-- Whether a checked comparison puts the selected part of a call's result on the right
 side of an argument. -/
@@ -168,13 +184,14 @@ private def ends (file : File) (claims : Relations.ClaimCheck) (facts : BindingF
     (ty : String) (ctx : Context) (names : Names) (gained : List String) (steps : List Step) (ret : Value) : Bool :=
   match goal.right with
   | .part field => provesBody file facts (goal.against goal.comparison item field) ty ctx ret steps
+  | .input .. => false
   | .call fn want => steps.isEmpty && callMeets file claims goal fn want names gained ctx (bodyDepth [] ret) goal.selected ret ty
 
 /-- Whether a value a turn names is itself on the right side of the call. -/
 private def gains (file : File) (claims : Relations.ClaimCheck) (goal : Goal) (names : Names) (gained : List String)
     (ctx : Context) (value : Value) (type : String) : Bool :=
   match goal.right with
-  | .part _ => false
+  | .part _ | .input .. => false
   | .call fn want => callMeets file claims goal fn want names gained ctx (bodyDepth [] value) [] value type
 
 /-- Whether what a turn's steps return has the comparison with the turn's own item, on
@@ -206,16 +223,24 @@ private def Goal.names (goal : Goal) (item acc : Name) : Names :=
     fun name => (name, .input name [])
 
 /-- Each input the goal reads, by its own name. -/
-private def Goal.inputNames (goal : Goal) : Names := goal.reads.map fun name => (name, .input name [])
+def Goal.inputNames (goal : Goal) : Names := goal.reads.map fun name => (name, .input name [])
+
+/-- Whether a path, and a part of it, leads to a part of an input. -/
+private def leads (file : File) (type : String) (value : Value) (own : List Name) (root : Name) (parts : List Name) : Bool :=
+  match value with
+  | .path head before => head.text == root.text && sameParts (before ++ own) parts && (choiceOf? file type head.text).isNone
+  | _ => false
 
 /-- Whether a called function guarantees at least as much of every item: `inner` is its
 own guarantee, about a list its caller passes. -/
-private def Goal.fromCallee (goal : Goal) (file : File) (params : List ParamDecl) (types : List String)
+def Goal.fromCallee (goal : Goal) (file : File) (names : Names) (known : Ways) (params : List ParamDecl) (types : List String)
     (args : List Value) (inner : Goal) : Bool :=
   sameParts inner.selected goal.selected &&
     (match inner.right, goal.right with
       | .part a, .part b => sameParts a b
-      | .call fn os, .call fn' ws => fn == fn' && passedArguments file goal.inputNames params types args os ws
+      | .input a own, .input b parts =>
+        (Relations.argumentFor a.text params types args).any fun (arg, type) => leads file type arg own b parts
+      | .call fn os, .call fn' ws => fn == fn' && passedArguments file names params types args os ws
       | _, _ => false) &&
     implies inner.comparison goal.comparison &&
     (match inner.over with
@@ -224,18 +249,24 @@ private def Goal.fromCallee (goal : Goal) (file : File) (params : List ParamDecl
         match Relations.argumentFor root.text params types args with
         | some (.path head parts, type) => goal.isList file type (.path head (parts ++ own))
         | _ => false) &&
-    goal.given.within inner.given file goal.inputNames params types args
+    goal.given.within inner.given known file names params types args
 
 /-- Whether a call is the one on the right side, and equal to it is enough. -/
 private def Goal.isCall (goal : Goal) (file : File) (names : Names) (key : String) (types : List String) (args : List Value) : Bool :=
   match goal.right with
-  | .part _ => false
+  | .part _ | .input .. => false
   | .call fn want => goal.selected.isEmpty && key == fn && implies .eq goal.comparison && sameArguments file names want types args
+
+/-- Whether what is returned compares with the input on the right side. -/
+private def Goal.direct (goal : Goal) (file : File) (facts : BindingFacts) (ty : String) (ctx : Context) (ret : Value) : Bool :=
+  match goal.right with
+  | .input name parts => provesBody file facts (goal.against goal.comparison name parts) ty ctx ret []
+  | _ => false
 
 /-- Whether what the steps return has the comparison with every item. `covered` holds
 the parts of names that have it, and `known` what the branches say of the inputs: on a path
 that rules the condition out, nothing is owed. -/
-private def covers (file : File) (claims : Relations.ClaimCheck) (facts : BindingFacts) (goal : Goal) (covered : List (Name × List Name))
+def covers (file : File) (claims : Relations.ClaimCheck) (facts : BindingFacts) (goal : Goal) (covered : List (Name × List Name))
     (ty : String) : Nat → Context → Names → Ways → List Step → Value → Bool
   | 0, _, _, _, _, _ => false
   | fuel + 1, ctx, names, known, .bind n t v :: rest, ret =>
@@ -245,7 +276,7 @@ private def covers (file : File) (claims : Relations.ClaimCheck) (facts : Bindin
       covers file claims facts goal (paths.map (fun path => (n, path)) ++ covered.filter (·.1.text != n.text)) ty fuel
         (ctx.bind file facts n t v) (names.bind file n.text t.text v) known rest ret
   | fuel + 1, ctx, names, known, [], ret =>
-    known.refute goal.given ||
+    known.refute goal.given || goal.direct file facts ty ctx ret ||
     (covered.any fun (name, parts) =>
       provesBody file facts (goal.against (weaken goal.comparison) name parts) ty ctx ret []) ||
     match ret with
@@ -276,7 +307,7 @@ private def covers (file : File) (claims : Relations.ClaimCheck) (facts : Bindin
           goal.isCall file names key types args ||
           Relations.callReady file claims ctx.scope ctx.records ctx.assumptions key args g &&
             ((g.claims.any fun c => (goalFor file g c).any fun inner =>
-                goal.fromCallee file g.params types args inner && claims g c) ||
+                goal.fromCallee file names known g.params types args inner && claims g c) ||
               (Relations.checkedComparisons file claims g).any fun post => goal.fromArgument post &&
                 match post.parameter with
                 | none => false
@@ -297,9 +328,10 @@ def Goal.Covers (goal : Goal) (file : File) (inputs : Env) (r item : Result) : P
   ∃ x y, r.project goal.selected = some (.number x) ∧ goal.right.Gives file inputs item y ∧
     Relations.compare goal.comparison x y = true
 
-/-- The part a guarantee compares each item by is a number. -/
-def Goal.Numbers (goal : Goal) (items : List Result) : Prop :=
-  ∀ v ∈ items, ∀ field, goal.right = .part field → ∃ y, v.project field = some (.number y)
+/-- The part a guarantee compares each item by is a number, and so is an input it compares with. -/
+def Goal.Numbers (goal : Goal) (inputs : Env) (items : List Result) : Prop :=
+  (∀ v ∈ items, ∀ field, goal.right = .part field → ∃ y, v.project field = some (.number y)) ∧
+  ∀ name parts, goal.right = .input name parts → ∃ y, (inputs.lookup name.text).bind (·.project parts) = some (.number y)
 
 /-- What a called function guarantees of every item, or of no list, holds of what a call to it returns.
 Its list is one of numbers where the guarantee compares it. -/
@@ -311,14 +343,14 @@ def CalleeItems (file : File) (claims : Relations.ClaimCheck) : Prop :=
     SourceEvaluatesBody file true (bindParams g.params rs) g.steps g.returnValue g.result.text r →
     c ∈ g.claims → claims g c = true → goalFor file g c = some goal →
     goal.Over (bindParams g.params rs) items →
-    goal.Numbers items →
+    goal.Numbers (bindParams g.params rs) items →
     ∀ v ∈ items, goal.given.value file (bindParams g.params rs) v = true → goal.Covers file (bindParams g.params rs) r v
 
 private theorem implies_sound {a b : Comparison} {x y : Int} (ruled : implies a b = true)
     (holds : Relations.compare a x y = true) : Relations.compare b x y = true := by
   cases a <;> cases b <;> simp [implies, Relations.compare, RelationalGuards.compare] at * <;> omega
 
-private theorem sameParts_project {a b : List Name} (same : sameParts a b = true) (r : Result) : r.project a = r.project b :=
+theorem sameParts_project {a b : List Name} (same : sameParts a b = true) (r : Result) : r.project a = r.project b :=
   projectNames (by simpa [sameParts] using same)
 
 private theorem weaken_sound {comparison : Comparison} {x y z : Int}
@@ -471,6 +503,7 @@ private theorem meets_sound {file : File} {claims : Relations.ClaimCheck} {facts
         obtain ⟨y, part⟩ := number field side
         obtain ⟨x, result, compared⟩ := against_sound helpers models found part proved run
         exact ⟨x, y, result, by rw [side]; exact part, compared⟩
+      · contradiction
       · rename_i fn want side
         simp only [Bool.and_eq_true, List.isEmpty_iff] at proved
         obtain ⟨rfl, proved⟩ := proved
@@ -492,6 +525,7 @@ private theorem meets_sound {file : File} {claims : Relations.ClaimCheck} {facts
               refine ⟨a, by simp, ?_⟩
               unfold gains at proved
               split at proved
+              · contradiction
               · contradiction
               · rename_i fn want side
                 exact callMeets_sound comparisons side held has models _ evaluated proved (numeric fn want side)
@@ -551,10 +585,10 @@ private def Covered (file : File) (goal : Goal) (inputs env : Env) (items : List
     ∀ v ∈ items, goal.given.value file inputs v = true → (goal.of parts).Covers file inputs q v
 
 /-- The inputs a condition reads are what they were when the function started. -/
-private def Unchanged (names : List String) (inputs env : Env) : Prop :=
+def Unchanged (names : List String) (inputs env : Env) : Prop :=
   ∀ name ∈ names, ∃ q, env.lookup name = some q ∧ inputs.lookup name = some q
 
-private theorem Goal.inputNames_hold {file : File} {goal : Goal} {inputs env : Env} (nsd : NoStoredDefinedOps file) (same : Unchanged goal.reads inputs env) (v : Result) :
+theorem Goal.inputNames_hold {file : File} {goal : Goal} {inputs env : Env} (nsd : NoStoredDefinedOps file) (same : Unchanged goal.reads inputs env) (v : Result) :
     goal.inputNames.Hold file inputs env v := by
   refine ⟨nsd, fun name operand member => ?_⟩
   obtain ⟨other, read, eq⟩ := List.mem_map.mp member
@@ -562,15 +596,34 @@ private theorem Goal.inputNames_hold {file : File} {goal : Goal} {inputs env : E
   obtain ⟨q, seen, original⟩ := same name read
   exact ⟨q, seen, by simp [EachCondition.Operand.result, EachCondition.named, Result.project, original]⟩
 
+private theorem leads_read {file : File} {env : Env} {type : String} {value : Value} {own parts : List Name} {root : Name} {q r : Result}
+    (leading : leads file type value own root parts = true) (known : (env.lookup root.text).bind (·.project parts) = some r)
+    (ev : SourceEvaluates file true env value type q) : q.project own = some r := by
+  unfold leads at leading
+  split at leading <;> try contradiction
+  rename_i head before
+  simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at leading
+  obtain ⟨⟨sameRoot, same⟩, noChoice⟩ := leading
+  have read : (RelationalGuards.Path.mk head.text ((before ++ own).map Name.text)).read env = some r := by
+    cases bound : env.lookup root.text with
+    | none => simp [bound] at known
+    | some base =>
+      simp only [bound, Option.bind_some] at known
+      simp only [RelationalGuards.Path.read, sameRoot, bound, Option.bind_some]
+      exact (projectNames (b := before ++ own) (by simp [RelationalGuards.Path.names, Function.comp_def])).trans
+        ((sameParts_project same base).trans known)
+  exact RelationalGuards.read_evaluated_path noChoice read ev
+
 /-- The comparison a called function guarantees, read for the caller's items. -/
-private theorem fromCallee_sound {file : File} {goal inner : Goal} {env inputs : Env} {items : List Result}
+theorem fromCallee_sound {file : File} {goal inner : Goal} {env inputs : Env} {items : List Result}
     {params : List ParamDecl} {types : List String} {args : List Value} {rs : List Result} {r : Result}
-    (nsd : NoStoredDefinedOps file) (ok : goal.fromCallee file params types args inner = true)
+    {names : Names} {known : Ways} (held : ∀ v ∈ items, names.Hold file inputs env v) (said : ∀ v ∈ items, known.Hold file inputs v)
+    (ok : goal.fromCallee file names known params types args inner = true)
     (list : goal.Over env items)
-    (numbers : goal.Numbers items) (same : Unchanged goal.reads inputs env)
+    (numbers : goal.Numbers inputs items) (same : Unchanged goal.reads inputs env)
     (evaluated : SourceEvaluatesArgs file true env args types rs)
     (contract : inner.Over (bindParams params rs) items →
-      inner.Numbers items →
+      inner.Numbers (bindParams params rs) items →
       ∀ v ∈ items, inner.given.value file (bindParams params rs) v = true → inner.Covers file (bindParams params rs) r v) :
     ∀ v ∈ items, goal.given.value file inputs v = true → goal.Covers file inputs r v := by
   simp only [Goal.fromCallee, Bool.and_eq_true] at ok
@@ -583,38 +636,55 @@ private theorem fromCallee_sound {file : File} {goal inner : Goal} {env inputs :
     rename_i head parts type found
     obtain ⟨a, lookup, ev⟩ := Relations.argumentFor_sound evaluated found
     simpa [lookup] using isList_read passed list ev
-  have names : ∀ v, goal.inputNames.Hold file inputs env v := goal.inputNames_hold nsd same
   split at field <;> try contradiction
   · rename_i theirField ourField innerSide goalSide
-    have theirs := contract theirList (fun v member part side => by
+    have theirs := contract theirList ⟨fun v member part side => by
       rw [innerSide] at side
       cases side
-      simpa only [sameParts_project field] using numbers v member _ goalSide)
+      simpa only [sameParts_project field] using numbers.1 v member _ goalSide, fun _ _ side => by simp [innerSide] at side⟩
     intro v member owed
-    obtain ⟨x, y, part, itemPart, compared⟩ := theirs v member (EachCondition.Cond.within_sound (names v) evaluated given owed)
+    obtain ⟨x, y, part, itemPart, compared⟩ := theirs v member (EachCondition.Cond.within_sound (held v member) evaluated (said v member) given owed)
     exact ⟨x, y, by rwa [← sameParts_project selected], by
       rw [innerSide] at itemPart
       rw [goalSide]
       exact (sameParts_project field v).symm.trans itemPart, implies_sound comparison compared⟩
+  · rename_i a own b parts innerSide goalSide
+    obtain ⟨⟨arg, type⟩, found, leading⟩ := (Option.any_eq_true ..).mp field
+    obtain ⟨q, lookup, ev⟩ := Relations.argumentFor_sound evaluated found
+    obtain ⟨y, number⟩ := numbers.2 b parts goalSide
+    obtain ⟨base, seen, original⟩ := same b.text (by simp [Goal.reads, goalSide, Right.inputs])
+    have theirNumber : ((bindParams params rs).lookup a.text).bind (·.project own) = some (.number y) := by
+      rw [lookup]
+      exact leads_read leading ((congrArg (·.bind (·.project parts)) (seen.trans original.symm)).trans number) ev
+    have theirs := contract theirList ⟨fun _ _ _ side => by simp [innerSide] at side, fun _ _ side => by
+      rw [innerSide] at side
+      cases side
+      exact ⟨y, theirNumber⟩⟩
+    intro v member owed
+    obtain ⟨x, z, part, gives, compared⟩ := theirs v member (EachCondition.Cond.within_sound (held v member) evaluated (said v member) given owed)
+    rw [innerSide] at gives
+    simp only [Right.Gives, theirNumber, Option.some.injEq, Result.number.injEq] at gives
+    subst gives
+    exact ⟨x, y, by rwa [← sameParts_project selected], by rw [goalSide]; exact number, implies_sound comparison compared⟩
   · rename_i fn os fn' ws innerSide goalSide
     simp only [Bool.and_eq_true, beq_iff_eq] at field
     obtain ⟨rfl, field⟩ := field
-    have theirs := contract theirList (fun v member part side => by simp [innerSide] at side)
+    have theirs := contract theirList ⟨fun v member part side => by simp [innerSide] at side, fun _ _ side => by simp [innerSide] at side⟩
     intro v member owed
-    obtain ⟨x, y, part, gives, compared⟩ := theirs v member (EachCondition.Cond.within_sound (names v) evaluated given owed)
+    obtain ⟨x, y, part, gives, compared⟩ := theirs v member (EachCondition.Cond.within_sound (held v member) evaluated (said v member) given owed)
     rw [innerSide] at gives
     obtain ⟨g, rs', named, given', body⟩ := gives
     exact ⟨x, y, by rwa [← sameParts_project selected], by
       rw [goalSide]
-      exact ⟨g, rs', named, EachCondition.passedArguments_gives (names v) evaluated field given', body⟩,
+      exact ⟨g, rs', named, EachCondition.passedArguments_gives (held v member) evaluated field given', body⟩,
       implies_sound comparison compared⟩
 
-private theorem covers_sound {file : File} {claims : Relations.ClaimCheck} {facts : BindingFacts}
+theorem covers_sound {file : File} {claims : Relations.ClaimCheck} {facts : BindingFacts}
     (nsd : NoStoredDefinedOps file) (helpers : BindingModels file facts) (comparisons : Relations.CalleeComparisons file claims)
     (callees : CalleeItems file claims)
     {items : List Result} {inputs : Env} : ∀ fuel {goal : Goal} {covered ty ctx env names known steps ret r}, (ctx : Context).Models env →
       goal.Over env items →
-      goal.Numbers items → (∀ v ∈ items, goal.Numeric file inputs v) → Unchanged goal.reads inputs env →
+      goal.Numbers inputs items → (∀ v ∈ items, goal.Numeric file inputs v) → Unchanged goal.reads inputs env →
       Covered file goal inputs env items covered →
       (∀ v ∈ items, (names : Names).Hold file inputs env v) → (∀ v ∈ items, (known : Ways).Hold file inputs v) →
       covers file claims facts goal covered ty fuel ctx names known steps ret = true →
@@ -649,10 +719,18 @@ private theorem covers_sound {file : File} {claims : Relations.ClaimCheck} {fact
             exact ⟨q, by simpa [List.lookup_cons, beq_eq_false_iff_ne.mpr (bne_iff_ne.mp other)] using found, has⟩
     | nil =>
       simp only [covers, Bool.or_eq_true, List.any_eq_true] at ok
-      rcases ok with (ruled | ⟨⟨name, parts⟩, member, proved⟩) | ok
+      rcases ok with ((ruled | direct) | ⟨⟨name, parts⟩, member, proved⟩) | ok
       · intro v member owed
         rw [Ways.refute_sound ruled (said v member)] at owed
         contradiction
+      · intro v _ _
+        unfold Goal.direct at direct
+        split at direct <;> try contradiction
+        rename_i name parts side
+        obtain ⟨y, number⟩ := numbers.2 name parts side
+        obtain ⟨base, seen, original⟩ := same name.text (by simp [Goal.reads, side, Right.inputs])
+        obtain ⟨x, result, compared⟩ := against_sound helpers models seen (by simpa [original] using number) direct run
+        exact ⟨x, y, result, by rw [side]; exact number, compared⟩
       · obtain ⟨q, found, has⟩ := held name parts member
         intro v present owed
         obtain ⟨y, z, part, itemPart, known⟩ := has v present owed
@@ -722,7 +800,7 @@ private theorem covers_sound {file : File} {claims : Relations.ClaimCheck} {fact
                     obtain ⟨q, lookup, original⟩ := same name member
                     exact ⟨q, by simp [List.lookup_cons, beq_eq_false_iff_ne.mpr apart.1, beq_eq_false_iff_ne.mpr apart.2, lookup],
                       by simp [EachCondition.Operand.result, EachCondition.named, Result.project, original]⟩
-                exact meets_sound helpers comparisons (numbers value member) (numeric value member) owed _
+                exact meets_sound helpers comparisons (numbers.1 value member) (numeric value member) owed _
                   (turnModels value state) names (by intro _ member; cases member) (said value member)
                   (by simp [List.lookup_cons, beq_eq_false_iff_ne.mpr different]) gains turn
               · exact fold.keeps (holds := fun q => ∀ v ∈ items, goal.given.value file inputs v = true → goal.Covers file inputs q v)
@@ -751,7 +829,7 @@ private theorem covers_sound {file : File} {claims : Relations.ClaimCheck} {fact
               | some inner =>
               simp only [isGoal, Option.any_some] at ok
               simp only [Bool.and_eq_true] at ok
-              exact fromCallee_sound nsd ok.1 list numbers same evaluated
+              exact fromCallee_sound called said ok.1 list numbers same evaluated
                 (callees models.guards named ready evaluated body member ok.2 isGoal)
             · split at ok <;> try contradiction
               rename_i input parameter
@@ -768,7 +846,7 @@ private theorem covers_sound {file : File} {claims : Relations.ClaimCheck} {fact
                 (goal := goal.of (post.field.toList ++ post.fieldTail)) models list numbers numeric same held called said ok (.ret argRun)
               exact fun v member owed => fromArgument_sound matched parameter lookup notResult holds (has v member owed)
 
-private theorem shapeItem {file : File} {type : String} : ∀ {items : List Result}, ShapeItems file items type →
+theorem shapeItem {file : File} {type : String} : ∀ {items : List Result}, ShapeItems file items type →
     ∀ v ∈ items, HasShape file v type
   | _, .cons first rest, v, member => by
     rcases List.mem_cons.mp member with rfl | member
@@ -817,17 +895,17 @@ def Answers (file : File) (f : FnDecl) (c : Claim) (args : List Result) (r : Res
   (∀ condition, c.given = some condition →
     (c.each = none → EachCondition.ConditionAnswers file (("result", r) :: bindParams f.params args) condition) ∧
     ∀ each root parts items, c.each = some ⟨each, .path root parts⟩ →
-      ((bindParams f.params args).lookup root.text).bind (·.project parts) = some (.list items) →
+      ((("result", r) :: bindParams f.params args).lookup root.text).bind (·.project parts) = some (.list items) →
       ∀ v ∈ items, EachCondition.ConditionAnswers file ((each.text, v) :: ("result", r) :: bindParams f.params args) condition) ∧
   ∀ left comparison fn written, c.holds = .compare left comparison (.call fn written) →
     (c.each = none → ∃ y, claimValue file (("result", r) :: bindParams f.params args) (.call fn written) = some (.int y)) ∧
     ∀ each root parts items, c.each = some ⟨each, .path root parts⟩ →
-      ((bindParams f.params args).lookup root.text).bind (·.project parts) = some (.list items) →
+      ((("result", r) :: bindParams f.params args).lookup root.text).bind (·.project parts) = some (.list items) →
       ∀ v ∈ items, ∃ y, claimValue file ((each.text, v) :: ("result", r) :: bindParams f.params args) (.call fn written) =
         some (.int y)
 
 /-- The right side of a guarantee is the number its goal says, for an item. -/
-private theorem rightFor_sound {file : File} {f : FnDecl} {args : List Result} {v : Result} {each type : String} {env : Env}
+theorem rightFor_sound {file : File} {f : FnDecl} {args : List Result} {v : Result} {each type : String} {env : Env}
     {written : Value} {right : Right} (reads : EachCondition.Reads f each args v env) (listOK : ListOK file) (shapes : ShapeArgs file args f.params)
     (known : rightFor file f each type written = some right) (shape : HasShape file v type)
     (answers : ∀ fn xs, written = .call fn xs →
@@ -836,15 +914,24 @@ private theorem rightFor_sound {file : File} {f : FnDecl} {args : List Result} {
   unfold rightFor at known
   split at known
   · rename_i item field
-    split at known <;> try contradiction
-    rename_i eligible
-    cases known
-    simp only [Bool.and_eq_true, beq_iff_eq] at eligible
-    obtain ⟨same, typed⟩ := eligible
-    cases follow : followParts file type field <;> simp [follow] at typed
-    obtain ⟨part, read, partShape⟩ := project_shape file listOK field v _ _ shape follow
-    obtain ⟨n, rfl⟩ := integerShape typed partShape
-    exact ⟨n, read, by simp [claimValue, same, reads.here, read, ClaimValue.ofResult]⟩
+    split at known
+    · rename_i same
+      split at known <;> try contradiction
+      rename_i typed
+      cases known
+      simp only [beq_iff_eq] at same
+      cases follow : followParts file type field <;> simp [follow] at typed
+      obtain ⟨part, read, partShape⟩ := project_shape file listOK field v _ _ shape follow
+      obtain ⟨n, rfl⟩ := integerShape typed partShape
+      exact ⟨n, read, by simp [claimValue, same, reads.here, read, ClaimValue.ofResult]⟩
+    · rename_i other
+      split at known <;> try contradiction
+      rename_i eligible
+      cases known
+      simp only [Bool.and_eq_true, bne_iff_ne] at eligible
+      obtain ⟨root, y, found, projected⟩ := OrderingClaim.inputNumber listOK shapes eligible.2
+      have seen := (reads.other _ (by simpa using other) eligible.1).trans found
+      exact ⟨y, by simp [Right.Gives, found, projected], by simp [claimValue, seen, projected, ClaimValue.ofResult]⟩
   · rename_i fn xs
     split at known <;> try contradiction
     rename_i g named
@@ -863,10 +950,10 @@ private theorem rightFor_sound {file : File} {f : FnDecl} {args : List Result} {
       exact ⟨g, _, named, EachCondition.writtenArguments_sound reads (argumentCount shapes) operands evaluated, body⟩
   · contradiction
 
-private theorem Right.Gives.same {file : File} (nsd : NoStoredDefinedOps file) {inputs : Env} {v : Result} {right : Right}
+theorem Right.Gives.same {file : File} (nsd : NoStoredDefinedOps file) {inputs : Env} {v : Result} {right : Right}
     {a b : Int} (first : right.Gives file inputs v a) (second : right.Gives file inputs v b) : a = b := by
   cases right with
-  | part field => simp only [Right.Gives] at first second; rw [first] at second; simpa using second
+  | part field | input name field => simp only [Right.Gives] at first second; rw [first] at second; simpa using second
   | call fn args =>
     obtain ⟨g, rs, named, given, body⟩ := first
     obtain ⟨g', rs', named', given', body'⟩ := second
@@ -876,7 +963,7 @@ private theorem Right.Gives.same {file : File} (nsd : NoStoredDefinedOps file) {
     simpa using body_deterministic nsd body body'
 
 /-- A comparison the result has where its condition holds makes the claim true. -/
-private theorem claim_holds {file : File} {f : FnDecl} {c : Claim} {args : List Result} {r v : Result} {env : Env}
+theorem claim_holds {file : File} {f : FnDecl} {c : Claim} {args : List Result} {r v : Result} {env : Env}
     {item type : String} {subject : Name} {goal : Goal} {written : Value} {x y : Int}
     (reads : EachCondition.Reads f item args v env) (listOK : ListOK file) (nsd : NoStoredDefinedOps file)
     (shapes : ShapeArgs file args f.params) (shape : HasShape file v type)
@@ -911,13 +998,33 @@ private theorem claim_holds {file : File} {f : FnDecl} {c : Claim} {args : List 
     | false => simp [expressionTrue, when, value, met, answer]
     | true => simp [expressionTrue, when, value, met, answer, owed met]
 
-private theorem resultNumber {file : File} {type : String} {selected : List Name} {r : Result} (listOK : ListOK file)
+theorem resultNumber {file : File} {type : String} {selected : List Name} {r : Result} (listOK : ListOK file)
     (typed : (followParts file type selected).any (intBacked file) = true) (shape : HasShape file r type) :
     ∃ x, r.project selected = some (.number x) := by
   cases follow : followParts file type selected <;> simp [follow] at typed
   obtain ⟨value, projected, valueShape⟩ := project_shape file listOK selected r _ _ shape follow
   obtain ⟨n, rfl⟩ := integerShape typed valueShape
   exact ⟨n, projected⟩
+
+/-- An input on the right side is a number. -/
+theorem rightFor_input {file : File} {f : FnDecl} {args : List Result} {each type : String} {written : Value} {right : Right}
+    (listOK : ListOK file) (shapes : ShapeArgs file args f.params) (known : rightFor file f each type written = some right) :
+    ∀ name parts, right = .input name parts →
+      ∃ y, ((bindParams f.params args).lookup name.text).bind (·.project parts) = some (.number y) := by
+  rintro name parts rfl
+  unfold rightFor at known
+  split at known
+  · split at known
+    · split at known <;> simp at known
+    · split at known <;> try contradiction
+      rename_i eligible
+      cases known
+      simp only [Bool.and_eq_true] at eligible
+      obtain ⟨root, y, found, projected⟩ := OrderingClaim.inputNumber listOK shapes eligible.2
+      exact ⟨y, by simp [found, projected]⟩
+  · split at known <;> try contradiction
+    split at known <;> simp at known
+  · contradiction
 
 /-- What the proof of a goal gives, for each item its right side gives a number for. -/
 private theorem goal_covers {file : File} {claims : Relations.ClaimCheck} {f : FnDecl} {goal : Goal} {args items : List Result}
@@ -926,6 +1033,8 @@ private theorem goal_covers {file : File} {claims : Relations.ClaimCheck} {f : F
     (bound : ∀ name ∈ goal.reads, (f.params.find? (·.name.text == name)).isSome = true)
     (list : goal.Over (bindParams f.params args) items)
     (sides : ∀ v ∈ items, ∃ y, goal.right.Gives file (bindParams f.params args) v y)
+    (input : ∀ name parts, goal.right = .input name parts →
+      ∃ y, ((bindParams f.params args).lookup name.text).bind (·.project parts) = some (.number y))
     (checked : covers file claims (Relations.bindingFacts file claims) goal [] f.result.text (bodyDepth f.steps f.returnValue)
       (RelationalReturns.inputs file f) goal.inputNames [[]] f.steps f.returnValue = true)
     (shapes : ShapeArgs file args f.params)
@@ -939,7 +1048,7 @@ private theorem goal_covers {file : File} {claims : Relations.ClaimCheck} {f : F
     exact ⟨q, seen, seen⟩
   refine covers_sound nsd helpers comparisons callees _ models list ?_ ?_ same (by intro _ _ member; cases member)
     (fun v _ => goal.inputNames_hold nsd same v) (fun _ _ => ⟨[], by simp, by simp⟩) checked run
-  · intro v member field side
+  · refine ⟨fun v member field side => ?_, input⟩
     obtain ⟨y, gives⟩ := sides v member
     exact ⟨y, by simpa [side, Right.Gives] using gives⟩
   · intro v member fn want side g rs q named body given
@@ -983,20 +1092,23 @@ theorem proves_sound {file : File} {claims : Relations.ClaimCheck} {f : FnDecl} 
   obtain ⟨⟨⟨⟨isResult, eachName⟩, rootName⟩, resultTyped⟩, bound⟩ := eligible
   obtain ⟨items, list, itemShape⟩ := inputItems listOK shapes element
   obtain ⟨x, result⟩ := resultNumber listOK resultTyped shape
+  have within : ((("result", r) :: bindParams f.params args).lookup root.text).bind (·.project parts) = some (.list items) := by
+    simpa [List.lookup_cons, beq_eq_false_iff_ne.mpr rootName] using list
   have sides : ∀ v ∈ items, ∃ y, right.Gives file (bindParams f.params args) v y ∧
       claimValue file ((each.text, v) :: ("result", r) :: bindParams f.params args) written = some (.int y) := by
     intro v member
     refine rightFor_sound (.each f each.text args r v) listOK shapes sided (itemShape v member) ?_
     rintro fn xs rfl
-    exact (answers.2 _ _ fn xs holds).2 each root parts items about list v member
+    exact (answers.2 _ _ fn xs holds).2 each root parts items about within v member
   have covered := goal_covers nsd helpers comparisons callees (goal := ⟨some (root, parts), selected, comparison, right, given⟩)
-    bound (by rintro _ _ is; cases is; exact list) (fun v member => (sides v member).imp fun _ both => both.1) checked shapes models run
+    bound (by rintro _ _ is; cases is; exact list) (fun v member => (sides v member).imp fun _ both => both.1)
+    (rightFor_input listOK shapes sided) checked shapes models run
   refine ⟨each, root, parts, items, about, rootName, list, fun v member => ?_⟩
   obtain ⟨y, gives, value⟩ := sides v member
   exact claim_holds (goal := ⟨some (root, parts), selected, comparison, right, given⟩) (.each f each.text args r v) listOK nsd
     shapes (itemShape v member) holds conditions
     (by simp [isResult, List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm eachName)]) result gives value
-    (fun condition when => (answers.1 condition when).2 each root parts items about list v member) (covered v member)
+    (fun condition when => (answers.1 condition when).2 each root parts items about within v member) (covered v member)
 
 /-- A proved guarantee that compares the result with a call holds. -/
 theorem proves_call_sound {file : File} {claims : Relations.ClaimCheck} {f : FnDecl} {c : Claim} {args : List Result}
@@ -1012,7 +1124,9 @@ theorem proves_call_sound {file : File} {claims : Relations.ClaimCheck} {f : FnD
   split at checked
   case h_1 some _ => simp [single] at some
   case h_3 => simp at checked
-  rename_i subject selected comparison fn written _ holds
+  rename_i subject selected comparison written _ holds
+  split at checked
+  case isFalse => simp at checked
   split at checked
   case h_2 => simp at checked
   rename_i given right conditions sided
@@ -1024,10 +1138,10 @@ theorem proves_call_sound {file : File} {claims : Relations.ClaimCheck} {f : FnD
   obtain ⟨⟨⟨isResult, resultTyped⟩, _⟩, bound⟩ := eligible
   obtain ⟨x, result⟩ := resultNumber listOK resultTyped shape
   obtain ⟨y, gives, value⟩ := rightFor_sound (.whole f args r) listOK shapes sided shape
-    (by rintro _ _ is; cases is; exact (answers.2 _ _ fn written holds).1 single)
+    (by rintro fn xs rfl; exact (answers.2 _ _ fn xs holds).1 single)
   have covered := goal_covers nsd helpers comparisons callees (items := [r]) (goal := ⟨none, selected, comparison, right, given⟩)
     bound (by rintro _ _ is; cases is) (fun v member => by cases List.mem_singleton.mp member; exact ⟨y, gives⟩)
-    checked shapes models run r (List.mem_singleton_self r)
+    (rightFor_input listOK shapes sided) checked shapes models run r (List.mem_singleton_self r)
   exact claim_holds (goal := ⟨none, selected, comparison, right, given⟩) (.whole f args r) listOK nsd shapes shape holds conditions
     (by simp [isResult]) result gives value (fun condition when => (answers.1 condition when).1 single) covered
 

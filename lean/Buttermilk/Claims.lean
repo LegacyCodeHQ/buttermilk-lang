@@ -8,6 +8,7 @@ import Buttermilk.OrderingClaim
 import Buttermilk.GuardedIdentity
 import Buttermilk.RelationalReturns
 import Buttermilk.EveryItem
+import Buttermilk.ReturnedItems
 import Buttermilk.WhenClaim
 import Buttermilk.StickyFold
 import Buttermilk.Effects
@@ -763,28 +764,39 @@ private theorem guardedIdentityProves_sound {file : File} {f : FnDecl} {c : Clai
     exact Result.parts.inj same
   · simp [expressionTrue, given, holds, checkedGuard, checkedResult, different]
 
+/-- The type of the items of the list a guarantee goes over: one a parameter holds, or the
+one that is returned. -/
+private def eachType (file : File) (f : FnDecl) (root : Name) (parts : List Name) : Option String :=
+  if root.text == "result" then (if parts.isEmpty then file.listItem? f.result.text else none)
+  else EveryItem.itemType file f root parts
+
 /-- A guarantee `for` each item names its items with a name of its own, goes over a list
-a parameter holds, and reads names it may. -/
+a parameter holds or the one returned, and reads names it may. -/
 def eachNamesOK (file : File) (f : FnDecl) (c : Claim) : Bool :=
   c.each.all fun each =>
     match each.collection with
     | .path root parts =>
       each.item.text != "result" && !f.params.any (·.name.text == each.item.text) &&
-        (EveryItem.itemType file f root parts).any fun type =>
+        (eachType file f root parts).any fun type =>
           claimComparisonsOK file { f with params := ⟨each.item, ⟨type, each.item.position⟩⟩ :: f.params } c
     | _ => false
 
 /-- Why a guarantee for every item is refused when the proof of one does not accept it. -/
 private def eachError (file : File) (f : FnDecl) (c : Claim) : Error :=
+  let returned := match c.each with
+    | some ⟨_, .path root _⟩ => root.text == "result"
+    | _ => false
   if eachNamesOK file f c then {
     id := .K5, position := c.keyword, found := .text "ensures"
     message := s!"cannot prove this guarantee of `{f.name.text}` for every item"
-    fix := "go over the whole list, and have each turn's result meet the guarantee for its own item and keep what it was given, or call a function that guarantees it" ++
+    fix := if returned then
+      "start from an empty list or one that has the guarantee, and have each item added to it meet the guarantee"
+    else "go over the whole list, and have each turn's result meet the guarantee for its own item and keep what it was given, or call a function that guarantees it" ++
       if c.given.isSome then "; an item may be skipped only where a branch shows its condition false" else "" }
   else {
     id := .K2, position := c.keyword, found := .text "ensures"
-    message := s!"this guarantee of `{f.name.text}` needs a list a parameter holds, a new name for its items, and names it may read"
-    fix := "write it as `ensures result >= row.day for row in rows`, where `rows` is a parameter" }
+    message := s!"this guarantee of `{f.name.text}` needs a list a parameter holds or the list it returns, a new name for its items, and names it may read"
+    fix := "write it as `ensures result >= row.day for row in rows`, where `rows` is a parameter, or `for row in result`" }
 
 /-- A guarded payload can be verified structurally, including unbounded lists. -/
 def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
@@ -819,17 +831,21 @@ def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
       message := s!"cannot prove the payload guarantee for `{q.tag.text}` in `{f.name.text}`"
       fix := "return the selected tag and copy the parameter or literal choice on every matching path" }
 
+private def itemsProved (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (c : Claim) : Bool :=
+  eachNamesOK file f c && (EveryItem.proves file claims f c || ReturnedItems.proves file claims f c)
+
 /-- Each use of a helper's relational return proof decreases the available depth. -/
 private def returnClaimAt (file : File) : Nat → Relations.ClaimCheck
   | 0 => fun f c => (claimOutcome file f c).error?.isNone
   | depth + 1 => fun f c =>
-    if c.each.isSome then eachNamesOK file f c && EveryItem.proves file (returnClaimAt file depth) f c
+    if c.each.isSome then itemsProved file (returnClaimAt file depth) f c
     else (claimOutcome file f c).error?.isNone ||
       ((taggedRule? f c).isNone && (RelationalReturns.proves file (returnClaimAt file depth) f c ||
-        claimComparisonsOK file f c && EveryItem.proves file (returnClaimAt file depth) f c))
+        claimComparisonsOK file f c && (EveryItem.proves file (returnClaimAt file depth) f c ||
+          WhenClaim.proves file (returnClaimAt file depth) f c)))
 
 def returnRelationProved (file : File) (f : FnDecl) (c : Claim) : Bool :=
-  if c.each.isSome then eachNamesOK file f c && EveryItem.proves file (returnClaimAt file file.fns.length) f c
+  if c.each.isSome then itemsProved file (returnClaimAt file file.fns.length) f c
   else if (taggedRule? f c).isNone && claimComparisonsOK file f c && EveryItem.proves file (returnClaimAt file file.fns.length) f c then true
   else if c.given.isSome then (taggedRule? f c).isNone && claimComparisonsOK file f c && WhenClaim.proves file (returnClaimAt file file.fns.length) f c
   else (taggedRule? f c).isNone && RelationalReturns.proves file (returnClaimAt file file.fns.length) f c
@@ -841,6 +857,7 @@ def RelationalReturnInputs (file : File) (f : FnDecl) (c : Claim) (args : List R
     ArgsAdmitted file f f.params args ∧ FieldArgsAdmitted file f (bindParams f.params args) ∧
       Relations.CalleeComparisons file (returnClaimAt file file.fns.length) ∧
         EveryItem.CalleeItems file (returnClaimAt file file.fns.length) ∧
+        ReturnedItems.CalleeReturns file (returnClaimAt file file.fns.length) ∧
         ∀ r, SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r →
           EveryItem.Answers file f c args r
 
@@ -850,7 +867,7 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
     (inputs : RelationalReturnInputs file f c args)
     (run : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
     claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
-  obtain ⟨admitted, fields, contracts, callees, answers⟩ := inputs checked
+  obtain ⟨admitted, fields, contracts, callees, returns, answers⟩ := inputs checked
   have helpers : RelationalReturns.BindingModels file (Relations.bindingFacts file (returnClaimAt file file.fns.length)) := by
     intro ctx env n t v result models ev c member _
     exact Relations.bindingFacts_sound models.guards contracts ev member
@@ -863,8 +880,18 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
   unfold returnRelationProved at checked
   split at checked
   · rename_i listed
+    unfold itemsProved at checked
+    simp only [Bool.and_eq_true, Bool.or_eq_true] at checked
+    rcases checked.2 with proved | proved
+    rotate_left
+    · obtain ⟨each, root, items, written, isResult, rfl, holds⟩ :=
+        ReturnedItems.proves_sound listOK nsd helpers contracts callees returns (answers r run) proved shapes shape models run
+      have read : eachItems (("result", Result.list items) :: bindParams f.params args) (.path root []) = some items := by
+        simp [eachItems, isResult, Result.project]
+      simp only [claimTrue, written, read, List.all_eq_true]
+      exact holds
     obtain ⟨each, root, parts, items, written, rootName, list, holds⟩ :=
-      EveryItem.proves_sound listOK nsd helpers contracts callees (answers r run) listed (Bool.and_eq_true_iff.mp checked).2 shapes
+      EveryItem.proves_sound listOK nsd helpers contracts callees (answers r run) listed proved shapes
         shape models run
     have read : eachItems (("result", r) :: bindParams f.params args) (.path root parts) = some items := by
       simp [eachItems, List.lookup_cons, beq_eq_false_iff_ne.mpr rootName, list]

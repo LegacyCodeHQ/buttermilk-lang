@@ -1,0 +1,81 @@
+type Day: int
+op Day: <
+
+type Status: open | done
+op Status: ==
+
+type Milestone: (day: Day, status: Status)
+type Milestones: list<Milestone>
+type Row: (milestone: Milestone, heading: Day)
+type Rows: list<Row>
+op Rows: append
+
+fn later(a: Day, b: Day): Day
+  ensures result >= a
+  ensures result >= b
+{
+  return if a < b {
+    b
+  } else {
+    a
+  }
+}
+
+fn heading(milestone: Milestone, today: Day): Day
+  ensures result >= milestone.day
+  ensures result >= today when milestone.status == open
+{
+  return match milestone.status {
+    open => later(milestone.day, today)
+    done => milestone.day
+  }
+}
+
+fn headings(milestones: Milestones, today: Day): Rows
+  ensures row.heading >= row.milestone.day for row in result
+  ensures row.heading >= today for row in result when row.milestone.status == open
+{
+  return for milestone in milestones with rows = [] {
+    rows.append((milestone = milestone, heading = heading(milestone, today)))
+  }
+}
+
+fn stillOpen(milestones: Milestones, today: Day): Rows
+  ensures row.heading >= today for row in result
+{
+  return for milestone in milestones with rows = [] {
+    if milestone.status == open {
+      rows.append((milestone = milestone, heading = heading(milestone, today)))
+    } else {
+      rows
+    }
+  }
+}
+
+fn withLast(milestones: Milestones, last: Milestone, today: Day): Rows
+  ensures row.heading >= today for row in result when row.milestone.status == open
+{
+  return headings(milestones, today).append((milestone = last, heading = heading(last, today)))
+}
+
+entry fn plan(milestones: Milestones, last: Milestone, today: Day): Rows {
+  return withLast(milestones, last, today)
+}
+
+entry fn lastOpen(milestones: Milestones, today: Day): Day {
+  return for row in stillOpen(milestones, today) with day = today {
+    later(day, later(row.heading, row.milestone.day))
+  }
+}
+
+test planOfOne {
+  plan([], (day = 12, status = open), 8)
+}
+
+test planMovesLateOnes {
+  plan([(day = 5, status = open), (day = 5, status = done)], (day = 6, status = open), 8)
+}
+
+test lastOpenSkipsDone {
+  lastOpen([(day = 5, status = open), (day = 15, status = done), (day = 9, status = open)], 8)
+}

@@ -297,6 +297,7 @@ private def valueDepth : Value → Nat
     1 + max (valueDepth initial) (stepsDepth (steps.getD []) + valueDepth result)
   | .call _ args => 1 + argsDepth args
   | .method receiver _ args _ => 1 + max (valueDepth receiver) (argsDepth args)
+  | .listAppend target item _ _ => 1 + max (valueDepth target) (valueDepth item)
   | _ => 1
 termination_by v => sizeOf v
 decreasing_by

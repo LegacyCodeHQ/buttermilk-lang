@@ -1165,7 +1165,8 @@ entry fn run(pushesPerHour: PushesPerHour, minute: Minute): Minute {
 - **`for`** says a guarantee is about every item of a list:
   `ensures result >= row.day for row in rows`. See
   [A guarantee for every item](#a-guarantee-for-every-item). With `when` after the
-  list, it is about [some items](#a-guarantee-for-some-items).
+  list, it is about [some items](#a-guarantee-for-some-items). The list can be `result`,
+  for [every item returned](#a-guarantee-for-every-item-returned).
 - **A guarantee restates no body (K7).** `result == C when …`, where the body
   itself returns `C` in one of its `match` arms or `if` branches, only copies the
   way the body takes to `C`, and is rejected. A guarantee earns its place by saying
@@ -1781,10 +1782,22 @@ have the comparison: swapping the two arms is refused (K5). A guarantee with a l
 
 The condition is written and refuted as it is for [some items](#a-guarantee-for-some-items),
 over parameters. The comparison is between a part of the result and a part of a parameter, both
-numbers. Not built: an amount added to the right side, and a caller using such a guarantee of a
-function it calls.
+numbers. Not built: an amount added to the right side.
 
-Lean proves it as `WhenClaim.proves_sound`. The example is
+A caller has such a guarantee where a function it calls does. The called function's input has to
+be given the same parameter, or part of one, that the caller's guarantee names, and its condition
+has to follow from the caller's, or from the branches around the call:
+
+```bm fragment
+fn expected(milestone: Milestone, today: Day): Day
+  ensures result >= today when milestone.progress == open
+{
+  return heading(milestone, today)
+}
+```
+
+Lean proves it as `WhenClaim.proves_sound`, and for a caller as `EveryItem.proves_call_sound`.
+The example is
 `targets/conformance/examples/owed_branches.bm`.
 
 ### A comparison with a call
@@ -1900,9 +1913,8 @@ a `match` has to establish the guarantee. The comparison is between a part of th
 and a part of the item, both numbers.
 
 A function that calls another can
-[pass the guarantee on](#passing-on-a-guarantee-for-every-item).
-
-Not built: a guarantee about every item of the result.
+[pass the guarantee on](#passing-on-a-guarantee-for-every-item). A guarantee can also be
+about [every item returned](#a-guarantee-for-every-item-returned).
 
 Lean proves this by induction over the items (`EveryItem.proves_sound`), as part of
 `returnRelationProved_sound`. The example is
@@ -2135,6 +2147,98 @@ As with [helper guarantees](#transporting-a-checked-helper-guarantee), Lean prov
 step from the called function's guarantee to the caller's (`Cond.within_sound`,
 `EveryItem.covers_sound`). That the guarantee holds of the call itself is a premise,
 `EveryItem.CalleeItems`.
+
+### A guarantee for every item returned
+
+**Status:** Decided. Built for the lists described here.
+
+A function that builds a list can say something of every item in it, by going over `result`:
+
+```bm
+type Day: int
+op Day: <
+
+type Status: open | done
+op Status: ==
+
+type Milestone: (day: Day, status: Status)
+type Milestones: list<Milestone>
+type Row: (milestone: Milestone, heading: Day)
+type Rows: list<Row>
+op Rows: append
+
+fn later(a: Day, b: Day): Day
+  ensures result >= a
+  ensures result >= b
+{
+  return if a < b {
+    b
+  } else {
+    a
+  }
+}
+
+fn heading(milestone: Milestone, today: Day): Day
+  ensures result >= milestone.day
+  ensures result >= today when milestone.status == open
+{
+  return match milestone.status {
+    open => later(milestone.day, today)
+    done => milestone.day
+  }
+}
+
+fn headings(milestones: Milestones, today: Day): Rows
+  ensures row.heading >= row.milestone.day for row in result
+  ensures row.heading >= today for row in result when row.milestone.status == open
+{
+  return for milestone in milestones with rows = [] {
+    rows.append((milestone = milestone, heading = heading(milestone, today)))
+  }
+}
+
+entry fn lastDay(milestones: Milestones, today: Day): Day {
+  return for row in headings(milestones, today) with day = today {
+    if row.milestone.status == open {
+      later(day, row.heading)
+    } else {
+      later(day, row.milestone.day)
+    }
+  }
+}
+```
+
+A list has the guarantee where each item put in it does. These have it:
+
+- `[]`, which has no items, and a list written out when each item meets the guarantee.
+- A list that has it, with an item that meets it appended.
+- A fold whose start has it and whose turns keep it. A turn may add an item, add none, or
+  start again from another list that has it.
+- What a called function returns, where that function guarantees as much.
+- A local that holds one of these, and an `if` or a `match` where each branch gives one.
+
+An item written as a record is read by its parts. In `headings`, `row.heading` is
+`heading(milestone, today)` and `row.milestone.status` is `milestone.status`, so the second
+guarantee asks for `heading(milestone, today) >= today` where `milestone.status == open`. That
+is [what `heading` guarantees](#a-comparison-under-a-condition). A branch around the item
+counts too: with `if milestone.status == open { rows.append(…) } else { rows }`, every row
+returned has `row.heading >= today`, with no condition to write.
+Adding an item that does not meet the guarantee is refused, and so is starting from a list
+that nothing is known of (K5).
+
+The item's part is compared with another part of the item, a part of a parameter or a call,
+all numbers, and the condition is written as it is for
+[some items](#a-guarantee-for-some-items). `result` has to be the list itself (K2).
+
+Not built: a list that is a part of the result, a value saved to a local before it is put in
+the record when only a condition or a call shows the comparison, and using the guarantee of
+each item in a fold over the list a function returned. A guarantee says nothing of which items
+there are, so a function that returns `[]` meets every one.
+
+Lean proves it as `ReturnedItems.proves_sound`, as part of `returnRelationProved_sound`. A called
+function's guarantee is a premise, `ReturnedItems.CalleeReturns`, as it is when
+[passing one on](#passing-on-a-guarantee-for-every-item). The example is
+`targets/conformance/examples/returned_items.bm`.
 
 ### Comparing a part of the result
 

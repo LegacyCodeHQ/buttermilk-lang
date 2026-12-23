@@ -303,10 +303,26 @@ noncomputable def Cond.value (file : File) (inputs : Env) (item : Result) : Cond
   | .both a b => a.value file inputs item && b.value file inputs item
   | .either a b => a.value file inputs item || b.value file inputs item
 
+/-- Whether a comparison of two fixed values fails. -/
+def Atom.never (a : Atom) : Bool :=
+  match a.left, a.right with
+  | .is c, .is d => !a.signs.test c d
+  | _, _ => false
+
+theorem Atom.never_sound {file : File} {inputs : Env} {item : Result} {a : Atom} (never : a.never = true) :
+    a.value file inputs item = false := by
+  obtain ⟨l, s, r⟩ := a
+  unfold Atom.never at never
+  split at never <;> try contradiction
+  rename_i left right
+  dsimp only at left right
+  subst left right
+  simpa [Atom.value, Operand.key_is] using never
+
 /-- Whether known comparisons rule the condition out: one side of an `and`, both of an `or`. -/
 def Cond.refuted (known : List Fact) : Cond → Bool
   | .always => false
-  | .atom a => known.any (·.refutes a)
+  | .atom a => known.any (·.refutes a) || a.never
   | .both a b => a.refuted known || b.refuted known
   | .either a b => a.refuted known && b.refuted known
 
@@ -315,6 +331,9 @@ theorem Cond.refuted_sound {file : File} {inputs : Env} {item : Result} {known :
     ∀ {c : Cond}, c.refuted known = true → c.value file inputs item = false
   | .always, ruled => by simp [Cond.refuted] at ruled
   | .atom a, ruled => by
+    rcases Bool.or_eq_true .. |>.mp ruled with ruled | never
+    rotate_left
+    · exact a.never_sound never
     obtain ⟨fact, member, ruled⟩ := List.any_eq_true.mp ruled
     exact fact.refutes_sound ruled (facts fact member)
   | .both a b, ruled => by
@@ -324,7 +343,7 @@ theorem Cond.refuted_sound {file : File} {inputs : Env} {item : Result} {known :
     simp only [Cond.refuted, Bool.and_eq_true] at ruled
     simp [Cond.value, Cond.refuted_sound facts ruled.1, Cond.refuted_sound facts ruled.2]
 
-private def Operand.inputs : Operand → List String
+def Operand.inputs : Operand → List String
   | .input name _ => [name]
   | .call _ args _ => args.flatMap fun | .input name _ => [name] | _ => []
   | _ => []
@@ -354,12 +373,12 @@ def Operand.follow (parts : List Name) : Operand → Operand
   | .is key => .is key
   | .call fn args before => .call fn args (before ++ parts.map Name.text)
 
-private theorem named_text {r : Result} (parts : List Name) : r.project (named (parts.map Name.text)) = r.project parts :=
+theorem named_text {r : Result} (parts : List Name) : r.project (named (parts.map Name.text)) = r.project parts :=
   projectNames (by simp [named, Function.comp_def])
 
 private theorem named_append (a b : List String) : named (a ++ b) = named a ++ named b := by simp [named]
 
-private theorem project_append {r a : Result} {parts : List Name} (tail : List Name)
+theorem project_append {r a : Result} {parts : List Name} (tail : List Name)
     (h : r.project parts = some a) : r.project (parts ++ tail) = a.project tail := by
   induction parts generalizing r with
   | nil => simp [Result.project] at h; subst r; rfl
@@ -369,7 +388,7 @@ private theorem project_append {r a : Result} {parts : List Name} (tail : List N
       repeat' split at h <;> simp_all only [↓reduceIte] <;> try contradiction
       all_goals first | rfl | apply ih; assumption
 
-private theorem follow_result {file : File} {inputs : Env} {v : Result} {o : Operand} {q : Result} (parts : List Name) (known : o.result file inputs v = some q) :
+theorem follow_result {file : File} {inputs : Env} {v : Result} {o : Operand} {q : Result} (parts : List Name) (known : o.result file inputs v = some q) :
     (o.follow parts).result file inputs v = q.project parts := by
   cases o with
   | item before =>
@@ -438,7 +457,7 @@ def writtenArguments (file : File) (f : FnDecl) (item : String) : List Value →
     else none
   | _, _ => none
 
-private theorem number_key {q : Result} {n : Int} (fits : keyOf q = some (.int n)) : q = .number n := by
+theorem number_key {q : Result} {n : Int} (fits : keyOf q = some (.int n)) : q = .number n := by
   cases q <;> simp [keyOf] at fits
   exact congrArg _ fits
 
@@ -1117,7 +1136,7 @@ def Names.bind (names : Names) (file : File) (n : String) (type : String) (value
 
 variable {inputs env : Env} {names : Names}
 
-private theorem result_key {o : Operand} {q : Result} (known : o.result file inputs v = some q) : o.key file inputs v = keyOf q := by
+theorem result_key {o : Operand} {q : Result} (known : o.result file inputs v = some q) : o.key file inputs v = keyOf q := by
   cases o <;> simp_all [Operand.key, Operand.result]
 
 private theorem heldName (held : names.Hold file inputs env v) {name : String} {found : String × Operand}
@@ -1189,7 +1208,7 @@ private theorem callOf_result (held : names.Hold file inputs env v) {type : Stri
   obtain ⟨rs, evaluated, body⟩ := Relations.call_runs call found ev
   simp [Operand.result, pathsOf_results held paths evaluated, answer_eq held.1 found body, named, Result.project]
 
-private theorem sideOf_result (held : names.Hold file inputs env v) {type : String} {value : Value} {o : Operand} {q : Result}
+theorem sideOf_result (held : names.Hold file inputs env v) {type : String} {value : Value} {o : Operand} {q : Result}
     (known : sideOf file names type value = some o) (ev : SourceEvaluates file true env value type q) :
     (∃ key, o = .is key ∧ keyOf q = some key) ∨ o.result file inputs v = some q := by
   unfold sideOf at known
@@ -1505,10 +1524,11 @@ private def Cond.shown (known : List Fact) (outer : Operand → Option Operand) 
   | .both a b => a.shown known outer && b.shown known outer
   | .either a b => a.shown known outer || b.shown known outer
 
-/-- Whether every item a condition is about is one a called function's condition is about. -/
-def Cond.within (cond inner : Cond) (file : File) (names : Names) (params : List ParamDecl) (types : List String)
+/-- Whether every item a condition is about is one a called function's condition is about, where
+`known` is what the branches around the call say. -/
+def Cond.within (cond inner : Cond) (known : Ways) (file : File) (names : Names) (params : List ParamDecl) (types : List String)
     (args : List Value) : Bool :=
-  cond.ways.all fun known => inner.shown known (passed file names params types args)
+  (cond.ways.both known).all fun known => inner.shown known (passed file names params types args)
 
 private theorem passedArg_sound (held : names.Hold file inputs env v) {params : List ParamDecl} {types : List String}
     {args : List Value} {values : List Result} (evaluated : SourceEvaluatesArgs file true env args types values)
@@ -1681,9 +1701,10 @@ private theorem Cond.shown_sound {outer : Operand → Option Operand} {other : E
 theorem Cond.within_sound {cond inner : Cond} (held : names.Hold file inputs env v) {params : List ParamDecl}
     {types : List String} {args : List Value} {values : List Result}
     (evaluated : SourceEvaluatesArgs file true env args types values)
-    (ruled : cond.within inner file names params types args = true) (holds : cond.value file inputs v = true) :
+    {known : Ways} (said : known.Hold file inputs v)
+    (ruled : cond.within inner known file names params types args = true) (holds : cond.value file inputs v = true) :
     inner.value file (bindParams params values) v = true := by
-  obtain ⟨facts, member, all⟩ := Cond.ways_sound holds
+  obtain ⟨facts, member, all⟩ := (Cond.ways_sound holds).both said
   exact Cond.shown_sound (passed_sound held evaluated) all (List.all_eq_true.mp ruled facts member)
 
 end Buttermilk.Verification.EachCondition
