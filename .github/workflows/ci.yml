@@ -39,6 +39,11 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component clippy
           rustup default stable
+      - name: Install Blood 0.0.19
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/2d107f137191b2c89b36998034017627a48fbf34/tools/install/install.sh -o "$RUNNER_TEMP/blood-install.sh"
+          sh "$RUNNER_TEMP/blood-install.sh" --version 0.0.19 --root "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood/bin" >> "$GITHUB_PATH"
       - name: Cache the pinned Lean toolchain
         uses: actions/cache@v5
         with:

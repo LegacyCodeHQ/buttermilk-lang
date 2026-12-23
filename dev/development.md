@@ -16,7 +16,8 @@ wrapper JAR includes its license in `META-INF/LICENSE`.
 ## Setup
 
 Use Lean selected by `lean/lean-toolchain` (install [elan](https://github.com/leanprover/elan))
-and Node 22 for the notebook.
+and Node 22 for the notebook. Install [Blood 0.0.19](../targets/blood/README.md)
+and put `blood` on PATH for the full gate.
 
 ```bash
 npm install
@@ -82,6 +83,7 @@ From the root, `npm run <script> -w <project>` runs one project's script, and
 | `make go`          | `buttermilk-go`'s tests, then every example through it with the recording implementations in `targets/go/testdata/`, against the reference |
 | `make java`        | `buttermilk-java`'s tests, then every example through it with the recording implementations in `targets/java/check/`, against the reference |
 | `make rust`        | `buttermilk-rust`'s tests, then every example through it with the recording implementations it writes in `tests/`, against the reference |
+| `make blood`       | Compiles and runs generated Blood and compares its stock result with the Lean reference |
 | `make editors`     | The extension's tests; `npm run vscode:package` builds `editors/vscode/dist/buttermilk.vsix` |
 | `make check`       | All of them                                                 |
 

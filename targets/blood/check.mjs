@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { generate } from "./generate.mjs";
 
 const [buttermilk, reference] = process.argv.slice(2);
@@ -34,42 +37,44 @@ const stock = generate(readIR(stockPath));
 assert.match(stock, /@overflow\(wrap\)/);
 assert.match(stock, /bmop_subtract_BmStock\(bm_stock, BmStock \{ value: 1 \}\)/);
 
-// With the pinned Blood SDK installed, compare the generated entry with Lean.
-if (process.argv.includes("--run")) {
-  const version = execFileSync("blood", ["--version"], { encoding: "utf8" });
-  assert.match(version, /^blood 0\.0\.19\b/);
-  const transcript = execFileSync(reference, [stockPath], { encoding: "utf8" });
-  const sale = /^test sale\n  run\(\)\n  returns (-?\d+)\n?$/.exec(transcript);
-  assert.ok(sale, `Unexpected Lean reference output: ${transcript}`);
-  const expected = Number(sale[1]);
+// Compile and execute the generated stock program against the Lean reference.
+let version;
+try {
+  version = execFileSync("blood", ["--version"], { encoding: "utf8" }).trim();
+} catch (error) {
+  if (error.code !== "ENOENT") throw error;
+  console.error("Blood 0.0.19 is required on PATH. See targets/blood/README.md.");
+  process.exit(1);
+}
+assert.match(version, /^blood 0\.0\.19(?: |$)/, `Expected Blood 0.0.19, found ${version}`);
+const transcript = execFileSync(reference, [stockPath], { encoding: "utf8" });
+const sale = /^test sale\n  run\(\)\n  returns (-?\d+)\n?$/.exec(transcript);
+assert.ok(sale, `Unexpected Lean reference output: ${transcript}`);
+const expected = Number(sale[1]);
 
-  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
-  const root = mkdtempSync(join(tmpdir(), "buttermilk-"));
-  const cwd = join(root, "sample");
-  try {
-    execFileSync("blood", ["new", cwd], { stdio: "inherit" });
-    writeFileSync(join(cwd, "main.blood"), `namespace sample
+const root = mkdtempSync(join(tmpdir(), "buttermilk-"));
+const cwd = join(root, "sample");
+try {
+  execFileSync("blood", ["new", cwd], { stdio: "inherit" });
+  writeFileSync(join(cwd, "main.blood"), `namespace sample
 
 ${stock}
 pub fn main() -> u8 {
-    if bm_run().value == ${expected} { 0 } else { 1 }
+  if bm_run().value == ${expected} { 0 } else { 1 }
 }
 
 test "stock sale agrees with Lean" {
-    assert bm_run().value == ${expected}
+  assert bm_run().value == ${expected}
 }
 
 test "stock subtraction wraps at the i32 boundary" {
-    let result = bmop_subtract_BmStock(BmStock { value: -2147483648 }, BmStock { value: 1 })
-    assert result.value == 2147483647
+  let result = bmop_subtract_BmStock(BmStock { value: -2147483648 }, BmStock { value: 1 })
+  assert result.value == 2147483647
 }
 `);
-    for (const command of ["test", "check", "lint", "run"]) {
-      execFileSync("blood", [command], { cwd, stdio: "inherit" });
-    }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
+  for (const command of ["test", "check", "lint", "run"]) {
+    execFileSync("blood", [command], { cwd, stdio: "inherit" });
   }
+} finally {
+  rmSync(root, { recursive: true, force: true });
 }
