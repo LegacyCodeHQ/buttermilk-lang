@@ -23,6 +23,7 @@ import Buttermilk.ConversionCheck
 import Buttermilk.Primitive
 import Buttermilk.Type
 import Buttermilk.Match
+import Buttermilk.Copy
 import Buttermilk.MatchPart
 import Buttermilk.Range
 import Buttermilk.ListAppend

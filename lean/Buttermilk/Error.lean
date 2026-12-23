@@ -159,6 +159,8 @@ inductive ErrorId where
   | V4
   /-- A value must fit its type. -/
   | V5
+  /-- A copy, `(m with day = 12)`, changes some parts of a value of the expected type. -/
+  | V6
   /-- An `op` line names a declared type. -/
   | O1
   /-- The short form is for a type stored as a primitive, the defined form for a type
@@ -419,6 +421,7 @@ def ErrorId.code : ErrorId → String
   | .V3 => "V3"
   | .V4 => "V4"
   | .V5 => "V5"
+  | .V6 => "V6"
   | .O1 => "O1"
   | .O2 => "O2"
   | .O3 => "O3"

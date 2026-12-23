@@ -317,13 +317,14 @@ export default grammar({
     //      | name "(" field { "," field } ")"   -- a tag with parts
     //      | name { "." name }                   -- a name, a tag, or a part of one
     //      | "(" field { "," field } ")"
+    //      | "(" name { "." name } "with" field { "," field } ")"   -- a copy: (m with day = 12)
     //      | text                                  -- text: "hello"
     //      | name "(" [ value { "," value } ] ")"  -- a call: echo(request.body)
     //      | "[" [ value { "," value } ] "]"     -- a list: ["Ada", "Bo"]
     //      | term "." name "(" [ value { "," value } ] ")"  -- a type's function: price.doubled()
     _term: ($) =>
       choice(
-        $.number, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.group, $.list_value,
+        $.number, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.copy_value, $.group, $.list_value,
         $.method_call, $.match_value, $.if_value, $.for_value,
       ),
 
@@ -416,7 +417,7 @@ export default grammar({
 
     _lead_term: ($) =>
       choice(
-        $.number, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.group, $.list_value,
+        $.number, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.copy_value, $.group, $.list_value,
         alias($._lead_method_call, $.method_call), $.match_value, $.if_value, $.for_value,
       ),
 
@@ -470,6 +471,9 @@ export default grammar({
       choice(seq($._word, ".", field("part", $.name)), seq($._path_prefix, ".", field("part", $.name))),
 
     fields: ($) => seq("(", commaSep1($.field), ")"),
+
+    copy_value: ($) =>
+      seq("(", field("copied", choice($._word, $.path)), "with", commaSep1($.field), ")"),
 
     // field = name "=" value
     field: ($) => seq(field("name", $._word), "=", field("value", $._value)),

@@ -278,6 +278,7 @@ A value can be more than a literal:
 | A sum          | `a + b`          | The type's `+`                        |
 | A difference   | `a - b`          | The type's `-`                        |
 | A literal      | `a + 1`          | Takes its type from context, as always |
+| A copy         | `(p with x = 1)` | A value with some parts changed ([Copying with changes](./values#copying-with-changes)) |
 
 A name alone is a tag when the expected type has a choice of that tag, so
 `let l: Light = on` is the tag `on`, even when a value is also named `on`.

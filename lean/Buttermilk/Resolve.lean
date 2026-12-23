@@ -1,6 +1,7 @@
 import Buttermilk.Valid
 import Buttermilk.Claims
 import Buttermilk.MatchPart
+import Buttermilk.Copy
 
 /-!
 # Resolving calls of a type's functions
@@ -16,6 +17,8 @@ parts are bound to a local value at the end of the steps before the match, in th
 block, and the arms read the parts through that value. Reading parts calls nothing and
 always gives a value, so the program does what it says (notebook:
 reference/match#matching-on-a-part).
+
+A copy, `(m with day = 12)`, is written as the value with parts it stands for (Copy).
 -/
 
 namespace Buttermilk
@@ -104,6 +107,21 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     return .range (← left.resolve file env item) (← right.resolve file env item) position
   | .list items position =>
     return .list (← Value.resolveArgs file env items (List.replicate items.length ((file.listItem? type).getD ""))) position
+  | .method (.path head path) fn [.parts fields position] _ => do
+    let (head, path) := env.path head path
+    let receiver := (env.scope.follow file head path).getD ""
+    if fn.text == copyName then
+      let fields ← Value.resolveFields file env fields (fieldTypes file receiver)
+      return match copyError? file env.scope type head path fields, file.typeNamed? receiver with
+        | none, some { body := .parts parts, .. } => .parts (copiedParts parts head path fields) position
+        | _, _ => .method (.path head path) fn [.parts fields position] ""
+    let param := ((file.paramTypes (methodKey receiver fn.text)).drop 1).headD ""
+    let item := file.listItem? receiver
+    let appends := fn.text == "append" && item.isSome && (file.fnNamed? (methodKey receiver fn.text)).isNone
+    let fields ← Value.resolveFields file env fields (fieldTypes file (if appends then item.getD "" else param))
+    let argument := Value.parts fields position
+    return if appends then .listAppend (.path head path) argument fn receiver
+      else .method (.path head path) fn [argument] receiver
   | .method target fn arguments _ => do
     let target ← target.resolve file env ""
     let receiver := (env.scope.typeOf? file target).getD ""
@@ -214,7 +232,10 @@ def resolveTestLines (file : File) : List (String × String) → List TestLine �
   | env, .run fn arguments :: lines =>
     .run fn (Value.resolveArgsAlone file env arguments (file.paramTypes fn.text)) :: resolveTestLines file env lines
   | env, .answer contract operation arguments value :: lines =>
-    .answer contract operation (Value.resolveArgsAlone file env arguments []) (value.resolveAlone file env "") ::
+    let op := (file.contractNamed? contract.text).bind (·.opNamed? operation.text)
+    let params := (op.map fun o => o.params.map (·.type.text)).getD []
+    .answer contract operation (Value.resolveArgsAlone file env arguments params)
+        (value.resolveAlone file env ((op.map (·.result.text)).getD "")) ::
       resolveTestLines file env lines
 
 /-- A clause form as a claim: `result + 1 == stock` compares `result + 1` with

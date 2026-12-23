@@ -2,12 +2,13 @@ import Buttermilk.File
 import Buttermilk.Error
 import Buttermilk.Valid
 import Buttermilk.Conversion
+import Buttermilk.Copy
 
 /-!
 # Checking a file
 
 Which declarations the language accepts (notebook: reference/types,
-reference/values and reference/operations): T1–T11, V1–V5 and O1–O9. Errors come
+reference/values and reference/operations): T1–T11, V1–V6 and O1–O9. Errors come
 declaration by declaration, in the order they are written. Within a type: what it is
 stored as, then its name (T3), then whether it can be written (T9), then a repeated
 name (T4). Within a value: its type and value, then its name (V1), then a repeated
@@ -845,12 +846,16 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
         madeInErrors file test name methodName.position methodName.text ++
           fitErrors file test env needs target receiver ++ fitErrors file test env needs item itemType
   | .method target fn arguments receiver, name =>
-    let unknown : List Error := [{
+    let uncalled : Error := {
       id := .F12
       message := s!"`{fn.text}` is called on a value whose type is not known"
       position := target.position
       found := .text fn.text
-      fix := "call it on a name, a part of one, or a call: `price.doubled()`" }]
+      fix := "call it on a name, a part of one, or a call: `price.doubled()`" }
+    -- A copy that stands as written is one `File.resolve` could not write out (V6).
+    let unknown : List Error := [match fn.text == copyName, target, arguments with
+      | true, .path head path, [.parts fields _] => (copyError? file env name head path fields).getD uncalled
+      | _, _, _ => uncalled]
     let noSuch : List Error := [{
       id := .F11
       message := s!"`{receiver}` has no function `{fn.text}`"

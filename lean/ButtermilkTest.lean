@@ -26,6 +26,7 @@ import ButtermilkTest.ConditionFacts
 import ButtermilkTest.JoinedConditions
 import ButtermilkTest.NumberEquality
 import ButtermilkTest.ChoiceEquality
+import ButtermilkTest.Copy
 import ButtermilkTest.Claims
 import ButtermilkTest.LongSubtraction
 import Buttermilk

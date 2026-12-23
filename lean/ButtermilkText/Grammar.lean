@@ -42,6 +42,7 @@ term   = [ "-" ] number                        -- a number, negative after "-"
        | Name "(" value ")"                    -- a conversion: Minute(minute / length * length)
        | name { "." name }                     -- a name, a tag, or a part of one
        | "(" field { "," field } ")"
+       | "(" name { "." name } "with" field { "," field } ")"   -- a copy: (m with day = 12)
        | "(" arithmetic ")"                    -- one operation: (a + b) / c
        | "match" name { "." name } "{" { arm } "}"
        | "if" joined block "else" ( block | "if" … )
@@ -270,6 +271,19 @@ def pathAt : Nat → Nat → List Name → Except Error (List Name × Nat)
       pathAt fuel i (part :: acc)
     else .ok (acc.reverse, i)
 
+/-- Whether `with` is at this index. -/
+def withAt (i : Nat) : Bool := ts[i]? == some (.word, copyName)
+
+/-- The name or path that a copy changes, read from `i`, when `with` follows it, and
+the index of that `with`. -/
+def copiedAt? (i : Nat) : Option (Name × List Name × Nat) :=
+  match nameAt ts .P7 "" "" i with
+  | .ok (head, j) =>
+    match pathAt ts ts.size j [] with
+    | .ok (path, j) => if withAt ts j then some (head, path, j) else none
+    | .error _ => none
+  | .error _ => none
+
 /-- The operation at this index, if it is `+` or `-`. -/
 def opAt? (i : Nat) : Option Op :=
   match ts[i]? with
@@ -332,7 +346,7 @@ def divideAt (depth : Nat) : Nat → Value → Nat → Except Error (Value × Na
     else .ok (left, i)
 termination_by count _ _ => (8 * depth + 6, count)
 
-/-- After `(` at `i`: one operation and `)`, or a value's parts. A name then `=`
+/-- After `(` at `i`: a copy, one operation and `)`, or a value's parts. A name then `=`
 starts parts; so does whatever starts no operand, for its error. -/
 def parenAt (depth i : Nat) : Except Error (Value × Nat) :=
   let startsOperand := (isAt ts .word (i + 1) && !isAt ts .equals (i + 2)) ||
@@ -340,9 +354,14 @@ def parenAt (depth i : Nat) : Except Error (Value × Nat) :=
   let parts := fun (_ : Unit) => do
     let (fields, j) ← fieldsAt depth ts.size (i + 1) []
     .ok (Value.parts fields (indexPos i), j)
-  if startsOperand then do
+  if let some (head, path, w) := copiedAt? ts (i + 1) then do
+    let (fields, j) ← fieldsAt depth ts.size (w + 1) []
+    .ok (.method (.path head path) ⟨copyName, indexPos w⟩ [.parts fields (indexPos i)] "", j)
+  else if startsOperand then do
     let (value, j) ← valueAt depth (i + 1)
-    if (comparisonAt? ts j).isSome then
+    if withAt ts j then
+      .error (errorAt ts .P40 "`with` copies a name, or a part of one" "name the value first, then `(m with day = 12)`" j)
+    else if (comparisonAt? ts j).isSome then
       .error (errorAt ts .P40 "these parentheses hold a comparison, where a value belongs" "(a + b) / c" i)
     else match value with
     | .binary op left right =>

@@ -69,6 +69,10 @@ def valueShape : Value → Shape
   | .list items _ => .node .listValue ([.token] ++ sepBy (argShapes items) ++ [.token])
   | .listAppend target item _ _ =>
     .node .methodCall [valueShape target, .token, .token, .token, valueShape item, .token]
+  | .method target fn [.parts fields _] _ =>
+    if fn.text == copyName then
+      .node .copyValue ([.token, valueShape target, .token] ++ sepBy (fieldShapes fields) ++ [.token])
+    else .node .methodCall [valueShape target, .token, .token, .token, fieldsShape fields, .token]
   | .method target _ arguments _ =>
     .node .methodCall ([valueShape target, .token, .token, .token] ++ sepBy (argShapes arguments) ++ [.token])
   | .matchValue _ rest arms _ =>

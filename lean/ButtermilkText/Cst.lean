@@ -68,6 +68,8 @@ inductive NodeKind where
   | fields
   /-- One part of a value, `x = 0`. -/
   | field
+  /-- A copy with some parts changed, `(m with day = 12)`. -/
+  | copyValue
   /-- A platform's types and operations, `{ fn print(value: any): unit }`. -/
   | platformBody
   /-- An operation of a contract, `fn print(value: any): unit`. -/

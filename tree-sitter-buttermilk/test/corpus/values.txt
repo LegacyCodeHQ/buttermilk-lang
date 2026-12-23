@@ -278,3 +278,35 @@ let a: Names = [b]
     type: (name)
     value: (list_value
       item: (name))))
+
+================================================================================
+A copy with some parts changed, and one of a part
+================================================================================
+
+let n: Milestone = (m with day = 12, name = "Beta")
+let p: Dates = (m.dates with end = 3)
+
+--------------------------------------------------------------------------------
+
+(file
+  (value_decl
+    name: (name)
+    type: (name)
+    value: (copy_value
+      copied: (name)
+      (field
+        name: (name)
+        value: (number))
+      (field
+        name: (name)
+        value: (text))))
+  (value_decl
+    name: (name)
+    type: (name)
+    value: (copy_value
+      copied: (path
+        (name)
+        part: (name))
+      (field
+        name: (name)
+        value: (number)))))

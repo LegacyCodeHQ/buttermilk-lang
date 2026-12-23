@@ -1,0 +1,60 @@
+type Day: int
+type Title: string
+type Dates: (start: Day, end: Day)
+type State: planned(dates: Dates) | done
+type Milestone: (title: Title, dates: Dates, state: State)
+type Milestones: list<Milestone>
+
+op Day: +
+op Milestones: append
+op Dates: + (p, q) = (p with end = p.end + q.end)
+
+let week: Dates = (start = 1, end = 5)
+let longWeek: Dates = (week with end = 7)
+
+fn (dates: Dates) endingOn(day: Day): Dates {
+  return (dates with end = day)
+}
+
+entry fn renamed(milestone: Milestone, title: Title): Milestone {
+  return (milestone with title = title, state = done)
+}
+
+entry fn moved(milestone: Milestone, days: Day): Milestone {
+  return (milestone with state = match milestone.state {
+    planned => planned(dates = (milestone.state.dates with end = milestone.state.dates.end + days))
+    done => done
+  })
+}
+
+entry fn allEndingOn(milestones: Milestones, day: Day): Milestones {
+  return for milestone in milestones with acc = [] {
+    acc.append((milestone with dates = (milestone.dates with end = day)))
+  }
+}
+
+entry fn after(dates: Dates): Dates {
+  let shifted: Dates = dates + longWeek
+  return shifted.endingOn(shifted.end + 1)
+}
+
+test renamedKeepsItsDates {
+  renamed((title = "Alpha", dates = (start = 2, end = 9), state = planned(dates = (start = 3, end = 4))), "Beta")
+}
+
+test movedPlanned {
+  moved((title = "Alpha", dates = (start = 2, end = 9), state = planned(dates = (start = 3, end = 4))), 6)
+}
+
+test movedDone {
+  let milestone: Milestone = (title = "Alpha", dates = (start = 2, end = 9), state = done)
+  moved((milestone with title = "Beta"), 6)
+}
+
+test allEndingOnOneDay {
+  allEndingOn([(title = "Alpha", dates = (start = 2, end = 9), state = done), (title = "Beta", dates = (start = 1, end = 3), state = done)], 12)
+}
+
+test afterAWeek {
+  after((start = 10, end = 20))
+}

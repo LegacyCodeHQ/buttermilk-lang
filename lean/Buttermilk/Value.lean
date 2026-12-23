@@ -312,6 +312,10 @@ structure Assumption where
   keyword : Position
   deriving Repr
 
+/-- The name of the call that stands for a copy, `(m with day = 12)` (Copy). It is a
+keyword, so no function has it. -/
+def copyName : String := "with"
+
 /-- An operation of a contract, `fn print(value: any): unit`: no body; what it
 promises, then what it assumes. -/
 structure ContractOpDecl where

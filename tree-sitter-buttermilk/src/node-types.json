@@ -16,6 +16,10 @@
             "named": true
           },
           {
+            "type": "copy_value",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -106,6 +110,10 @@
             "named": true
           },
           {
+            "type": "copy_value",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -179,6 +187,10 @@
           },
           {
             "type": "call",
+            "named": true
+          },
+          {
+            "type": "copy_value",
             "named": true
           },
           {
@@ -314,6 +326,10 @@
             "named": true
           },
           {
+            "type": "copy_value",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -399,6 +415,10 @@
           },
           {
             "type": "call",
+            "named": true
+          },
+          {
+            "type": "copy_value",
             "named": true
           },
           {
@@ -509,6 +529,10 @@
             "named": true
           },
           {
+            "type": "copy_value",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -592,6 +616,10 @@
           },
           {
             "type": "call",
+            "named": true
+          },
+          {
+            "type": "copy_value",
             "named": true
           },
           {
@@ -732,6 +760,10 @@
             "named": true
           },
           {
+            "type": "copy_value",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -802,6 +834,10 @@
             "named": true
           },
           {
+            "type": "copy_value",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -862,6 +898,36 @@
     }
   },
   {
+    "type": "copy_value",
+    "named": true,
+    "fields": {
+      "copied": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "path",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "field",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "field",
     "named": true,
     "fields": {
@@ -885,6 +951,10 @@
           },
           {
             "type": "call",
+            "named": true
+          },
+          {
+            "type": "copy_value",
             "named": true
           },
           {
@@ -1139,6 +1209,10 @@
             "named": true
           },
           {
+            "type": "copy_value",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -1206,6 +1280,10 @@
           },
           {
             "type": "call",
+            "named": true
+          },
+          {
+            "type": "copy_value",
             "named": true
           },
           {
@@ -1415,6 +1493,10 @@
             "named": true
           },
           {
+            "type": "copy_value",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -1551,6 +1633,10 @@
             "named": true
           },
           {
+            "type": "copy_value",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -1637,6 +1723,10 @@
             "named": true
           },
           {
+            "type": "copy_value",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -1714,6 +1804,10 @@
           },
           {
             "type": "call",
+            "named": true
+          },
+          {
+            "type": "copy_value",
             "named": true
           },
           {
@@ -1838,6 +1932,10 @@
           },
           {
             "type": "call",
+            "named": true
+          },
+          {
+            "type": "copy_value",
             "named": true
           },
           {
@@ -1984,6 +2082,10 @@
           },
           {
             "type": "call",
+            "named": true
+          },
+          {
+            "type": "copy_value",
             "named": true
           },
           {
@@ -2457,6 +2559,10 @@
             "named": true
           },
           {
+            "type": "copy_value",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -2530,6 +2636,10 @@
           },
           {
             "type": "call",
+            "named": true
+          },
+          {
+            "type": "copy_value",
             "named": true
           },
           {
@@ -2745,6 +2855,10 @@
             "named": true
           },
           {
+            "type": "copy_value",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -2808,6 +2922,10 @@
           },
           {
             "type": "call",
+            "named": true
+          },
+          {
+            "type": "copy_value",
             "named": true
           },
           {
@@ -2899,6 +3017,10 @@
             "named": true
           },
           {
+            "type": "copy_value",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -2962,6 +3084,10 @@
           },
           {
             "type": "call",
+            "named": true
+          },
+          {
+            "type": "copy_value",
             "named": true
           },
           {
@@ -3052,6 +3178,10 @@
             "named": true
           },
           {
+            "type": "copy_value",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -3125,6 +3255,10 @@
           },
           {
             "type": "call",
+            "named": true
+          },
+          {
+            "type": "copy_value",
             "named": true
           },
           {
@@ -3366,6 +3500,10 @@
           },
           {
             "type": "call",
+            "named": true
+          },
+          {
+            "type": "copy_value",
             "named": true
           },
           {

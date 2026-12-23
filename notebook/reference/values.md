@@ -75,6 +75,7 @@ them apart. The names of a type's parts follow the same rule (Types, T6).
 | V3  | A value gives exactly the parts its type declares, each once, in the declared order | There are no default values yet, and one order reads the same everywhere | `(x = 3, y = 0)`, not `(x = 3)`, `(y = 0, x = 3)` or `(x = 3, y = 0, z = 1)` |
 | V4  | A value's type must be declared in the file | A name that no declaration gives means nothing | Declare it, `type Kelvin: int`, or use a declared type |
 | V5  | A value must fit its type: a number in its range for a single-value type, parts for a type with parts, and one of its tags for a type with choices | A value is checked against its type, and nothing else | `let room: Celsius = 25`, not `256`; `let p: Point = (x = 3, y = 0)`, not `3`; `let l: Light = on`, not `dim` |
+| V6  | A copy, `(m with day = 12)`, copies a name, or a part of one, of the expected type, which has parts. It gives some of the parts, but not all, each once, in the declared order | A copy that keeps nothing copies nothing, and one order reads the same everywhere | `(m with day = 12)`, not `(m with days = 12)`; `(name = "Beta", day = 12)` when every part changes |
 
 As with types (T4), the first declaration of a name is the value, and each later
 declaration with that name gets V2, pointing back to the first. A value and a type
@@ -119,6 +120,46 @@ with `=`, in the same parentheses. The `=` inside the parentheses is the same
 relation as the `let`'s `=`: a name bound to a value, one level down. Elm writes
 records the same way: `{ x : Int }` for the type, `{ x = 0 }` for the value.
 
+## Copying with changes
+
+Values do not change, so a changed milestone is a new milestone. `with` makes one from
+another value and names only the parts that differ:
+
+```bm
+type Day: int
+type Name: string
+type Milestone: (name: Name, day: Day, end: Day)
+
+entry fn moved(m: Milestone, day: Day): Milestone {
+  return (m with day = day)
+}
+
+entry fn renamed(m: Milestone, day: Day): Milestone {
+  return (m with name = "Beta", day = day)
+}
+```
+
+Read `(m with day = 12)` as "`m`, with its `day` 12". `m` itself is as it was.
+
+- **It means the value it stands for.** `(m with day = 12)` is
+  `(name = m.name, day = 12, end = m.end)`, and is checked, proved and generated as
+  that value. Adding a part to the type changes no copy.
+- **Commas separate the parts**, in the order the type declares them, as when a value
+  gives every part (V3).
+- **The parentheses are always written**, as around any value with parts.
+- **What is copied is a name, or a part of one**: `m` or `task.dates`. Name the result
+  of a call first.
+- **The type stays the same.** A copy of a `Milestone` is a `Milestone`, even where
+  another type has the same parts.
+- **Copies nest**: `(m with dates = (m.dates with end = 5))`.
+
+A type with choices has no copy: which parts it has depends on its choice, so give the
+choice again, `blocked(on = 3)`. A platform's `in` type has none either, since only the
+platform makes its values.
+
+It is a keyword, not a function of the type, because a call gives values by position and
+a copy gives them by name. C# and F# write it the same way, `m with { Day = 12 }`.
+
 ## Why the type is written
 
 The type is always in the declaration, once. A single-value type and a type with
@@ -131,7 +172,7 @@ context.
 Values are part of `Valid`, in
 [`lean/Buttermilk/Valid.lean`](https://github.com/LegacyCodeHQ/buttermilk-lang/blob/main/lean/Buttermilk/Valid.lean),
 where `Fits` states V3 and V5 for a value at any depth. The checker's
-`check_eq_nil_iff`, shown on [Types](./types#in-lean), covers V1–V5 with T1–T11:
+`check_eq_nil_iff`, shown on [Types](./types#in-lean), covers V1–V6 with T1–T11:
 it accepts exactly the valid files.
 
 ## Not decided yet
