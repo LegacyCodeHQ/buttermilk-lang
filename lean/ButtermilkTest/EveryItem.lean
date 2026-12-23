@@ -69,7 +69,7 @@ private def fold (turn : String) := uses ++ "return for r in rows with x = u { "
 #guard ids (every "result >= row.day for row in [day]" (fold "later(x, r.day)")) == ["P36"]
 #guard ids (every "result >= row.day for row of rows" (fold "later(x, r.day)")) == ["P36"]
 
--- A guarantee for every item says nothing to a caller yet, and is not taken for one about the item's name.
+-- A guarantee for every item is not taken for one about something with the item's name.
 #guard ids (("type Day: int op Day: < type Row: (day: Day) type Rows: list<Row> " ++
   "fn later(a: Day, b: Day): Day ensures result >= a ensures result >= b { return if a < b { b } else { a } } " ++
   "fn f(rows: Rows, day: Day): Day ensures result >= row.day for row in rows { return for r in rows with x = day { later(x, r.day) } } " ++
@@ -148,6 +148,57 @@ private def joined := "row.status == open and row.launch.id == launch.id or row.
 #guard ids (listed "row.status == shut" takes) == ["K2"]
 #guard ids (listed "row.status == day" takes) == ["K2"]
 #guard ids (listed "" takes) != []
+
+/-- A program whose `g` promises `promise` and has the body `body`, over an `f` that promises `inner`. -/
+private def caller (promise body inner : String) : String :=
+  "type Day: int op Day: < type Id: string op Id: == type Status: open | done op Status: == " ++
+  "type Row: (day: Day, status: Status, id: Id) type Rows: list<Row> type Plan: (rows: Rows, others: Rows, id: Id, day: Day) " ++
+  "fn later(a: Day, b: Day): Day ensures result >= a ensures result >= b { return if a < b { b } else { a } } " ++
+  "fn sooner(a: Day, b: Day): Day ensures result <= a ensures result <= b { return if a < b { a } else { b } } " ++
+  "fn f(rows: Rows, first: Id, id: Id, day: Day): Day ensures " ++ inner ++
+  " { let start: Day = if first == id { day } else { later(day, day) } return for r in rows with x = start { later(x, r.day) } } " ++
+  "fn g(plan: Plan, id: Id, day: Day): Day ensures " ++ promise ++ " { " ++ body ++ " } " ++
+  "entry fn run(plan: Plan, row: Row, day: Day): Day { let a: Day = sooner(g(plan, row.id, day), f(plan.others, \"a\", plan.id, plan.day)) " ++
+  "return if row.status == open { a } else { row.day } }"
+
+private def whole := "result >= row.day for row in rows"
+private def ofId := "result >= row.day for row in rows when row.id == id"
+private def owedId := "result >= row.day for row in plan.rows when row.id == id"
+
+-- What a called function guarantees, returned as it is, saved, inside another call, and in a branch.
+#guard ids (caller "result >= row.day for row in plan.rows" "return f(plan.rows, id, id, day)" whole) == []
+#guard ids (caller "result >= r.day for r in plan.rows" "let x: Day = f(plan.rows, id, id, day) return x" whole) == []
+#guard ids (caller "result >= row.day for row in plan.rows" "return later(day, f(plan.rows, id, id, day))" whole) == []
+#guard ids (caller "result >= row.day for row in plan.rows" "return later(later(f(plan.rows, id, id, day), day), plan.day)" whole) == []
+#guard ids (caller "result >= row.day for row in plan.rows"
+  "let x: Day = f(plan.rows, id, id, day) return if day < plan.day { later(x, day) } else { x }" whole) == []
+#guard ids (caller "result >= row.day for row in plan.rows"
+  "return for r in plan.others with x = f(plan.rows, id, id, day) { later(x, r.day) }" whole) == []
+
+-- Another list, a result that may be earlier, and a guarantee the function called does not make.
+#guard ids (caller "result >= row.day for row in plan.others" "return f(plan.rows, id, id, day)" whole) == ["K5"]
+#guard ids (caller "result >= row.day for row in plan.rows" "return sooner(day, f(plan.rows, id, id, day))" whole) == ["K5"]
+#guard ids (caller "result >= row.day for row in plan.rows" "return if day < plan.day { f(plan.rows, id, id, day) } else { day }" whole) == ["K5"]
+#guard ids (caller "result > row.day for row in plan.rows" "return f(plan.rows, id, id, day)" whole) == ["K5"]
+#guard ids (caller "result <= row.day for row in plan.rows" "return f(plan.rows, id, id, day)" whole) == ["K5"]
+#guard ids (caller "result >= row.day for row in plan.rows" "return f(plan.rows, id, id, day)" "result >= day") == ["K5"]
+
+-- The condition of the function called, with the arguments in place of its parameters.
+#guard ids (caller owedId "return f(plan.rows, id, id, day)" ofId) == []
+#guard ids (caller owedId "return f(plan.rows, id, id, day)" whole) == []
+#guard ids (caller "result >= row.day for row in plan.rows when plan.id == row.id" "return f(plan.rows, id, plan.id, day)" ofId) == []
+#guard ids (caller "result >= row.day for row in plan.rows when row.id == \"a\"" "return f(plan.rows, id, \"a\", day)" ofId) == []
+#guard ids (caller "result >= row.day for row in plan.rows when row.id == id and row.status == open" "return f(plan.rows, id, id, day)" ofId) == []
+#guard ids (caller "result >= row.day for row in plan.rows when row.id == id or row.id == plan.id" "return f(plan.rows, id, plan.id, day)"
+  "result >= row.day for row in rows when row.id == id or row.id == first") == []
+#guard ids (caller owedId "return f(plan.rows, id, plan.id, day)" ofId) == ["K5"]
+#guard ids (caller "result >= row.day for row in plan.rows when row.id == \"a\"" "return f(plan.rows, id, \"b\", day)" ofId) == ["K5"]
+#guard ids (caller "result >= row.day for row in plan.rows" "return f(plan.rows, id, id, day)" ofId) == ["K5"]
+#guard ids (caller "result >= row.day for row in plan.rows when row.id == id or row.id == plan.id" "return f(plan.rows, id, id, day)" ofId) == ["K5"]
+#guard ids (caller owedId "return f(plan.rows, plan.id, id, day)" "result >= row.day for row in rows when row.id == id and row.id == first") == ["K5"]
+
+-- A guarantee that is not proved gives its caller nothing.
+#guard ids (caller "result <= row.day for row in plan.rows" "return f(plan.rows, id, id, day)" "result <= row.day for row in rows") == ["K5", "K5"]
 
 -- The conformance examples are checked as whole programs too.
 private def everyItem : String := include_str "../../targets/conformance/examples/every_item.bm"

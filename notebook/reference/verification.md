@@ -1793,8 +1793,10 @@ such as `later(latest, today)`, or be the start of another fold. Every branch of
 a `match` has to establish the guarantee. The comparison is between a part of the result
 and a part of the item, both numbers.
 
-Not built: a caller using such a guarantee of a function it calls, and a guarantee about
-every item of the result.
+A function that calls another can
+[pass the guarantee on](#passing-on-a-guarantee-for-every-item).
+
+Not built: a guarantee about every item of the result.
 
 Lean proves this by induction over the items (`EveryItem.proves_sound`), as part of
 `returnRelationProved_sound`. The example is
@@ -1869,6 +1871,44 @@ Not built: arithmetic or a function call in the condition, and concluding from
 Lean proves that a refuted condition is false (`Cond.refuted_sound`,
 `branchWays_sound` in `EachCondition.lean`), and `EveryItem.proves_sound` uses it. The
 example is `targets/conformance/examples/some_items.bm`.
+
+### Passing on a guarantee for every item
+
+**Status:** Decided. Built for the calls described here.
+
+A function gets the guarantee from one it calls. With `estimate` and `later` from the
+last section:
+
+```bm fragment
+type Plan: (rows: Rows, launch: Launch)
+
+fn planDay(plan: Plan, today: Day): Day
+  ensures result >= row.heading for row in plan.rows when row.status == open and row.launch == plan.launch.id
+{
+  return later(estimate(plan.rows, plan.launch), today)
+}
+```
+
+Two steps prove it:
+
+- `estimate` guarantees it for the list it is given. Its `rows` is `plan.rows` here, and
+  its `launch.id` is `plan.launch.id`.
+- `later` returns at least its first argument, so what `estimate` gained is kept.
+
+The call can be returned as it is, saved to a local, be an argument at any depth, or start
+a fold. The function called may guarantee more: `==` or `>` where the caller needs `>=`, or
+the guarantee for every item where the caller needs it for some. A condition of its own
+has to follow from the caller's. Guaranteeing less is refused (K5), and so is passing
+another list or another launch.
+
+An argument for the list is a parameter or a part of one. One that the condition reads is
+that too, or a written value. Not built: a record written in the call,
+`estimate(rows, (id = id, day = day))`, or a comparison with an amount added.
+
+As with [helper guarantees](#transporting-a-checked-helper-guarantee), Lean proves the
+step from the called function's guarantee to the caller's (`Cond.within_sound`,
+`EveryItem.covers_sound`). That the guarantee holds of the call itself is a premise,
+`EveryItem.CalleeItems`.
 
 ### Comparing a part of the result
 

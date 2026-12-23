@@ -10,6 +10,7 @@ op Status: ==
 type Row: (heading: Day, status: Status, launch: LaunchId)
 type Rows: list<Row>
 type Launch: (id: LaunchId, day: Day)
+type Plan: (rows: Rows, launch: Launch)
 
 fn later(a: Day, b: Day): Day
   ensures result >= a
@@ -51,6 +52,17 @@ fn lastToWatch(rows: Rows, today: Day): Day
   }
 }
 
+fn planDay(plan: Plan, today: Day): Day
+  ensures result >= today
+  ensures result >= row.heading for row in plan.rows when row.status == open and row.launch == plan.launch.id
+{
+  return later(estimate(plan.rows, plan.launch), today)
+}
+
+entry fn planned(plan: Plan, today: Day): Day {
+  return planDay(plan, today)
+}
+
 entry fn launchDay(rows: Rows, launch: Launch): Day {
   return estimate(rows, launch)
 }
@@ -73,6 +85,14 @@ test launchDaySkipsDone {
 
 test launchDaySkipsOtherLaunch {
   launchDay([(heading = 20, status = open, launch = "two")], (id = "one", day = 12))
+}
+
+test plannedAfterDelay {
+  planned((rows = [(heading = 20, status = open, launch = "one"), (heading = 30, status = done, launch = "one")], launch = (id = "one", day = 12)), 15)
+}
+
+test plannedToday {
+  planned((rows = [], launch = (id = "one", day = 12)), 15)
 }
 
 test watchOpen {

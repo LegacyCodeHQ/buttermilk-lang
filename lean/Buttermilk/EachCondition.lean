@@ -614,13 +614,13 @@ private theorem heldName (held : names.Hold inputs env v) {name : String} {found
   have same : found.1 = name := by simpa using List.find?_some known
   exact same ▸ held found.1 found.2 (List.mem_of_find?_eq_some known)
 
-private theorem sideOf_sound (held : names.Hold inputs env v) {type : String} {value : Value} {o : Operand} {q : Result}
+private theorem sideOf_result (held : names.Hold inputs env v) {type : String} {value : Value} {o : Operand} {q : Result}
     (known : sideOf file names type value = some o) (ev : SourceEvaluates file true env value type q) :
-    o.key inputs v = keyOf q := by
+    (∃ key, o = .is key ∧ keyOf q = some key) ∨ o.result inputs v = some q := by
   unfold sideOf at known
   split at known
-  · cases known; cases ev; rfl
-  · cases known; cases ev; rfl
+  · cases known; cases ev; exact .inl ⟨_, rfl, rfl⟩
+  · cases known; cases ev; exact .inl ⟨_, rfl, rfl⟩
   · rename_i head parts
     split at known
     · rename_i tagged
@@ -628,7 +628,7 @@ private theorem sideOf_sound (held : names.Hold inputs env v) {type : String} {v
       simp only [Bool.and_eq_true, List.isEmpty_iff] at tagged
       obtain ⟨rfl, isTag⟩ := tagged
       cases ev with
-      | tagAlone _ => rfl
+      | tagAlone _ => exact .inl ⟨_, rfl, rfl⟩
       | param free _ _ _ => simp [free rfl] at isTag
       | value free _ _ _ _ _ => simp [free rfl] at isTag
     · rename_i untagged
@@ -638,9 +638,16 @@ private theorem sideOf_sound (held : names.Hold inputs env v) {type : String} {v
       | tagAlone isTag => simp [isTag] at untagged
       | param _ actual projected _ =>
         rw [lookup] at actual; cases actual
-        exact result_key ((follow_result parts result).trans projected)
+        exact .inr ((follow_result parts result).trans projected)
       | value _ missing _ _ _ _ => rw [lookup] at missing; contradiction
   · contradiction
+
+private theorem sideOf_sound (held : names.Hold inputs env v) {type : String} {value : Value} {o : Operand} {q : Result}
+    (known : sideOf file names type value = some o) (ev : SourceEvaluates file true env value type q) :
+    o.key inputs v = keyOf q := by
+  rcases sideOf_result held known ev with ⟨key, rfl, fits⟩ | result
+  · simp [Operand.key_is, fits]
+  · exact result_key result
 
 private theorem test_signs {op : Op} {signs : Signs} (known : signsOfOp op = some signs) (a b : Result) :
     op.test a b = (match keyOf a, keyOf b with | some x, some y => signs.test x y | _, _ => false) := by
@@ -774,5 +781,185 @@ theorem Names.Hold.bind (held : names.Hold inputs env v) {n type : String} {valu
         · exact old name operand member
       · exact old name operand member
   · exact old name operand member
+
+/-! ## The condition of a function that is called -/
+
+private def provesDirect (known a : Atom) : Bool :=
+  known.left == a.left &&
+    ((known.right == a.right && within known.signs a.signs) ||
+      match known.right, a.right with
+      | .is c, .is d => onlyEqual known.signs && a.signs.test c d
+      | _, _ => false)
+
+/-- Whether a known comparison that holds means another does, whichever way each is written. -/
+private def Fact.proves (fact : Fact) (a : Atom) : Bool :=
+  fact.truth && (provesDirect fact.atom a || provesDirect fact.atom.swap a ||
+    provesDirect fact.atom a.swap || provesDirect fact.atom.swap a.swap)
+
+private theorem provesDirect_sound {known a : Atom} (ruled : provesDirect known a = true)
+    (holds : known.value inputs v = true) : a.value inputs v = true := by
+  obtain ⟨l, s, r⟩ := known
+  obtain ⟨l', t, r'⟩ := a
+  simp only [provesDirect, Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true] at ruled
+  obtain ⟨rfl, ruled⟩ := ruled
+  simp only [Atom.value] at holds ⊢
+  cases left : l.key inputs v with
+  | none => simp [left] at holds
+  | some x =>
+    cases right : r.key inputs v with
+    | none => simp [left, right] at holds
+    | some y =>
+      simp only [left, right] at holds
+      rcases ruled with ⟨rfl, ruled⟩ | ruled
+      · simpa [right] using within_sound ruled holds
+      · split at ruled <;> try contradiction
+        simp only [Operand.key_is, Option.some.injEq] at right
+        subst right
+        simp only [Bool.and_eq_true] at ruled
+        cases onlyEqual_test ruled.1 holds
+        simpa [Operand.key_is] using ruled.2
+
+private theorem Fact.proves_sound {fact : Fact} {a : Atom} (ruled : fact.proves a = true) (known : fact.Holds inputs v) :
+    a.value inputs v = true := by
+  simp only [Fact.proves, Bool.and_eq_true, Bool.or_eq_true] at ruled
+  obtain ⟨positive, ruled⟩ := ruled
+  have holds := known.trans positive
+  have flipped := (Atom.value_swap inputs v fact.atom).trans holds
+  rcases ruled with ((ruled | ruled) | ruled) | ruled
+  · exact provesDirect_sound ruled holds
+  · exact provesDirect_sound ruled flipped
+  · exact (Atom.value_swap inputs v a).symm.trans (provesDirect_sound ruled holds)
+  · exact (Atom.value_swap inputs v a).symm.trans (provesDirect_sound ruled flipped)
+
+/-- Each way a condition can hold. -/
+private def Cond.ways : Cond → Ways
+  | .always => [[]]
+  | .atom a => [[⟨a, true⟩]]
+  | .both a b => a.ways.both b.ways
+  | .either a b => a.ways ++ b.ways
+
+private theorem Cond.ways_sound : ∀ {c : Cond}, c.value inputs v = true → c.ways.Hold inputs v
+  | .always, _ => Ways.nothing
+  | .atom _, holds => ⟨_, List.mem_singleton_self _, by
+      intro fact member
+      cases List.mem_singleton.mp member
+      exact holds⟩
+  | .both _ _, holds => by
+    simp only [Cond.value, Bool.and_eq_true] at holds
+    exact (Cond.ways_sound holds.1).both (Cond.ways_sound holds.2)
+  | .either _ _, holds => by
+    simp only [Cond.value, Bool.or_eq_true] at holds
+    rcases holds with holds | holds
+    · obtain ⟨facts, member, all⟩ := Cond.ways_sound holds
+      exact ⟨facts, List.mem_append_left _ member, all⟩
+    · obtain ⟨facts, member, all⟩ := Cond.ways_sound holds
+      exact ⟨facts, List.mem_append_right _ member, all⟩
+
+/-- A side of a called function's condition, as its caller sees it: a parameter is the
+argument given for it. -/
+private def passed (file : File) (names : Names) (params : List ParamDecl) (types : List String) (args : List Value) :
+    Operand → Option Operand
+  | .item parts => some (.item parts)
+  | .is key => some (.is key)
+  | .input name parts =>
+    match Relations.argumentFor name params types args with
+    | none => none
+    | some (value, type) =>
+      match sideOf file names type value with
+      | none => none
+      | some (.is key) => if parts.isEmpty then some (.is key) else none
+      | some o => some (o.follow (named parts))
+
+/-- Whether known comparisons mean a called function's condition holds. -/
+private def Cond.shown (known : List Fact) (outer : Operand → Option Operand) : Cond → Bool
+  | .always => true
+  | .atom a =>
+    match outer a.left, outer a.right with
+    | some l, some r => known.any (·.proves ⟨l, a.signs, r⟩) ||
+        match l, r with
+        | .is c, .is d => a.signs.test c d
+        | _, _ => false
+    | _, _ => false
+  | .both a b => a.shown known outer && b.shown known outer
+  | .either a b => a.shown known outer || b.shown known outer
+
+/-- Whether every item a condition is about is one a called function's condition is about. -/
+def Cond.within (cond inner : Cond) (file : File) (names : Names) (params : List ParamDecl) (types : List String)
+    (args : List Value) : Bool :=
+  cond.ways.all fun known => inner.shown known (passed file names params types args)
+
+private theorem passed_sound (held : names.Hold inputs env v) {params : List ParamDecl} {types : List String}
+    {args : List Value} {values : List Result} (evaluated : SourceEvaluatesArgs file true env args types values)
+    {o seen : Operand} (known : passed file names params types args o = some seen) :
+    o.key (bindParams params values) v = seen.key inputs v := by
+  cases o with
+  | item => cases known; rfl
+  | is => cases known; rfl
+  | input name parts =>
+    simp only [passed] at known
+    split at known <;> try contradiction
+    rename_i value type found
+    obtain ⟨a, lookup, ev⟩ := Relations.argumentFor_sound evaluated found
+    split at known <;> try contradiction
+    · rename_i key side
+      split at known <;> try contradiction
+      rename_i whole
+      cases known
+      rcases sideOf_result held side ev with ⟨_, same, fits⟩ | result
+      · cases same
+        simp [Operand.key, Operand.result, lookup, List.isEmpty_iff.mp whole, named, Result.project, fits]
+      · simp [Operand.result] at result
+    · rename_i o' written side
+      cases known
+      rcases sideOf_result held side ev with ⟨key, same, _⟩ | result
+      · exact absurd same (written key)
+      · have there := follow_result (named parts) result
+        have here : (Operand.input name parts).result (bindParams params values) v = a.project (named parts) := by
+          simp [Operand.result, lookup]
+        cases projected : a.project (named parts) with
+        | none =>
+          rw [projected] at there here
+          have silent : ∀ {o : Operand} {env}, (∀ key, o ≠ .is key) → o.result env v = none → o.key env v = none := by
+            intro o env plain none
+            cases o <;> simp_all [Operand.key]
+          rw [silent (by simp) here, silent ?_ there]
+          intro key same
+          cases o' <;> simp [Operand.follow] at same
+          exact written _ rfl
+        | some q =>
+          rw [projected] at there here
+          rw [result_key here, result_key there]
+
+private theorem Cond.shown_sound {outer : Operand → Option Operand} {other : Env} {known : List Fact}
+    (same : ∀ {o seen}, outer o = some seen → o.key other v = seen.key inputs v)
+    (facts : ∀ fact ∈ known, fact.Holds inputs v) :
+    ∀ {c : Cond}, c.shown known outer = true → c.value other v = true
+  | .always, _ => rfl
+  | .atom a, shown => by
+    simp only [Cond.shown] at shown
+    split at shown <;> try contradiction
+    rename_i l r left right
+    have eq : a.value other v = (Atom.mk l a.signs r).value inputs v := by simp only [Atom.value, same left, same right]
+    simp only [Cond.value, eq]
+    simp only [Bool.or_eq_true] at shown
+    rcases shown with shown | shown
+    · obtain ⟨fact, member, proved⟩ := List.any_eq_true.mp shown
+      exact fact.proves_sound proved (facts fact member)
+    · split at shown <;> try contradiction
+      simpa [Atom.value, Operand.key_is] using shown
+  | .both _ _, shown => by
+    simp only [Cond.shown, Bool.and_eq_true] at shown
+    simp [Cond.value, Cond.shown_sound same facts shown.1, Cond.shown_sound same facts shown.2]
+  | .either _ _, shown => by
+    simp only [Cond.shown, Bool.or_eq_true] at shown
+    rcases shown with shown | shown <;> simp [Cond.value, Cond.shown_sound same facts shown]
+
+theorem Cond.within_sound {cond inner : Cond} (held : names.Hold inputs env v) {params : List ParamDecl}
+    {types : List String} {args : List Value} {values : List Result}
+    (evaluated : SourceEvaluatesArgs file true env args types values)
+    (ruled : cond.within inner file names params types args = true) (holds : cond.value inputs v = true) :
+    inner.value (bindParams params values) v = true := by
+  obtain ⟨facts, member, all⟩ := Cond.ways_sound holds
+  exact Cond.shown_sound (passed_sound held evaluated) all (List.all_eq_true.mp ruled facts member)
 
 end Buttermilk.Verification.EachCondition

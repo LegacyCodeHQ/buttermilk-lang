@@ -368,7 +368,7 @@ private def sitesAt (file : File) (scope : Scope) (records : RecordScope)
       let (r, b) ← pairs.find? (·.1.name.text == rhs.text)
       return ⟨key, rule, a, b, l.type.text, r.type.text, scope, records, assumptions, []⟩
 
-private def callParts : Value → Option (String × List Value)
+def callParts : Value → Option (String × List Value)
   | .call fn args => some (fn.text, args)
   | .method receiver fn args ty => some (methodKey ty fn.text, receiver :: args)
   | _ => none
@@ -564,6 +564,60 @@ def CalleeComparisons (file : File) (claims : ClaimCheck) : Prop :=
     SourceEvaluatesBody file true (bindParams g.params rs) g.steps g.returnValue g.result.text r →
     ∀ post ∈ checkedComparisons file claims g, post.subject.text = "result" →
       holds (("result", r) :: bindParams g.params rs) post = true
+
+/-- Whether a call's requirements pass, so that what its function guarantees may be used. -/
+def callReady (file : File) (claims : ClaimCheck) (scope : Scope) (records : RecordScope)
+    (assumptions : List Predicate) (key : String) (args : List Value) (g : FnDecl) : Bool :=
+  ready file (bindingFactsAt file claims (argumentDepth args)) scope records assumptions key args g
+
+theorem callReady_comparisons {file : File} {claims : ClaimCheck} (contracts : CalleeComparisons file claims)
+    {scope records assumptions key args g env types rs r} (guards : GuardModels records.guards env)
+    (found : file.fnNamed? key = some g) (passed : callReady file claims scope records assumptions key args g = true)
+    (evaluated : SourceEvaluatesArgs file true env args types rs)
+    (body : SourceEvaluatesBody file true (bindParams g.params rs) g.steps g.returnValue g.result.text r) :
+    ∀ post ∈ checkedComparisons file claims g, post.subject.text = "result" →
+      holds (("result", r) :: bindParams g.params rs) post = true :=
+  contracts guards found passed evaluated body
+
+/-- The types a call's arguments are read at. A method's receiver has the type it is called on. -/
+def callTypes (g : FnDecl) : Value → List String
+  | .method _ _ _ type => type :: (g.params.drop 1).map (·.type.text)
+  | _ => g.params.map (·.type.text)
+
+/-- The argument for a parameter, with the type it is read at. -/
+def argumentFor (name : String) : List ParamDecl → List String → List Value → Option (Value × String)
+  | p :: params, type :: types, arg :: args =>
+    if name == p.name.text then some (arg, type) else argumentFor name params types args
+  | _, _, _ => none
+
+theorem argumentFor_sound {file : File} {env : Env} {name type : String} {arg : Value} :
+    ∀ {params : List ParamDecl} {types : List String} {args : List Value} {values : List Result},
+      SourceEvaluatesArgs file true env args types values → argumentFor name params types args = some (arg, type) →
+      ∃ a, (bindParams params values).lookup name = some a ∧ SourceEvaluates file true env arg type a
+  | [], _, _, _, _, found => by simp [argumentFor] at found
+  | _ :: _, _, _, _, .nil, found => by simp [argumentFor] at found
+  | p :: _, _, _, _, .cons first rest, found => by
+    simp only [argumentFor] at found
+    split at found
+    · rename_i same
+      cases found
+      exact ⟨_, by simp [bindParams, List.lookup_cons, same], first⟩
+    · rename_i other
+      obtain ⟨a, lookup, ev⟩ := argumentFor_sound rest found
+      exact ⟨a, by simpa [bindParams, List.lookup_cons, other] using lookup, ev⟩
+
+/-- A call that returns has run its function on its arguments' values. -/
+theorem call_runs {file : File} {env : Env} {value : Value} {key type : String} {args : List Value} {g : FnDecl}
+    {r : Result} (call : callParts value = some (key, args)) (found : file.fnNamed? key = some g)
+    (ev : SourceEvaluates file true env value type r) :
+    ∃ rs, SourceEvaluatesArgs file true env args (callTypes g value) rs ∧
+      SourceEvaluatesBody file true (bindParams g.params rs) g.steps g.returnValue g.result.text r := by
+  cases value <;> simp only [callParts, Option.some.injEq, Prod.mk.injEq] at call <;> try contradiction
+  all_goals obtain ⟨rfl, rfl⟩ := call
+  · cases ev with
+    | call named args body => rw [found] at named; cases named; exact ⟨_, args, body⟩
+  · cases ev with
+    | method named _ receiver args body => rw [found] at named; cases named; exact ⟨_, .cons receiver args, body⟩
 
 private theorem argumentBinding {file : File} {env : Env} {input : Name} :
     ∀ {params : List ParamDecl} {args types vals p v},

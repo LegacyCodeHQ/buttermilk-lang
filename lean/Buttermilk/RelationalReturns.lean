@@ -274,6 +274,8 @@ private def valueDepth : Value → Nat
   | .parts fields _ => 1 + fieldsDepth fields
   | .forValue _ _ _ _ initial ⟨steps, result⟩ _ =>
     1 + max (valueDepth initial) (stepsDepth (steps.getD []) + valueDepth result)
+  | .call _ args => 1 + argsDepth args
+  | .method receiver _ args _ => 1 + max (valueDepth receiver) (argsDepth args)
   | _ => 1
 termination_by v => sizeOf v
 decreasing_by
@@ -282,6 +284,11 @@ decreasing_by
     first | omega | have smaller := defaultStepsSize steps; omega
                   | have smaller := defaultStepsSize yesSteps; omega
                   | have smaller := defaultStepsSize noSteps; omega
+
+private def argsDepth : List Value → Nat
+  | [] => 0
+  | v :: rest => max (valueDepth v) (argsDepth rest)
+termination_by args => sizeOf args
 
 private def fieldsDepth : List (Name × Value) → Nat
   | [] => 0

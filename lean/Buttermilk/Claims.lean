@@ -778,7 +778,7 @@ private def eachError (file : File) (f : FnDecl) (c : Claim) : Error :=
   if eachNamesOK file f c then {
     id := .K5, position := c.keyword, found := .text "ensures"
     message := s!"cannot prove this guarantee of `{f.name.text}` for every item"
-    fix := "go over the whole list, and have each turn's result meet the guarantee for its own item and keep what it was given" ++
+    fix := "go over the whole list, and have each turn's result meet the guarantee for its own item and keep what it was given, or call a function that guarantees it" ++
       if c.given.isSome then "; an item may be skipped only where a branch shows its condition false" else "" }
   else {
     id := .K2, position := c.keyword, found := .text "ensures"
@@ -821,7 +821,9 @@ def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
 /-- Each use of a helper's relational return proof decreases the available depth. -/
 private def returnClaimAt (file : File) : Nat → Relations.ClaimCheck
   | 0 => fun f c => (claimOutcome file f c).error?.isNone
-  | depth + 1 => fun f c => (claimOutcome file f c).error?.isNone ||
+  | depth + 1 => fun f c =>
+    if c.each.isSome then eachNamesOK file f c && EveryItem.proves file (returnClaimAt file depth) f c
+    else (claimOutcome file f c).error?.isNone ||
       ((taggedRule? f c).isNone && RelationalReturns.proves file (returnClaimAt file depth) f c)
 
 def returnRelationProved (file : File) (f : FnDecl) (c : Claim) : Bool :=
@@ -832,7 +834,8 @@ def returnRelationProved (file : File) (f : FnDecl) (c : Claim) : Bool :=
 def RelationalReturnInputs (file : File) (f : FnDecl) (c : Claim) (args : List Result) : Prop :=
   returnRelationProved file f c = true →
     ArgsAdmitted file f f.params args ∧ FieldArgsAdmitted file f (bindParams f.params args) ∧
-      Relations.CalleeComparisons file (returnClaimAt file file.fns.length)
+      Relations.CalleeComparisons file (returnClaimAt file file.fns.length) ∧
+        EveryItem.CalleeItems file (returnClaimAt file file.fns.length)
 
 theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args : List Result} {r : Result}
     (listOK : ListOK file) (checked : returnRelationProved file f c = true)
@@ -840,7 +843,7 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
     (inputs : RelationalReturnInputs file f c args)
     (run : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
     claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
-  obtain ⟨admitted, fields, contracts⟩ := inputs checked
+  obtain ⟨admitted, fields, contracts, callees⟩ := inputs checked
   have helpers : RelationalReturns.BindingModels file (Relations.bindingFacts file (returnClaimAt file file.fns.length)) := by
     intro ctx env n t v result models ev c member _
     exact Relations.bindingFacts_sound models.guards contracts ev member
@@ -853,7 +856,7 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
   unfold returnRelationProved at checked
   split at checked
   · obtain ⟨goal, each, subject, item, items, x, written, holds, isResult, eachName, rootName, itemName, list, result, covered⟩ :=
-      EveryItem.proves_sound listOK helpers (Bool.and_eq_true_iff.mp checked).2 shapes shape models run
+      EveryItem.proves_sound listOK helpers contracts callees (Bool.and_eq_true_iff.mp checked).2 shapes shape models run
     have rootOther := beq_eq_false_iff_ne.mpr rootName
     have eachOther := beq_eq_false_iff_ne.mpr (Ne.symm eachName)
     have read : eachItems (("result", r) :: bindParams f.params args) (.path goal.root goal.parts) = some items := by
