@@ -167,6 +167,39 @@ inductive Value where
   | convert (type : Name) (value : Value)
   deriving Repr
 
+/-- A condition of an `if`: a comparison, or several joined by `and` and `or`, each
+at its word (notebook: reference/operations#and-and-or). -/
+inductive IfCondition where
+  | compare (op : OpSym) (left right : Value)
+  | both (left right : IfCondition) (position : Position)
+  | either (left right : IfCondition) (position : Position)
+  deriving Repr
+
+/-- The type of a joined condition's value: the primitive `int`, which no value a
+program writes has. It marks the `if`s that stand for one. -/
+def joinedType : String := "int"
+
+mutual
+/-- An `if` on a condition. On a joined condition it asks whether the condition's
+value, `1` or `0`, is more than `0`, so each branch stays written once. -/
+def IfCondition.choose (yes no : ConditionalBranch Value) (position : Position) : IfCondition → Value
+  | .compare op left right => .ifValue op left right "" yes no position
+  | .both a b at_ =>
+    .ifValue { op := .greater, position := at_ } (a.choose ⟨none, b.value⟩ ⟨none, .number "0" at_⟩ at_)
+      (.number "0" at_) joinedType yes no position
+  | .either a b at_ =>
+    .ifValue { op := .greater, position := at_ } (a.choose ⟨none, .number "1" at_⟩ ⟨none, b.value⟩ at_)
+      (.number "0" at_) joinedType yes no position
+
+/-- A condition as a number: `1` when it holds and `0` when it fails. The right side
+of `and` runs only when the left holds, and of `or` only when it fails. -/
+def IfCondition.value : IfCondition → Value
+  | .compare op left right =>
+    .ifValue op left right "" ⟨none, .number "1" op.position⟩ ⟨none, .number "0" op.position⟩ op.position
+  | .both a b at_ => a.choose ⟨none, b.value⟩ ⟨none, .number "0" at_⟩ at_
+  | .either a b at_ => a.choose ⟨none, .number "1" at_⟩ ⟨none, b.value⟩ at_
+end
+
 /-- Where a value starts. -/
 def Value.position : Value → Position
   | .number _ position => position

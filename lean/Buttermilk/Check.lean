@@ -851,6 +851,14 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
         conditionalBranchErrors file test ((env.bind item.text itemType).bind accumulator.text type) needs body type
     | none => [invalid]) ++ (if item.text == accumulator.text then [duplicate] else []) ++ [unavailable]
   | .ifValue op left right operandType yes no position, type =>
+    -- A joined condition compares the number the reader wrote for it, which needs no `op`.
+    if operandType == joinedType then
+      fitErrors file test env needs left joinedType ++
+        conditionalBranchErrors file test env needs yes type ++
+        conditionalBranchErrors file test env needs no type ++
+        [{ id := .IF0, message := "if expressions are only supported in function bodies", position,
+           found := .text "if", fix := "move the conditional into a function body" }]
+    else
     let predicateErrors := comparisonErrors file op operandType
     (if predicateErrors.isEmpty then
       fitErrors file test env needs left operandType ++ fitErrors file test env needs right operandType
@@ -989,6 +997,8 @@ termination_by value _ => sizeOf value
 
 private def conditionalBranchErrors (file : File) (test : Bool) (env : ValueScope) (needs : List String) :
     ConditionalBranch Value → String → List Error
+  -- A joined condition's `1` or `0`, which the reader wrote.
+  | ⟨none, .number ..⟩, _ => []
   | ⟨none, value⟩, type => fitErrors file test env needs value type
   | ⟨some steps, value⟩, type =>
     let (errors, bodyScope) := matchStepErrors file test env needs value type steps
@@ -2784,9 +2794,9 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
     intro h
     cases h
   | .ifValue .., _ => by
-    simp only [fitErrors, List.append_eq_nil_iff, reduceCtorEq, and_false, false_iff]
-    intro h
-    cases h
+    simp only [fitErrors]
+    split <;> simp only [List.append_eq_nil_iff, reduceCtorEq, and_false, false_iff] <;>
+      intro h <;> cases h
   | .convert .., _ => by
     simp only [fitErrors, List.append_eq_nil_iff, List.cons_ne_nil, and_false, false_iff]
     intro h

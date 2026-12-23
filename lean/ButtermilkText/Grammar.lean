@@ -44,6 +44,10 @@ term   = [ "-" ] number                        -- a number, negative after "-"
        | "(" field { "," field } ")"
        | "(" arithmetic ")"                    -- one operation: (a + b) / c
        | "match" name "{" { arm } "}"
+       | "if" joined block "else" ( block | "if" … )
+joined = both { "or" both }                    -- `and` binds tighter
+both   = compared { "and" compared }
+compared = value comparison value
 arm    = name "=>" ( value | "{" { step } value "}" )
 field  = name "=" value
 predicate = name comparison ( [ "-" ] number | name [ "." name ] )
@@ -315,7 +319,9 @@ def parenAt (depth i : Nat) : Except Error (Value × Nat) :=
     .ok (Value.parts fields (indexPos i), j)
   if startsOperand then do
     let (value, j) ← valueAt depth (i + 1)
-    match value with
+    if (comparisonAt? ts j).isSome then
+      .error (errorAt ts .P40 "parentheses group operations, not comparisons" "a < b and c < d" i)
+    else match value with
     | .binary op left right =>
       if op.grouped && isAt ts .closeParen j then
         .error (errorAt ts .P40 "these parentheses group nothing" "(a + b) / c" i)
@@ -405,25 +411,53 @@ def forAt : Nat → Nat → Except Error (Value × Nat)
     pure (.forValue item collection "" acc initial ⟨some steps, result⟩ (indexPos i), next)
 termination_by depth _ => (8 * depth + 5, 0)
 
+/-- One comparison of a condition. -/
+def ifComparisonAt (depth i : Nat) : Except Error (IfCondition × Nat) := do
+  let (left, j) ← valueAt depth i
+  let some (op, afterOp) := comparisonAt? ts j
+    | .error (errorAt ts .P34 "expected a comparison operator in the condition" "==" j)
+  let (right, next) ← valueAt depth afterOp
+  .ok (.compare { op, position := indexPos j } left right, next)
+termination_by (8 * depth + 1, 0)
+
+/-- Comparisons joined by `and`. -/
+def ifConjunctionAt (depth : Nat) : Nat → Nat → Except Error (IfCondition × Nat)
+  | 0, i => ifComparisonAt depth i
+  | count + 1, i => do
+    let (left, j) ← ifComparisonAt depth i
+    if ts[j]? == some (.word, "and") then do
+      let (right, next) ← ifConjunctionAt depth count (j + 1)
+      .ok (.both left right (indexPos j), next)
+    else .ok (left, j)
+termination_by count _ => (8 * depth + 2, count)
+
+/-- Conjunctions joined by `or`: `and` binds tighter. -/
+def ifDisjunctionAt (depth : Nat) : Nat → Nat → Except Error (IfCondition × Nat)
+  | 0, i => ifConjunctionAt depth ts.size i
+  | count + 1, i => do
+    let (left, j) ← ifConjunctionAt depth ts.size i
+    if ts[j]? == some (.word, "or") then do
+      let (right, next) ← ifDisjunctionAt depth count (j + 1)
+      .ok (.either left right (indexPos j), next)
+    else .ok (left, j)
+termination_by count _ => (8 * depth + 3, count)
+
 /-- A condition followed by a braced branch and its mandatory alternative. -/
 def conditionalAt : Nat → Nat → Except Error (Value × Nat)
   | 0, i => .error (errorAt ts .P34 "expected a conditional branch" "if left == right { value } else { value }" i)
   | depth + 1, i => do
-    let (left, j) ← valueAt depth (i + 1)
-    let some (op, afterOp) := comparisonAt? ts j
-      | .error (errorAt ts .P34 "expected a comparison operator in the condition" "==" j)
-    let (right, j') ← valueAt depth afterOp
-    let j' ← expectAt ts .openBrace .P34 "expected `{` after the condition" "{" j'
+    let (condition, j) ← ifDisjunctionAt depth ts.size (i + 1)
+    let j' ← expectAt ts .openBrace .P34 "expected `{` after the condition" "{" j
     let (yesSteps, yesValue, k) ← armBlockAt depth ts.size j' []
     if ts[k]? != some (.word, "else") then
       .error (errorAt ts .P34 "expected `else` after the first branch" "else { value }" k)
     else if ts[k + 1]? == some (.word, "if") then do
       let (noValue, next) ← conditionalAt depth (k + 1)
-      .ok (.ifValue { op, position := indexPos j } left right "" ⟨some yesSteps, yesValue⟩ ⟨none, noValue⟩ (indexPos i), next)
+      .ok (condition.choose ⟨some yesSteps, yesValue⟩ ⟨none, noValue⟩ (indexPos i), next)
     else do
       let k ← expectAt ts .openBrace .P34 "expected `{` or `if` after `else`" "else { value }" (k + 1)
       let (noSteps, noValue, next) ← armBlockAt depth ts.size k []
-      .ok (.ifValue { op, position := indexPos j } left right "" ⟨some yesSteps, yesValue⟩ ⟨some noSteps, noValue⟩ (indexPos i), next)
+      .ok (condition.choose ⟨some yesSteps, yesValue⟩ ⟨some noSteps, noValue⟩ (indexPos i), next)
 termination_by depth _ => (8 * depth + 5, 0)
 
 /-- The arms of a match, followed by its closing brace. -/

@@ -338,12 +338,13 @@ export default grammar({
         field("body", $.match_block),
       ),
 
-    // term = "if" comparison block "else" ( "if" … | block )
+    // term = "if" comparison { ( "and" | "or" ) comparison } block "else" ( "if" … | block )
     //   -- each branch a block like a match arm's; the final `else` is required
     if_value: ($) =>
       seq(
         "if",
         field("condition", $.comparison),
+        repeat(seq(choice("and", "or"), field("condition", $.comparison))),
         field("then", $.match_block),
         "else",
         field("else", choice($.if_value, $.match_block)),

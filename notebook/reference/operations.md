@@ -137,12 +137,13 @@ type CommitSha: string
 op CommitSha: ==, !=
 ```
 
-An `if` or `else if` condition is one comparison. It evaluates its left operand
+An `if` or `else if` condition is one comparison, or several
+[joined by `and` and `or`](#and-and-or). A comparison evaluates its left operand
 first, then its right operand. The comparison is a predicate. The value of the
 `if` comes from the selected branch, and each branch fits the type expected at
 the `if` expression. Conditions are checked in order, and the final `else` is
-required to supply a value when every condition fails. Boolean values and
-predicate combinations are outside the first version.
+required to supply a value when every condition fails. Boolean values
+are outside the first version.
 Conditionals can appear within value expressions in function bodies. Branch
 blocks have the same local bindings and platform-call rules as match arms. A
 branch ends with its value expression.
@@ -163,6 +164,42 @@ fn plan(publishedTip: CommitSha, base: CommitSha, mergeBase: CommitSha): Refresh
   }
 }
 ```
+
+### `and` and `or`
+
+A condition can join comparisons with the words a guarantee uses:
+
+```bm
+type Day: int
+op Day: <=
+
+type Listing: listed | hidden
+
+entry fn listingOn(day: Day, start: Day, end: Day): Listing {
+  return if start <= day and day <= end {
+    listed
+  } else {
+    hidden
+  }
+}
+```
+
+- `and` holds when both sides hold, and `or` when at least one does.
+- **`and` binds tighter**: `a or b and c` is `a or (b and c)`. Parentheses group
+  operations, not comparisons (P40), in a condition as in a guarantee.
+- **The right side runs only when it decides**: after `and` when the left side
+  holds, after `or` when it fails. A platform call in a side that does not run is
+  not made, and a division in it cannot fail.
+- Each comparison follows the rules above on its own: its operands have one
+  declared type, which grants its operator. Two comparisons can have different
+  types.
+
+**It means the nested `if` it stands for.** `if a and b { x } else { y }` is
+`if (if a { if b { 1 } else { 0 } } else { 0 }) > 0 { x } else { y }`, with the
+numbers `1` and `0` of the primitive `int`, which no program can write there. So
+each branch is written, checked and generated once, and nothing new needs a
+meaning: every proof about `if` covers it. The verifier does not yet narrow
+[bounds](./verification#bounds-inside-a-conditional) from a joined condition.
 
 Reporter’s `completeThrough` advances its completed refresh counter only when
 the finished refresh is newer and was requested. The
@@ -269,5 +306,6 @@ the valid files.
 - Equality, and the built-in `Comparison: equal | unequal` it returns.
 - Operations on types with choices, once there is pattern matching.
 - Operations across types, such as `Meters / Seconds`.
+- Parentheses around comparisons in a condition, `(a < b or c < d) and e < f`.
 - A part or a type's function after parentheses, `(a + b).x` or `(a + b).doubled()`.
 - Other arithmetic operations.

@@ -75,9 +75,24 @@ def valueShape : Value → Shape
   | .forValue _ collection _ _ initial body _ =>
     .node .forValue [.token, .token, .token, valueShape collection, .token, .token, .token,
       valueShape initial, branchShape body]
-  | .ifValue op left right _ yes no _ =>
-    .node .ifValue [.token, .node .comparison ([valueShape left] ++ List.replicate op.op.symbol.length .token ++ [valueShape right]),
-      branchShape yes, .token, branchShape no]
+  | .ifValue op left right operandType yes no _ =>
+    .node .ifValue ([.token] ++
+      (if operandType == joinedType then joinedShapes left
+       else [.node .comparison ([valueShape left] ++ List.replicate op.op.symbol.length .token ++ [valueShape right])]) ++
+      [branchShape yes, .token, branchShape no])
+
+/-- A joined condition's comparisons, with `and` or `or` between each two, from the
+value `IfCondition.value` gives it: after `and` the second side is where the first
+holds, after `or` where it fails, and the other branch is a number. -/
+def joinedShapes : Value → List Shape
+  | .ifValue op left right operandType ⟨_, yes⟩ ⟨_, no⟩ _ =>
+    let first := if operandType == joinedType then joinedShapes left
+      else [.node .comparison ([valueShape left] ++ List.replicate op.op.symbol.length .token ++ [valueShape right])]
+    match yes, no with
+    | .number .., .number .. => first
+    | second, .number .. => first ++ [.token] ++ joinedShapes second
+    | _, second => first ++ [.token] ++ joinedShapes second
+  | _ => []
 
 def branchShape : ConditionalBranch Value → Shape
   | ⟨none, value⟩ => valueShape value

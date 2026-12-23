@@ -56,3 +56,43 @@ fn plan(base: CommitSha, tip: CommitSha): RefreshPlan {
               value: (name))
             else: (match_block
               value: (name))))))))
+
+================================================================================
+A condition joins comparisons with `and` and `or`
+================================================================================
+
+fn f(a: N, b: N): N {
+  return if a < b and b != 9 or a + 1 >= b { a } else { b }
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (fn_decl
+    name: (name)
+    params: (params
+      (param
+        name: (name)
+        type: (name))
+      (param
+        name: (name)
+        type: (name)))
+    result: (name)
+    body: (body
+      (return_step
+        value: (if_value
+          condition: (comparison
+            left: (name)
+            right: (name))
+          condition: (comparison
+            left: (name)
+            right: (number))
+          condition: (comparison
+            left: (binary
+              left: (name)
+              right: (number))
+            right: (name))
+          then: (match_block
+            value: (name))
+          else: (match_block
+            value: (name)))))))

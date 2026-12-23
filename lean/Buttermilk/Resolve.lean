@@ -47,7 +47,12 @@ private def Value.resolve (file : File) (env : ValueScope) (type : String) : Val
     | _ => .method target fn arguments receiver
   | .matchValue subject arms position =>
     .matchValue subject (Value.resolveArms file env subject type arms) position
-  | .ifValue op left right _ yes no position =>
+  | .ifValue op left right given yes no position =>
+    -- A joined condition's value is a number the reader wrote, not one of a type in scope.
+    if given == joinedType then
+      .ifValue op (left.resolve file env joinedType) right joinedType
+        (resolveBranch file env type yes) (resolveBranch file env type no) position
+    else
     let left := left.resolve file env ""
     let right := right.resolve file env ""
     let operandType := ((env.typeOf? file left).orElse fun _ => env.typeOf? file right).getD ""

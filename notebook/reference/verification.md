@@ -349,7 +349,9 @@ An ordering predicate between a local integer name and an integer literal
 narrows the name's existing interval in each branch. For
 `if time <= 10`, the first branch has an upper bound of 10 and the `else`
 branch has a lower bound of 11. The same rule covers a literal on the left.
-Nested conditions intersect the bounds of their enclosing branch.
+Nested conditions intersect the bounds of their enclosing branch. A condition
+[joined by `and` or `or`](./operations#and-and-or) narrows nothing yet: nest two
+`if`s where a branch needs both bounds.
 
 Integer function parameters start with their declared representation's range.
 A contract or an estimated initializer can also supply a starting interval.

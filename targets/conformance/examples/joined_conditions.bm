@@ -1,0 +1,154 @@
+type Day: int
+op Day: <, <=, /
+
+type Name: string
+op Name: ==, !=
+
+type Listing: listed | hidden
+type Names: list<Name>
+
+platform Console {
+  fn print(value: any): unit
+}
+
+fn identity(name: Name): Name {
+  return name
+}
+
+fn share(total: Day, parts: Day): Day {
+  return total / parts
+}
+
+entry fn listingOn(day: Day, start: Day, end: Day): Listing {
+  return if start <= day and day <= end {
+    listed
+  } else {
+    hidden
+  }
+}
+
+entry fn mixed(a: Name, b: Name, c: Name): Listing {
+  return if a == "y" or b == "y" and c == "y" {
+    listed
+  } else {
+    hidden
+  }
+}
+
+entry fn mixedFirst(a: Name, b: Name, c: Name): Listing {
+  return if a == "y" and b == "y" or c == "y" {
+    listed
+  } else {
+    hidden
+  }
+}
+
+entry fn chained(day: Day, name: Name): Name {
+  return if name != "" and 0 < day and day < 10 {
+    "early"
+  } else if name == "" or day <= 0 {
+    "none"
+  } else {
+    name
+  }
+}
+
+entry fn runsWhatDecides(a: Name, b: Name): Names needs { Console } {
+  return [if identity(if a != "" {
+    Console.print(a)
+    a
+  } else {
+    a
+  }) == "y" and identity(if b != "" {
+    Console.print(b)
+    b
+  } else {
+    b
+  }) == "y" {
+    "both"
+  } else {
+    "not both"
+  }, if identity(if a != "" {
+    Console.print(a)
+    a
+  } else {
+    a
+  }) == "y" or identity(if b != "" {
+    Console.print(b)
+    b
+  } else {
+    b
+  }) == "y" {
+    "either"
+  } else {
+    "neither"
+  }]
+}
+
+entry fn skipsDivision(total: Day, parts: Day): Listing {
+  return if 0 < parts and 2 < share(total, parts) {
+    listed
+  } else {
+    hidden
+  }
+}
+
+test insideTheWindow {
+  listingOn(5, 5, 7)
+}
+
+test beforeTheWindow {
+  listingOn(4, 5, 7)
+}
+
+test afterTheWindow {
+  listingOn(8, 5, 7)
+}
+
+test firstAloneHolds {
+  mixed("y", "n", "n")
+}
+
+test secondNeedsThird {
+  mixed("n", "y", "n")
+}
+
+test secondAndThirdHold {
+  mixed("n", "y", "y")
+}
+
+test thirdAloneHolds {
+  mixedFirst("n", "n", "y")
+}
+
+test firstNeedsSecond {
+  mixedFirst("y", "n", "n")
+}
+
+test threeTogether {
+  chained(9, "ada")
+}
+
+test nextCondition {
+  chained(0, "ada")
+}
+
+test neitherCondition {
+  chained(10, "ada")
+}
+
+test firstHolds {
+  runsWhatDecides("y", "n")
+}
+
+test firstFails {
+  runsWhatDecides("n", "y")
+}
+
+test dividesByAPositiveNumber {
+  skipsDivision(9, 3)
+}
+
+test neverDividesByZero {
+  skipsDivision(9, 0)
+}
