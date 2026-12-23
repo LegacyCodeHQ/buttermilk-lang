@@ -282,7 +282,13 @@ function comparison(subject, context) {
   const a = place(left, context);
   const b = place(right, context);
   cover(left.type === right.type, "comparison operands have different IR types");
-  const stored = type(context.program, left.type).stored;
+  const { stored, choices } = type(context.program, left.type);
+  if (choices) {
+    cover(compare === "==" || compare === "!=", "expected an equality between a value and a choice");
+    if (context.target === "java") return `${compare === "!=" ? "!" : ""}${a}.equals(${b})`;
+    if (context.target === "typescript") return `((${a}).$tag as string) ${compare}= ((${b}).$tag as string)`;
+    return `${a} ${compare} ${b}`;
+  }
   if (compare === "==" || compare === "!=") {
     cover(stored === "string", "expected a text equality predicate");
     if (context.target === "java") return `${compare === "!=" ? "!" : ""}${a}.equals(${b})`;
@@ -462,7 +468,9 @@ function tsSelect(step, context, indent) {
   const name = `_subject_${step.let}`;
   const subject = step.match;
   const value = "compare" in subject
-    ? `((${place(subject.left, context)}) ${subject.compare === "==" || subject.compare === "!=" ? subject.compare + "=" : subject.compare} (${place(subject.right, context)}) ? { $tag: "holds" } : { $tag: "fails" })`
+    ? type(context.program, subject.left.type).choices
+      ? `(${comparison(subject, context)} ? { $tag: "holds" } : { $tag: "fails" })`
+      : `((${place(subject.left, context)}) ${subject.compare === "==" || subject.compare === "!=" ? subject.compare + "=" : subject.compare} (${place(subject.right, context)}) ? { $tag: "holds" } : { $tag: "fails" })`
     : expression(subject, context);
   const lines = [`${indent}const ${step.let}: ${step.type} = ((): ${step.type} => {`,
     `${inner}const ${name} = (${value}) as ${subject.type};`, `${inner}switch (${name}.$tag) {`];

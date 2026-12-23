@@ -32,12 +32,16 @@ inductive Result where
 def rangeResult (start upper : Int) : Result :=
   .parts [("start", .number start), ("end", .number upper)]
 
-/-- Test exact text equality or signed integer ordering on checked operands. -/
+/-- Test exact text equality, signed integer equality and ordering, or whether two values
+have the same tag, on checked operands. The checker compares a value with choices only
+with a choice that has no parts, so equal tags are equal values. -/
 def Op.test : Op → Result → Result → Bool
   | .equal, .text a, .text b => a == b
   | .notEqual, .text a, .text b => a != b
   | .equal, .number a, .number b => a == b
   | .notEqual, .number a, .number b => a != b
+  | .equal, .tag a _, .tag b _ => a == b
+  | .notEqual, .tag a _, .tag b _ => a != b
   | .less, .number a, .number b => decide (a < b)
   | .lessEqual, .number a, .number b => decide (a ≤ b)
   | .greater, .number a, .number b => decide (a > b)
@@ -1326,7 +1330,7 @@ theorem arithmetic_unranged (file : File) (hv : Valid file) {type : String} {op 
       rcases leaves with h | h | h | h <;> simp [leavesRange, hoop, h] at this
 
 /-- A type a valid file declares an operation for has a defined operation, when it
-has parts; and it has no choices. -/
+has parts; and it has no choices, which take comparisons alone. -/
 theorem declares_form (file : File) (hv : Valid file) (type : String) (op : Op)
     (hd : Declares file type op) (ordinary : op.isComparison = false) (t : TypeDecl) (ht : file.typeNamed? type = some t) :
     (∀ ps, t.body = .parts ps → ∃ x, file.definedOp? type op = some x) ∧
@@ -1351,7 +1355,13 @@ theorem declares_form (file : File) (hv : Valid file) (type : String) (op : Op)
         have := List.findSome?_eq_none_iff.mp hx d hdm
         simp [hf, hdt, ho] at this
   · rw [hcs] at hform
-    cases hf : d.form <;> rw [hf] at hform <;> exact hform
+    cases hf : d.form <;> rw [hf] at hform
+    · rename_i ops
+      have ho : ∃ o ∈ ops, o.op = op := by simpa [OpDecl.symbols, hf] using hop
+      obtain ⟨o, member, rfl⟩ := ho
+      have := hform o member
+      simp_all [Op.isComparison]
+    · exact hform
   · rw [hr] at hform
     cases hf : d.form <;> rw [hf] at hform
     · rename_i ops

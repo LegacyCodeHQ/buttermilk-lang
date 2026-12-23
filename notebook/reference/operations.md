@@ -45,7 +45,8 @@ op Point: - (p, q) = (x = p.x - q.x, y = p.y - q.y)
 `p` and `q` are both `Point`, and the result is a `Point`. Inside the body,
 `p.x + q.x` uses `Meters`' own `+`.
 
-A type with choices can't declare arithmetic operations.
+A type with choices can grant `==` and `!=`, and no other operation
+([Comparing with a choice](#comparing-with-a-choice)).
 
 ## Integer division
 
@@ -182,6 +183,41 @@ fn plan(publishedTip: CommitSha, base: CommitSha, mergeBase: CommitSha): Refresh
 }
 ```
 
+### Comparing with a choice
+
+A type with choices can grant `==` and `!=`. They ask whether a value is one of its
+choices, written by name:
+
+```bm
+type Day: int
+op Day: <=
+
+type State: todo | done
+op State: ==
+
+type Task: (state: State, day: Day)
+type Listing: finished | open
+
+entry fn listing(task: Task, today: Day): Listing {
+  return if task.state == done and task.day <= today {
+    finished
+  } else {
+    open
+  }
+}
+```
+
+- **One side is a choice without parts**, on the left or the right. The other side is
+  any value of the type. Two values are not compared with each other (IF1).
+- **A choice with parts takes a `match`.** With `type State: todo | done(on: Day)`,
+  `state == todo` is allowed and `state == done` is refused (IF1): it would leave open
+  whether the parts count.
+- **A choice has no order**, so `<` and the others are refused (O2).
+- **A comparison doesn't make the choice.** A choice the program only compares with
+  still needs a source ([Unused](./effects#unused)), as one with only a match arm does.
+- Inside the branch the value has no new parts to read, since the choice has none. The
+  verifier does not yet use what the comparison settles about later matches.
+
 ### `and` and `or`
 
 A condition can join comparisons with the words a guarantee uses:
@@ -260,7 +296,7 @@ Values can be declared in any order, so a value can refer to one declared later.
 | ID  | Rule | Why | Write instead |
 | --- | ---- | --- | ------------- |
 | O1  | An `op` line names a declared type | A name that no declaration gives means nothing | Declare it, `type Kelvin: int`, or use a declared type |
-| O2  | The short form grants operations on stored and list types. The defined form applies to types with parts | A primitive brings its own operations; parts need to be told how to combine | `op Meters: +`; `op Point: + (p, q) = …` |
+| O2  | The short form grants operations on stored and list types, and `==` and `!=` on types with choices. The defined form applies to types with parts | A primitive brings its own operations; parts need to be told how to combine | `op Meters: +`; `op Point: + (p, q) = …` |
 | O3  | A type declares each operation at most once | An operation must say which definition it means | Remove the second `+` |
 | O4  | `+` or `-` is used only on a type that declares it | Operations are opt-in | Add `op Meters: +` |
 | O5  | Parameter names are lowercase camel case and differ from each other, or `_` for one the result never uses, which it never reads; both may be `_`; a parameter may hide a top-level value of the same name | A name must say which value it means, in its own scope ([Scope](./effects#scope)); `_` says on purpose that the result does not use it ([Unused](./effects#unused)) | `op Point: + (p, q) = …` or `(p, _)`, not `(p, p)`; `_.x` is never read |
@@ -326,8 +362,8 @@ the valid files.
 
 ## Not decided yet
 
-- Equality of values with parts, choices and lists.
-- Operations on types with choices, once there is pattern matching.
+- Equality of values with parts and lists, and of two values with choices.
+- Other operations on types with choices.
 - Operations across types, such as `Meters / Seconds`.
 - Parentheses around the comparisons of a guarantee, `ensures (a or b) and c`.
 - A part or a type's function after parentheses, `(a + b).x` or `(a + b).doubled()`.

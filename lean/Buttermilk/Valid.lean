@@ -362,14 +362,15 @@ def ValidValueDecl (file : File) (v : ValueDecl) : Prop :=
     (file.typeNamed? v.type.text).isSome ∧ Fits file false [] v.value v.type.text
 
 /-- What an `op` line's type allows (O2): the short form on a type stored as `int`,
-the defined form on a type with parts, and no form on a type stored as `string` or
-with choices. -/
+the defined form on a type with parts, and `==` and `!=` alone on a type stored as
+`string` or with choices. -/
 def FormFits : TypeBody → OpForm → Prop
   | .stored r, .short ops =>
     (r.text = "int" ∧ ∀ o ∈ ops, o.op.onList = false) ∨
     (r.text = "long" ∧ ∀ o ∈ ops, ((o.op == .plus || o.op == .minus || o.op == .divide || o.op == .times) || o.op.isComparison) = true) ∨
     (r.text = "string" ∧ ∀ o ∈ ops, o.op.isEquality = true)
   | .list _ nonEmpty, .short ops => ∀ o ∈ ops, o.op.onList = true ∧ (o.op = .first → nonEmpty = true)
+  | .choices _, .short ops => ∀ o ∈ ops, o.op.isEquality = true
   | .parts _, .defined o .. => (o.op.isComparison || o.op.onList || o.op == .divide || o.op == .times) = false
   | _, _ => False
 
@@ -998,6 +999,12 @@ def shows (file : File) : Nat → String → List Use
     | some { body := .list item _, .. } => shows file fuel item.text
     | _ => []
 
+/-- The choice without parts a comparison names, `done` in `task.state == done`: a tag
+the value is tested for, not a value the program makes. -/
+def comparedChoice? (file : File) (type : String) : Value → Option ChoiceDecl
+  | .path tag [] => (choiceOf? file type tag.text).filter (·.parts.isEmpty)
+  | _ => none
+
 mutual
 /-- What a value uses, given the type it must have and the names in scope, each
 with its type: as `Fits` reads it, a name alone is a tag when the type has a
@@ -1048,7 +1055,13 @@ def Value.uses (file : File) (scope : ValueScope) : Value → String → List Us
     Value.uses file scope collection collectionType ++ Value.uses file scope initial type ++
       Value.branchUses file ((scope.bind item.text itemType).bind accumulator.text type) body type
   | .ifValue op left right operandType yes no _, type =>
-    Use.op operandType op.op :: (Value.uses file scope left operandType ++ Value.uses file scope right operandType ++
+    let leftUses := match comparedChoice? file operandType left with
+      | some choice => [Use.handles operandType choice.tag.text]
+      | none => Value.uses file scope left operandType
+    let rightUses := match comparedChoice? file operandType right with
+      | some choice => [Use.handles operandType choice.tag.text]
+      | none => Value.uses file scope right operandType
+    Use.op operandType op.op :: (leftUses ++ rightUses ++
       Value.branchUses file scope yes type ++ Value.branchUses file scope no type)
   | .convert target value, _ => Value.uses file scope value (file.storedPrimitive target.text)
 termination_by value _ => (sizeOf value, 0)

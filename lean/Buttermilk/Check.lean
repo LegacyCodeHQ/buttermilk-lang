@@ -619,8 +619,33 @@ private def armLocalErrors (file : File) (scope : ValueScope) (name : Name) (ste
     if uses.contains use || (result.uses file out resultType).contains use then []
     else [unusedError .U6 s!"`{name.text}` is never used" name]
 
+/-- Why a value with choices is not compared this way: by order, or with no choice on
+either side that is written alone and has no parts. -/
+private def choiceComparisonErrors (file : File) (env : List (String × String)) (op : OpSym) (type : String) (left right : Value) : List Error :=
+  let refuse := fun message fix => [{ id := .IF1, message, position := op.position, found := .text op.op.symbol, fix : Error }]
+  let withParts := [left, right].findSome? fun
+    | .tag tag _ => some tag
+    | .path tag [] => (choiceOf? file type tag.text).bind fun c => if c.parts.isEmpty then none else some tag
+    | _ => none
+  let plain := [left, right].any fun v => (comparedChoice? file type v).isSome
+  -- A lone name that is neither a choice nor a value is reported as itself (V5).
+  let undeclared := [left, right].any fun
+    | .path name [] => (choiceOf? file type name.text).isNone && (nameType file env name.text).isNone
+    | _ => false
+  if !op.op.isEquality then refuse s!"`{type}` has choices, so it has no order" "`==` or `!=`, with one of its choices"
+  else match withParts with
+    | some tag => refuse s!"`{tag.text}` has parts, so `{op.op.symbol}` can't compare it" s!"match … \{ {tag.text} => … }"
+    | none =>
+      if !file.declaredOps.contains (type, op.op) then [{
+        id := .O4, message := s!"`{type}` does not declare `{op.op.symbol}`",
+        position := op.position, found := .text op.op.symbol,
+        fix := s!"declare it with `op {type}: {op.op.symbol}`" }]
+      else if plain || undeclared then []
+      else refuse s!"a value of `{type}` is compared only with one of its choices, written by name"
+        "write the choice on one side, or match the value"
+
 /-- The named type of a comparison, and its opted-in operator. -/
-private def comparisonErrors (file : File) (op : OpSym) (type : String) : List Error :=
+private def comparisonErrors (file : File) (env : List (String × String)) (op : OpSym) (type : String) (left right : Value) : List Error :=
   let representations := if op.op.isOrdering then "`int`- or `long`" else "`int`-, `long`- or `string`"
   let badType : List Error := [{
     id := .IF1, message := s!"this comparison requires a declared {representations}-backed type",
@@ -634,6 +659,7 @@ private def comparisonErrors (file : File) (op : OpSym) (type : String) : List E
         position := op.position, found := .text op.op.symbol,
         fix := s!"declare it with `op {type}: {op.op.symbol}`" }]
     else badType
+  | some { body := .choices _, .. } => choiceComparisonErrors file env op type left right
   | _ => badType
 
 /-- Closed integer arithmetic is enough to diagnose a statically zero divisor. -/
@@ -878,9 +904,11 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
         [{ id := .IF0, message := "if expressions are only supported in function bodies", position,
            found := .text "if", fix := "move the conditional into a function body" }]
     else
-    let predicateErrors := comparisonErrors file op operandType
+    let predicateErrors := comparisonErrors file env.values op operandType left right
     (if predicateErrors.isEmpty then
-      fitErrors file test env needs left operandType ++ fitErrors file test env needs right operandType
+      -- A compared choice is only looked for, so the platform can be the one that makes it.
+      (if (comparedChoice? file operandType left).isSome then [] else fitErrors file test env needs left operandType) ++
+        (if (comparedChoice? file operandType right).isSome then [] else fitErrors file test env needs right operandType)
      else predicateErrors) ++
     conditionalBranchErrors file test env needs yes type ++
     conditionalBranchErrors file test env needs no type ++
@@ -1240,9 +1268,16 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
         position := d.type.position
         found := .text d.type.text
         fix := s!"op {d.type.text}: count" }]
-    | .choices _, _ => [{
+    | .choices _, .short ops =>
+      (ops.filter (!·.op.isEquality)).map fun o => {
+          id := .O2
+          message := s!"`{d.type.text}` has choices, so its operators are `==` and `!=`"
+          position := o.position
+          found := .text o.op.symbol
+          fix := "==, or !=" }
+    | .choices _, .defined .. => [{
         id := .O2
-        message := s!"`{d.type.text}` has choices, and a type with choices has no operations yet"
+        message := s!"`{d.type.text}` has choices, so it takes the short form, with `==` and `!=`"
         position := d.type.position
         found := .text d.type.text
         fix := "remove this line" }]

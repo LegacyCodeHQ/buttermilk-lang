@@ -61,10 +61,10 @@ def pointPlus := "op Point: + (p, q) = (x = p.x + q.x, y = p.y + q.y)\n"
 -- O1: an `op` line for a type that is not declared, at the type.
 #guard errors "op Kelvin: +" == [(.O1, 1, 4, .text "Kelvin")]
 -- O2: the short form for a type with parts, the defined form for a primitive-backed
--- type, and either for a type with choices.
+-- type, and any operator but `==` and `!=` for a type with choices.
 #guard errors (meters ++ point ++ "op Point: +") == [(.O2, 4, 4, .text "Point")]
 #guard errors ("type Meters: int\nop Meters: + (a, b) = a") == [(.O2, 2, 4, .text "Meters")]
-#guard errors "type Light: on | off\nop Light: +" == [(.O2, 2, 4, .text "Light")]
+#guard errors "type Light: on | off\nop Light: +" == [(.O2, 2, 11, .text "+")]
 -- O3: an operation declared twice, at the second.
 #guard errors "type Meters: int\nop Meters: +, +" == [(.O3, 2, 15, .text "+")]
 #guard errors (meters ++ point ++ pointPlus ++ "op Point: + (a, b) = a") ==

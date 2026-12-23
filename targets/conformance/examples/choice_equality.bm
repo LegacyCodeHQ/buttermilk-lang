@@ -1,0 +1,86 @@
+type Day: int
+type Note: string
+type State: todo | done | blocked(note: Note)
+type Task: (state: State, day: Day)
+type Tasks: list<Task>
+type Listing: finished | late | open
+type Total: int
+
+op Day: <=, <
+op State: ==, !=
+op Total: +
+
+fn stateOf(task: Task): State {
+  return task.state
+}
+
+entry fn listing(task: Task, today: Day): Listing {
+  return if task.state == done and task.day <= today {
+    finished
+  } else if task.state != done and task.day < today {
+    late
+  } else {
+    open
+  }
+}
+
+entry fn left(tasks: Tasks): Total {
+  return for task in tasks with total = 0 {
+    if done == stateOf(task) {
+      total
+    } else {
+      total + 1
+    }
+  }
+}
+
+entry fn unblocked(state: State): Note {
+  return match state {
+    todo => if state == todo {
+      "ready"
+    } else {
+      "never"
+    }
+    done => {
+      let next: State = todo
+      if next == done {
+        "never"
+      } else {
+        "done"
+      }
+    }
+    blocked => state.note
+  }
+}
+
+test finishedToday {
+  listing((state = done, day = 5), 5)
+}
+
+test doneLater {
+  listing((state = done, day = 6), 5)
+}
+
+test lateTask {
+  listing((state = blocked(note = "a key"), day = 4), 5)
+}
+
+test openTask {
+  listing((state = todo, day = 5), 5)
+}
+
+test twoLeft {
+  left([(state = todo, day = 1), (state = done, day = 1), (state = blocked(note = "a key"), day = 1)])
+}
+
+test todoIsReady {
+  unblocked(todo)
+}
+
+test doneIsDone {
+  unblocked(done)
+}
+
+test blockedSaysWhy {
+  unblocked(blocked(note = "a key"))
+}
