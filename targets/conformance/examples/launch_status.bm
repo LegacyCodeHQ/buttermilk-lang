@@ -1,0 +1,62 @@
+type Day: int
+op Day: <
+
+type State: planned | launched(on: Day)
+type Launch: (day: Day, state: State)
+type Work: unfinished | finished
+type Status: launched | atRisk | onTrack | ready
+
+fn planned(launch: Launch, work: Work, expected: Day): Status
+  ensures result != onTrack and result != ready when launch.day < expected
+{
+  return if launch.day < expected {
+    atRisk
+  } else {
+    match work {
+      unfinished => onTrack
+      finished => ready
+    }
+  }
+}
+
+fn statusFor(launch: Launch, work: Work, expected: Day, today: Day): Status
+  ensures result != onTrack when launch.day < expected
+  ensures result != ready when launch.day < expected
+{
+  return match launch.state {
+    planned => planned(launch, work, expected)
+    launched => if today < launch.state.on {
+      planned(launch, work, expected)
+    } else {
+      launched
+    }
+  }
+}
+
+entry fn launchStatus(launch: Launch, work: Work, expected: Day, today: Day): Status {
+  return statusFor(launch, work, expected, today)
+}
+
+test lateIsAtRisk {
+  launchStatus((day = 12, state = planned), unfinished, 14, 8)
+}
+
+test lateWithWorkDone {
+  launchStatus((day = 12, state = planned), finished, 14, 8)
+}
+
+test onTime {
+  launchStatus((day = 12, state = planned), unfinished, 12, 8)
+}
+
+test readyOnTime {
+  launchStatus((day = 12, state = planned), finished, 12, 8)
+}
+
+test alreadyOut {
+  launchStatus((day = 12, state = launched(on = 7)), unfinished, 14, 8)
+}
+
+test outLater {
+  launchStatus((day = 12, state = launched(on = 9)), unfinished, 14, 8)
+}

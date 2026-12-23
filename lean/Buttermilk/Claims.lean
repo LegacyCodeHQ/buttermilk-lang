@@ -10,6 +10,7 @@ import Buttermilk.RelationalReturns
 import Buttermilk.EveryItem
 import Buttermilk.ReturnedItems
 import Buttermilk.WhenClaim
+import Buttermilk.ChoiceClaim
 import Buttermilk.StickyFold
 import Buttermilk.Effects
 
@@ -580,23 +581,6 @@ private theorem projectionClaimEvidence_sound {file : File} {f : FnDecl} {c : Cl
 private def orderingProves (file : File) (f : FnDecl) (c : Claim) : Bool :=
   (OrderingClaim.rule? f c).any fun q => q.valid file f && q.proves file f
 
-private theorem absentInput (name : String) : ∀ (params : List ParamDecl) (args : List Result),
-    (params.any (·.name.text == name)) = false → (bindParams params args).lookup name = none
-  | [], _, _ => by simp [bindParams]
-  | _ :: _, [], _ => by simp [bindParams]
-  | p :: ps, _ :: args, absent => by
-    simp only [List.any_cons, Bool.or_eq_false_iff] at absent
-    have different : (name == p.name.text) = false := by simpa [BEq.comm] using absent.1
-    simpa [bindParams, List.lookup_cons, different] using absentInput name ps args absent.2
-
-private theorem resultChoice {file : File} {ty tag : String} {r : Result}
-    (declared : (choiceOf? file ty tag).isSome = true) (shape : HasShape file r ty) :
-    ∃ name fields, r = .tag name fields := by
-  unfold choiceOf? at declared
-  split at declared <;> try contradiction
-  cases shape <;> try solve | exact ⟨_, _, rfl⟩
-  all_goals simp_all [File.rangeItem?]
-
 private theorem claimPathRead {params : List ParamDecl} {args : List Result} {head : Name}
     {parts : List Name} {root r : Result}
     (found : (bindParams params args).lookup head.text = some root)
@@ -834,6 +818,10 @@ def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
 private def itemsProved (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (c : Claim) : Bool :=
   eachNamesOK file f c && (EveryItem.proves file claims f c || ReturnedItems.proves file claims f c)
 
+/-- A guarantee about the choice returned that does not restate the body (K7). -/
+private def choiceProved (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (c : Claim) : Bool :=
+  (restatedResult? file f c).isNone && ChoiceClaim.proves file claims f c
+
 /-- Each use of a helper's relational return proof decreases the available depth. -/
 private def returnClaimAt (file : File) : Nat → Relations.ClaimCheck
   | 0 => fun f c => (claimOutcome file f c).error?.isNone
@@ -842,11 +830,12 @@ private def returnClaimAt (file : File) : Nat → Relations.ClaimCheck
     else (claimOutcome file f c).error?.isNone ||
       ((taggedRule? f c).isNone && (RelationalReturns.proves file (returnClaimAt file depth) f c ||
         claimComparisonsOK file f c && (EveryItem.proves file (returnClaimAt file depth) f c ||
-          WhenClaim.proves file (returnClaimAt file depth) f c)))
+          WhenClaim.proves file (returnClaimAt file depth) f c || choiceProved file (returnClaimAt file depth) f c)))
 
 def returnRelationProved (file : File) (f : FnDecl) (c : Claim) : Bool :=
   if c.each.isSome then itemsProved file (returnClaimAt file file.fns.length) f c
   else if (taggedRule? f c).isNone && claimComparisonsOK file f c && EveryItem.proves file (returnClaimAt file file.fns.length) f c then true
+  else if (taggedRule? f c).isNone && claimComparisonsOK file f c && choiceProved file (returnClaimAt file file.fns.length) f c then true
   else if c.given.isSome then (taggedRule? f c).isNone && claimComparisonsOK file f c && WhenClaim.proves file (returnClaimAt file file.fns.length) f c
   else (taggedRule? f c).isNone && RelationalReturns.proves file (returnClaimAt file file.fns.length) f c
 
@@ -858,6 +847,7 @@ def RelationalReturnInputs (file : File) (f : FnDecl) (c : Claim) (args : List R
       Relations.CalleeComparisons file (returnClaimAt file file.fns.length) ∧
         EveryItem.CalleeItems file (returnClaimAt file file.fns.length) ∧
         ReturnedItems.CalleeReturns file (returnClaimAt file file.fns.length) ∧
+        ChoiceClaim.CalleeChoices file (returnClaimAt file file.fns.length) ∧
         ∀ r, SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r →
           EveryItem.Answers file f c args r
 
@@ -867,7 +857,7 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
     (inputs : RelationalReturnInputs file f c args)
     (run : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
     claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
-  obtain ⟨admitted, fields, contracts, callees, returns, answers⟩ := inputs checked
+  obtain ⟨admitted, fields, contracts, callees, returns, choices, answers⟩ := inputs checked
   have helpers : RelationalReturns.BindingModels file (Relations.bindingFacts file (returnClaimAt file file.fns.length)) := by
     intro ctx env n t v result models ev c member _
     exact Relations.bindingFacts_sound models.guards contracts ev member
@@ -905,6 +895,12 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at proved
     simpa [comparisonTrue, proved.1.1] using
       EveryItem.proves_call_sound listOK nsd helpers contracts callees (answers r run) single proved.2 shapes shape models run
+  split at checked
+  · rename_i proved
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, choiceProved] at proved
+    simpa [comparisonTrue, proved.1.1] using
+      (ChoiceClaim.proves_sound listOK nsd (fun condition when => ((answers r run).1 condition when).1 single) helpers choices
+        proved.2.2 shapes shape models run).2
   split at checked
   · rename_i conditional
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at checked

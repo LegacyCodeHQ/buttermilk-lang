@@ -1800,6 +1800,79 @@ Lean proves it as `WhenClaim.proves_sound`, and for a caller as `EveryItem.prove
 The example is
 `targets/conformance/examples/owed_branches.bm`.
 
+### A guarantee about the choice returned
+
+**Status:** Decided. Built for the choices described here.
+
+A guarantee can say which choices a function never returns, and when. A launch that is
+expected late is never on track:
+
+```bm
+type Day: int
+op Day: <
+
+type State: planned | launched(on: Day)
+type Launch: (day: Day, state: State)
+type Work: unfinished | finished
+type Status: launched | atRisk | onTrack | ready
+
+fn planned(launch: Launch, work: Work, expected: Day): Status
+  ensures result != onTrack and result != ready when launch.day < expected
+{
+  return if launch.day < expected {
+    atRisk
+  } else {
+    match work {
+      unfinished => onTrack
+      finished => ready
+    }
+  }
+}
+
+fn statusFor(launch: Launch, work: Work, expected: Day, today: Day): Status
+  ensures result != onTrack when launch.day < expected
+  ensures result != ready when launch.day < expected
+{
+  return match launch.state {
+    planned => planned(launch, work, expected)
+    launched => if today < launch.state.on {
+      planned(launch, work, expected)
+    } else {
+      launched
+    }
+  }
+}
+
+entry fn launchStatus(launch: Launch, work: Work, expected: Day, today: Day): Status {
+  return statusFor(launch, work, expected, today)
+}
+```
+
+`planned` shows it by its own comparison: where `launch.day < expected` holds, only the branch
+that returns `atRisk` is left. `statusFor` has it from `planned`, which guarantees as much for
+the same launch and day. Every path has to return a choice the guarantee allows (K5), and a
+path has one where it does any of these:
+
+- It writes one, such as `launched`, or `moved(to = day)` where the guarantee names another.
+- It calls a function whose guarantee allows no choice this one refuses. That function's condition
+  has to follow from the caller's, or from the branches around the call.
+- It returns a local, or a fold whose start is allowed and whose turns keep to what is.
+- A branch shows the value is not the choice: `if status == ready { … } else { status }`.
+
+Where the branches rule the condition out, nothing is owed. The guarantee compares `result` with
+choices that have no parts, with `==` and `!=`, joined by `and` and `or`. The condition is written
+as it is for [a comparison](#a-comparison-under-a-condition). A guarantee that a function returns
+a choice it writes itself still [restates its body](#contracts-as-expressions) (K7), as
+`result == atRisk when launch.day < expected` does on `planned`.
+
+Not built: a part of the result, `result.status != onTrack`, a choice with parts, and every item
+of a returned list.
+
+Lean proves it as `ChoiceClaim.proves_sound`, as part of `returnRelationProved_sound`. The
+called function's guarantee is a premise, `ChoiceClaim.CalleeChoices`, as it is for
+[a guarantee passed on](#passing-on-a-guarantee-for-every-item). The example is
+`targets/conformance/examples/launch_status.bm`.
+
 ### A comparison with a call
 
 **Status:** Decided. Built for the calls described here.
