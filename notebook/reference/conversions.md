@@ -134,11 +134,11 @@ So a generator unwraps by comparing types: where an `int` or `long` is expected
 `convert`) and a value of a named type is given, it writes the stored number.
 Around a `convert` it writes the named type:
 
-| Where | TypeScript | Go | Java | Rust | Swift |
-| ----- | ---------- | -- | ---- | ---- | ----- |
-| A `Minute` where `int` is expected | `minute` | `int32(minute)` | `minute.value()` | `minute.0` | `minute.value` |
-| `convert` to `Minute` | `(… as Minute)` | `Minute(…)` | `new Minute(…)` | `Minute(…)` | `Minute(…)` |
-| `*` on `int` | as for a type stored as `int` | | | | |
+| Where | TypeScript | Go | Java | Rust | Swift | Dart |
+| ----- | ---------- | -- | ---- | ---- | ----- | ---- |
+| A `Minute` where `int` is expected | `minute` | `int32(minute)` | `minute.value()` | `minute.0` | `minute.value` | `minute.value` |
+| `convert` to `Minute` | `(… as Minute)` | `Minute(…)` | `new Minute(…)` | `Minute(…)` | `Minute(…)` | `Minute(…)` |
+| `*` on `int` | as for a type stored as `int` | | | | |  |
 
 No generator checks the range: K8 proved it. The IR's own semantics does not
 check it either.
@@ -182,7 +182,7 @@ check it either.
 
 - The Lean specification: reading, checking, K8, evaluation, lowering and the
   IR, with the tests in `lean/ButtermilkTest/Conversions.lean`.
-- The TypeScript, Go, Java, Rust and Swift generators, checked on
+- The TypeScript, Go, Java, Rust, Swift and Dart generators, checked on
   `targets/conformance/examples/conversions.bm` against the Lean reference:
   slot starts, a part and a call read inside a conversion, a wrapping `int`
   product, and a `long` past TypeScript's safe integers.

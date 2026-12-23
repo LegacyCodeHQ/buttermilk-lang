@@ -110,7 +110,7 @@ export default defineConfig({
       },
       {
         text: "Targets",
-        items: [page("Overview", "/targets/"), page("IR", "/targets/ir"), page("TypeScript", "/targets/typescript"), page("Go", "/targets/go"), page("Java", "/targets/java"), page("Rust", "/targets/rust"), page("Swift", "/targets/swift")],
+        items: [page("Overview", "/targets/"), page("IR", "/targets/ir"), page("TypeScript", "/targets/typescript"), page("Go", "/targets/go"), page("Java", "/targets/java"), page("Rust", "/targets/rust"), page("Swift", "/targets/swift"), page("Dart", "/targets/dart")],
       },
       {
         text: "Primitives",

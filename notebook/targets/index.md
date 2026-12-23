@@ -15,16 +15,16 @@ that turns the IR into its language.
   operations, and what each function needs. Lower-level IRs (LLVM, WebAssembly)
   throw that away, and each target needs it to write idiomatic code:
 
-| Buttermilk          | TypeScript       | Go                      | Java                         | Rust                 | Swift                |
-| ------------------- | ---------------- | ----------------------- | ---------------------------- | -------------------- | -------------------- |
-| `type Meters: int`   | branded type     | `type Meters int32`     | `record Meters(int value)`   | `struct Meters(pub i32)` | `struct Meters` with an `Int32` |
-| `type Body: string`  | branded type     | `type Body string`      | `record Body(String value)`  | `struct Body(pub String)` | `struct Body` with a `String` |
-| parts               | object type      | `struct`                | `record`                     | `struct`             | `struct`             |
-| choices             | tagged union     | interface + structs     | `sealed interface` + records | `enum`               | `enum`               |
-| `contract Console`  | an interface     | an interface            | an interface                 | a trait              | a protocol           |
-| `needs { Console }` | a parameter      | an interface parameter  | an interface parameter       | a `&mut dyn` parameter | an `any` parameter |
+| Buttermilk          | TypeScript       | Go                      | Java                         | Rust                 | Swift                | Dart |
+| ------------------- | ---------------- | ----------------------- | ---------------------------- | -------------------- | -------------------- | ---- |
+| `type Meters: int`   | branded type     | `type Meters int32`     | `record Meters(int value)`   | `struct Meters(pub i32)` | `struct Meters` with an `Int32` | `class Meters` with an `int` |
+| `type Body: string`  | branded type     | `type Body string`      | `record Body(String value)`  | `struct Body(pub String)` | `struct Body` with a `String` | `class Body` with a `String` |
+| parts               | object type      | `struct`                | `record`                     | `struct`             | `struct`             | `class` |
+| choices             | tagged union     | interface + structs     | `sealed interface` + records | `enum`               | `enum`               | `sealed class` + classes, or an `enum` |
+| `contract Console`  | an interface     | an interface            | an interface                 | a trait              | a protocol           | an interface |
+| `needs { Console }` | a parameter      | an interface parameter  | an interface parameter       | a `&mut dyn` parameter | an `any` parameter | an interface parameter |
 
-- **Targets of different paradigms:** TypeScript, Go and Java, then Rust, then Swift.
+- **Targets of different paradigms:** TypeScript, Go and Java, then Rust, then Swift, then Dart.
   If the model comes out idiomatic in each, it holds.
 - **Platforms diverge on purpose.** Each target writes what is idiomatic in its
   language: Go prints a `Point` as `{3 7}`, TypeScript as `{ x: 3, y: 7 }`. Where
@@ -38,7 +38,7 @@ that turns the IR into its language.
   compares the recording with the Lean reference's.
 - **Order:** design the IR ([The IR](./ir)); move TypeScript onto it with the same
   output; then add Go, then Java ([Java](./java)), then Rust ([Rust](./rust)), then Swift
-  ([Swift](./swift)).
+  ([Swift](./swift)), then Dart ([Dart](./dart)).
 
 ## Branch selection for a long comparison
 
@@ -322,11 +322,11 @@ A target writes a program into two folders, each owned by one writer:
   boundary is where values become Buttermilk's, with its types' guarantees; past
   it, the generated code relies on them.
 
-| | TypeScript | Go | Java | Rust | Swift |
-| --- | --- | --- | --- | --- | --- |
-| Contract `Console` | `console-impl.ts`, `ConsoleImpl` | `console_impl.go`, `ConsoleImpl` | `ConsoleImpl.java`, `ConsoleImpl` | `src/console_impl.rs`, `ConsoleImpl` | `src/ConsoleImpl.swift`, `ConsoleImpl` |
-| Entry point `handle` | `handle.ts` | `handle.go` | `Handle.java` | `src/handle.rs` | `src/Handle.swift` |
-| Entry point `main` | `main.ts` | `main.go` | `Main.java` | `src/main.rs` | `main/main.swift` |
+| | TypeScript | Go | Java | Rust | Swift | Dart |
+| --- | --- | --- | --- | --- | --- | --- |
+| Contract `Console` | `console-impl.ts`, `ConsoleImpl` | `console_impl.go`, `ConsoleImpl` | `ConsoleImpl.java`, `ConsoleImpl` | `src/console_impl.rs`, `ConsoleImpl` | `src/ConsoleImpl.swift`, `ConsoleImpl` | `lib/console_impl.dart`, `ConsoleImpl` |
+| Entry point `handle` | `handle.ts` | `handle.go` | `Handle.java` | `src/handle.rs` | `src/Handle.swift` | `lib/handle.dart` |
+| Entry point `main` | `main.ts` | `main.go` | `Main.java` | `src/main.rs` | `main/main.swift` | `bin/main.dart` |
 
 Each target writes a file of its own for each `.bm` file of the program
 ([Imports](../reference/imports)). Java's class for a file's values and functions is
@@ -358,9 +358,9 @@ came in, the path to it, the value and the range:
 `half: now.minute: 60 is outside Minute's range 0..<60`. The agent's code is what
 broke the contract, at that boundary.
 
-| | TypeScript | Go | Java | Rust | Swift |
-| --- | --- | --- | --- | --- | --- |
-| Error | `BoundaryError`, thrown | `BoundaryError`, a panic | `BoundaryError`, thrown | `BoundaryError`, a panic (`panic_any`) | `BoundaryError`, a `fatalError` |
+| | TypeScript | Go | Java | Rust | Swift | Dart |
+| --- | --- | --- | --- | --- | --- | --- |
+| Error | `BoundaryError`, thrown | `BoundaryError`, a panic | `BoundaryError`, thrown | `BoundaryError`, a panic (`panic_any`) | `BoundaryError`, a `fatalError` | `BoundaryError`, thrown |
 
 ## Experimental Blood target
 
