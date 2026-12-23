@@ -239,7 +239,7 @@ def estimateIn (file : File) (s : Scope) (fields : FieldScope) (ty : String) : V
       arithmeticBounds op (file.isLong ty) (estimateIn file s fields ty a) (estimateIn file s fields ty b)
     else .unknown
   | .forValue .. => .unknown
-  | .matchValue _ arms _ => estimateArmsIn file s fields ty arms
+  | .matchValue _ _ arms _ => estimateArmsIn file s fields ty arms
   | .ifValue op left right operandType ⟨yesSteps, yes⟩ ⟨noSteps, no⟩ _ =>
     hull
       (estimateBodyIn file ty yes (refineBranchFields fields operandType op.op true left right) (refineBranch file s operandType op.op true left right) (yesSteps.getD []))
@@ -321,7 +321,7 @@ theorem estimateIn_sound {file : File} {s : Scope} {fields : FieldScope} {env : 
       · rename_i skipped
         have model := refineBranch_sound hs first second (by simpa using skipped)
         exact hull_contains hb (.inr ⟨_, rfl, estimateBodyIn_sound model (refineBranchFields_sound hf first second (by simpa using skipped)) noBound body⟩)
-  case matchValue subject arms position =>
+  case matchValue subject parts arms position =>
     cases he with
     | matchLocal _ _ selected body | matchGlobal _ _ _ _ selected body =>
       exact estimateArmsIn_sound hs hf (List.mem_of_find?_eq_some selected) hb body

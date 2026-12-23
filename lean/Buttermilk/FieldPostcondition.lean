@@ -353,7 +353,7 @@ private def branchCopies (file : File) (check : CopySearch) (f : FnDecl) (out ro
   | some (.ifValue _ _ _ _ yes no _) =>
     check { f with steps := yes.steps.getD [], returnValue := yes.result } out root input &&
       check { f with steps := no.steps.getD [], returnValue := no.result } out root input
-  | some (.matchValue _ arms _) =>
+  | some (.matchValue _ _ arms _) =>
     arms.all fun arm =>
       check { f with steps := arm.steps.getD [], returnValue := arm.result } out root input
   | _ => false
@@ -490,7 +490,7 @@ def decisions : Value → Nat
   | .ifValue _ _ _ _ yes no _ =>
     1 + optionalDecisions yes.steps + decisions yes.result +
       optionalDecisions no.steps + decisions no.result
-  | .matchValue _ arms _ => 1 + armDecisions arms
+  | .matchValue _ _ arms _ => 1 + armDecisions arms
   | _ => 0
 
 private def armDecisions : List (MatchArm Value) → Nat
@@ -523,7 +523,7 @@ private def failingPath (file : File) : Nat → FnDecl → Name → Name → Nam
     match copyReturn file f root with
     | some (.ifValue _ _ _ _ yes no _) =>
       (descend "then" yes.steps yes.result <|> descend "else" no.steps no.result).getD []
-    | some (.matchValue subject arms _) =>
+    | some (.matchValue subject _ arms _) =>
       (arms.findSome? fun arm =>
         descend s!"{subject.text} = {arm.tag.text}" arm.steps arm.result).getD []
     | _ => []

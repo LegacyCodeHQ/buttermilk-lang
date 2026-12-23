@@ -478,7 +478,7 @@ return value, and through each `match` arm and `if` branch, the value that ends 
 A call's result is no value the body writes. -/
 def writtenResults : Nat → Value → List Value
   | 0, _ => []
-  | fuel + 1, .matchValue _ arms _ => arms.flatMap fun a => writtenResults fuel a.result
+  | fuel + 1, .matchValue _ _ arms _ => arms.flatMap fun a => writtenResults fuel a.result
   | fuel + 1, .ifValue _ _ _ _ yes no _ => writtenResults fuel yes.result ++ writtenResults fuel no.result
   | _ + 1, v => [v]
 

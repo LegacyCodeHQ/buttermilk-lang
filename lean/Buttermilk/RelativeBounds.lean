@@ -66,7 +66,7 @@ def relate (file : File) (wide : Bool) (ty name : String) (s : Scope) : Value �
       (match noSteps.getD [] with
        | [] => relate file wide ty name noScope no
        | steps => leafDifference file wide ty name noScope steps no)
-  | .matchValue _ arms _ =>
+  | .matchValue _ _ arms _ =>
     coverAll (arms.attach.map fun ⟨arm, _⟩ =>
       match arm.steps.getD [] with
       | [] => relate file wide ty name s arm.result
@@ -209,7 +209,7 @@ theorem relate_sound {withMatch wide : Bool} {file : File} {ty name : String} (v
         obtain ⟨y, hy, lo, hi⟩ := branch noSteps noValue noScope _ (by rw [shape]; simp; omega) model noBound nb rfl body
         subst hd
         exact ⟨y, hy, by dsimp; omega, by dsimp; omega⟩
-  case matchValue subject arms position =>
+  case matchValue subject parts arms position =>
     rw [shape] at hd he
     rw [relate] at hd
     have arm_sound : ∀ arm, arm ∈ arms →

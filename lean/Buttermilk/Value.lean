@@ -160,7 +160,11 @@ inductive Value where
   | method (target : Value) (fn : Name) (arguments : List Value) (receiver : String)
   | forValue (item : Name) (collection : Value) (collectionType : String)
       (accumulator : Name) (initial : Value) (body : ConditionalBranch Value) (position : Position)
-  | matchValue (subject : Name) (arms : List (MatchArm Value)) (position : Position)
+  /-- A match on a name, or on the parts a name follows, `match task.state { … }`. Where
+  a function can run it, `File.resolve` binds those parts to a local value and matches
+  that name, so only a match on a name has a meaning and a lowering of its own
+  (notebook: reference/match#matching-on-a-part). -/
+  | matchValue (subject : Name) (parts : List Name) (arms : List (MatchArm Value)) (position : Position)
   | ifValue (operator : OpSym) (left right : Value) (operandType : String)
       (yes no : ConditionalBranch Value) (position : Position)
   /-- A conversion, `Minute(minute / length * length)`: the type it gives, and one
@@ -222,7 +226,7 @@ def Value.position : Value → Position
   | .list _ position => position
   | .method target _ _ _ | .listAppend target _ _ _ => target.position
   | .forValue _ _ _ _ _ _ position => position
-  | .matchValue _ _ position => position
+  | .matchValue _ _ _ position => position
   | .ifValue _ _ _ _ _ _ position => position
   | .convert type _ => type.position
 

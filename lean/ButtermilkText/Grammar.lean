@@ -43,7 +43,7 @@ term   = [ "-" ] number                        -- a number, negative after "-"
        | name { "." name }                     -- a name, a tag, or a part of one
        | "(" field { "," field } ")"
        | "(" arithmetic ")"                    -- one operation: (a + b) / c
-       | "match" name "{" { arm } "}"
+       | "match" name { "." name } "{" { arm } "}"
        | "if" joined block "else" ( block | "if" … )
 joined = both { "or" both }                    -- `and` binds tighter
 both   = compared { "and" compared }
@@ -382,9 +382,10 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
     | some (.word, "for") => forAt depth i
     | some (.word, "match") => do
       let (subject, j) ← nameAt ts .P34 "expected a name after `match`" "match value { … }" (i + 1)
+      let (parts, j) ← pathAt ts ts.size j []
       let j ← expectAt ts .openBrace .P34 "expected `{` after the matched name" "{" j
       let (arms, j) ← matchArmsAt depth ts.size j []
-      .ok (.matchValue subject arms (indexPos i), j)
+      .ok (.matchValue subject parts arms (indexPos i), j)
     | some (.word, text) =>
       if isKeyword text then .error (errorAt ts .P6 "expected a value" "25" i)
       else if isNumber text then .ok (.number text (indexPos i), i + 1)

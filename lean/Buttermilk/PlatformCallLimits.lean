@@ -264,7 +264,7 @@ private def valueBound (file : File) (c : Counter) (sizes : Sizes) : Nat → Val
     | .parts fs _ | .tag _ fs => args (fs.map Prod.snd)
     | .list vs _ | .call _ vs => args vs
     | .method recv _ vs _ => add (bound recv) (args vs)
-    | .matchValue _ arms _ =>
+    | .matchValue _ _ arms _ =>
       arms.foldr (fun arm rest => largest (branch arm.steps arm.result) rest) (some (.constant 0))
     | .ifValue _ l r _ yes no _ =>
       add (add (bound l) (bound r)) (largest (branch yes.steps yes.result) (branch no.steps no.result))

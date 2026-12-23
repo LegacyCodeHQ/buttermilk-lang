@@ -82,7 +82,7 @@ inductive RunValue (file : File) (answers : List Answer) : Nat → Env → Value
       ReadName file answers depth env subject (.tag tag fields) →
       arms.find? (fun arm => arm.tag.text == tag) = some arm →
       RunBody file answers depth env (arm.steps.getD []) arm.result type calls result →
-      RunValue file answers depth env (.matchValue subject arms position) type calls result
+      RunValue file answers depth env (.matchValue subject [] arms position) type calls result
 
   | forValue {item accumulator : Name} {body : ConditionalBranch Value} :
       ValidLowerName item.text → ValidLowerName accumulator.text →

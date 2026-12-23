@@ -452,6 +452,25 @@ def followAnyErrors (file : File) (head : Name) (whole : List Name) :
         found := .text part.text
         fix := s!"`{pathText head (whole.take (whole.length - parts.length - 1))}` alone" }]
 
+/-- Why a match on parts stands where it was written: `File.resolve` binds the parts
+where they lead to a value with choices and a function can run the match (MA1). -/
+def matchPartError (file : File) (env : ValueScope) (head : Name) (parts : List Name) : Error :=
+  let subjectError := fun message fix => {
+    id := .MA1, message, position := head.position, found := .text (pathText head parts), fix : Error }
+  match nameType file env.values head.text with
+  | none => subjectError s!"`{head.text}` is not a declared value" "a name whose type has choices"
+  | some type =>
+    match env.follow file head parts with
+    | none =>
+      let missing := if (env.choices.lookup head.text).isSome then followScopedErrors file env head parts type type
+        else followAnyErrors file head parts type parts
+      missing.headD (subjectError s!"`{pathText head parts}` is not a value" "a part whose type has choices")
+    | some type =>
+      match file.typeNamed? type with
+      | some { body := .choices _, .. } =>
+        subjectError "matches on a part are only supported in function bodies" "put the match in a function body"
+      | _ => subjectError s!"`{type}` has no choices to match" "a part whose type has choices"
+
 /-- The errors in a value given to a parameter of this type (M9, O6, O7). -/
 def argErrors (file : File) (env : ValueScope) (type : String) : Value → List Error
   | .path head parts =>
@@ -867,7 +886,8 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
     conditionalBranchErrors file test env needs no type ++
     [{ id := .IF0, message := "if expressions are only supported in function bodies", position,
        found := .text "if", fix := "move the conditional into a function body" }]
-  | .matchValue subject arms position, type =>
+  | .matchValue subject (part :: parts) _ _, _ => [matchPartError file env subject (part :: parts)]
+  | .matchValue subject [] arms position, type =>
     match matchFormError? file env.values subject arms position with
     | none => matchArmErrors file test env needs subject type arms ++ [matchUnavailable position]
     | some error => [error]
@@ -2800,7 +2820,11 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
     simp only [fitErrors, List.append_eq_nil_iff, List.cons_ne_nil, and_false, false_iff]
     intro h
     cases h
-  | .matchValue _ _ _, _ => by
+  | .matchValue _ (_ :: _) _ _, _ => by
+    simp only [fitErrors, reduceCtorEq, false_iff]
+    intro h
+    cases h
+  | .matchValue _ [] _ _, _ => by
     simp only [fitErrors]
     split <;> simp only [List.append_eq_nil_iff, reduceCtorEq, and_false, false_iff] <;>
       intro h <;> cases h

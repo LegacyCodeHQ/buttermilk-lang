@@ -289,7 +289,7 @@ private def compatible (k : Known) (subject tag : Name) : Bool :=
 
 private def check (file : File) (ty : String) : Nat → PathGoal → Scope → List Step → Value → Bool
   | 0, _, _, _, _ => false
-  | fuel + 1, goal, k, [], .matchValue subject arms _ =>
+  | fuel + 1, goal, k, [], .matchValue subject _ arms _ =>
     arms.all fun arm => !compatible k.tags subject arm.tag ||
       check file ty fuel goal k (arm.steps.getD []) arm.result
   | fuel + 1, goal, k, [], .ifValue op left right operandType yes no _ =>

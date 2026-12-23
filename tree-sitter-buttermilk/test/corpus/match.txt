@@ -83,3 +83,48 @@ let size: Size = match shape {
           value: (method_call
             target: (name)
             name: (name)))))))
+
+================================================================================
+A match on a part, and one on a part of that part
+================================================================================
+
+fn note(task: Task): Note {
+  return match task.state {
+    todo => "ready"
+    blocked => match task.state.why { waiting => task.state.why.note }
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (fn_decl
+    name: (name)
+    params: (params
+      (param
+        name: (name)
+        type: (name)))
+    result: (name)
+    body: (body
+      (return_step
+        value: (match_value
+          subject: (path
+            (name)
+            part: (name))
+          (match_arm
+            tag: (name)
+            value: (text))
+          (match_arm
+            tag: (name)
+            value: (match_value
+              subject: (path
+                (name)
+                part: (name)
+                part: (name))
+              (match_arm
+                tag: (name)
+                value: (path
+                  (name)
+                  part: (name)
+                  part: (name)
+                  part: (name))))))))))

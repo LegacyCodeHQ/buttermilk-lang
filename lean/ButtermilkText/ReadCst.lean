@@ -71,7 +71,9 @@ def valueShape : Value → Shape
     .node .methodCall [valueShape target, .token, .token, .token, valueShape item, .token]
   | .method target _ arguments _ =>
     .node .methodCall ([valueShape target, .token, .token, .token] ++ sepBy (argShapes arguments) ++ [.token])
-  | .matchValue _ arms _ => .node .matchValue ([.token, .token, .token] ++ armShapes arms ++ [.token])
+  | .matchValue _ rest arms _ =>
+    let subject := if rest.isEmpty then .token else Shape.node .path (.token :: rest.flatMap fun _ => [.token, .token])
+    .node .matchValue ([.token, subject, .token] ++ armShapes arms ++ [.token])
   | .forValue _ collection _ _ initial body _ =>
     .node .forValue [.token, .token, .token, valueShape collection, .token, .token, .token,
       valueShape initial, branchShape body]

@@ -26,7 +26,7 @@ def Value.same : Value → Value → Bool
   | .method t f as r, .method t' f' as' r' => t.same t' && f == f' && Value.sameList as as' && r == r'
   | .forValue i c ct a ini b p, .forValue i' c' ct' a' ini' b' p' =>
     i == i' && c.same c' && ct == ct' && a == a' && ini.same ini' && Value.sameBranch b b' && p == p'
-  | .matchValue s as p, .matchValue s' as' p' => s == s' && Value.sameArms as as' && p == p'
+  | .matchValue s ps as p, .matchValue s' ps' as' p' => s == s' && ps == ps' && Value.sameArms as as' && p == p'
   | .ifValue o l r t y n p, .ifValue o' l' r' t' y' n' p' =>
     o == o' && l.same l' && r.same r' && t == t' && Value.sameBranch y y' && Value.sameBranch n n' && p == p'
   | .convert t v, .convert t' v' => t == t' && v.same v'
@@ -128,11 +128,11 @@ theorem Value.eq_of_same : (a b : Value) → a.same b = true → a = b
       rw [h.1.1.1.1.1.1, Value.eq_of_same c c' h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2,
         Value.eq_of_same ini ini' h.1.1.2, Value.eq_of_sameBranch br br' h.1.2, h.2]
     | _ => simp [Value.same] at h
-  | .matchValue _ as _, b, h => by
+  | .matchValue _ _ as _, b, h => by
     cases b with
-    | matchValue _ as' _ =>
+    | matchValue _ _ as' _ =>
       simp only [Value.same, Bool.and_eq_true, beq_iff_eq] at h
-      rw [h.1.1, Value.eq_of_sameArms as as' h.1.2, h.2]
+      rw [h.1.1.1, h.1.1.2, Value.eq_of_sameArms as as' h.1.2, h.2]
     | _ => simp [Value.same] at h
   | .ifValue _ l r _ y n _, b, h => by
     cases b with
@@ -219,7 +219,7 @@ theorem Value.same_refl : (a : Value) → a.same a = true
   | .method t _ as _ => by simp [Value.same, Value.same_refl t, Value.sameList_refl as]
   | .forValue _ c _ _ ini br _ => by
     simp [Value.same, Value.same_refl c, Value.same_refl ini, Value.sameBranch_refl br]
-  | .matchValue _ as _ => by simp [Value.same, Value.sameArms_refl as]
+  | .matchValue _ _ as _ => by simp [Value.same, Value.sameArms_refl as]
   | .ifValue _ l r _ y n _ => by
     simp [Value.same, Value.same_refl l, Value.same_refl r, Value.sameBranch_refl y, Value.sameBranch_refl n]
   | .convert _ v => by simp [Value.same, Value.same_refl v]

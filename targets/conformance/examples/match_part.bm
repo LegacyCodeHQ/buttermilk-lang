@@ -1,0 +1,65 @@
+type Hours: int
+type Note: string
+type Reason: waiting(note: Note) | paused(hours: Hours)
+type State: todo | blocked(reason: Reason) | started(hours: Hours) | done
+type Task: (state: State, hours: Hours)
+type Tasks: list<Task>
+
+op Hours: +, -, <
+
+fn left(task: Task): Hours {
+  return match task.state {
+    todo => task.hours
+    blocked => match task.state.reason {
+      waiting => task.hours
+      paused => task.hours + task.state.reason.hours
+    }
+    started => if task.state.hours < task.hours {
+      task.hours - task.state.hours
+    } else {
+      0
+    }
+    done => 0
+  }
+}
+
+entry fn total(tasks: Tasks): Hours {
+  return for task in tasks with sum = 0 {
+    match task.state {
+      todo => sum + task.hours
+      blocked => sum + left(task)
+      started => sum + left(task)
+      done => sum
+    }
+  }
+}
+
+entry fn note(task: Task): Note {
+  let taskState: Note = match task.state {
+    todo => "ready"
+    blocked => "blocked"
+    started => "started"
+    done => "done"
+  }
+  return match task.state {
+    todo => taskState
+    blocked => match task.state.reason {
+      waiting => task.state.reason.note
+      paused => "paused"
+    }
+    started => taskState
+    done => taskState
+  }
+}
+
+test totalOfEveryState {
+  total([(state = todo, hours = 2), (state = blocked(reason = waiting(note = "needs a key")), hours = 3), (state = blocked(reason = paused(hours = 1)), hours = 4), (state = started(hours = 2), hours = 8), (state = started(hours = 9), hours = 8), (state = done, hours = 5)])
+}
+
+test noteOfWaiting {
+  note((state = blocked(reason = waiting(note = "needs a key")), hours = 3))
+}
+
+test noteOfReady {
+  note((state = todo, hours = 1))
+}

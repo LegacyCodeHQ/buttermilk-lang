@@ -360,8 +360,8 @@ export default grammar({
     // comparison = value ( "==" | "!=" ) value
     comparison: ($) => seq(field("left", $._value), $._predicate_op, field("right", $._value)),
 
-    // term = "match" name "{" { arm } "}"   -- a value chosen by a choice's tag
-    match_value: ($) => seq("match", field("subject", $._word), "{", repeat($.match_arm), "}"),
+    // term = "match" name { "." name } "{" { arm } "}"   -- a value chosen by a choice's tag
+    match_value: ($) => seq("match", field("subject", choice($._word, $.path)), "{", repeat($.match_arm), "}"),
 
     // arm = name "=>" ( value | "{" { step } value "}" )
     match_arm: ($) =>

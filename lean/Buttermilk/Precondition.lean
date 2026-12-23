@@ -1196,7 +1196,7 @@ private def branchFieldEvidence (summary : FnDecl → Name → Option Evidence) 
     match ret with
     | .ifValue _ _ _ _ yes no _ =>
       coverFieldArms [arm yes.steps yes.result, arm no.steps no.result]
-    | .matchValue _ arms _ => coverFieldArms (arms.map fun a => arm a.steps a.result)
+    | .matchValue _ _ arms _ => coverFieldArms (arms.map fun a => arm a.steps a.result)
     | _ => none
 
 private theorem branchFieldEvidence_sound {summary : FnDecl → Name → Option Evidence} {file : File}
@@ -1230,7 +1230,7 @@ private theorem branchFieldEvidence_sound {summary : FnDecl → Name → Option 
         split at body
         · exact armSound _ _ _ bound (by simp) body
         · exact armSound _ _ _ bound (by simp) body
-    case matchValue subject arms pos =>
+    case matchValue subject parts arms pos =>
       have bound : coverFieldArms (arms.map fun a => arm a.steps a.result) = some e := known
       cases ev with
       | matchLocal _ _ found body =>
@@ -1240,7 +1240,7 @@ private theorem branchFieldEvidence_sound {summary : FnDecl → Name → Option 
 
 private def returnBranchDepth : Value → Nat
   | .ifValue _ _ _ _ ⟨_, yes⟩ ⟨_, no⟩ _ => max (returnBranchDepth yes) (returnBranchDepth no) + 1
-  | .matchValue _ arms _ =>
+  | .matchValue _ _ arms _ =>
     (arms.attach.map fun ⟨arm, _⟩ => returnBranchDepth arm.result).foldl max 0 + 1
   | _ => 0
 termination_by v => sizeOf v
@@ -2005,7 +2005,7 @@ def walkValue (visit : WalkVisitor α) (file : File) (s : Scope) (records : Reco
   | .binary _ a b => walkValue visit file s records assumptions a ++ walkValue visit file s records assumptions b
   | .tag _ fields | .parts fields _ => walkFields visit file s records assumptions fields
   | .list vs _ => walkArguments visit file s records assumptions vs
-  | .matchValue _ arms _ => walkArms visit file s records assumptions arms
+  | .matchValue _ _ arms _ => walkArms visit file s records assumptions arms
   | .forValue item collection collectionType accumulator initial body _ =>
     walkValue visit file s records assumptions collection ++ walkValue visit file s records assumptions initial ++
       walkBranch visit file ((accumulator.text, none) :: (item.text, none) :: s)

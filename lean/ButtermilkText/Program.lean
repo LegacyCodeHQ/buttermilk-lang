@@ -246,7 +246,7 @@ def Program.fileErrors (p : Program) (f : File) (runTests : Bool) : List Error :
   | [] =>
     let combined := p.combined f
     let errors := (if runTests then checkAll combined else check combined).filter
-      (·.position.line != 0)
+      (·.position.line != 0) |>.map combined.asWritten
     -- A program has an entry point of its own file (U13), not of another's.
     let entryless := !(f.decls.any fun | .fn g => g.entry | _ => false)
     let errors := errors.filter (·.id != .U13)

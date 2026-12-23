@@ -343,7 +343,7 @@ private def check (q : Rule) (file : File) (resultType : String) (facts : Facts)
       check q file resultType facts fuel (yes.steps.getD []) yes.result) &&
     (selects file ty facts.ordered op.op true left right ||
       check q file resultType facts fuel (no.steps.getD []) no.result)
-  | fuel + 1, [], .matchValue subject arms _ =>
+  | fuel + 1, [], .matchValue subject _ arms _ =>
     let accepts := fun arm => check q file resultType facts fuel (arm.steps.getD []) arm.result
     match matchTag facts subject with
     | some tag => (arms.find? (·.tag.text == tag)).any accepts
@@ -386,7 +386,7 @@ private theorem check_sound (q : Rule) (file : File) (resultType : String) :
             · rcases ok.2 with impossible | safe
               · simp_all [selects_sound impossible modeled.1 first second]
               · exact check_sound q file resultType fuel modeled safe branch
-        case matchValue subject arms pos =>
+        case matchValue subject parts arms pos =>
           cases selected : matchTag facts subject with
           | none =>
             simp [selected] at ok

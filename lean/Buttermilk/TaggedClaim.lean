@@ -128,7 +128,7 @@ private def check (q : TaggedRule) (file : File) (ty : String) (param : Bool) :
         (selectField q.field.text fields (file.choicePartTypes ty tag.text)).any fun (value, t) =>
           copies file q.rhs.text param q.rest value t
     | .path name [] => name.text != q.tag.text && (choiceOf? file ty name.text).isSome
-    | .matchValue _ arms _ =>
+    | .matchValue _ _ arms _ =>
       arms.all fun a => check q file ty param fuel (a.steps.getD []) a.result
     | .ifValue _ _ _ _ yes no _ =>
       check q file ty param fuel (yes.steps.getD []) yes.result &&

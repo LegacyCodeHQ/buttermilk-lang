@@ -29,9 +29,9 @@ Inside `compared`, `comparison.head` is a `CommitSha`. The `inconclusive` arm ha
 
 | ID | Rule |
 | -- | ---- |
-| MA1 | The value after `match` is a name in scope whose type has choices. |
+| MA1 | The value after `match` is a name in scope, or [parts it leads to](#matching-on-a-part), and its type has choices. |
 | MA2 | Each tag of that type has exactly one arm. |
-| MA3 | Inside an arm, the matched name exposes the parts of that arm's tag. This access ends with the arm. |
+| MA3 | Inside an arm, the matched name or path exposes the parts of that arm's tag. This access ends with the arm. |
 | MA4 | An arm gives a value expression or a block ending in a value expression. The final expression fits the type expected at the match. |
 | MA5 | An arm block can declare local values. Its local names are in scope only in that block. Platform calls follow the enclosing function's rules and declared needs. |
 | MA6 | Only the selected arm runs. Its final expression supplies the value of the match. |
@@ -51,6 +51,53 @@ An arm's local binding must be read by a later step or by its final expression.
 When a contract needs an integer bound for a pure match, the verifier joins the
 bounds from all arms. If any arm has no proven bound, the match has no proven
 bound.
+
+## Matching on a part
+
+A match can name a part directly. Inside an arm, the same path reads the parts of
+that arm's tag:
+
+```bm
+type Note: string
+type State: todo | blocked(note: Note)
+type Task: (state: State)
+
+entry fn note(task: Task): Note {
+  return match task.state {
+    todo => "ready"
+    blocked => task.state.note
+  }
+}
+```
+
+This means the same as binding the part first. `File.resolve` writes the binding, and
+each `task.state` that starts a path in an arm reads it:
+
+```bm
+type Note: string
+type State: todo | blocked(note: Note)
+type Task: (state: State)
+
+entry fn note(task: Task): Note {
+  let taskState: State = task.state
+  return match taskState {
+    todo => "ready"
+    blocked => taskState.note
+  }
+}
+```
+
+- The checker, the verifier, the evaluator and the IR all see a match on a name, so
+  the rules and proofs above apply unchanged. A match on a part has no meaning of its
+  own in `Eval.lean`. That it means the same as the binding is how it is defined, not
+  something proved.
+- The binding goes just before the step that holds the match, in the same block. An arm
+  or a loop body without a block gets one. Reading parts calls no platform and always
+  gives a value, so reading them early changes no result.
+- The new value's name joins the path's words. It gets a number when the file already
+  uses that name. Generated code shows the name; errors show the path as written.
+- Matches nest: inside the `blocked` arm, `match task.state.reason { … }` matches a part
+  of the matched part.
 
 ## Where the tags come from
 
@@ -78,6 +125,6 @@ commit SHAs.
 
 ## Deferred
 
-- Matching directly on an expression. Bind it to a name first.
+- Matching directly on a call or another expression. Bind it to a name first.
 - Binding or testing individual parts in the pattern.
 - Matches outside function bodies.

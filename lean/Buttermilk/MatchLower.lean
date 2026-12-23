@@ -200,7 +200,7 @@ private def compute (file : File) (kind : String → RefKind) (scope : ValueScop
   | .convert target value, _ => do
     let inner ← compute file kind scope value (file.storedPrimitive target.text)
     pure ⟨inner.steps, .convert target.text inner.value⟩
-  | .matchValue subject arms position, type => do
+  | .matchValue subject _ arms position, type => do
     let arms ← computeArms file kind scope subject type arms
     let name ← freshName
     pure ⟨[.select name type (atOf position) (scopedName file kind scope subject []) arms],
@@ -543,7 +543,7 @@ private theorem compute_match_runs (file : File) (p : Program) (kind : String �
     (selected : arms.find? (fun arm => arm.tag.text == tag) = some chosen)
     (armRuns : ∀ n, let arm := ((computeArm file kind scope subject type chosen).run n).1
       RunsBodyIR p answers arm.2.2 env arm.2.1 calls r) :
-    let compiled := ((compute file kind scope (.matchValue subject arms position) type).run start).1
+    let compiled := ((compute file kind scope (.matchValue subject [] arms position) type).run start).1
     RunsBodyIR p answers compiled.value env compiled.steps calls r := by
   obtain ⟨armStart, selectedIR⟩ := computeArms_find file kind scope subject type tag arms start selected
   have ran := armRuns armStart
@@ -563,7 +563,7 @@ the result it binds. -/
 theorem compute_match_evaluates (file : File) (p : Program) (kind : String → RefKind)
     (scope : ValueScope) (env : List (String × Result)) (subject : Name)
     (arms : List (MatchArm Value)) (position : Position) (type : String) (r : Result) (start : Nat)
-    (source : SourceEvaluates file true env (.matchValue subject arms position) type r)
+    (source : SourceEvaluates file true env (.matchValue subject [] arms position) type r)
     (localSubject : ∀ value, env.lookup subject.text = some value →
       EvalIR p env (scopedName file kind scope subject []) value)
     (globalSubject : ∀ decl value, env.lookup subject.text = none →
@@ -574,14 +574,14 @@ theorem compute_match_evaluates (file : File) (p : Program) (kind : String → R
       SourceEvaluatesBody file true env (arm.steps.getD []) arm.result type result →
       let compiled := ((computeArm file kind scope subject type arm).run n).1
       EvalBodyIR p env compiled.2.1 compiled.2.2 result) :
-    let compiled := ((compute file kind scope (.matchValue subject arms position) type).run start).1
+    let compiled := ((compute file kind scope (.matchValue subject [] arms position) type).run start).1
     EvalBodyIR p env compiled.steps compiled.value r := by
   have lowerSelected {tag : String} {fields : List (String × Result)}
       {chosen : MatchArm Value}
       (subjectValue : EvalIR p env (scopedName file kind scope subject []) (.tag tag fields))
       (selected : arms.find? (fun arm => arm.tag.text == tag) = some chosen)
       (armValue : SourceEvaluatesBody file true env (chosen.steps.getD []) chosen.result type r) :
-      let compiled := ((compute file kind scope (.matchValue subject arms position) type).run start).1
+      let compiled := ((compute file kind scope (.matchValue subject [] arms position) type).run start).1
       EvalBodyIR p env compiled.steps compiled.value r := by
     obtain ⟨armStart, selectedIR⟩ := computeArms_find file kind scope subject type tag arms start selected
     have evaluated := armCorrect chosen armStart r armValue
@@ -607,7 +607,7 @@ private theorem compute_match_computes (file : File) (p : Program) (kind : Strin
     (selected : arms.find? (fun arm => arm.tag.text == tag) = some chosen)
     (armRuns : ∀ n, let arm := ((computeArm file kind scope subject type chosen).run n).1
       RunsBodyIR p answers arm.2.2 env arm.2.1 calls r) :
-    Computes p answers ((compute file kind scope (.matchValue subject arms position) type).run start).1
+    Computes p answers ((compute file kind scope (.matchValue subject [] arms position) type).run start).1
       start env calls r := by
   obtain ⟨armStart, selectedIR⟩ := computeArms_find file kind scope subject type tag arms start selected
   have ran := armRuns armStart
@@ -920,7 +920,7 @@ private theorem compute_value_lower (deps : Dependencies file p answers depth)
         (Nat.le_trans (Lower.run_le (compute file kind scope target receiver) start)
           (Lower.run_le (save target.position receiver recvCode.1) recvCode.2))),
       .apply lookup (.cons (recvStable after argKeeps) argsEval) result⟩
-  | _, .matchValue subject arms position, type, _, _, .matchValue (arm := chosen) read selected body,
+  | _, .matchValue subject _ arms position, type, _, _, .matchValue (arm := chosen) read selected body,
       scope, env, start, agrees => by
     have named := readName_lower deps nonGlobal agrees read
     refine compute_match_computes file p kind scope env answers subject arms position type _ _ _

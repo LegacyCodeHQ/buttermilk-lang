@@ -6,6 +6,7 @@ import Buttermilk.TestRun
 import Buttermilk.Check
 import ButtermilkText.Command
 import ButtermilkText.Parse
+import ButtermilkText.Program
 
 namespace ButtermilkTest.Match
 
@@ -206,7 +207,7 @@ private def methodSource : String :=
 #guard match ButtermilkText.parseProgram methodSource with
   | .ok file =>
     match file.fnNamed? "head" with
-    | some { returnValue := .matchValue _ [fallback, compared] _, .. } =>
+    | some { returnValue := .matchValue _ [] [fallback, compared] _, .. } =>
       match fallback.result, compared.result with
       | .method _ _ _ fallbackType, .method _ _ _ comparedType =>
         fallbackType == "" && comparedType == "CommitSha"
@@ -227,7 +228,7 @@ private def platformArmSource : String :=
 #guard match ButtermilkText.parse platformArmSource with
   | .ok file =>
     match file.fns with
-    | [{ returnValue := .matchValue subject [enabled, disabled] _, .. }] =>
+    | [{ returnValue := .matchValue subject [] [enabled, disabled] _, .. }] =>
       subject.text == "mode" && disabled.steps.isNone &&
         match enabled.steps with
         | some [.call platform operation [.path argument []]] =>
@@ -287,7 +288,7 @@ private def name (text : String) : Name := ⟨text, ⟨1, 1⟩⟩
 private def headPart : PartDecl := ⟨name "head", name "CommitSha"⟩
 
 private def traceMatch (subject message : String) : Value :=
-  .matchValue (name subject)
+  .matchValue (name subject) []
     [⟨name "enabled", some [.call (name "Console") (name message) []], .text message ⟨1, 1⟩⟩,
      ⟨name "disabled", none, .text "skipped" ⟨1, 1⟩⟩] ⟨1, 1⟩
 
@@ -483,5 +484,102 @@ private def exampleArm (message : String) (tag : String) : StateM (List String) 
   ([some "first", some "second"], ["first", "second"])
 #guard Id.run (([exampleArm "first" "disabled", exampleArm "second" "enabled"].mapM id).run []) ==
   ([some "skipped", some "second"], ["second"])
+
+/-! ## Matching on a part -/
+
+private def partTypes : String :=
+  "type Hours: int\ntype Why: waiting(hours: Hours) | stuck\n" ++
+  "type State: todo | blocked(why: Why, hours: Hours)\ntype Task: (state: State, hours: Hours)\n" ++
+  "type Tasks: list<Task>\nop Hours: +, <\n"
+
+private def onPart : String := partTypes ++
+  "entry fn run(task: Task): Hours {\n" ++
+  "  return match task.state { todo => task.hours blocked => task.state.hours }\n}\n"
+
+/-- The errors of a program as its author sees them, apart from what nothing uses. -/
+private def shownErrors (source : String) : List (ErrorId × Found) :=
+  match ButtermilkText.readProgram source [] with
+  | .ok program => (program.errors.filter (!ButtermilkText.isUnusedError ·)).map fun e => (e.id, e.found)
+  | .error errors => errors.map fun e => (e.id, e.found)
+
+private def boundNames (source : String) : List String :=
+  match ButtermilkText.parseProgram source with
+  | .ok file => file.fns.flatMap fun f => f.bound.map (·.1.text)
+  | .error _ => []
+
+-- The text is kept as written.
+#guard ((ButtermilkText.readCst onPart).toOption.map (·.write)) == some onPart
+#guard shownErrors onPart == []
+#guard boundNames onPart == ["taskState"]
+
+-- A match on a name binds nothing.
+#guard boundNames reporterSource == ["sha"]
+
+-- It gives what binding the part first gives, and an unresolved one gives nothing.
+private def runTask (read : String → Except Error File) (source : String) (state : Result) : Option Result :=
+  match read source with
+  | .ok file => (file.fnNamed? "run").bind fun f =>
+      evalSourceBody file true 60 [("task", .parts [("state", state), ("hours", .number 3)])]
+        f.steps f.returnValue f.result.text
+  | .error _ => none
+
+private def boundFirst : String := onPart.replace "  return match task.state { todo => task.hours blocked => task.state.hours }"
+  "  let state: State = task.state\n  return match state { todo => task.hours blocked => state.hours }"
+private def blocked : Result := .tag "blocked" [("why", .tag "stuck" []), ("hours", .number 7)]
+
+#guard decide (runTask ButtermilkText.parseProgram onPart (.tag "todo" []) = some (.number 3))
+#guard decide (runTask ButtermilkText.parseProgram onPart blocked = some (.number 7))
+#guard decide (runTask ButtermilkText.parseProgram boundFirst blocked = some (.number 7))
+#guard decide (runTask ButtermilkText.parse onPart blocked = none)
+
+private def body (text : String) : String :=
+  partTypes ++ "entry fn run(task: Task, tasks: Tasks): Hours {\n" ++ text ++ "\n}\n"
+
+-- Nested, repeated on the same part, in a loop, in a condition and in a call's value.
+#guard shownErrors (body ("return match task.state { todo => 1 blocked => " ++
+  "match task.state.why { waiting => task.state.why.hours stuck => task.state.hours } }")) == []
+#guard shownErrors (body ("return match task.state { todo => match task.state { todo => 1 blocked => 2 } " ++
+  "blocked => 3 }")) == []
+#guard shownErrors (body ("return for item in tasks with sum = 0 " ++
+  "{ match item.state { todo => sum blocked => sum + item.state.hours } }")) == []
+#guard shownErrors (body ("return if task.hours < match task.state { todo => 1 blocked => 2 } { 1 } " ++
+  "else if task.hours < match task.state { todo => 3 blocked => 4 } { 2 } else { 3 }")) == []
+
+-- A new name differs from every name in the file, a later block's included.
+#guard boundNames (body ("let a: Hours = match task.state { todo => 1 blocked => { let taskState: Hours = 2 taskState } }\n" ++
+  "return a + match task.state { todo => 1 blocked => 2 }")) == ["taskState2", "a", "taskState", "taskState3"]
+
+-- The parts are read only in the arm that has them, and an error names the path as written.
+#guard shownErrors (onPart.replace "todo => task.hours" "todo => task.state.hours") == [(.O7, .text "hours")]
+#guard shownErrors (body "let a: Hours = match task.state { todo => 1 blocked => 2 }\nreturn a + task.state.hours") ==
+  [(.O7, .text "hours")]
+#guard shownErrors (body "return match task.state { todo => 1 blocked => task.state.why }") ==
+  [(.O9, .text "task.state.why")]
+#guard shownErrors (body ("return match task.state { todo => 1 blocked => " ++
+  "match task.state.why { waiting => task.state.why stuck => 2 } }")) == [(.O9, .text "task.state.why")]
+
+-- A part that is missing, or has no choices, and a match with a tag left out.
+#guard shownErrors (onPart.replace "match task.state" "match task.nope") == [(.O7, .text "nope")]
+#guard shownErrors (onPart.replace "match task.state" "match task.hours") == [(.MA1, .text "task.hours")]
+#guard shownErrors (onPart.replace "match task.state" "match job.state") == [(.MA1, .text "job.state")]
+#guard shownErrors (onPart.replace "todo => task.hours" "") == [(.MA2, .text "match")]
+
+-- Outside a function there is nowhere to bind the part, so the match is refused.
+#guard shownErrors (partTypes ++ "let base: Task = (state = todo, hours = 1)\n" ++
+  "let first: Hours = match base.state { todo => 1 blocked => 2 }\nentry fn run(): Hours { return first }\n") ==
+  [(.MA1, .text "base.state")]
+
+-- The verifier follows a check on a matched part's own part.
+private def partRequirement : String :=
+  "type Hours: int\ntype State: todo | blocked(hours: Hours)\ntype Task: (state: State, hours: Hours)\nop Hours: <\n" ++
+  "fn plan(hours: Hours): Hours requires hours > 0 { return hours }\n" ++
+  "entry fn run(task: Task): Hours {\n  return match task.state { todo => task.hours " ++
+  "blocked => if 0 < task.state.hours { plan(task.state.hours) } else { 0 } }\n}\n"
+
+-- Nothing in it is unused, so the verifier runs.
+#guard match ButtermilkText.readProgram partRequirement [] with
+  | .ok program => program.errors.isEmpty
+  | .error _ => false
+#guard (shownErrors (partRequirement.replace "if 0 < task.state.hours" "if 0 < task.hours")).map (·.1) == [.K4]
 
 end ButtermilkTest.Match

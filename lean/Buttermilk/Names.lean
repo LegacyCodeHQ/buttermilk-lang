@@ -170,9 +170,9 @@ def valueUses (file : File) (scope : Scope) : Value → String → List Occurren
     valueUses file scope collection collectionType ++ valueUses file scope initial expected
   | .ifValue .., _ => []
   | .convert _ value, _ => valueUses file scope value ""
-  | .matchValue subject _ _, _ =>
+  | .matchValue subject rest _ _, _ =>
     match valueDecl? file scope subject.text with
-    | some (type, decl) => [⟨subject, some decl, type⟩]
+    | some (type, decl) => ⟨subject, some decl, type⟩ :: partUses file type rest
     | none => []
 
 /-- The names in a list's items, each against the item type. -/

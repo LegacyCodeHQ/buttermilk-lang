@@ -184,8 +184,8 @@ def Value.mapPositions (f : Position → Position) : Value → Value
     .listAppend (Value.mapPositions f target) (Value.mapPositions f item) ⟨methodName.text, f methodName.position⟩ receiver
   | .method target fn arguments receiver =>
     .method (Value.mapPositions f target) ⟨fn.text, f fn.position⟩ (Value.mapArgs f arguments) receiver
-  | .matchValue subject arms position =>
-    .matchValue ⟨subject.text, f subject.position⟩ (Value.mapArms f arms) (f position)
+  | .matchValue subject rest arms position =>
+    .matchValue ⟨subject.text, f subject.position⟩ (rest.map fun n => ⟨n.text, f n.position⟩) (Value.mapArms f arms) (f position)
   | .forValue item collection collectionType accumulator initial body position =>
     .forValue ⟨item.text, f item.position⟩ (Value.mapPositions f collection) collectionType
       ⟨accumulator.text, f accumulator.position⟩ (Value.mapPositions f initial)

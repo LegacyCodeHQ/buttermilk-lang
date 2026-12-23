@@ -26,7 +26,7 @@ def keeps (acc tag : String) : Nat → Value → Bool
   | fuel + 1, .ifValue _ _ _ _ yes no _ =>
     (yes.steps.getD []).isEmpty && keeps acc tag fuel yes.result &&
       (no.steps.getD []).isEmpty && keeps acc tag fuel no.result
-  | fuel + 1, .matchValue _ arms _ =>
+  | fuel + 1, .matchValue _ _ arms _ =>
     arms.all fun arm => (arm.steps.getD []).isEmpty && keeps acc tag fuel arm.result
   | _, _ => false
 
@@ -108,7 +108,7 @@ theorem keeps_run {file : File} {answers : List Answer} {type acc tag : String}
           rw [noSteps] at branch
           cases branch with
           | ret inner => exact keeps_run accFree tagChoice fuel noKeeps state inner
-    | matchValue subject arms position =>
+    | matchValue subject parts arms position =>
       simp only [keeps, List.all_eq_true, Bool.and_eq_true, List.isEmpty_iff] at k
       cases run with
       | matchValue _ found body =>

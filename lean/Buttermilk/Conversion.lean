@@ -55,7 +55,7 @@ def Value.unwrappings (file : File) (scope : ValueScope) : Value → String → 
   | .ifValue _ left right operandType yes no _, type =>
     Value.unwrappings file scope left operandType ++ Value.unwrappings file scope right operandType ++
       Value.branchUnwrappings file scope yes type ++ Value.branchUnwrappings file scope no type
-  | .matchValue subject arms _, type => Value.armUnwrappings file scope subject type arms
+  | .matchValue subject _ arms _, type => Value.armUnwrappings file scope subject type arms
   | .convert target value, _ => .converts target :: Value.insideUnwrappings file scope value
 termination_by value _ => (sizeOf value, 0)
 

@@ -397,7 +397,7 @@ def Value.heads : Value → List Name
   | .list items _ => Value.argHeads items
   | .listAppend target item _ _ => Value.heads target ++ Value.heads item
   | .method target _ arguments _ => Value.heads target ++ Value.argHeads arguments
-  | .matchValue subject _ _ => [subject]
+  | .matchValue subject _ _ _ => [subject]
   | .forValue _ collection _ _ initial _ _ => Value.heads collection ++ Value.heads initial
   | .ifValue _ left right _ _ _ _ => Value.heads left ++ Value.heads right
   | .convert _ value => Value.heads value
@@ -497,7 +497,7 @@ def Value.deps (file : File) (params : List String) : Value → String → List 
   | .ifValue op left right operandType yes no _, type =>
     .op operandType op.op :: (Value.deps file params left operandType ++ Value.deps file params right operandType ++
       Value.branchDeps file params yes type ++ Value.branchDeps file params no type)
-  | .matchValue subject arms _, type =>
+  | .matchValue subject _ arms _, type =>
     (if params.contains subject.text then [] else [.value subject.text]) ++
       Value.armDeps file params arms type
   | .convert target value, _ => Value.deps file params value (file.storedPrimitive target.text)
@@ -1036,7 +1036,7 @@ def Value.uses (file : File) (scope : ValueScope) : Value → String → List Us
   | .method target fn arguments receiver, _ =>
     .fn (methodKey receiver fn.text) :: (Value.uses file scope target receiver ++
       Value.argUses file scope arguments ((file.paramTypes (methodKey receiver fn.text)).drop 1))
-  | .matchValue subject arms _, type =>
+  | .matchValue subject _ arms _, type =>
     let subjectUse := if (scope.values.lookup subject.text).isSome then
       Use.inScope subject.text else Use.value subject.text
     let tagUses := match nameType file scope.values subject.text with

@@ -199,7 +199,7 @@ private def check (file : File) (facts : BindingFacts) (goal : Goal) (ty : Strin
   | fuel + 1, ctx, [], .ifValue op left right operandType yes no _ =>
     check file facts goal ty fuel (ctx.refine file operandType op.op true left right) (yes.steps.getD []) yes.result &&
     check file facts goal ty fuel (ctx.refine file operandType op.op false left right) (no.steps.getD []) no.result
-  | fuel + 1, ctx, [], .matchValue _ arms _ =>
+  | fuel + 1, ctx, [], .matchValue _ _ arms _ =>
     arms.all fun arm => check file facts goal ty fuel ctx (arm.steps.getD []) arm.result
   | _ + 1, ctx, [], v@(.call ..) | _ + 1, ctx, [], v@(.method ..) =>
     ((goal.orderAt ctx).any fun order => provesCall file facts { goal with comparison := order } ty ctx v) ||
@@ -210,7 +210,7 @@ mutual
 private def valueDepth : Value → Nat
   | .ifValue _ _ _ _ ⟨yesSteps, yes⟩ ⟨noSteps, no⟩ _ =>
     1 + max (stepsDepth (yesSteps.getD []) + valueDepth yes) (stepsDepth (noSteps.getD []) + valueDepth no)
-  | .matchValue _ arms _ => 1 + armsDepth arms
+  | .matchValue _ _ arms _ => 1 + armsDepth arms
   | _ => 1
 termination_by v => sizeOf v
 decreasing_by
@@ -455,7 +455,7 @@ private theorem check_sound {file : File} {facts : BindingFacts}
               exact check_sound helpers fuel (models.refine first second taken) right ok.1 body
             · rename_i skipped
               exact check_sound helpers fuel (models.refine first second (by simpa using skipped)) right ok.2 body
-        case matchValue subject arms pos =>
+        case matchValue subject parts arms pos =>
           cases ev with
           | matchLocal _ _ found branch | matchGlobal _ _ _ _ found branch =>
             exact check_sound helpers fuel models right (List.all_eq_true.mp ok _ (List.mem_of_find?_eq_some found)) branch
