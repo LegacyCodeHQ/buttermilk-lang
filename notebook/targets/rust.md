@@ -6,6 +6,8 @@
 workspace. It is a tool of its own, written in Rust with only the standard
 library, in `targets/rust`.
 
+Regeneration preserves identical regular files so Cargo can reuse builds. The target still removes obsolete entries in generated/ and tests/ and replaces changed outputs.
+
 ```
 buttermilk ir points.bm > points.json
 cargo run --manifest-path targets/rust/Cargo.toml -- points.json out

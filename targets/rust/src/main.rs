@@ -2,9 +2,9 @@
 //!
 //! Reads the IR `buttermilk ir` writes (targets/ir.schema.json) and writes a Cargo
 //! workspace of three crates (notebook: targets, Generated and agent code), each
-//! named after the program (crates.rs): generated/, a library of everything written in Buttermilk, rewritten on every
+//! named after the program (crates.rs): generated/, a library of everything written in Buttermilk, regenerated on every
 //! run; tests/, a binary with a recorder for each contract and a runner for each
-//! test, rewritten on every run; and agent/, the agent's crate, each file written
+//! test, regenerated on every run; and agent/, the agent's crate, each file written
 //! only when missing, but for its promises' tests.
 //!
 //! Usage: buttermilk-rust <file.json> <directory>
@@ -45,6 +45,9 @@ fn write(path: &Path, text: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
+    if path.symlink_metadata().is_ok_and(|m| m.is_file()) && fs::read(path).is_ok_and(|bytes| bytes == text.as_bytes()) {
+        return Ok(());
+    }
     fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -53,11 +56,34 @@ fn write_once(path: &Path, text: &str) -> Result<(), String> {
     if path.exists() { Ok(()) } else { write(path, text) }
 }
 
-fn remove(path: &Path) -> Result<(), String> {
-    match fs::remove_dir_all(path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {e}", path.display())),
-        _ => Ok(()),
+// Only descend into real directories owned by the target. Never follow a
+// stale symlink when comparing or replacing generated sources.
+fn prune(path: &Path, expected: &std::collections::HashSet<std::path::PathBuf>) -> std::io::Result<()> {
+    let kind = match path.symlink_metadata() {
+        Ok(meta) => meta.file_type(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    if kind.is_dir() {
+        for entry in fs::read_dir(path)? {
+            prune(&entry?.path(), expected)?;
+        }
+        if fs::read_dir(path)?.next().is_none() {
+            fs::remove_dir(path)?;
+        }
+    } else if !kind.is_file() || !expected.contains(path) {
+        fs::remove_file(path)?;
     }
+    Ok(())
+}
+
+fn regenerate(dir: &Path, files: &[generate::File]) -> Result<(), String> {
+    let expected = files.iter().map(|f| dir.join(&f.name)).collect();
+    prune(dir, &expected).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for f in files {
+        write(&dir.join(&f.name), &f.text)?;
+    }
+    Ok(())
 }
 
 fn run(args: &[String]) -> Result<(), String> {
@@ -67,15 +93,8 @@ fn run(args: &[String]) -> Result<(), String> {
     let program = read(input)?;
     let generated = generate::generate(&program)?;
     let dir = Path::new(dir);
-    // generated/ and tests/ are the target's: rewriting them removes what no longer exists.
-    remove(&dir.join("generated"))?;
-    for f in &generated {
-        write(&dir.join("generated").join(&f.name), &f.text)?;
-    }
-    remove(&dir.join("tests"))?;
-    for f in runner::runner(&program) {
-        write(&dir.join("tests").join(&f.name), &f.text)?;
-    }
+    regenerate(&dir.join("generated"), &generated)?;
+    regenerate(&dir.join("tests"), &runner::runner(&program))?;
     write_once(&dir.join("Cargo.toml"), &agent::workspace(&program))?;
     let old = fs::read_to_string(dir.join("agent/Cargo.toml")).ok().and_then(|text| agent::old_layout(&program, &text));
     for f in agent::agent_files(&program) {

@@ -756,3 +756,22 @@ fn snake_case_keeps_words_apart() {
     assert_eq!(snake("utf8Text"), "utf8_text");
     assert_eq!(snake("bmMatch1_"), "bm_match1_");
 }
+
+#[test]
+fn generation_preserves_identical_files() {
+    use std::{fs, time::SystemTime};
+    let dir = std::env::temp_dir().join(format!("bm-regenerate-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("src/lib.rs");
+    let files = [File { name: "src/lib.rs".into(), text: "first".into() }];
+    crate::regenerate(&dir, &files).unwrap();
+    fs::File::options().write(true).open(&path).unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    fs::write(dir.join("src/old.rs"), "obsolete").unwrap();
+    crate::regenerate(&dir, &files).unwrap();
+    assert!(!dir.join("src/old.rs").exists());
+    let modified = path.metadata().unwrap().modified().unwrap();
+    crate::write(&path, "other").unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "other");
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(modified, SystemTime::UNIX_EPOCH);
+}
