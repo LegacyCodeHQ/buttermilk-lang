@@ -91,6 +91,7 @@ import ButtermilkTest.ReplyHandoffs
 import ButtermilkTest.TaggedClaim
 import ButtermilkTest.OrderingClaim
 import ButtermilkTest.StickyFold
+import ButtermilkTest.FoldBounds
 import ButtermilkTest.RangedTypes
 import ButtermilkTest.FieldRanges
 import ButtermilkTest.Axioms

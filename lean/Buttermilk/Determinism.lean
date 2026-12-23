@@ -144,6 +144,14 @@ theorem evaluates_deterministic {file : File} {withMatch : Bool} (nsd : NoStored
       have hr := evaluates_deterministic nsd r₁ r₂
       subst hl; subst hr
       exact body_deterministic nsd b₁ b₂
+  | _, _, _, _, _, .forValue _ v₁ c₁ i₁ t₁, h₂ => by
+    cases h₂ with
+    | forValue _ v₂ c₂ i₂ t₂ =>
+      have hv := evaluates_deterministic nsd v₁ v₂
+      have hi := evaluates_deterministic nsd i₁ i₂
+      subst hv; subst hi
+      rw [c₁] at c₂; cases c₂
+      exact for_deterministic nsd t₁ t₂
 termination_by structural _ _ _ _ _ h₁ => h₁
 
 theorem fields_deterministic {file : File} {withMatch : Bool} (nsd : NoStoredDefinedOps file) :
@@ -194,6 +202,25 @@ theorem body_deterministic {file : File} {withMatch : Bool} (nsd : NoStoredDefin
       subst he
       exact body_deterministic nsd b₁ b₂
 termination_by structural _ _ _ _ _ _ h₁ => h₁
+
+theorem for_deterministic {file : File} {withMatch : Bool} (nsd : NoStoredDefinedOps file) :
+    ∀ {env : List (String × Result)} {item accumulator : String} {body : ConditionalBranch Value}
+      {type : String} {cursor : ForCursor} {state r₁ r₂ : Result},
+    SourceEvaluatesFor file withMatch env item accumulator body type cursor state r₁ →
+      SourceEvaluatesFor file withMatch env item accumulator body type cursor state r₂ → r₁ = r₂
+  | _, _, _, _, _, _, _, _, _, .done e₁, h₂ => by
+    cases h₂ with
+    | done => rfl
+    | next a₂ => rw [e₁] at a₂; cases a₂
+  | _, _, _, _, _, _, _, _, _, .next a₁ b₁ t₁, h₂ => by
+    cases h₂ with
+    | done e₂ => rw [a₁] at e₂; cases e₂
+    | next a₂ b₂ t₂ =>
+      rw [a₁] at a₂; cases a₂
+      have hb := body_deterministic nsd b₁ b₂
+      subst hb
+      exact for_deterministic nsd t₁ t₂
+termination_by structural _ _ _ _ _ _ _ _ _ h₁ => h₁
 end
 
 /-- A valid file has no type both stored as a primitive and defining an operation. -/

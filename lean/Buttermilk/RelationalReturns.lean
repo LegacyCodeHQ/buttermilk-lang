@@ -119,6 +119,10 @@ def Context.bind (ctx : Context) (file : File) (facts : BindingFacts)
   ⟨bindLocal file ctx.scope n t v, bindWalkRecord file ctx.scope ctx.records n t v,
     facts ctx.scope ctx.records ctx.assumptions n v ++ forgetSumName n.text ctx.assumptions⟩
 
+/-- A name a loop gives a new value each turn, of which nothing is known. -/
+def Context.bindUnknown (ctx : Context) (name type : String) : Context :=
+  ⟨(name, none) :: ctx.scope, Verification.bindUnknown ctx.records name type, forgetSumName name ctx.assumptions⟩
+
 private def reflexive : Comparison → Bool
   | .le | .ge | .eq => true
   | _ => false
@@ -141,7 +145,7 @@ private def provesCall (file : File) (facts : BindingFacts) (goal : Goal) (ty : 
   provesPath file goal ty (ctx.bind file facts n ⟨ty, n.position⟩ v) n []
 
 private def isBranch : Value → Bool
-  | .ifValue .. | .matchValue .. => true
+  | .ifValue .. | .matchValue .. | .forValue .. => true
   | _ => false
 
 private def resultComparison (goal : Goal) (name : Name) : Predicate :=
@@ -201,6 +205,17 @@ private def check (file : File) (facts : BindingFacts) (goal : Goal) (ty : Strin
     check file facts goal ty fuel (ctx.refine file operandType op.op false left right) (no.steps.getD []) no.result
   | fuel + 1, ctx, [], .matchValue _ _ arms _ =>
     arms.all fun arm => check file facts goal ty fuel ctx (arm.steps.getD []) arm.result
+  -- A fold keeps the comparison when its start has it, and each turn's result has it
+  -- where the turn's start does (notebook: reference/verification, A comparison a fold keeps).
+  | fuel + 1, ctx, [], .forValue item _ collectionType acc initial body _ =>
+    match goal.orderAt ctx with
+    | some order =>
+      let base := goal.unshifted order
+      let turn := (ctx.bindUnknown item.text ((file.iterationItem? collectionType).getD "")).bindUnknown acc.text ty
+      item.text != goal.right.text && acc.text != goal.right.text &&
+        check file facts base ty fuel ctx [] initial &&
+        check file facts base ty fuel (turn.recordResult base acc true) (body.steps.getD []) body.result
+    | none => false
   | _ + 1, ctx, [], v@(.call ..) | _ + 1, ctx, [], v@(.method ..) =>
     ((goal.orderAt ctx).any fun order => provesCall file facts { goal with comparison := order } ty ctx v) ||
     ((goal.gapAt ctx).any fun (reverse, gap) => provesGapCall file facts goal ty ctx v reverse gap)
@@ -211,12 +226,15 @@ private def valueDepth : Value → Nat
   | .ifValue _ _ _ _ ⟨yesSteps, yes⟩ ⟨noSteps, no⟩ _ =>
     1 + max (stepsDepth (yesSteps.getD []) + valueDepth yes) (stepsDepth (noSteps.getD []) + valueDepth no)
   | .matchValue _ _ arms _ => 1 + armsDepth arms
+  | .forValue _ _ _ _ initial ⟨steps, result⟩ _ =>
+    1 + max (valueDepth initial) (stepsDepth (steps.getD []) + valueDepth result)
   | _ => 1
 termination_by v => sizeOf v
 decreasing_by
   all_goals
     simp_wf
-    first | omega | have smaller := defaultStepsSize yesSteps; omega
+    first | omega | have smaller := defaultStepsSize steps; omega
+                  | have smaller := defaultStepsSize yesSteps; omega
                   | have smaller := defaultStepsSize noSteps; omega
 
 private def armsDepth : List (MatchArm Value) → Nat
@@ -288,6 +306,17 @@ theorem Context.Models.bind {file : File} {facts : BindingFacts} {ctx : Context}
     rcases List.mem_append.mp member with added | prior
     · exact helpers models ev c added named
     · exact Relations.forgetAssumptions_sound models.assumptions c prior named
+
+theorem Context.Models.bindUnknown {ctx : Context} {env : Env} {name type : String} {r : Result}
+    (models : ctx.Models env) : (ctx.bindUnknown name type).Models ((name, r) :: env) := by
+  refine ⟨?_, ?_, models.guards.bind _ _ _, RelationalGuards.forget_sound models.relations,
+    Relations.forgetAssumptions_sound models.assumptions⟩
+  · intro n
+    by_cases same : n = name
+    · simp [Context.bindUnknown, List.lookup_cons, same]
+    · simpa [Context.bindUnknown, List.lookup_cons, beq_eq_false_iff_ne.mpr same] using models.scalar n
+  · exact RecordModels.bind (fields := fun _ => .unknown) (paths := fun _ => .unknown) (facts := fun _ => none)
+      (literals := fun _ => none) models.records (by simp) (by simp)
 
 private theorem provesPath_read {file : File} {goal : Goal} {ty : String} {ctx : Context}
     {env : Env} {name : Name} {parts : List Name} {y : Int}
@@ -459,6 +488,37 @@ private theorem check_sound {file : File} {facts : BindingFacts}
           cases ev with
           | matchLocal _ _ found branch | matchGlobal _ _ _ _ found branch =>
             exact check_sound helpers fuel models right (List.all_eq_true.mp ok _ (List.mem_of_find?_eq_some found)) branch
+        case forValue item collection collectionType acc initial body pos =>
+          cases selected : goal.orderAt ctx <;> simp only [selected] at ok <;> try contradiction
+          rename_i order
+          simp only [Bool.and_eq_true, bne_iff_ne] at ok
+          obtain ⟨⟨⟨itemNot, accNot⟩, starts⟩, turns⟩ := ok
+          obtain ⟨shift, read, ordered⟩ := Goal.orderAt_sound models selected
+          -- What the comparison without its offset says of a value.
+          have plain : ∀ {env' : Env} {q : Result},
+              (∃ x s, q = .number x ∧ (goal.unshifted order).offset.read env' = some s ∧
+                Relations.compare (goal.unshifted order).comparison x (y + s) = true) →
+              ∃ x, q = .number x ∧ Relations.compare order x y = true := by
+            rintro _ _ ⟨x, s, result, none, compared⟩
+            have zero : 0 = s := by simpa [Goal.unshifted, Offset.read] using none
+            exact ⟨x, result, by simpa [Goal.unshifted, ← zero] using compared⟩
+          cases ev with
+          | forValue _ _ _ first folded =>
+            have started := plain (check_sound helpers fuel (goal := goal.unshifted order) models right starts (.ret first))
+            obtain ⟨x, result, compared⟩ := folded.keeps
+              (holds := fun q => ∃ x, q = .number x ∧ Relations.compare order x y = true)
+              (by
+                intro value state next held turn
+                have itemBound := target_bind (r := value) itemNot right
+                have next := (models.bindUnknown (name := item.text)
+                  (type := (file.iterationItem? collectionType).getD "") (r := value)).bindUnknown
+                    (name := acc.text) (type := ty) (r := state)
+                have known := next.recordResult (goal := goal.unshifted order) (n := acc) (proved := true)
+                  accNot itemBound (fun _ => held)
+                exact plain (check_sound helpers fuel (goal := goal.unshifted order) known
+                  (target_bind (r := state) accNot itemBound) turns turn))
+              started
+            exact ⟨x, shift, result, read, ordered x y compared⟩
         case call | method =>
           simp only [Bool.or_eq_true] at ok
           rcases ok with ordinary | weighted

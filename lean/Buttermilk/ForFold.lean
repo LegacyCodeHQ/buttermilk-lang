@@ -1,4 +1,4 @@
-import Buttermilk.Eval
+import Buttermilk.Result
 
 /-! A fold visits a list in order, or a half-open range in ascending order.
 The range cursor keeps only the next endpoint and the number remaining. -/

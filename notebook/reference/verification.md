@@ -1059,9 +1059,9 @@ the guard would then say nothing about where the fold starts.
 In Lean, `fold_keeps` proves that a fold whose body keeps `T`, and that starts
 with `T`, ends with `T`. `keptFold_claim_sound` proves that a guarantee K9
 accepts holds on every run of the function, on arguments of its parameters'
-shapes. Both read runs through the source semantics, which runs a `for`. The
-evaluator behind `claimOutcome_sound` does not, so that theorem covers a K9
-claim only vacuously. The example runs in
+shapes. Both read runs through the source semantics. `claimOutcome_sound` says the
+same of the evaluation the other checks reason about, which runs a `for` too. The
+example runs in
 `targets/conformance/examples/kept_fold.bm`.
 
 The guarantee says nothing about the items yet. Saying that a fold reaches
@@ -1481,8 +1481,8 @@ proving the generator sound remain open.
    calls itself (O8). In a [`for` expression](./for), the verifier checks
    each call in the body, but knows nothing about the item or the
    accumulator, so a requirement that depends on one fails. The loop's
-   result has no bound either. The one exception is
-   [a tag a fold keeps](#a-tag-a-fold-keeps).
+   result has no bound either, apart from [a tag](#a-tag-a-fold-keeps) or
+   [a comparison](#a-comparison-a-fold-keeps) that every turn keeps.
 4. Prove soundness and try Lean's own arithmetic automation first. Consider
    an external solver later if needed. Expose `buttermilk verify file.bm`
    after the existing `check` succeeds. Follow in the grammar and editors.
@@ -1680,6 +1680,57 @@ If every outcome of a conditional establishes the function's comparison
 with the original input, that comparison follows the name bound to the
 conditional's result. The result can be returned under an alias.
 One branch that fails the comparison prevents the binding from carrying it.
+
+### A comparison a fold keeps
+
+A fold establishes the comparison when both of these do:
+
+- Its start: `day` below is at least `day`.
+- Each turn's result, taking as known that the turn's start does: when `latest` is at
+  least `day`, so is `later(latest, milestone.day)`.
+
+```bm
+type Day: int
+op Day: <
+
+type Milestone: (day: Day)
+type Milestones: list<Milestone>
+
+fn later(a: Day, b: Day): Day
+  ensures result >= a
+{
+  return if a < b {
+    b
+  } else {
+    a
+  }
+}
+
+fn estimate(milestones: Milestones, day: Day): Day
+  ensures result >= day
+{
+  return for milestone in milestones with latest = day {
+    later(latest, milestone.day)
+  }
+}
+
+entry fn launchDay(milestones: Milestones, day: Day): Day {
+  return estimate(milestones, day)
+}
+```
+
+The collection can be empty, so the start has to establish the comparison on its own.
+Nothing is known of the item, or of the turn's start beyond the comparison. A turn that
+returns `milestone.day` alone is refused, since it can be earlier than `day`. So is
+`latest + milestone.day`, since a sum of two numbers can be less than either.
+
+The body can use everything a return can: an `if`, a `match`, a local value, a checked
+helper, or another fold. A fold saved to a local carries the
+comparison too.
+
+Lean proves this by induction over the turns, for any number of items
+(`SourceEvaluatesFor.keeps`), as part of `returnRelationProved_sound`. The example is
+`targets/conformance/examples/fold_bounds.bm`.
 
 ### Transporting a checked helper guarantee
 

@@ -1,0 +1,66 @@
+type Day: int
+op Day: <
+
+type Finish: open | done
+type Milestone: (finish: Finish, day: Day)
+type Milestones: list<Milestone>
+type Launch: (day: Day, milestones: Milestones)
+type Launches: list<Launch>
+
+fn later(a: Day, b: Day): Day
+  ensures result >= a
+{
+  return if a < b {
+    b
+  } else {
+    a
+  }
+}
+
+fn estimate(launch: Launch, today: Day): Day
+  ensures result >= launch.day
+{
+  return for milestone in launch.milestones with latest = later(launch.day, today) {
+    match milestone.finish {
+      open => later(latest, milestone.day)
+      done => latest
+    }
+  }
+}
+
+fn lastEstimate(launches: Launches, today: Day): Day
+  ensures result >= today
+{
+  return for launch in launches with latest = today {
+    let day: Day = estimate(launch, today)
+    if latest < day {
+      day
+    } else {
+      latest
+    }
+  }
+}
+
+entry fn launchDay(launch: Launch, today: Day): Day {
+  return estimate(launch, today)
+}
+
+entry fn lastDay(launches: Launches, today: Day): Day {
+  return lastEstimate(launches, today)
+}
+
+test noMilestones {
+  launchDay((day = 12, milestones = []), 8)
+}
+
+test openMilestoneIsLate {
+  launchDay((day = 12, milestones = [(finish = open, day = 15), (finish = open, day = 9)]), 8)
+}
+
+test doneMilestoneDelaysNothing {
+  launchDay((day = 12, milestones = [(finish = done, day = 15)]), 8)
+}
+
+test lastOfTwoLaunches {
+  lastDay([(day = 12, milestones = [(finish = open, day = 15)]), (day = 14, milestones = [])], 8)
+}

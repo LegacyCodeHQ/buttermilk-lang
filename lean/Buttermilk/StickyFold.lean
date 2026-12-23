@@ -7,7 +7,8 @@ A fold promises `result == T when start == T` (notebook: reference/verification,
 A tag a fold keeps, K9). The check reads the loop body: every branch, through `if`
 and `match`, returns the accumulator or `T`. Then a step that starts with `T`
 ends with `T` (`keeps_run`), and so does the whole fold (`fold_keeps`), for any
-number of items. The proofs use the source semantics, which runs a `for`.
+number of items. `keeps_eval` and `evalFold_keeps` say the same of the evaluation the
+checks reason about.
 -/
 
 namespace Buttermilk.Verification
@@ -143,5 +144,82 @@ theorem fold_keeps {file : File} {answers : List Answer} {type acc tag item : St
       | ret inner =>
         have kept := keeps_run accFree tagChoice fuel bodyKeeps (by simp [start]) inner
         exact ih more kept (by omega)
+
+/-- A value that keeps the tag, evaluated where the accumulator holds that tag, is
+that tag. -/
+theorem keeps_eval {file : File} {type acc tag : String}
+    (accFree : choiceOf? file type acc = none) (tagChoice : (choiceOf? file type tag).isSome)
+    : ∀ (fuel : Nat) {env v r}, keeps acc tag fuel v = true →
+      env.lookup acc = some (.tag tag []) →
+      SourceEvaluates file true env v type r → r = .tag tag []
+  | 0, _, _, _, k, _, _ => by simp [keeps] at k
+  | fuel + 1, env, v, r, k, state, run => by
+    cases v with
+    | tag name fields =>
+      cases fields with
+      | cons => simp [keeps] at k
+      | nil =>
+        simp only [keeps, beq_iff_eq] at k
+        cases run with
+        | tag fs => cases fs; rw [k]
+    | path head parts =>
+      cases parts with
+      | cons => simp [keeps] at k
+      | nil =>
+        simp only [keeps, Bool.or_eq_true, beq_iff_eq] at k
+        cases run with
+        | tagAlone found =>
+          rcases k with k | k
+          · rw [k] at found; simp [found] at accFree
+          · rw [k]
+        | param free found projected _ =>
+          have noChoice := free rfl
+          rcases k with k | k
+          · rw [k, state] at found
+            simp only [Result.project, Option.some.injEq] at projected
+            cases found; exact projected.symm
+          · rw [k] at noChoice; simp [noChoice] at tagChoice
+        | value free missing _ _ _ _ =>
+          have noChoice := free rfl
+          rcases k with k | k
+          · rw [k, state] at missing; contradiction
+          · rw [k] at noChoice; simp [noChoice] at tagChoice
+    | ifValue op left right operandType yes no position =>
+      simp only [keeps, Bool.and_eq_true, List.isEmpty_iff] at k
+      obtain ⟨⟨⟨yesSteps, yesKeeps⟩, noSteps⟩, noKeeps⟩ := k
+      cases run with
+      | ifValue _ _ _ branch =>
+        split at branch
+        · dsimp only at branch
+          rw [yesSteps] at branch
+          cases branch with
+          | ret inner => exact keeps_eval accFree tagChoice fuel yesKeeps state inner
+        · dsimp only at branch
+          rw [noSteps] at branch
+          cases branch with
+          | ret inner => exact keeps_eval accFree tagChoice fuel noKeeps state inner
+    | matchValue subject parts arms position =>
+      simp only [keeps, List.all_eq_true, Bool.and_eq_true, List.isEmpty_iff] at k
+      cases run with
+      | matchLocal _ _ found body | matchGlobal _ _ _ _ found body =>
+        obtain ⟨steps, armKeeps⟩ := k _ (List.mem_of_find?_eq_some found)
+        rw [steps] at body
+        cases body with
+        | ret inner => exact keeps_eval accFree tagChoice fuel armKeeps state inner
+    | _ => simp [keeps] at k
+
+/-- A fold whose body keeps the tag, and that starts with the tag, ends with it, as the checks evaluate it. -/
+theorem evalFold_keeps {file : File} {type acc tag item : String}
+    {body : ConditionalBranch Value} {fuel : Nat}
+    (accFree : choiceOf? file type acc = none) (tagChoice : (choiceOf? file type tag).isSome)
+    (noSteps : body.steps.getD [] = []) (bodyKeeps : keeps acc tag fuel body.result = true)
+    {env cursor state final}
+    (run : SourceEvaluatesFor file true env item acc body type cursor state final)
+    (start : state = .tag tag []) : final = .tag tag [] := by
+  refine run.keeps (holds := (· = .tag tag [])) ?_ start
+  intro value state next held turn
+  rw [noSteps] at turn
+  cases turn with
+  | ret inner => exact keeps_eval accFree tagChoice fuel bodyKeeps (by simp [held]) inner
 
 end Buttermilk.Verification

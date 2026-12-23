@@ -27,6 +27,7 @@ import Buttermilk.Copy
 import Buttermilk.MatchPart
 import Buttermilk.Range
 import Buttermilk.ListAppend
+import Buttermilk.Result
 import Buttermilk.ForFold
 import Buttermilk.File
 import Buttermilk.Position

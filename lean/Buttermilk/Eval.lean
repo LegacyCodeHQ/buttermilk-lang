@@ -1,4 +1,5 @@
 import Buttermilk.Check
+import Buttermilk.ForFold
 import Buttermilk.LongRepresentation
 
 /-!
@@ -14,24 +15,6 @@ shape.
 namespace Buttermilk
 
 -- #region result
-/-- What a value is. -/
-inductive Result where
-  /-- A number. -/
-  | number (n : Int)
-  /-- Text. -/
-  | text (s : String)
-  /-- Named parts, in order. -/
-  | parts (fields : List (String × Result))
-  /-- A tag and its parts, in order. -/
-  | tag (name : String) (fields : List (String × Result))
-  /-- A list's items, in order. -/
-  | list (items : List Result)
-  deriving Repr, Inhabited
-
-/-- A range value stores its two endpoints using the ordinary field projection. -/
-def rangeResult (start upper : Int) : Result :=
-  .parts [("start", .number start), ("end", .number upper)]
-
 /-- Test exact text equality, signed integer equality and ordering, or whether two values
 have the same tag, on checked operands. The checker compares a value with choices only
 with a choice that has no parts, so equal tags are equal values. -/
@@ -358,6 +341,18 @@ inductive SourceEvaluates (file : File) (withMatch : Bool) : List (String × Res
       (let branch := if op.op.test a b then yes else no
        SourceEvaluatesBody file withMatch env (branch.steps.getD []) branch.result type r) →
       SourceEvaluates file withMatch env (.ifValue op left right operandType yes no position) type r
+  /-- A fold: its collection's items in order, each turn starting with the value the
+  last one gave. -/
+  | forValue {env : List (String × Result)} {item accumulator : Name} {collection initial : Value}
+      {collectionType type : String} {body : ConditionalBranch Value} {position : Position}
+      {values state r : Result} {cursor : ForCursor} :
+      withMatch = true →
+      SourceEvaluates file withMatch env collection collectionType values →
+      ForCursor.ofResult values = some cursor →
+      SourceEvaluates file withMatch env initial type state →
+      SourceEvaluatesFor file withMatch env item.text accumulator.text body type cursor state r →
+      SourceEvaluates file withMatch env
+        (.forValue item collection collectionType accumulator initial body position) type r
   /-- Arithmetic inside a conversion, on the primitive itself: `int` or `long`, which
   no declared type is named (notebook: reference/conversions). -/
   | unwrapped {env : List (String × Result)} {op : OpSym} {left right : Value} {type : String} {a b : Int} :
@@ -411,7 +406,45 @@ inductive SourceEvaluatesBody (file : File) (withMatch : Bool) : List (String ×
       SourceEvaluates file withMatch env value t.text a →
       SourceEvaluatesBody file withMatch ((name.text, a) :: env) steps returnValue type r →
       SourceEvaluatesBody file withMatch env (.bind name t value :: steps) returnValue type r
+
+/-- A fold's turns, from where its collection is and the value so far. -/
+inductive SourceEvaluatesFor (file : File) (withMatch : Bool) : List (String × Result) → String → String →
+    ConditionalBranch Value → String → ForCursor → Result → Result → Prop where
+  | done {env : List (String × Result)} {item accumulator : String} {body : ConditionalBranch Value}
+      {type : String} {cursor : ForCursor} {state : Result} :
+      cursor.advance = none → SourceEvaluatesFor file withMatch env item accumulator body type cursor state state
+  | next {env : List (String × Result)} {item accumulator : String} {body : ConditionalBranch Value}
+      {type : String} {cursor rest : ForCursor} {value state nextState r : Result} :
+      cursor.advance = some (value, rest) →
+      SourceEvaluatesBody file withMatch ((accumulator, state) :: (item, value) :: env)
+        (body.steps.getD []) body.result type nextState →
+      SourceEvaluatesFor file withMatch env item accumulator body type rest nextState r →
+      SourceEvaluatesFor file withMatch env item accumulator body type cursor state r
 end
+
+/-- What holds of a fold's start, and of each turn's result when it held of the turn's
+start, holds of the fold's result, for any number of turns. -/
+theorem SourceEvaluatesFor.keeps {file : File} {withMatch : Bool} {env : List (String × Result)}
+    {item accumulator type : String} {body : ConditionalBranch Value} {holds : Result → Prop}
+    (turn : ∀ {value state next}, holds state →
+      SourceEvaluatesBody file withMatch ((accumulator, state) :: (item, value) :: env)
+        (body.steps.getD []) body.result type next → holds next)
+    {cursor : ForCursor} {state r : Result}
+    (run : SourceEvaluatesFor file withMatch env item accumulator body type cursor state r)
+    (start : holds state) : holds r := by
+  suffices ∀ limit, cursor.remaining ≤ limit → holds r from this _ (Nat.le_refl _)
+  intro limit fits
+  induction limit generalizing cursor state with
+  | zero =>
+    cases run with
+    | done _ => exact start
+    | next advanced _ _ => have smaller := ForCursor.advance_decreases advanced; omega
+  | succ limit ih =>
+    cases run with
+    | done _ => exact start
+    | next advanced first more =>
+      have smaller := ForCursor.advance_decreases advanced
+      exact ih more (turn start first) (by omega)
 
 /-- The match-free fragment used by the original lowering theorem. -/
 abbrev Evaluates (file : File) := SourceEvaluates file false
