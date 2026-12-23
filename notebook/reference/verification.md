@@ -1736,6 +1736,57 @@ Lean proves this by induction over the turns, for any number of items
 (`SourceEvaluatesFor.keeps`), as part of `returnRelationProved_sound`. The example is
 `targets/conformance/examples/fold_bounds.bm`.
 
+### A comparison under a condition
+
+**Status:** Decided. Built for the conditions described here.
+
+A guarantee can be owed for some inputs alone. Only an open milestone waits for today:
+
+```bm
+type Day: int
+op Day: <
+
+type Progress: open | done
+type Milestone: (day: Day, progress: Progress)
+
+fn later(a: Day, b: Day): Day
+  ensures result >= a
+  ensures result >= b
+{
+  return if a < b {
+    b
+  } else {
+    a
+  }
+}
+
+fn heading(milestone: Milestone, today: Day): Day
+  ensures result >= milestone.day
+  ensures result >= today when milestone.progress == open
+{
+  return match milestone.progress {
+    open => later(milestone.day, today)
+    done => milestone.day
+  }
+}
+
+entry fn expectedDay(milestone: Milestone, today: Day): Day {
+  return heading(milestone, today)
+}
+```
+
+The `done` arm shows the condition false, so nothing is owed there. Every other path has to
+have the comparison: swapping the two arms is refused (K5). A guarantee with a list,
+`for task in milestone.tasks when milestone.progress == open`, skips such paths too.
+
+The condition is written and refuted as it is for [some items](#a-guarantee-for-some-items),
+over parameters. The comparison is between a part of the result and a part of a parameter, both
+numbers. Not built: an amount added to the right side, and a caller using such a guarantee of a
+function it calls.
+
+Lean proves it as `WhenClaim.proves_sound`. The example is
+`targets/conformance/examples/owed_branches.bm`.
+
 ### A guarantee for every item
 
 **Status:** Decided. Built for the folds described here.
@@ -1911,8 +1962,8 @@ same value. The call can be saved to a local first, or be an argument of a helpe
 that keeps its value. Another function or another argument is refused (K5).
 
 The function called gives a number and is no entry point. Its arguments are the item, a
-parameter, a part of either, or a number. Not built: passing such a guarantee on to a caller, a
-call in the condition, and a turn that compares the call's value itself instead of using a helper.
+parameter, a part of either, or a number. A caller can pass the guarantee on, given the same
+arguments. Not built: a call in the condition, and a turn that compares the call's value itself instead of using a helper.
 
 Lean proves it from evaluation being deterministic (`callMeets_sound` in `EveryItem.lean`).
 The checker runs a call in a guarantee for at most 10,000 steps of depth, so the theorem takes as a

@@ -418,15 +418,27 @@ private theorem sortOf_sound {file : File} {type : String} {sort : Sort'} {r : R
   | number named body _ | text named body _ | parts named body _ | list named body _ _ =>
     rw [found] at named; cases named; simp at body
 
-variable {file : File} {f : FnDecl} {item itemType : String} {args : List Result} {r v : Result}
+variable {file : File} {f : FnDecl} {item itemType : String} {args : List Result} {v : Result}
 
-private def claimEnv (f : FnDecl) (item : String) (args : List Result) (r v : Result) : Env :=
-  (item, v) :: ("result", r) :: bindParams f.params args
+/-- An environment a condition is read in: the item, and the parameters. A guarantee about
+no list has its result as the item. -/
+structure Reads (f : FnDecl) (item : String) (args : List Result) (v : Result) (env : Env) : Prop where
+  here : env.lookup item = some v
+  other : ∀ name, name ≠ item → name ≠ "result" → env.lookup name = (bindParams f.params args).lookup name
 
-private theorem operandOf_sound (listOK : ListOK file) (shapes : ShapeArgs file args f.params)
+theorem Reads.each (f : FnDecl) (item : String) (args : List Result) (r v : Result) :
+    Reads f item args v ((item, v) :: ("result", r) :: bindParams f.params args) :=
+  ⟨by simp, fun _ notItem notResult => by
+    simp [List.lookup_cons, beq_eq_false_iff_ne.mpr notItem, beq_eq_false_iff_ne.mpr notResult]⟩
+
+theorem Reads.whole (f : FnDecl) (args : List Result) (r : Result) :
+    Reads f "result" args r (("result", r) :: bindParams f.params args) :=
+  ⟨by simp, fun _ notResult _ => by simp [List.lookup_cons, beq_eq_false_iff_ne.mpr notResult]⟩
+
+private theorem operandOf_sound {env : Env} (reads : Reads f item args v env) (listOK : ListOK file) (shapes : ShapeArgs file args f.params)
     (shape : HasShape file v itemType) {value : Value} {o : Operand} {sort : Sort'}
     (known : operandOf file f item itemType value = some (o, sort)) :
-    ∃ q, claimValue file (claimEnv f item args r v) value = some (.ofResult q) ∧
+    ∃ q, claimValue file env value = some (.ofResult q) ∧
       o.key (bindParams f.params args) v = keyOf q ∧ Fits file sort q ∧
         ((∃ key, o = .is key ∧ ∀ type, sort ≠ .choice type) ∨ o.result (bindParams f.params args) v = some q) := by
   unfold operandOf at known
@@ -445,7 +457,7 @@ private theorem operandOf_sound (listOK : ListOK file) (shapes : ShapeArgs file 
       obtain ⟨sorted, rfl⟩ := known
       obtain ⟨q, projected, partShape⟩ := project_shape file listOK parts v _ _ shape follow
       simp only [beq_iff_eq] at same
-      exact ⟨q, by simp [claimValue, claimEnv, same, projected],
+      exact ⟨q, by simp [claimValue, same, reads.here, projected],
         by simp [Operand.key, Operand.result, named_text, projected], sortOf_sound sorted partShape, .inr (by simp [Operand.result, named_text, projected])⟩
     · rename_i other
       split at known <;> try contradiction
@@ -459,9 +471,8 @@ private theorem operandOf_sound (listOK : ListOK file) (shapes : ShapeArgs file 
         cases follow : followParts file param.type.text parts <;> simp [follow] at known
         obtain ⟨sorted, rfl⟩ := known
         obtain ⟨q, projected, partShape⟩ := project_shape file listOK parts root _ _ shaped follow
-        have itemOther : (head.text == item) = false := by simpa using other
-        have resultOther : (head.text == "result") = false := by simpa using notResult
-        exact ⟨q, by simp [claimValue, claimEnv, List.lookup_cons, itemOther, resultOther, seen, projected],
+        have bound := (reads.other head.text (by simpa using other) (by simpa using notResult)).trans seen
+        exact ⟨q, by simp [claimValue, bound, projected],
           by simp [Operand.key, Operand.result, named_text, seen, projected], sortOf_sound sorted partShape,
           .inr (by simp [Operand.result, named_text, seen, projected])⟩
   · contradiction
@@ -474,9 +485,9 @@ private theorem unbound {name : String} : ∀ {params : List ParamDecl} {args : 
     simp only [List.any_cons, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at free
     simp [bindParams, List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm free.1), unbound (args := as) free.2]
 
-private theorem tagOf_sound {type : String} {value : Value} {o : Operand}
+private theorem tagOf_sound {env : Env} (reads : Reads f item args v env) {type : String} {value : Value} {o : Operand}
     (known : tagOf file f item type value = some o) :
-    ∃ tag choice, claimValue file (claimEnv f item args r v) value = some (.other (.tag tag [])) ∧
+    ∃ tag choice, claimValue file env value = some (.other (.tag tag [])) ∧
       o = .is (.tag tag) ∧ choiceOf? file type tag = some choice ∧ choice.parts = [] := by
   unfold tagOf at known
   split at known <;> try contradiction
@@ -487,8 +498,7 @@ private theorem tagOf_sound {type : String} {value : Value} {o : Operand}
   simp only [Bool.and_eq_true, bne_iff_ne, Bool.not_eq_true'] at eligible
   obtain ⟨⟨⟨notItem, notResult⟩, free⟩, plain⟩ := eligible
   cases found : choiceOf? file type tag.text <;> simp [found] at plain
-  exact ⟨tag.text, _, by simp [claimValue, claimEnv, List.lookup_cons, beq_eq_false_iff_ne.mpr notItem,
-    beq_eq_false_iff_ne.mpr notResult, unbound free], rfl, found, plain⟩
+  exact ⟨tag.text, _, by simp [claimValue, reads.other _ notItem notResult, unbound free], rfl, found, plain⟩
 
 /-- Equal tags of a choice without parts are equal values. -/
 private theorem plainTag {type tag : String} {choice : ChoiceDecl} {fields : List (String × Result)}
@@ -516,30 +526,30 @@ private theorem compare_int (c : Comparison) (a b : Int) :
   cases c <;> simp only [compareClaim, signsOf, Signs.test, Option.some.injEq] <;> repeat' split
   all_goals simp <;> omega
 
-private theorem atomOf_sound (listOK : ListOK file) (shapes : ShapeArgs file args f.params)
+private theorem atomOf_sound {env : Env} (reads : Reads f item args v env) (listOK : ListOK file) (shapes : ShapeArgs file args f.params)
     (shape : HasShape file v itemType) {left right : Value} {c : Comparison} {a : Atom}
     (known : atomOf file f item itemType left c right = some a) :
-    conditionValue file (claimEnv f item args r v) (.compare left c right) = some (a.value (bindParams f.params args) v) := by
+    conditionValue file env (.compare left c right) = some (a.value (bindParams f.params args) v) := by
   unfold atomOf at known
   split at known
   · rename_i first second
     cases known
-    obtain ⟨p, leftValue, leftKey, ⟨x, rfl⟩, _⟩ := operandOf_sound (r := r) listOK shapes shape first
-    obtain ⟨q, rightValue, rightKey, ⟨y, rfl⟩, _⟩ := operandOf_sound (r := r) listOK shapes shape second
+    obtain ⟨p, leftValue, leftKey, ⟨x, rfl⟩, _⟩ := operandOf_sound reads listOK shapes shape first
+    obtain ⟨q, rightValue, rightKey, ⟨y, rfl⟩, _⟩ := operandOf_sound reads listOK shapes shape second
     simp [conditionValue, leftValue, rightValue, Atom.value, leftKey, rightKey, keyOf, ClaimValue.ofResult, compare_int]
   · rename_i first second
     split at known <;> try contradiction
     rename_i only
     cases known
-    obtain ⟨p, leftValue, leftKey, ⟨x, rfl⟩, _⟩ := operandOf_sound (r := r) listOK shapes shape first
-    obtain ⟨q, rightValue, rightKey, ⟨y, rfl⟩, _⟩ := operandOf_sound (r := r) listOK shapes shape second
+    obtain ⟨p, leftValue, leftKey, ⟨x, rfl⟩, _⟩ := operandOf_sound reads listOK shapes shape first
+    obtain ⟨q, rightValue, rightKey, ⟨y, rfl⟩, _⟩ := operandOf_sound reads listOK shapes shape second
     simp [conditionValue, leftValue, rightValue, Atom.value, leftKey, rightKey, keyOf, ClaimValue.ofResult, compare_text _ only]
   · rename_i first _
     split at known <;> try contradiction
     rename_i only
     obtain ⟨b, second, rfl⟩ := Option.map_eq_some_iff.mp known
-    obtain ⟨p, leftValue, leftKey, ⟨tag, fields, rfl, tagShape⟩, _⟩ := operandOf_sound (r := r) listOK shapes shape first
-    obtain ⟨name, choice, rightValue, rfl, found, plain⟩ := tagOf_sound (args := args) (r := r) (v := v) second
+    obtain ⟨p, leftValue, leftKey, ⟨tag, fields, rfl, tagShape⟩, _⟩ := operandOf_sound reads listOK shapes shape first
+    obtain ⟨name, choice, rightValue, rfl, found, plain⟩ := tagOf_sound reads second
     by_cases same : tag = name
     · subst same
       cases plainTag found plain tagShape
@@ -551,8 +561,8 @@ private theorem atomOf_sound (listOK : ListOK file) (shapes : ShapeArgs file arg
     split at known <;> try contradiction
     rename_i only
     obtain ⟨b, first, rfl⟩ := Option.map_eq_some_iff.mp known
-    obtain ⟨p, rightValue, rightKey, ⟨tag, fields, rfl, tagShape⟩, _⟩ := operandOf_sound (r := r) listOK shapes shape second
-    obtain ⟨name, choice, leftValue, rfl, found, plain⟩ := tagOf_sound (args := args) (r := r) (v := v) first
+    obtain ⟨p, rightValue, rightKey, ⟨tag, fields, rfl, tagShape⟩, _⟩ := operandOf_sound reads listOK shapes shape second
+    obtain ⟨name, choice, leftValue, rfl, found, plain⟩ := tagOf_sound reads first
     by_cases same : name = tag
     · subst same
       cases plainTag found plain tagShape
@@ -562,10 +572,10 @@ private theorem atomOf_sound (listOK : ListOK file) (shapes : ShapeArgs file arg
         ClaimValue.ofResult, compareClaim, signsOf, Signs.test, same]
   · contradiction
 
-private theorem partAtom_value (listOK : ListOK file) (shapes : ShapeArgs file args f.params)
+private theorem partAtom_value {env : Env} (reads : Reads f item args v env) (listOK : ListOK file) (shapes : ShapeArgs file args f.params)
     (shape : HasShape file v itemType) {o : Operand} {c : Comparison} {p : PartDecl} {value : Value} {a : Atom}
     (known : partAtom file f item itemType o c p value = some a) :
-    ∃ b, claimValue file (claimEnv f item args r v) value = some b ∧
+    ∃ b, claimValue file env value = some b ∧
       ∀ q, (o.follow [p.name]).result (bindParams f.params args) v = some q → HasShape file q p.type.text →
         (c = .eq → a.value (bindParams f.params args) v = decide (q = b.toResult)) ∧
         (c = .ne → a.value (bindParams f.params args) v = !decide (q = b.toResult)) := by
@@ -577,7 +587,7 @@ private theorem partAtom_value (listOK : ListOK file) (shapes : ShapeArgs file a
   split at known
   · rename_i type _ sorted
     obtain ⟨b, tagged, rfl⟩ := Option.map_eq_some_iff.mp known
-    obtain ⟨name, choice, written, rfl, found, plain⟩ := tagOf_sound (args := args) (r := r) (v := v) tagged
+    obtain ⟨name, choice, written, rfl, found, plain⟩ := tagOf_sound reads tagged
     refine ⟨_, written, fun q read partShape => ?_⟩
     obtain ⟨tag, fields, rfl, tagShape⟩ := sortOf_sound sorted partShape
     by_cases same : tag = name
@@ -589,7 +599,7 @@ private theorem partAtom_value (listOK : ListOK file) (shapes : ShapeArgs file a
         simp [Atom.value, keyed read, Operand.key_is, keyOf, signsOf, Signs.test, ClaimValue.toResult, same]
   · rename_i b sorted side
     cases known
-    obtain ⟨w, written, key, ⟨n, rfl⟩, _⟩ := operandOf_sound (r := r) listOK shapes shape side
+    obtain ⟨w, written, key, ⟨n, rfl⟩, _⟩ := operandOf_sound reads listOK shapes shape side
     refine ⟨_, written, fun q read partShape => ?_⟩
     obtain ⟨m, rfl⟩ := sortOf_sound sorted partShape
     constructor <;> rintro rfl <;>
@@ -597,18 +607,18 @@ private theorem partAtom_value (listOK : ListOK file) (shapes : ShapeArgs file a
       (repeat' split) <;> simp <;> omega
   · rename_i b sorted side
     cases known
-    obtain ⟨w, written, key, ⟨n, rfl⟩, _⟩ := operandOf_sound (r := r) listOK shapes shape side
+    obtain ⟨w, written, key, ⟨n, rfl⟩, _⟩ := operandOf_sound reads listOK shapes shape side
     refine ⟨_, written, fun q read partShape => ?_⟩
     obtain ⟨m, rfl⟩ := sortOf_sound sorted partShape
     by_cases same : m = n <;> constructor <;> rintro rfl <;>
       simp [Atom.value, keyed read, key, keyOf, signsOf, Signs.test, ClaimValue.ofResult, ClaimValue.toResult, same]
   · contradiction
 
-private theorem partAtoms_value (listOK : ListOK file) (shapes : ShapeArgs file args f.params)
+private theorem partAtoms_value {env : Env} (reads : Reads f item args v env) (listOK : ListOK file) (shapes : ShapeArgs file args f.params)
     (shape : HasShape file v itemType) {o : Operand} {c : Comparison} :
     ∀ {ps : List PartDecl} {written : List (Name × Value)} {atoms : List Atom},
       partAtoms file f item itemType o c ps written = some atoms →
-      ∃ rs, claimFields file (claimEnv f item args r v) written = some rs ∧
+      ∃ rs, claimFields file env written = some rs ∧
         ∀ fields, ShapeParts file fields ps →
           (∀ p ∈ ps, (o.follow [p.name]).result (bindParams f.params args) v = fields.lookup p.name.text) →
           (c = .eq → atoms.all (·.value (bindParams f.params args) v) = decide (fields = rs)) ∧
@@ -628,8 +638,8 @@ private theorem partAtoms_value (listOK : ListOK file) (shapes : ShapeArgs file 
     split at known <;> try contradiction
     rename_i a more first later
     cases known
-    obtain ⟨b, value, compared⟩ := partAtom_value (r := r) listOK shapes shape first
-    obtain ⟨rs, values, others⟩ := partAtoms_value listOK shapes shape later
+    obtain ⟨b, value, compared⟩ := partAtom_value reads listOK shapes shape first
+    obtain ⟨rs, values, others⟩ := partAtoms_value reads listOK shapes shape later
     refine ⟨(name.text, b.toResult) :: rs, by simp [claimFields, value, values], fun fields parts reads => ?_⟩
     cases parts with
     | cons same head tail =>
@@ -656,12 +666,12 @@ private theorem anyOf (inputs : Env) (item : Result) (last : Cond) : ∀ atoms :
   | [] => by simp
   | a :: rest => by simp [Cond.value, anyOf inputs item last rest, Bool.or_assoc]
 
-private theorem taggedOf_sound (listOK : ListOK file) (shapes : ShapeArgs file args f.params)
+private theorem taggedOf_sound {env : Env} (reads : Reads f item args v env) (listOK : ListOK file) (shapes : ShapeArgs file args f.params)
     (shape : HasShape file v itemType) {left right : Value} {c : Comparison} {cond : Cond}
     (known : taggedOf file f item itemType left c right = some cond) :
-    conditionValue file (claimEnv f item args r v) (.compare left c right) =
+    conditionValue file env (.compare left c right) =
         some (cond.value (bindParams f.params args) v) ∧
-      conditionValue file (claimEnv f item args r v) (.compare right c left) =
+      conditionValue file env (.compare right c left) =
         some (cond.value (bindParams f.params args) v) := by
   unfold taggedOf at known
   split at known <;> try contradiction
@@ -670,13 +680,13 @@ private theorem taggedOf_sound (listOK : ListOK file) (shapes : ShapeArgs file a
   rename_i choice found
   split at known <;> try contradiction
   rename_i atoms parts
-  obtain ⟨q, leftValue, key, ⟨tag, fields, rfl, tagShape⟩, result⟩ := operandOf_sound (r := r) listOK shapes shape side
+  obtain ⟨q, leftValue, key, ⟨tag, fields, rfl, tagShape⟩, result⟩ := operandOf_sound reads listOK shapes shape side
   have result : o.result (bindParams f.params args) v = some (.tag tag fields) := by
     rcases result with ⟨_, _, other⟩ | result
     · exact absurd rfl (other type)
     · exact result
-  obtain ⟨rs, values, compared⟩ := partAtoms_value (r := r) listOK shapes shape parts
-  have rightValue : claimValue file (claimEnv f item args r v) (.tag name written) = some (.other (.tag name.text rs)) := by
+  obtain ⟨rs, values, compared⟩ := partAtoms_value reads listOK shapes shape parts
+  have rightValue : claimValue file env (.tag name written) = some (.other (.tag name.text rs)) := by
     simp [claimValue, values]
   by_cases same : tag = name.text
   · subst same
@@ -714,33 +724,33 @@ private theorem taggedOf_sound (listOK : ListOK file) (shapes : ShapeArgs file a
         Cond.value, Atom.value, key, keyOf, Operand.key_is, signsOf, Signs.test]
 
 /-- A condition read here always has an answer, and it is the one the claim gives. -/
-theorem condOf_sound (listOK : ListOK file) (shapes : ShapeArgs file args f.params) (shape : HasShape file v itemType) :
+theorem condOf_sound {env : Env} (reads : Reads f item args v env) (listOK : ListOK file) (shapes : ShapeArgs file args f.params) (shape : HasShape file v itemType) :
     ∀ {condition : Condition} {c : Cond}, condOf file f item itemType condition = some c →
-      conditionValue file ((item, v) :: ("result", r) :: bindParams f.params args) condition =
+      conditionValue file env condition =
         some (c.value (bindParams f.params args) v)
   | .compare _ _ _, _, known => by
     simp only [condOf] at known
     split at known
     · rename_i read
       cases known
-      exact atomOf_sound listOK shapes shape read
+      exact atomOf_sound reads listOK shapes shape read
     · split at known
       · rename_i read
         cases known
-        exact (taggedOf_sound listOK shapes shape read).1
-      · exact (taggedOf_sound listOK shapes shape known).2
+        exact (taggedOf_sound reads listOK shapes shape read).1
+      · exact (taggedOf_sound reads listOK shapes shape known).2
   | .both a b, _, known => by
     simp only [condOf, Option.bind_eq_bind, Option.pure_def] at known
     obtain ⟨x, first, known⟩ := Option.bind_eq_some_iff.mp known
     obtain ⟨y, second, known⟩ := Option.bind_eq_some_iff.mp known
     cases known
-    simp [conditionValue, condOf_sound listOK shapes shape first, condOf_sound listOK shapes shape second, Cond.value]
+    simp [conditionValue, condOf_sound reads listOK shapes shape first, condOf_sound reads listOK shapes shape second, Cond.value]
   | .either a b, _, known => by
     simp only [condOf, Option.bind_eq_bind, Option.pure_def] at known
     obtain ⟨x, first, known⟩ := Option.bind_eq_some_iff.mp known
     obtain ⟨y, second, known⟩ := Option.bind_eq_some_iff.mp known
     cases known
-    simp [conditionValue, condOf_sound listOK shapes shape first, condOf_sound listOK shapes shape second, Cond.value]
+    simp [conditionValue, condOf_sound reads listOK shapes shape first, condOf_sound reads listOK shapes shape second, Cond.value]
 
 /-! ## What a branch says -/
 
@@ -1207,6 +1217,21 @@ private def passed (file : File) (names : Names) (params : List ParamDecl) (type
       | some (.is key) => if parts.isEmpty then some (.is key) else none
       | some o => some (o.follow (named parts))
 
+/-- Whether an operand is one a call in a guarantee can be given. -/
+private def Operand.whole : Operand → Bool
+  | .is (.int _) => true
+  | .is _ => false
+  | _ => true
+
+/-- Whether a call that a called function's guarantee compares with is, for its caller, a call
+given `want`. -/
+def passedArguments (file : File) (names : Names) (params : List ParamDecl) (types : List String) (args : List Value) :
+    List Operand → List Operand → Bool
+  | [], [] => true
+  | o :: os, w :: ws => decide (passed file names params types args o = some w) &&
+      w.whole && passedArguments file names params types args os ws
+  | _, _ => false
+
 /-- Whether known comparisons mean a called function's condition holds. -/
 private def Cond.shown (known : List Fact) (outer : Operand → Option Operand) : Cond → Bool
   | .always => true
@@ -1266,6 +1291,54 @@ private theorem passed_sound (held : names.Hold inputs env v) {params : List Par
         | some q =>
           rw [projected] at there here
           rw [result_key here, result_key there]
+
+private theorem passed_gives (held : names.Hold inputs env v) {params : List ParamDecl} {types : List String}
+    {args : List Value} {values : List Result} (evaluated : SourceEvaluatesArgs file true env args types values)
+    {o w : Operand} {q : Result} (known : passed file names params types args o = some w)
+    (whole : w.whole = true)
+    (gives : o.Gives (bindParams params values) v q) : w.Gives inputs v q := by
+  cases o with
+  | item => cases known; exact gives
+  | is key => cases known; cases key <;> exact gives
+  | input name parts =>
+    simp only [passed] at known
+    split at known <;> try contradiction
+    rename_i value type found
+    obtain ⟨a, lookup, ev⟩ := Relations.argumentFor_sound evaluated found
+    simp only [Operand.Gives, Operand.result, lookup, Option.bind_some] at gives
+    split at known <;> try contradiction
+    · rename_i key side
+      split at known <;> try contradiction
+      rename_i empty
+      cases known
+      cases List.isEmpty_iff.mp empty
+      simp only [named, List.map_nil, Result.project, Option.some.injEq] at gives
+      subst gives
+      rcases sideOf_result held side ev with ⟨_, same, fits⟩ | result
+      · cases same
+        cases key <;> simp [Operand.whole] at whole
+        exact number_key fits
+      · simp [Operand.result] at result
+    · rename_i o' written side
+      cases known
+      rcases sideOf_result held side ev with ⟨key, same, _⟩ | result
+      · exact absurd same (written key)
+      · have there := (follow_result (named parts) result).trans gives
+        cases o' with
+        | is key => exact absurd rfl (written key)
+        | item | input => exact there
+
+theorem passedArguments_gives (held : names.Hold inputs env v) {params : List ParamDecl} {types : List String}
+    {args : List Value} {values : List Result} (evaluated : SourceEvaluatesArgs file true env args types values) :
+    ∀ {os ws : List Operand} {rs : List Result}, passedArguments file names params types args os ws = true →
+      AllGive (bindParams params values) v os rs → AllGive inputs v ws rs
+  | [], [], [], _, _ => trivial
+  | [], [], _ :: _, _, gives => by simp [AllGive] at gives
+  | _ :: _, _ :: _, [], _, gives => by simp [AllGive] at gives
+  | _ :: _, _ :: _, _ :: _, same, gives => by
+    simp only [passedArguments, Bool.and_eq_true, decide_eq_true_eq] at same
+    exact ⟨passed_gives held evaluated same.1.1 same.1.2 gives.1, passedArguments_gives held evaluated same.2 gives.2⟩
+  | [], _ :: _, _, same, _ | _ :: _, [], _, same, _ => by simp [passedArguments] at same
 
 private theorem Cond.shown_sound {outer : Operand → Option Operand} {other : Env} {known : List Fact}
     (same : ∀ {o seen}, outer o = some seen → o.key other v = seen.key inputs v)

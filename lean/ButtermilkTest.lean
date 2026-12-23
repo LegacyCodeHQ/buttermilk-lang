@@ -94,6 +94,7 @@ import ButtermilkTest.StickyFold
 import ButtermilkTest.FoldBounds
 import ButtermilkTest.PartBounds
 import ButtermilkTest.EveryItem
+import ButtermilkTest.WhenClaim
 import ButtermilkTest.RangedTypes
 import ButtermilkTest.FieldRanges
 import ButtermilkTest.Axioms

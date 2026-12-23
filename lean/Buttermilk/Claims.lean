@@ -8,6 +8,7 @@ import Buttermilk.OrderingClaim
 import Buttermilk.GuardedIdentity
 import Buttermilk.RelationalReturns
 import Buttermilk.EveryItem
+import Buttermilk.WhenClaim
 import Buttermilk.StickyFold
 import Buttermilk.Effects
 
@@ -828,6 +829,7 @@ private def returnClaimAt (file : File) : Nat → Relations.ClaimCheck
 
 def returnRelationProved (file : File) (f : FnDecl) (c : Claim) : Bool :=
   if c.each.isSome then eachNamesOK file f c && EveryItem.proves file (returnClaimAt file file.fns.length) f c
+  else if c.given.isSome then (taggedRule? f c).isNone && claimComparisonsOK file f c && WhenClaim.proves file (returnClaimAt file file.fns.length) f c
   else (taggedRule? f c).isNone && RelationalReturns.proves file (returnClaimAt file file.fns.length) f c
 
 /-- The relational proof uses admitted inputs, models comparisons from checked callees, and
@@ -868,6 +870,11 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
   rename_i single
   simp only [Bool.not_eq_true, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] at single
   simp only [claimTrue, single]
+  split at checked
+  · rename_i conditional
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at checked
+    simpa [comparisonTrue, checked.1.1] using
+      (WhenClaim.proves_sound listOK helpers checked.2 shapes shape models run).2
   simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, RelationalReturns.proves] at checked
   obtain ⟨plain, proved⟩ := checked
   cases selected : RelationalReturns.goalFor file f c with

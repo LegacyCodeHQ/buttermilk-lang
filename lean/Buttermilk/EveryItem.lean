@@ -17,7 +17,7 @@ it where it makes the same call, which gives the same value.
 
 namespace Buttermilk.Verification.EveryItem
 
-open EachCondition (Operand AllGive writtenArguments sameArguments Cond Names Ways condOf condOf_sound branchWays armFact branchWays_sound armFact_sound)
+open EachCondition (Operand AllGive writtenArguments sameArguments passedArguments Cond Names Ways condOf condOf_sound branchWays armFact branchWays_sound armFact_sound)
 open RelationalReturns (Context BindingModels provesBody provesBody_sound suffixes bodyDepth)
 
 /-- What the result is compared with: a part of the item, or a call given operands. -/
@@ -198,7 +198,10 @@ own guarantee, about a list its caller passes. -/
 private def Goal.fromCallee (goal : Goal) (file : File) (params : List ParamDecl) (types : List String)
     (args : List Value) (inner : Goal) : Bool :=
   sameParts inner.selected goal.selected &&
-    (match inner.right, goal.right with | .part a, .part b => sameParts a b | _, _ => false) &&
+    (match inner.right, goal.right with
+      | .part a, .part b => sameParts a b
+      | .call fn os, .call fn' ws => fn == fn' && passedArguments file goal.inputNames params types args os ws
+      | _, _ => false) &&
     implies inner.comparison goal.comparison &&
     (match Relations.argumentFor inner.root.text params types args with
       | some (.path head parts, type) => goal.isList file type (.path head (parts ++ inner.parts))
@@ -206,33 +209,38 @@ private def Goal.fromCallee (goal : Goal) (file : File) (params : List ParamDecl
     goal.given.within inner.given file goal.inputNames params types args
 
 /-- Whether what the steps return has the comparison with every item. `covered` holds
-the parts of names that have it. -/
+the parts of names that have it, and `known` what the branches say of the inputs: on a path
+that rules the condition out, nothing is owed. -/
 private def covers (file : File) (claims : Relations.ClaimCheck) (facts : BindingFacts) (goal : Goal) (covered : List (Name × List Name))
-    (ty : String) : Nat → Context → List Step → Value → Bool
-  | 0, _, _, _ => false
-  | fuel + 1, ctx, .bind n t v :: rest, ret =>
+    (ty : String) : Nat → Context → Names → Ways → List Step → Value → Bool
+  | 0, _, _, _, _, _ => false
+  | fuel + 1, ctx, names, known, .bind n t v :: rest, ret =>
     let paths := ([] :: suffixes goal.selected).filter fun path =>
-      covers file claims facts (goal.of path) covered t.text fuel ctx [] v
+      covers file claims facts (goal.of path) covered t.text fuel ctx names known [] v
     n.text != goal.root.text && !goal.reads.contains n.text &&
       covers file claims facts goal (paths.map (fun path => (n, path)) ++ covered.filter (·.1.text != n.text)) ty fuel
-        (ctx.bind file facts n t v) rest ret
-  | fuel + 1, ctx, [], ret =>
+        (ctx.bind file facts n t v) (names.bind file n.text t.text v) known rest ret
+  | fuel + 1, ctx, names, known, [], ret =>
+    known.refute goal.given ||
     (covered.any fun (name, parts) =>
       provesBody file facts (goal.against (weaken goal.comparison) name parts) ty ctx ret []) ||
     match ret with
     | .ifValue op left right operandType yes no _ =>
-      covers file claims facts goal covered ty fuel (ctx.refine file operandType op.op true left right) (yes.steps.getD []) yes.result &&
-      covers file claims facts goal covered ty fuel (ctx.refine file operandType op.op false left right) (no.steps.getD []) no.result
-    | .matchValue _ _ arms _ =>
-      arms.all fun arm => covers file claims facts goal covered ty fuel ctx (arm.steps.getD []) arm.result
+      covers file claims facts goal covered ty fuel (ctx.refine file operandType op.op true left right) names
+          ((branchWays file names 64 op.op operandType left right true).both known) (yes.steps.getD []) yes.result &&
+      covers file claims facts goal covered ty fuel (ctx.refine file operandType op.op false left right) names
+          ((branchWays file names 64 op.op operandType left right false).both known) (no.steps.getD []) no.result
+    | .matchValue subject [] arms _ =>
+      arms.all fun arm => covers file claims facts goal covered ty fuel ctx names
+        (Ways.both [armFact names subject.text arm.tag.text] known) (arm.steps.getD []) arm.result
     | .forValue item collection collectionType acc initial body _ =>
       let turn := (ctx.bindUnknown item.text ((file.iterationItem? collectionType).getD "")).bindUnknown acc.text ty
       item.text != acc.text &&
       provesBody file facts (goal.against (weaken goal.comparison) acc goal.selected) ty turn body.result (body.steps.getD []) &&
       ((goal.isList file collectionType collection &&
-          meets file claims facts goal item ty (bodyDepth (body.steps.getD []) body.result) turn (goal.names item acc) [] [[]]
+          meets file claims facts goal item ty (bodyDepth (body.steps.getD []) body.result) turn (goal.names item acc) [] known
             (body.steps.getD []) body.result) ||
-        covers file claims facts goal covered ty fuel ctx [] initial)
+        covers file claims facts goal covered ty fuel ctx names known [] initial)
     | value =>
       match Relations.callParts value with
       | none => false
@@ -251,13 +259,13 @@ private def covers (file : File) (claims : Relations.ClaimCheck) (facts : Bindin
                   match Relations.argumentFor input.text g.params types args with
                   | none => false
                   | some (arg, type) =>
-                    covers file claims facts (goal.of (post.field.toList ++ post.fieldTail)) covered type fuel ctx [] arg)
-  | _, _, _, _ => false
+                    covers file claims facts (goal.of (post.field.toList ++ post.fieldTail)) covered type fuel ctx names known [] arg)
+  | _, _, _, _, _, _ => false
 
 def proves (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (c : Claim) : Bool :=
   (goalFor file f c).any fun goal =>
     covers file claims (Relations.bindingFacts file claims) goal [] f.result.text (bodyDepth f.steps f.returnValue)
-      (RelationalReturns.inputs file f) f.steps f.returnValue
+      (RelationalReturns.inputs file f) goal.inputNames [[]] f.steps f.returnValue
 
 /-- The selected part of `r` has the comparison with the right side for `item`. -/
 def Goal.Covers (goal : Goal) (file : File) (inputs : Env) (r item : Result) : Prop :=
@@ -520,6 +528,14 @@ private def Covered (file : File) (goal : Goal) (inputs env : Env) (items : List
 private def Unchanged (names : List String) (inputs env : Env) : Prop :=
   ∀ name ∈ names, ∃ q, env.lookup name = some q ∧ inputs.lookup name = some q
 
+private theorem Goal.inputNames_hold {goal : Goal} {inputs env : Env} (same : Unchanged goal.reads inputs env) (v : Result) :
+    goal.inputNames.Hold inputs env v := by
+  intro name operand member
+  obtain ⟨other, read, eq⟩ := List.mem_map.mp member
+  cases eq
+  obtain ⟨q, seen, original⟩ := same name read
+  exact ⟨q, seen, by simp [EachCondition.Operand.result, EachCondition.named, Result.project, original]⟩
+
 /-- The comparison a called function guarantees, read for the caller's items. -/
 private theorem fromCallee_sound {file : File} {goal inner : Goal} {env inputs : Env} {items : List Result}
     {params : List ParamDecl} {types : List String} {args : List Value} {rs : List Result} {r : Result}
@@ -533,41 +549,49 @@ private theorem fromCallee_sound {file : File} {goal inner : Goal} {env inputs :
     ∀ v ∈ items, goal.given.value inputs v = true → goal.Covers file inputs r v := by
   simp only [Goal.fromCallee, Bool.and_eq_true] at ok
   obtain ⟨⟨⟨⟨selected, field⟩, comparison⟩, passed⟩, given⟩ := ok
-  split at field <;> try contradiction
-  rename_i theirField ourField innerSide goalSide
   split at passed <;> try contradiction
   rename_i head parts type found
   obtain ⟨a, lookup, ev⟩ := Relations.argumentFor_sound evaluated found
-  have theirs := contract (by simpa [lookup] using isList_read passed list ev)
-    (fun v member part side => by
+  have theirList := isList_read passed list ev
+  have names : ∀ v, goal.inputNames.Hold inputs env v := goal.inputNames_hold same
+  split at field <;> try contradiction
+  · rename_i theirField ourField innerSide goalSide
+    have theirs := contract (by simpa [lookup] using theirList) (fun v member part side => by
       rw [innerSide] at side
       cases side
       simpa only [sameParts_project field] using numbers v member _ goalSide)
-  intro v member owed
-  have names : goal.inputNames.Hold inputs env v := by
-    intro name operand member
-    obtain ⟨other, read, eq⟩ := List.mem_map.mp member
-    cases eq
-    obtain ⟨q, seen, original⟩ := same name read
-    exact ⟨q, seen, by simp [EachCondition.Operand.result, EachCondition.named, Result.project, original]⟩
-  obtain ⟨x, y, part, itemPart, compared⟩ := theirs v member (EachCondition.Cond.within_sound names evaluated given owed)
-  exact ⟨x, y, by rwa [← sameParts_project selected], by
-    rw [innerSide] at itemPart
-    rw [goalSide]
-    exact (sameParts_project field v).symm.trans itemPart, implies_sound comparison compared⟩
+    intro v member owed
+    obtain ⟨x, y, part, itemPart, compared⟩ := theirs v member (EachCondition.Cond.within_sound (names v) evaluated given owed)
+    exact ⟨x, y, by rwa [← sameParts_project selected], by
+      rw [innerSide] at itemPart
+      rw [goalSide]
+      exact (sameParts_project field v).symm.trans itemPart, implies_sound comparison compared⟩
+  · rename_i fn os fn' ws innerSide goalSide
+    simp only [Bool.and_eq_true, beq_iff_eq] at field
+    obtain ⟨rfl, field⟩ := field
+    have theirs := contract (by simpa [lookup] using theirList) (fun v member part side => by simp [innerSide] at side)
+    intro v member owed
+    obtain ⟨x, y, part, gives, compared⟩ := theirs v member (EachCondition.Cond.within_sound (names v) evaluated given owed)
+    rw [innerSide] at gives
+    obtain ⟨g, rs', named, given', body⟩ := gives
+    exact ⟨x, y, by rwa [← sameParts_project selected], by
+      rw [goalSide]
+      exact ⟨g, rs', named, EachCondition.passedArguments_gives (names v) evaluated field given', body⟩,
+      implies_sound comparison compared⟩
 
 private theorem covers_sound {file : File} {claims : Relations.ClaimCheck} {facts : BindingFacts}
     (helpers : BindingModels file facts) (comparisons : Relations.CalleeComparisons file claims)
     (callees : CalleeItems file claims)
-    {items : List Result} {inputs : Env} : ∀ fuel {goal : Goal} {covered ty ctx env steps ret r}, (ctx : Context).Models env →
+    {items : List Result} {inputs : Env} : ∀ fuel {goal : Goal} {covered ty ctx env names known steps ret r}, (ctx : Context).Models env →
       ((env : Env).lookup goal.root.text).bind (·.project goal.parts) = some (.list items) →
       goal.Numbers items → (∀ v ∈ items, goal.Numeric file inputs v) → Unchanged goal.reads inputs env →
       Covered file goal inputs env items covered →
-      covers file claims facts goal covered ty fuel ctx steps ret = true →
+      (∀ v ∈ items, (names : Names).Hold inputs env v) → (∀ v ∈ items, (known : Ways).Hold inputs v) →
+      covers file claims facts goal covered ty fuel ctx names known steps ret = true →
       SourceEvaluatesBody file true env steps ret ty r →
         ∀ v ∈ items, goal.given.value inputs v = true → goal.Covers file inputs r v
-  | 0, _, _, _, _, _, _, _, _, _, _, _, _, _, _, ok, _ => by simp [covers] at ok
-  | fuel + 1, goal, covered, ty, ctx, env, steps, ret, r, models, list, numbers, numeric, same, held, ok, run => by
+  | 0, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, ok, _ => by simp [covers] at ok
+  | fuel + 1, goal, covered, ty, ctx, env, names, known, steps, ret, r, models, list, numbers, numeric, same, held, called, said, ok, run => by
     cases steps with
     | cons step rest =>
       cases step <;> simp only [covers, Bool.and_eq_true, bne_iff_ne, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at ok <;> try contradiction
@@ -575,7 +599,8 @@ private theorem covers_sound {file : File} {claims : Relations.ClaimCheck} {fact
       cases run with
       | bind evaluated body =>
         rename_i a
-        refine covers_sound helpers comparisons callees fuel (models.bind helpers evaluated) ?_ numbers numeric ?_ ?_ ok.2 body
+        refine covers_sound helpers comparisons callees fuel (models.bind helpers evaluated) ?_ numbers numeric ?_ ?_
+          (fun v member => (called v member).bind evaluated) said ok.2 body
         · simpa [List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm ok.1.1)] using list
         · intro name member
           obtain ⟨q, lookup, original⟩ := same name member
@@ -585,14 +610,17 @@ private theorem covers_sound {file : File} {claims : Relations.ClaimCheck} {fact
           rcases List.mem_append.mp member with added | old
           · obtain ⟨path, proved, eq⟩ := List.mem_map.mp added
             cases eq
-            exact ⟨a, by simp, covers_sound helpers comparisons callees fuel (goal := goal.of parts) models list numbers numeric same held
+            exact ⟨a, by simp, covers_sound helpers comparisons callees fuel (goal := goal.of parts) models list numbers numeric same held called said
               (List.mem_filter.mp proved).2 (.ret evaluated)⟩
           · obtain ⟨old, other⟩ := List.mem_filter.mp old
             obtain ⟨q, found, has⟩ := held name parts old
             exact ⟨q, by simpa [List.lookup_cons, beq_eq_false_iff_ne.mpr (bne_iff_ne.mp other)] using found, has⟩
     | nil =>
       simp only [covers, Bool.or_eq_true, List.any_eq_true] at ok
-      rcases ok with ⟨⟨name, parts⟩, member, proved⟩ | ok
+      rcases ok with (ruled | ⟨⟨name, parts⟩, member, proved⟩) | ok
+      · intro v member owed
+        rw [Ways.refute_sound ruled (said v member)] at owed
+        contradiction
       · obtain ⟨q, found, has⟩ := held name parts member
         intro v present owed
         obtain ⟨y, z, part, itemPart, known⟩ := has v present owed
@@ -607,12 +635,23 @@ private theorem covers_sound {file : File} {claims : Relations.ClaimCheck} {fact
               dsimp only at body
               split at body
               · rename_i taken
-                exact covers_sound helpers comparisons callees fuel (models.refine first second taken) list numbers numeric same held ok.1 body
+                exact covers_sound helpers comparisons callees fuel (models.refine first second taken) list numbers numeric same held called
+                  (fun v member => (branchWays_sound (called v member) _ first second taken).both (said v member)) ok.1 body
               · rename_i skipped
-                exact covers_sound helpers comparisons callees fuel (models.refine first second (by simpa using skipped)) list numbers numeric same held ok.2 body
+                exact covers_sound helpers comparisons callees fuel (models.refine first second (by simpa using skipped)) list numbers numeric
+                  same held called (fun v member => (branchWays_sound (called v member) _ first second
+                    (by simpa using skipped)).both (said v member)) ok.2 body
           · cases ev with
-            | matchLocal _ _ found branch | matchGlobal _ _ _ _ found branch =>
-              exact covers_sound helpers comparisons callees fuel models list numbers numeric same held
+            | matchLocal _ subject found branch =>
+              have tag := List.find?_some found
+              simp only [beq_iff_eq] at tag
+              exact covers_sound helpers comparisons callees fuel models list numbers numeric same held called
+                (fun v member => Ways.Hold.both ⟨_, List.mem_singleton_self _, armFact_sound (called v member) (tag ▸ subject)⟩ (said v member))
+                (List.all_eq_true.mp ok _ (List.mem_of_find?_eq_some found)) branch
+            | matchGlobal _ missing _ _ found branch =>
+              exact covers_sound helpers comparisons callees fuel models list numbers numeric same held called
+                (fun v member => Ways.Hold.both
+                  ⟨_, List.mem_singleton_self _, EachCondition.armFact_unread (called v member) missing⟩ (said v member))
                 (List.all_eq_true.mp ok _ (List.mem_of_find?_eq_some found)) branch
           · rename_i item collection collectionType acc initial body _
             simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne] at ok
@@ -652,11 +691,11 @@ private theorem covers_sound {file : File} {claims : Relations.ClaimCheck} {fact
                     exact ⟨q, by simp [List.lookup_cons, beq_eq_false_iff_ne.mpr apart.1, beq_eq_false_iff_ne.mpr apart.2, lookup],
                       by simp [EachCondition.Operand.result, EachCondition.named, Result.project, original]⟩
                 exact meets_sound helpers comparisons (numbers value member) (numeric value member) owed _
-                  (turnModels value state) names (by intro _ member; cases member) ⟨[], by simp, by simp⟩
+                  (turnModels value state) names (by intro _ member; cases member) (said value member)
                   (by simp [List.lookup_cons, beq_eq_false_iff_ne.mpr different]) gains turn
               · exact fold.keeps (holds := fun q => ∀ v ∈ items, goal.given.value inputs v = true → goal.Covers file inputs q v)
                   (fun known turn v member owed => kept turn v (known v member owed))
-                  (covers_sound helpers comparisons callees fuel models list numbers numeric same held starts (.ret first))
+                  (covers_sound helpers comparisons callees fuel models list numbers numeric same held called said starts (.ret first))
           · split at ok <;> try contradiction
             rename_i key args call
             split at ok <;> try contradiction
@@ -684,7 +723,7 @@ private theorem covers_sound {file : File} {claims : Relations.ClaimCheck} {fact
                 exact matched.1.1.1
               have holds := Relations.callReady_comparisons comparisons models.guards named ready evaluated body post member subject
               have has := covers_sound helpers comparisons callees fuel
-                (goal := goal.of (post.field.toList ++ post.fieldTail)) models list numbers numeric same held ok (.ret argRun)
+                (goal := goal.of (post.field.toList ++ post.fieldTail)) models list numbers numeric same held called said ok (.ret argRun)
               exact fun v member owed => fromArgument_sound matched parameter lookup notResult holds (has v member owed)
 
 private theorem shapeItem {file : File} {type : String} : ∀ {items : List Result}, ShapeItems file items type →
@@ -847,7 +886,8 @@ theorem proves_sound {file : File} {claims : Relations.ClaimCheck} {f : FnDecl} 
       cases named'
       cases given.same given'
       exact ⟨y, body_deterministic nsd body body'⟩)
-    same (by intro _ _ member; cases member) checked run
+    same (by intro _ _ member; cases member)
+    (fun v _ => Goal.inputNames_hold (goal := ⟨root, parts, selected, comparison, right, given⟩) same v) (fun _ _ => ⟨[], by simp, by simp⟩) checked run
   refine ⟨each, root, parts, items, about, rootName, list, fun v member => ?_⟩
   obtain ⟨y, gives, value⟩ := sides v member
   have answer : conditionValue file ((each.text, v) :: ("result", r) :: bindParams f.params args) c.holds =
@@ -871,7 +911,7 @@ theorem proves_sound {file : File} {claims : Relations.ClaimCheck} {f : FnDecl} 
     simp [expressionTrue, when, answer, owed rfl]
   | some condition =>
     rw [when] at conditions
-    have value := condOf_sound (r := r) listOK shapes (itemShape v member) conditions
+    have value := condOf_sound (.each f each.text args r v) listOK shapes (itemShape v member) conditions
     cases met : given.value (bindParams f.params args) v with
     | false => simp [expressionTrue, when, value, met, answer]
     | true => simp [expressionTrue, when, value, met, answer, owed met]

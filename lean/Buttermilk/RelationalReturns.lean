@@ -103,6 +103,27 @@ theorem goalFor_details {file : File} {f : FnDecl} {c : Claim} {goal : Goal}
   exact ⟨written.1, written.2.trans (congrArg _ rhsShape), eligible.1.1.1, eligible.1.1.2,
     eligible.1.2, arithmetic⟩
 
+/-- The part of the result a goal compares is a number. -/
+theorem goalFor_number {file : File} {f : FnDecl} {c : Claim} {goal : Goal} {r : Result} (listOK : ListOK file)
+    (selected : goalFor file f c = some goal) (shape : HasShape file r f.result.text) :
+    ∃ x, r.project goal.selected = some (.number x) := by
+  unfold goalFor at selected
+  simp only [Option.bind_eq_bind, Option.pure_def] at selected
+  obtain ⟨⟨subject, sel, op, rhs⟩, _, selected⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨⟨right, parts, offset⟩, _, selected⟩ := Option.bind_eq_some_iff.mp selected
+  simp only [guard] at selected
+  split at selected <;> try contradiction
+  rename_i eligible
+  simp only [Option.pure_def, Option.bind_some] at selected
+  cases selected
+  simp only [Bool.and_eq_true] at eligible
+  cases follow : followParts file f.result.text sel with
+  | none => simp [follow] at eligible
+  | some number =>
+    obtain ⟨value, projected, valueShape⟩ := project_shape file listOK sel r _ _ shape follow
+    obtain ⟨n, rfl⟩ := integerShape (by simpa [follow] using eligible.2) valueShape
+    exact ⟨n, projected⟩
+
 structure Context where
   scope : Scope
   records : RecordScope

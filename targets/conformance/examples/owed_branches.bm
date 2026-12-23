@@ -1,0 +1,84 @@
+type Day: int
+op Day: <
+
+type Progress: open | done
+op Progress: ==
+
+type Timing: untimed | dueOn(day: Day)
+type Task: (progress: Progress, timing: Timing)
+type Tasks: list<Task>
+type Milestone: (day: Day, progress: Progress, tasks: Tasks)
+
+fn later(a: Day, b: Day): Day
+  ensures result >= a
+  ensures result >= b
+{
+  return if a < b {
+    b
+  } else {
+    a
+  }
+}
+
+fn dueDay(task: Task, otherwise: Day): Day {
+  return match task.timing {
+    untimed => otherwise
+    dueOn => task.timing.day
+  }
+}
+
+fn openHeading(milestone: Milestone, today: Day): Day
+  ensures result >= milestone.day
+  ensures result >= today
+  ensures result >= dueDay(t, milestone.day) for t in milestone.tasks when t.progress == open
+{
+  let start: Day = later(milestone.day, today)
+  let latest: Day = for task in milestone.tasks with day = start {
+    if task.progress == open {
+      later(day, dueDay(task, milestone.day))
+    } else {
+      day
+    }
+  }
+  return later(latest, start)
+}
+
+fn heading(milestone: Milestone, today: Day): Day
+  ensures result >= milestone.day
+  ensures result == milestone.day when milestone.progress == done
+  ensures result >= today when milestone.progress == open
+  ensures result >= dueDay(t, milestone.day) for t in milestone.tasks when t.progress == open and milestone.progress == open
+{
+  return match milestone.progress {
+    open => openHeading(milestone, today)
+    done => milestone.day
+  }
+}
+
+entry fn expectedDay(milestone: Milestone, today: Day): Day {
+  return heading(milestone, today)
+}
+
+test onItsDay {
+  expectedDay((day = 10, progress = open, tasks = []), 5)
+}
+
+test waitsForLastOpenTask {
+  expectedDay((day = 10, progress = open, tasks = [(progress = open, timing = dueOn(day = 13)), (progress = open, timing = dueOn(day = 11))]), 5)
+}
+
+test doneTaskDoesNotHoldItBack {
+  expectedDay((day = 10, progress = open, tasks = [(progress = done, timing = dueOn(day = 13))]), 5)
+}
+
+test taskWithoutDeadline {
+  expectedDay((day = 10, progress = open, tasks = [(progress = open, timing = untimed)]), 5)
+}
+
+test lateMovesToToday {
+  expectedDay((day = 10, progress = open, tasks = []), 12)
+}
+
+test doneKeepsItsDay {
+  expectedDay((day = 10, progress = done, tasks = [(progress = open, timing = dueOn(day = 13))]), 12)
+}
