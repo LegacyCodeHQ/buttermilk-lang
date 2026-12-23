@@ -1,5 +1,5 @@
 type Day: int
-op Day: <, <=, /
+op Day: <, <=, /, +
 
 type Name: string
 op Name: ==, !=
@@ -37,6 +37,22 @@ entry fn mixed(a: Name, b: Name, c: Name): Listing {
 
 entry fn mixedFirst(a: Name, b: Name, c: Name): Listing {
   return if a == "y" and b == "y" or c == "y" {
+    listed
+  } else {
+    hidden
+  }
+}
+
+entry fn grouped(a: Name, b: Name, c: Name): Listing {
+  return if (a == "y" or b == "y") and c == "y" {
+    listed
+  } else {
+    hidden
+  }
+}
+
+entry fn groupedInside(day: Day, start: Day, end: Day): Listing {
+  return if 0 < day and ((day + start) / 2 < end and start < day or (end < start or day < end) and 9 < day) {
     listed
   } else {
     hidden
@@ -123,6 +139,26 @@ test thirdAloneHolds {
 
 test firstNeedsSecond {
   mixedFirst("y", "n", "n")
+}
+
+test groupHoldsButNotTheRest {
+  grouped("y", "n", "n")
+}
+
+test groupAndTheRestHold {
+  grouped("n", "y", "y")
+}
+
+test firstInnerGroup {
+  groupedInside(6, 2, 5)
+}
+
+test secondInnerGroup {
+  groupedInside(10, 12, 11)
+}
+
+test neitherInnerGroup {
+  groupedInside(5, 6, 7)
 }
 
 test threeTogether {

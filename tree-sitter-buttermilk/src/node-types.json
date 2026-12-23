@@ -1281,10 +1281,25 @@
   {
     "type": "group",
     "named": true,
-    "fields": {},
+    "fields": {
+      "condition": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "comparison",
+            "named": true
+          },
+          {
+            "type": "group",
+            "named": true
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": false,
-      "required": true,
+      "required": false,
       "types": [
         {
           "type": "binary",
@@ -1303,6 +1318,10 @@
         "types": [
           {
             "type": "comparison",
+            "named": true
+          },
+          {
+            "type": "group",
             "named": true
           }
         ]

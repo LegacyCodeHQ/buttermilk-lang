@@ -46,6 +46,15 @@ private def means (condition : String) (meaning : Bool → Bool → Bool → Boo
 #guard means "0 < a and 0 < b or 0 < c and 0 < a" fun a b c => (a && b) || (c && a)
 #guard means "0 < a or 0 < b and 0 < c or 0 < b" fun a b c => a || (b && c) || b
 
+-- Parentheses group it another way, at either side, inside one another and around it all.
+#guard means "(0 < a or 0 < b) and 0 < c" fun a b c => (a || b) && c
+#guard means "0 < a and (0 < b or 0 < c)" fun a b c => a && (b || c)
+#guard means "(0 < a or 0 < b) and (0 < b or 0 < c)" fun a b c => (a || b) && (b || c)
+#guard means "0 < c and (0 < a and (0 < b or 0 < c) or 0 < b)" fun a b c => c && ((a && (b || c)) || b)
+#guard means "((0 < a or 0 < b) and 0 < c or 0 < a) and 0 < b" fun a b c => (((a || b) && c) || a) && b
+#guard means "(0 < a or 0 < b)" fun a b _ => a || b
+#guard means "0 < a or (0 < b and 0 < c)" fun a b c => a || (b && c)
+
 private def errors (condition : String) : List ErrorId :=
   match parseProgram (program condition) with
   | .ok file => (check file).map (·.id)
@@ -66,14 +75,30 @@ private def errors (condition : String) : List ErrorId :=
 #guard errors "and 0 < a" == [.P6]
 #guard errors "0 < a and b" == [.P34]
 #guard errors "a and 0 < b" == [.P34]
-#guard errors "(0 < a or 0 < b) and 0 < c" == [.P40]
+#guard errors "(0 < a or 0 < b) and 0 < c" == []
+-- Parentheses that group nothing, are not closed, or hold a comparison as a value.
+#guard errors "(0 < a) and 0 < b" == [.P40]
+#guard errors "(0 < a)" == [.P40]
+#guard errors "((0 < a or 0 < b)) and 0 < c" == [.P40]
+#guard errors "(0 < a or 0 < b) < c" == [.P40]
+#guard (errors "(0 < a or 0 < b and 0 < c") != []
+#guard errors "(0 < a or (b)) and 0 < c" == [.P34]
+#guard errors "() and 0 < c" != []
+-- A comparison inside them keeps its own rules.
+#guard (errors "(0 < a or m < b) and 0 < c").contains .O9
+-- Deep nesting reads, and in little time.
+#guard errors (String.join (List.replicate 60 "(") ++ "0 < a or 0 < b" ++ String.join (List.replicate 60 " and 0 < c or 0 < a)")) == []
 
 -- The layout keeps a condition on one line, and the text comes back whole.
-#guard ["0 < a and 0 < b", "0 < a or b < c and m < 5 or 0 < c", "a < b and 0 < c"].all fun condition =>
+#guard ["(0 < a or 0 < b) and 0 < c", "0 < a and (b < c or (a < b or m < 5) and 0 < c)", "(0 < a or 0 < b)", "0 < a and 0 < b", "0 < a or b < c and m < 5 or 0 < c", "a < b and 0 < c"].all fun condition =>
   format (program condition) |>.toOption |>.any (· == program condition)
 #guard (format (program "0<a   and\n b<c or(a) < b")).isOk == false
 #guard (format (program "0<a   and\n b<c or a< b")).toOption == some (program "0 < a and b < c or a < b")
 #guard ((readCst (program "0 < a and b < c or a < b")).toOption.map (·.write)) == some (program "0 < a and b < c or a < b")
+#guard ((readCst (program "(0 < a or 0 < b) and (a < b or 0 < c)")).toOption.map (·.write)) ==
+  some (program "(0 < a or 0 < b) and (a < b or 0 < c)")
+#guard (format (program "( 0<a or\n0 < b )and( a<b or 0<c)")).toOption ==
+  some (program "(0 < a or 0 < b) and (a < b or 0 < c)")
 
 -- The verifier takes both branches of a joined condition as possible: it never
 -- trusts a bound the condition would give, and still checks what each branch does.

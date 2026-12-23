@@ -48,6 +48,7 @@ term   = [ "-" ] number                        -- a number, negative after "-"
 joined = both { "or" both }                    -- `and` binds tighter
 both   = compared { "and" compared }
 compared = value comparison value
+         | "(" joined ")"                       -- joined by `and` or `or`
 arm    = name "=>" ( value | "{" { step } value "}" )
 field  = name "=" value
 predicate = name comparison ( [ "-" ] number | name [ "." name ] )
@@ -208,6 +209,28 @@ def comparisonAt? (i : Nat) : Option (Op × Nat) :=
   | some (.bang, _) => if inclusive then some (.notEqual, i + 2) else none
   | _ => none
 
+/-- The index after the `)` that closes the parentheses open at this index, `nested`
+of them inside it. -/
+def afterClose : Nat → Nat → Nat → Option Nat
+  | 0, _, _ => none
+  | fuel + 1, i, nested =>
+    if isAt ts .openParen i then afterClose fuel (i + 1) (nested + 1)
+    else if isAt ts .closeParen i then
+      match nested with
+      | 0 | 1 => some (i + 1)
+      | deeper + 2 => afterClose fuel (i + 1) (deeper + 1)
+    else if i < ts.size then afterClose fuel (i + 1) nested
+    else none
+
+/-- Whether parentheses that start a comparison's place are around comparisons: what
+follows them neither computes with a value nor compares it. -/
+def groupsCondition (i : Nat) : Bool :=
+  isAt ts .openParen i &&
+    match afterClose ts ts.size i 0 with
+    | some j => !(isAt ts .plus j || isAt ts .minus j || isAt ts .star j || isAt ts .slash j ||
+        isAt ts .dot j || (comparisonAt? ts j).isSome)
+    | none => false
+
 /-- An operation symbol in an `op` declaration. -/
 def opSymAt (i : Nat) : Except Error (OpSym × Nat) :=
   match ts[i]? with
@@ -320,7 +343,7 @@ def parenAt (depth i : Nat) : Except Error (Value × Nat) :=
   if startsOperand then do
     let (value, j) ← valueAt depth (i + 1)
     if (comparisonAt? ts j).isSome then
-      .error (errorAt ts .P40 "parentheses group operations, not comparisons" "a < b and c < d" i)
+      .error (errorAt ts .P40 "these parentheses hold a comparison, where a value belongs" "(a + b) / c" i)
     else match value with
     | .binary op left right =>
       if op.grouped && isAt ts .closeParen j then
@@ -411,14 +434,25 @@ def forAt : Nat → Nat → Except Error (Value × Nat)
     pure (.forValue item collection "" acc initial ⟨some steps, result⟩ (indexPos i), next)
 termination_by depth _ => (8 * depth + 5, 0)
 
-/-- One comparison of a condition. -/
-def ifComparisonAt (depth i : Nat) : Except Error (IfCondition × Nat) := do
-  let (left, j) ← valueAt depth i
-  let some (op, afterOp) := comparisonAt? ts j
-    | .error (errorAt ts .P34 "expected a comparison operator in the condition" "==" j)
-  let (right, next) ← valueAt depth afterOp
-  .ok (.compare { op, position := indexPos j } left right, next)
-termination_by (8 * depth + 1, 0)
+/-- One comparison of a condition, or joined comparisons in parentheses. -/
+def ifComparisonAt : Nat → Nat → Except Error (IfCondition × Nat)
+  | 0, i => .error (errorAt ts .P6 "expected a value" "25" i)
+  | depth + 1, i =>
+    if groupsCondition ts i then do
+      let (inner, j) ← ifDisjunctionAt depth ts.size (i + 1)
+      match inner with
+      | .compare .. | .group .. =>
+        .error (errorAt ts .P40 "these parentheses group nothing" "(a < b or b < c) and c < d" i)
+      | _ => do
+        let j ← expectAt ts .closeParen .P40 "expected `)` after the comparisons in parentheses" ")" j
+        .ok (.group inner (indexPos i), j)
+    else do
+      let (left, j) ← valueAt (depth + 1) i
+      let some (op, afterOp) := comparisonAt? ts j
+        | .error (errorAt ts .P34 "expected a comparison operator in the condition" "==" j)
+      let (right, next) ← valueAt (depth + 1) afterOp
+      .ok (.compare { op, position := indexPos j } left right, next)
+termination_by depth _ => (8 * depth + 1, 0)
 
 /-- Comparisons joined by `and`. -/
 def ifConjunctionAt (depth : Nat) : Nat → Nat → Except Error (IfCondition × Nat)

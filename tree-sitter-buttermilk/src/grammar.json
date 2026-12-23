@@ -2655,20 +2655,12 @@
         }
       ]
     },
-    "if_value": {
+    "_joined": {
       "type": "SEQ",
       "members": [
         {
-          "type": "STRING",
-          "value": "if"
-        },
-        {
-          "type": "FIELD",
-          "name": "condition",
-          "content": {
-            "type": "SYMBOL",
-            "name": "comparison"
-          }
+          "type": "SYMBOL",
+          "name": "_compared"
         },
         {
           "type": "REPEAT",
@@ -2689,15 +2681,88 @@
                 ]
               },
               {
-                "type": "FIELD",
-                "name": "condition",
-                "content": {
-                  "type": "SYMBOL",
-                  "name": "comparison"
-                }
+                "type": "SYMBOL",
+                "name": "_compared"
               }
             ]
           }
+        }
+      ]
+    },
+    "_compared": {
+      "type": "FIELD",
+      "name": "condition",
+      "content": {
+        "type": "CHOICE",
+        "members": [
+          {
+            "type": "SYMBOL",
+            "name": "comparison"
+          },
+          {
+            "type": "ALIAS",
+            "content": {
+              "type": "SYMBOL",
+              "name": "condition_group"
+            },
+            "named": true,
+            "value": "group"
+          }
+        ]
+      }
+    },
+    "condition_group": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "("
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_compared"
+        },
+        {
+          "type": "REPEAT1",
+          "content": {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "STRING",
+                    "value": "and"
+                  },
+                  {
+                    "type": "STRING",
+                    "value": "or"
+                  }
+                ]
+              },
+              {
+                "type": "SYMBOL",
+                "name": "_compared"
+              }
+            ]
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ")"
+        }
+      ]
+    },
+    "if_value": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "if"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_joined"
         },
         {
           "type": "FIELD",
@@ -3834,6 +3899,10 @@
     }
   ],
   "conflicts": [
+    [
+      "_term",
+      "field"
+    ],
     [
       "postcondition",
       "_word"

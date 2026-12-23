@@ -202,8 +202,13 @@ entry fn listingOn(day: Day, start: Day, end: Day): Listing {
 ```
 
 - `and` holds when both sides hold, and `or` when at least one does.
-- **`and` binds tighter**: `a or b and c` is `a or (b and c)`. Parentheses group
-  operations, not comparisons (P40), in a condition as in a guarantee.
+- **`and` binds tighter**: `a or b and c` is `a or (b and c)`.
+- **Parentheses group it another way**: `(a or b) and c`. They hold comparisons
+  joined by `and` or `or`, and can hold parentheses in turn. Around a lone
+  comparison, `(a < b)`, or twice, `((a or b))`, they group nothing and are an
+  error (P40), as around a lone value. After the closing `)`, an operator or a
+  comparison makes them parentheses around an operation, `(a + b) / 2 < c`, and
+  anything else around a condition. A guarantee takes none yet.
 - **The right side runs only when it decides**: after `and` when the left side
   holds, after `or` when it fails. A platform call in a side that does not run is
   not made, and a division in it cannot fail.
@@ -323,6 +328,6 @@ the valid files.
 - Equality of values with parts, choices and lists.
 - Operations on types with choices, once there is pattern matching.
 - Operations across types, such as `Meters / Seconds`.
-- Parentheses around comparisons in a condition, `(a < b or c < d) and e < f`.
+- Parentheses around the comparisons of a guarantee, `ensures (a or b) and c`.
 - A part or a type's function after parentheses, `(a + b).x` or `(a + b).doubled()`.
 - Other arithmetic operations.

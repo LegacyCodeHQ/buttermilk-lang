@@ -102,7 +102,8 @@ def Op.canEvaluate (op : Op) (divisor : Int) : Bool :=
 structure OpSym where
   op : Op
   position : Position
-  /-- Whether parentheses are around it, `(a + b)`. They change what it is an operand
+  /-- Whether parentheses are around it, `(a + b)`, or around the joined condition it
+  tests, `(a < b or b < c)`. They change what it is an operand
   of, which the tree already says, so only the layout reads this. -/
   grouped : Bool := false
   deriving DecidableEq, Repr
@@ -173,6 +174,8 @@ inductive IfCondition where
   | compare (op : OpSym) (left right : Value)
   | both (left right : IfCondition) (position : Position)
   | either (left right : IfCondition) (position : Position)
+  /-- A joined condition in parentheses, and where `(` is. -/
+  | group (inner : IfCondition) (position : Position)
   deriving Repr
 
 /-- The type of a joined condition's value: the primitive `int`, which no value a
@@ -190,6 +193,9 @@ def IfCondition.choose (yes no : ConditionalBranch Value) (position : Position) 
   | .either a b at_ =>
     .ifValue { op := .greater, position := at_ } (a.choose ⟨none, .number "1" at_⟩ ⟨none, b.value⟩ at_)
       (.number "0" at_) joinedType yes no position
+  | .group inner at_ =>
+    .ifValue { op := .greater, position := at_, grouped := true } inner.value
+      (.number "0" at_) joinedType yes no position
 
 /-- A condition as a number: `1` when it holds and `0` when it fails. The right side
 of `and` runs only when the left holds, and of `or` only when it fails. -/
@@ -198,6 +204,9 @@ def IfCondition.value : IfCondition → Value
     .ifValue op left right "" ⟨none, .number "1" op.position⟩ ⟨none, .number "0" op.position⟩ op.position
   | .both a b at_ => a.choose ⟨none, b.value⟩ ⟨none, .number "0" at_⟩ at_
   | .either a b at_ => a.choose ⟨none, .number "1" at_⟩ ⟨none, b.value⟩ at_
+  | .group inner at_ =>
+    .ifValue { op := .greater, position := at_, grouped := true } inner.value
+      (.number "0" at_) joinedType ⟨none, .number "1" at_⟩ ⟨none, .number "0" at_⟩ at_
 end
 
 /-- Where a value starts. -/

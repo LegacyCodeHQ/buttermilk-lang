@@ -105,7 +105,7 @@ format, such as JSON, is a new way of printing it, not a change to the errors.
 | P37 | Malformed `promises` or `assumes`, or a promise after an assumption | `assumes "…"` |
 | P38 | `promises` or `assumes` on a function, not a platform's operation | `ensures result >= 0` |
 | P39 | `unwraps` after `requires` or `ensures` | `unwraps Minute` before `requires minute < 59` |
-| P40 | Parentheses around something other than one operation, or not closed after it | `(a + b) / c` |
+| P40 | Parentheses around something other than one operation, or a condition's comparisons joined by `and` or `or`; or not closed after it | `(a + b) / c`, `(a < b or b < c) and c < d` |
 
 ## Reading stops at the first error
 

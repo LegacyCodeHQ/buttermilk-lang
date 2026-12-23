@@ -77,7 +77,8 @@ def valueShape : Value → Shape
       valueShape initial, branchShape body]
   | .ifValue op left right operandType yes no _ =>
     .node .ifValue ([.token] ++
-      (if operandType == joinedType then joinedShapes left
+      (if operandType == joinedType then
+         if op.grouped then [.node .group ([.token] ++ joinedShapes left ++ [.token])] else joinedShapes left
        else [.node .comparison ([valueShape left] ++ List.replicate op.op.symbol.length .token ++ [valueShape right])]) ++
       [branchShape yes, .token, branchShape no])
 
@@ -86,7 +87,8 @@ value `IfCondition.value` gives it: after `and` the second side is where the fir
 holds, after `or` where it fails, and the other branch is a number. -/
 def joinedShapes : Value → List Shape
   | .ifValue op left right operandType ⟨_, yes⟩ ⟨_, no⟩ _ =>
-    let first := if operandType == joinedType then joinedShapes left
+    let first := if operandType == joinedType then
+        if op.grouped then [.node .group ([.token] ++ joinedShapes left ++ [.token])] else joinedShapes left
       else [.node .comparison ([valueShape left] ++ List.replicate op.op.symbol.length .token ++ [valueShape right])]
     match yes, no with
     | .number .., .number .. => first

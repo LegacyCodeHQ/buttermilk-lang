@@ -34,7 +34,7 @@ inductive NodeKind where
   | path
   /-- A sum or difference, `a + b`. -/
   | binary
-  /-- An operation in parentheses, `(a + b)`. -/
+  /-- An operation in parentheses, `(a + b)`, or a condition's joined comparisons. -/
   | group
   /-- A negative number, `-1`: the `-` and the digits. -/
   | negative

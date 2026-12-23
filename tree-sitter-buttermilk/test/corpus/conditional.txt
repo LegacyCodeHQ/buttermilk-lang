@@ -96,3 +96,47 @@ fn f(a: N, b: N): N {
             value: (name))
           else: (match_block
             value: (name)))))))
+
+================================================================================
+Parentheses group the comparisons of a condition
+================================================================================
+
+fn f(a: N, b: N): N {
+  return if (a < b or (a + b) / 2 < 9) and a < 1 { a } else { b }
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (fn_decl
+    name: (name)
+    params: (params
+      (param
+        name: (name)
+        type: (name))
+      (param
+        name: (name)
+        type: (name)))
+    result: (name)
+    body: (body
+      (return_step
+        value: (if_value
+          condition: (group
+            condition: (comparison
+              left: (name)
+              right: (name))
+            condition: (comparison
+              left: (binary
+                left: (group
+                  (binary
+                    left: (name)
+                    right: (name)))
+                right: (number))
+              right: (number)))
+          condition: (comparison
+            left: (name)
+            right: (number))
+          then: (match_block
+            value: (name))
+          else: (match_block
+            value: (name)))))))

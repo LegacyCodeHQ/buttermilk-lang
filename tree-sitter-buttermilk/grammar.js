@@ -23,6 +23,8 @@ export default grammar({
   // Where a `let` step's value starts, a word may be a call's target, a path's head
   // or a platform's name until `.name` and what follows it tell.
   conflicts: ($) => [
+    // `(` before a value's parts or a condition's comparisons.
+    [$._term, $.field],
     // After `ensures`, a name starts a clause form or an expression.
     [$.postcondition, $._word],
     // `in` after a platform type's body starts its range, or the next `in type`.
@@ -338,13 +340,18 @@ export default grammar({
         field("body", $.match_block),
       ),
 
-    // term = "if" comparison { ( "and" | "or" ) comparison } block "else" ( "if" … | block )
+    // Comparisons joined by `and` and `or`; Lean reads `and` as binding tighter.
+    // Parentheses hold at least two: (a < b or b < c) and c < d
+    _joined: ($) => seq($._compared, repeat(seq(choice("and", "or"), $._compared))),
+    _compared: ($) => field("condition", choice($.comparison, alias($.condition_group, $.group))),
+    condition_group: ($) => seq("(", $._compared, repeat1(seq(choice("and", "or"), $._compared)), ")"),
+
+    // term = "if" joined block "else" ( "if" … | block )
     //   -- each branch a block like a match arm's; the final `else` is required
     if_value: ($) =>
       seq(
         "if",
-        field("condition", $.comparison),
-        repeat(seq(choice("and", "or"), field("condition", $.comparison))),
+        $._joined,
         field("then", $.match_block),
         "else",
         field("else", choice($.if_value, $.match_block)),
