@@ -72,6 +72,7 @@
 
 (for_value item: (name) @variable)
 (for_value accumulator: (name) @variable)
+(postcondition item: (name) @variable)
 (value_decl name: (name) @variable)
 (let_step name: (name) @variable)
 (ask_step name: (name) @variable)
@@ -86,9 +87,13 @@
 ["+" "-" "/" "*"] @operator
 
 [":" "," "|" "."] @punctuation.delimiter
-[(let_step "=") (value_decl "=") (field "=") (op_decl "=")] @punctuation.delimiter
+(let_step "=" @punctuation.delimiter)
+(value_decl "=" @punctuation.delimiter)
+(field "=" @punctuation.delimiter)
+(op_decl "=" @punctuation.delimiter)
 ["(" ")" "{" "}" "[" "]"] @punctuation.bracket
-[(list_type ["<" ">"]) (range_type ["<" ">"])] @punctuation.bracket
+(list_type ["<" ">"] @punctuation.bracket)
+(range_type ["<" ">"] @punctuation.bracket)
 
 ; Imports: the file a name comes from.
 (import_decl path: (name) @module)
