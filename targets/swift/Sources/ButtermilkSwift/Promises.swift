@@ -1,0 +1,256 @@
+// agent/promises/main.swift: each promise of each platform's operation, checked
+// against the agent's implementation (notebook: reference/promises), rewritten on
+// every run. For each promise it tries every sequence of earlier calls to the
+// platform, shortest first, then the operation with each sample of its arguments,
+// and reads the promise through the queries; the first sequence that breaks it is
+// the shortest, and is reported, blaming the implementation.
+
+import Foundation
+
+/// Sample values of a type, as Swift: each choice, a few of each other type.
+private func samples(_ cx: Context, _ type: String, _ depth: Int = 0) -> [String] {
+    guard depth <= 3, let t = cx.types[type] else { return [] }
+    let name = "\(cx.modules.generated).\(cx.typeName(type))"
+    func combinations(_ parts: [PartType], _ label: (String) -> String) -> [String] {
+        var rows: [[String]] = [[]]
+        for part in parts {
+            let values = samples(cx, part.type, depth + 1).prefix(2)
+            rows = Array(rows.flatMap { row in values.map { row + ["\(label(part.name)): \($0)"] } }.prefix(4))
+        }
+        return rows.map { $0.joined(separator: ", ") }
+    }
+    if let choices = t.choices {
+        return choices.flatMap { c -> [String] in
+            let tag = "\(name).\(cx.choice(type, c.tag))"
+            return c.parts.isEmpty ? [tag] : combinations(c.parts) { cx.choicePart(type, c.tag, $0) }.map { "\(tag)(\($0))" }
+        }
+    }
+    if let parts = t.parts { return combinations(parts) { cx.part(type, $0) }.map { "\(name)(\($0))" } }
+    if let item = t.list { return ["\(name)([])"] + samples(cx, item, depth + 1).prefix(1).map { "\(name)([\($0)])" } }
+    if let limits = t.limits {
+        guard let from = Int64(limits.from) else { return [] }
+        let next = from + 1
+        return ["\(name)(\(from))"] + (String(next) == limits.until ? [] : ["\(name)(\(next))"])
+    }
+    switch t.stored {
+    case "string": return ["\(name)(\"a\")", "\(name)(\"b\")"]
+    case .some: return ["\(name)(0)", "\(name)(1)"]
+    case nil: return []
+    }
+}
+
+/// Every combination of sample arguments for an operation, at most eight.
+private func argumentSets(_ cx: Context, _ o: ContractOp) -> [[String]] {
+    var rows: [[String]] = [[]]
+    for q in o.params {
+        let values = q.type == "any" ? ["Number(\"0\")"] : samples(cx, q.type)
+        rows = Array(rows.flatMap { row in values.map { row + [$0] } }.prefix(8))
+    }
+    return rows
+}
+
+/// Writes one promise's condition.
+private struct Writer {
+    let cx: Context
+    let contract: Contract
+    let params: [PartType]
+
+    /// A term as Swift that evaluates it, asking the implementation's queries and
+    /// noting what each answered. A parameter is `_` and its position.
+    func term(_ t: Term) -> String {
+        switch t {
+        case .param(let name, let parts):
+            guard let i = params.firstIndex(where: { $0.name == name }) else { return "()" }
+            var code = "_\(i)", type = params[i].type
+            for part in parts {
+                code += "." + cx.part(type, part)
+                type = cx.types[type]?.parts?.first { $0.name == part }?.type ?? ""
+            }
+            return code
+        case .query(let name, let arguments):
+            let labels = contract.operations.first { $0.name == name }.map(cx.labels) ?? []
+            let given = arguments.map(term)
+            let shown = given.map { "\($0).show()" }.joined(separator: ", ")
+            return "seen.ask(\(literal(name)), [\(shown)], implementation.\(cx.operation(contract.name, name))(\(labelled(labels, given))))"
+        case .tag(let tag, let type, let parts):
+            let name = "\(cx.modules.generated).\(cx.typeName(type)).\(cx.choice(type, tag))"
+            let fields = cx.partTypes(type, tag: tag).compactMap { q in
+                parts.first { $0.name == q.name }.map { "\(cx.choicePart(type, tag, q.name)): \(term($0.value))" }
+            }
+            return fields.isEmpty ? name : "\(name)(\(fields.joined(separator: ", ")))"
+        case .number(let n): return "Number(\"\(n)\")"
+        case .text(let s): return "Text(\(literal(s)))"
+        }
+    }
+
+    func condition(_ p: Promise) -> String {
+        if let both = p.and { return "(\(both.map(condition).joined(separator: " && ")))" }
+        if let either = p.or { return "(\(either.map(condition).joined(separator: " || ")))" }
+        guard let left = p.left, let right = p.right, let op = p.compare else { return "true" }
+        switch op {
+        case "==": return "same(\(term(left)), \(term(right)))"
+        case "!=": return "!same(\(term(left)), \(term(right)))"
+        default: return "(number(\(term(left))) \(op) number(\(term(right))))"
+        }
+    }
+}
+
+/// agent/promises/main.swift. With nothing promised, it says so and passes.
+func promiseTests(_ p: Program) -> File {
+    let cx = Context(p)
+    var head = """
+        // Generated by buttermilk-swift from \(p.source). Rewritten on every run: do not edit.
+        // Checks what each platform's operation promises against the implementation in
+        // agent/src/ (notebook: reference/promises): swift run \(cx.modules.promises).
+        // It runs the implementation itself.
+
+        """
+    let promised = p.contracts.filter { $0.operations.contains { !$0.promises.isEmpty } }
+    if promised.isEmpty { return File(name: "main.swift", text: head + "print(\"nothing to check: no operation promises anything\")\n") }
+    head += "import Foundation\nimport \(cx.modules.generated)\nimport \(cx.modules.agent)\n\n"
+    var functions: [[String]] = []
+    for c in promised {
+        let platform = "any \(cx.modules.generated).\(cx.typeName(c.name))"
+        /// One call of an operation: its samples, its text and what runs it.
+        func call(_ o: ContractOp, _ values: [String]) -> (binds: [String], text: String, run: String) {
+            let names = values.indices.map { "_\($0)" }
+            let binds = zip(zip(names, o.params), values).map { "let \($0.0): \($0.1.type == "any" ? "any \(cx.modules.generated).Show" : "\(cx.modules.generated).\(cx.typeName($0.1.type))") = \($1)" }
+            let text = "\"\(o.name)(\(names.map { "\\(\($0).show())" }.joined(separator: ", ")))\""
+            let run = "\(o.returns == "unit" ? "" : "_ = ")implementation.\(cx.operation(c.name, o.name))(\(labelled(cx.labels(o), names)))"
+            return (binds, text, run)
+        }
+        var lines = ["var steps: [Step<\(platform)>] = []"]
+        for o in c.operations {
+            for values in argumentSets(cx, o) {
+                let (binds, text, run) = call(o, values)
+                lines += ["do {"] + indented(binds + ["steps.append(Step(text: \(text)) { implementation in \(run) })"]) + ["}"]
+            }
+        }
+        lines.append("var broken = 0")
+        for o in c.operations {
+            for promise in o.promises {
+                let writer = Writer(cx: cx, contract: c, params: o.params)
+                let sets = argumentSets(cx, o)
+                if sets.isEmpty { continue }
+                var block = ["var targets: [Target<\(platform)>] = []"]
+                for values in sets {
+                    let (binds, text, run) = call(o, values)
+                    block += ["do {"] + indented(binds + [
+                        "targets.append(Target(text: \(text), run: { implementation in \(run) }, holds: { implementation, seen in",
+                        "    _ = (implementation, seen)",
+                        "    return \(writer.condition(promise))",
+                        "}))",
+                    ]) + ["}"]
+                }
+                block += [
+                    "broken += check(",
+                    "    operation: \(literal("\(c.name).\(o.name)")), promise: \(literal(text(promise))),",
+                    "    blamed: \"agent/src/\(c.name)Impl.swift (\(c.name)Impl.\(cx.operation(c.name, o.name)))\",",
+                    "    make: { \(cx.modules.agent).\(c.name)Impl() }, steps: steps, targets: targets)",
+                ]
+                lines += ["do {"] + indented(block) + ["}"]
+            }
+        }
+        functions.append(["func check\(c.name)() -> Int {"] + indented(lines + ["return broken"]) + ["}"])
+    }
+    let checked = promised.reduce(0) { $0 + $1.operations.reduce(0) { $0 + (argumentSets(cx, $1).isEmpty ? 0 : $1.promises.count) } }
+    let calls = promised.map { "check\($0.name)()" }.joined(separator: " + ")
+    let end = "if \(calls) > 0 {\n    exit(1)\n}\nprint(\"every promise holds: \(checked) checked\")\n"
+    return File(name: "main.swift", text: head + harness.replacingOccurrences(of: "GENERATED", with: cx.modules.generated)
+        + functions.map { $0.joined(separator: "\n") + "\n\n" }.joined() + end)
+}
+
+private let harness = #"""
+/// How long a sequence of earlier calls is tried, and how many trials each
+/// promise gets at most.
+let depth = 2
+let trials = 20000
+
+/// A call to the platform, made before the operation whose promise is checked.
+struct Step<Platform> {
+    var text: String
+    var run: (Platform) -> Void
+}
+
+/// The operation with one sample of its arguments, and its promise read after it.
+struct Target<Platform> {
+    var text: String
+    var run: (Platform) -> Void
+    var holds: (Platform, Seen) -> Bool
+}
+
+/// What the queries answered while a promise was read.
+final class Seen {
+    var lines: [String] = []
+
+    func ask<Answer: GENERATED.Show>(_ query: String, _ arguments: [String], _ answer: Answer) -> Answer {
+        lines.append("\(query)(\(arguments.joined(separator: ", "))) -> \(answer.show())")
+        return answer
+    }
+}
+
+/// A number a promise reads, shown as Buttermilk shows one.
+struct Number: GENERATED.Show {
+    var digits: String
+    init(_ digits: String) { self.digits = digits }
+    func show() -> String { digits }
+}
+
+/// Text a promise reads.
+struct Text: GENERATED.Show {
+    var text: String
+    init(_ text: String) { self.text = text }
+    func show() -> String { GENERATED.showText(text) }
+}
+
+func same(_ a: any GENERATED.Show, _ b: any GENERATED.Show) -> Bool {
+    a.show().utf8.elementsEqual(b.show().utf8)
+}
+
+func number(_ value: any GENERATED.Show) -> Int64 {
+    Int64(value.show()) ?? 0
+}
+
+/// Every sequence of steps of each length up to `depth`, shortest first.
+func sequences<Item>(_ steps: [Item], depth: Int) -> [[Item]] {
+    var all: [[Item]] = [[]]
+    var level: [[Item]] = [[]]
+    for _ in 0..<depth {
+        level = level.flatMap { before in steps.map { before + [$0] } }
+        all += level
+    }
+    return all
+}
+
+/// Checks one promise: 1 when a sequence breaks it, which it reports, else 0.
+func check<Platform>(
+    operation: String, promise: String, blamed: String,
+    make: () -> Platform, steps: [Step<Platform>], targets: [Target<Platform>]
+) -> Int {
+    var tried = 0
+    for before in sequences(steps, depth: depth) {
+        for target in targets {
+            if tried >= trials { return 0 }
+            tried += 1
+            let implementation = make()
+            let seen = Seen()
+            for step in before { step.run(implementation) }
+            target.run(implementation)
+            if target.holds(implementation, seen) { continue }
+            print("PromiseBroken: \(operation) broke its promise")
+            print("  promise: once it has run, \(promise)")
+            print("  blaming: the implementation, \(blamed)")
+            print("  calls:")
+            for (i, text) in (before.map(\.text) + [target.text]).enumerated() { print("    \(i + 1). \(text)") }
+            if !seen.lines.isEmpty { print("  then:") }
+            for line in seen.lines { print("    \(line)") }
+            print("  so: it does not hold")
+            print("  (assuming the promise is right; if it cannot be kept, tell whoever wrote it)")
+            return 1
+        }
+    }
+    return 0
+}
+
+
+"""#

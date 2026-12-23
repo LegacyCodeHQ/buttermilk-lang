@@ -93,9 +93,10 @@ reads those methods, not the whole program.
 
 Each target generates, on every run, tests that check each promise against the agent's
 implementation: `tests/promises.ts` (`node tests/promises.ts`), `agent/promises_test.go`
-(`go test ./agent`), `agent/PromiseTests.java` (`java agent.PromiseTests`) and
-`agent/tests/promises.rs` (`cargo test -p points-agent` for `points.bm`). They run
-the implementation itself, not a recorder.
+(`go test ./agent`), `agent/PromiseTests.java` (`java agent.PromiseTests`),
+`agent/tests/promises.rs` (`cargo test -p points-agent` for `points.bm`) and
+`agent/promises/main.swift` (`swift run PointsPromises`). They run the implementation
+itself, not a recorder.
 
 For each promise they try every sequence of earlier calls to the platform, shortest
 first, up to two calls, then the operation with each sample of its arguments, and read

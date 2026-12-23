@@ -1,10 +1,10 @@
-.PHONY: help lean notebook notebook-dev tree-sitter tree-sitter-strict conformance format typescript go java rust blood editors pre-commit-test check setup-hooks
+.PHONY: help lean notebook notebook-dev tree-sitter tree-sitter-strict conformance format typescript go java rust swift blood editors pre-commit-test check setup-hooks
 
 # Each JavaScript project is an npm workspace (package.json lists them) with its own
 # scripts; these targets run them, and `check` runs every project's checks.
 
 help:
-	@echo "lean notebook notebook-dev tree-sitter tree-sitter-strict conformance format typescript go java rust blood editors pre-commit-test check setup-hooks"
+	@echo "lean notebook notebook-dev tree-sitter tree-sitter-strict conformance format typescript go java rust swift blood editors pre-commit-test check setup-hooks"
 
 # Builds the specification and runs its tests; fails if a proof does not hold.
 # The Reporter proofs must also run when only their included source changes.
@@ -76,6 +76,14 @@ rust:
 	cd lean && lake build buttermilk buttermilk-reference
 	targets/rust/check.sh lean/.lake/build/bin/buttermilk lean/.lake/build/bin/buttermilk-reference
 
+# Writes every conformance example as Swift; `swift build` with every warning an
+# error checks it with the check's own implementation of each contract, which
+# records each call, and it must record the calls `buttermilk-reference` records.
+# Needs Swift 6.0.
+swift:
+	cd lean && lake build buttermilk buttermilk-reference
+	targets/swift/check.sh lean/.lake/build/bin/buttermilk lean/.lake/build/bin/buttermilk-reference
+
 # Tests the Cursor and VS Code extension: its coloring, and its errors and
 # formatting against the real `buttermilk` command. Tests `buttermilk lsp` as an
 # editor sees it. Checks the Zed extension's queries, and reports drift in the
@@ -99,7 +107,7 @@ blood:
 pre-commit-test:
 	bash scripts/test-pre-commit.sh
 
-check: pre-commit-test notebook lean model-check tree-sitter conformance format typescript go java rust blood editors
+check: pre-commit-test notebook lean model-check tree-sitter conformance format typescript go java rust swift blood editors
 
 # Installs the hook that selects quick checks from staged paths.
 setup-hooks:

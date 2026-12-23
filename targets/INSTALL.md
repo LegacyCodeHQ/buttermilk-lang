@@ -17,12 +17,14 @@ command. For Java, replace `VERSION` below with the version in the JAR filename.
 | Go | Choose the binary for your OS and CPU | `./buttermilk-go example.json out` |
 | Java | Java 21 or later | `java -jar buttermilk-java-VERSION.jar example.json out` |
 | Rust | Rust 1.88 or later, from a checkout: there is no download yet | `cargo run --release --manifest-path targets/rust/Cargo.toml -- example.json out` |
+| Swift | Swift 6.0 or later, from a checkout: there is no download yet | `swift run -c release --package-path targets/swift buttermilk-swift example.json out` |
 
 Each generator writes domain code to `out/generated/`, a test runner to
 `out/tests/`, and initial platform implementations to `out/agent/`. Later runs
 preserve your existing implementation files in `out/agent/`. Rust writes a Cargo
 workspace with the three as crates, and rewrites `out/agent/tests/promises.rs`
-on every run.
+on every run. Swift writes one package with the three as modules, and rewrites
+`out/agent/promises/` on every run.
 
 The SHA-256 files in the GitHub Release let you verify your download. Place the
 download and its `.sha256` file in the same directory, then run

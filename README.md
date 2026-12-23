@@ -75,8 +75,8 @@ setting. Zed uses the CLI on your PATH outside the Buttermilk repository.
 From the [Buttermilk Targets release](https://github.com/LegacyCodeHQ/buttermilk-lang/releases?q=buttermilk-targets&expanded=true),
 download the generator for your target language. TypeScript runs on Node.js,
 Go ships as a binary for your operating system and CPU, and Java runs on
-Java 21 or later. The Rust generator builds from a checkout with Cargo; it
-has no download yet. See the [target installation guide](targets/INSTALL.md)
+Java 21 or later. The Rust and Swift generators build from a checkout, with
+Cargo and SwiftPM; they have no download yet. See the [target installation guide](targets/INSTALL.md)
 for the commands and runtime requirements.
 
 ### Tree-sitter grammar

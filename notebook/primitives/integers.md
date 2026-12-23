@@ -31,10 +31,10 @@ there is no negation of a name yet.
 
 ## In each target
 
-| Buttermilk | TypeScript | Go | Java | Rust |
-| ---------- | ---------- | -- | ---- | ---- |
-| `int` | `number` | `int32` | `int` | `i32`, wrapping |
-| `long` | `bigint` | `int64` | `long` | `i64`, wrapping |
+| Buttermilk | TypeScript | Go | Java | Rust | Swift |
+| ---------- | ---------- | -- | ---- | ---- | ----- |
+| `int` | `number` | `int32` | `int` | `i32`, wrapping | `Int32`, wrapping |
+| `long` | `bigint` | `int64` | `long` | `i64`, wrapping | `Int64`, wrapping |
 
 The IR writes a `long` literal as decimal text so JSON consumers preserve the
 whole value. TypeScript callers use a `bigint`, such as `100n`.
@@ -61,8 +61,8 @@ stay within the range, so a checked deadline computes the exact mathematical sum
 
 An `int` addition has a portable result when the mathematical sum fits in
 the signed 32-bit range. Outside that range the target owns the result.
-For example, `2147483647 + 1` wraps to `-2147483648` in Go, Java and Rust. TypeScript
-and the Lean reference give `2147483648`.
+For example, `2147483647 + 1` wraps to `-2147483648` in Go, Java, Rust and Swift.
+TypeScript and the Lean reference give `2147483648`.
 
 An application can leave overflow to its target. If it needs a portable
 result, an ordinary precondition can establish that the sum fits:

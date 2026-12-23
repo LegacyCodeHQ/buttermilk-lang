@@ -31,7 +31,8 @@ assert.equal(expected.stdout, "");
 assert.equal(expected.stderr.trim(), `error: the test \`${failure.test}\` does not run`);
 
 const actual = run(executable, args);
-assert.ok(actual.status > 0, "the generated program must stop with an error");
+// Swift stops with a trap, which is a signal, where the others exit with a code.
+assert.ok(actual.status > 0 || ["SIGTRAP", "SIGILL"].includes(actual.signal), "the generated program must stop with an error");
 assert.equal(actual.stdout, `test ${failure.test}\n  ${failure.call}\n`);
 assert.match(actual.stderr, failure.diagnostic);
 console.log(`✓ failures/${name}`);
