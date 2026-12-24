@@ -2912,6 +2912,10 @@
               {
                 "type": "SYMBOL",
                 "name": "path"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "call"
               }
             ]
           }

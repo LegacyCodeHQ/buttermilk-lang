@@ -238,7 +238,7 @@ def estimateIn (file : File) (s : Scope) (fields : FieldScope) (ty : String) : V
     if (op.op == .plus || op.op == .minus) && (file.definedOp? ty op.op).isNone then
       arithmeticBounds op (file.isLong ty) (estimateIn file s fields ty a) (estimateIn file s fields ty b)
     else .unknown
-  | .forValue .. => .unknown
+  | .forValue .. | .matchCall .. => .unknown
   | .matchValue _ _ arms _ => estimateArmsIn file s fields ty arms
   | .ifValue op left right operandType ⟨yesSteps, yes⟩ ⟨noSteps, no⟩ _ =>
     hull
@@ -298,6 +298,7 @@ theorem estimateIn_sound {file : File} {s : Scope} {fields : FieldScope} {env : 
         cases hb'
     · cases hv <;> exact typeRange_sound hr he
   case forValue => contradiction
+  case matchCall => contradiction
   case ifValue op left right operandType yes no position =>
     obtain ⟨yesSteps, yesValue⟩ := yes
     obtain ⟨noSteps, noValue⟩ := no

@@ -566,7 +566,7 @@ def evalSourceValue (file : File) (withMatch : Bool) : Nat → List (String × R
       let branch := if op.op.test a b then yes else no
       evalSourceBody file withMatch fuel env (branch.steps.getD []) branch.result type
     else none
-  | _ + 1, _, .matchValue _ (_ :: _) _ _, _ => none
+  | _ + 1, _, .matchValue _ (_ :: _) _ _, _ | _ + 1, _, .matchCall .., _ => none
   | fuel + 1, env, .matchValue subject [] arms _, type =>
     if withMatch then
       let value : Option Result := match env.lookup subject.text with
@@ -869,7 +869,8 @@ theorem evalSourceValue_sound (file : File) (withMatch : Bool) : ∀ (fuel : Nat
       exact .ifValue rfl (evalSourceValue_sound file true fuel env left operandType a ha)
         (evalSourceValue_sound file true fuel env right operandType b hb)
         (evalSourceBody_sound file true fuel env _ _ type r h)
-  | _ + 1, _, .matchValue _ (_ :: _) _ _, _, _, h => by simp [evalSourceValue] at h
+  | _ + 1, _, .matchValue _ (_ :: _) _ _, _, _, h
+  | _ + 1, _, .matchCall .., _, _, h => by simp [evalSourceValue] at h
   | fuel + 1, env, .matchValue subject [] arms _, type, r, h => by
     cases withMatch
     · simp [evalSourceValue] at h

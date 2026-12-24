@@ -380,7 +380,7 @@ def lowerValue (file : File) (kind : String → RefKind) (names : List (String �
     .apply (methodKey receiver fn.text)
       (lowerValue file kind names target receiver ::
         lowerArgs file kind names arguments ((file.paramTypes (methodKey receiver fn.text)).drop 1)) type
-  | .matchValue .., type | .ifValue .., type | .forValue .., type | .convert .., type => .ref .value "" type
+  | .matchValue .., type | .matchCall .., type | .ifValue .., type | .forValue .., type | .convert .., type => .ref .value "" type
 
 /-- Given parts, each at the type of the part in its place. -/
 def lowerFields (file : File) (kind : String → RefKind) (names : List (String × String)) :

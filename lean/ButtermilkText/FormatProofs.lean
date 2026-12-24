@@ -42,6 +42,8 @@ theorem Value.mapPositions_comp (g h : Position → Position) :
   | .method target _ args _ => by
     simp [Value.mapPositions, Value.mapPositions_comp g h target, Value.mapArgs_comp g h args]
   | .matchValue _ _ arms _ => by simp [Value.mapPositions, Value.mapArms_comp g h arms]
+  | .matchCall _ args arms _ => by
+    simp [Value.mapPositions, Value.mapArgs_comp g h args, Value.mapArms_comp g h arms]
 
   | .forValue _ collection _ _ initial body _ => by
     simp [Value.mapPositions, Value.mapPositions_comp g h collection, Value.mapPositions_comp g h initial,

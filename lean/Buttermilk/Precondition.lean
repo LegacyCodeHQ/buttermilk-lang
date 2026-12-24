@@ -2198,7 +2198,7 @@ def firstToken : Value → String
   | .parts .. => "("
   | .decimal digits _ => digits
   | .text .. => "\""
-  | .matchValue .. => "match"
+  | .matchValue .. | .matchCall .. => "match"
   | .ifValue .. => "if"
   | .forValue .. => "for"
 

@@ -1976,6 +1976,10 @@
         "required": true,
         "types": [
           {
+            "type": "call",
+            "named": true
+          },
+          {
             "type": "name",
             "named": true
           },

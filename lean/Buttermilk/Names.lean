@@ -153,7 +153,7 @@ def valueUses (file : File) (scope : Scope) : Value → String → List Occurren
   | .binary sym left right, expected =>
     valueUses file scope left expected ++ opUse file expected sym ++
       valueUses file scope right expected
-  | .call fn arguments, _ =>
+  | .call fn arguments, _ | .matchCall fn arguments _ _, _ =>
     match file.fnNamed? fn.text with
     | some f => ⟨fn, some f.name, ""⟩ :: argUses file scope arguments f.params
     | none => argUses file scope arguments []
@@ -210,7 +210,8 @@ scope of its parameters and the values declared before it. -/
 def stepNames (file : File) (result : String) (returnValue : Value) : Scope → List Step → List Occurrence
   | scope, [] => valueUses file scope returnValue result
   | scope, .bind name type value :: steps =>
-    ⟨name, some name, type.text⟩ :: typeUse file type ++ valueUses file scope value type.text ++
+    let written := if type.isBuiltin then [] else ⟨name, some name, type.text⟩ :: typeUse file type
+    written ++ valueUses file scope value type.text ++
       stepNames file result returnValue ((name.text, type.text, name) :: scope) steps
   | scope, .call contract operation arguments :: steps =>
     contractUse file contract ++ operationUse file contract operation ++

@@ -1,4 +1,5 @@
 import Buttermilk.Match
+import Buttermilk.Names
 import Buttermilk.IR
 import Buttermilk.MatchLower
 import Buttermilk.MatchRun
@@ -581,5 +582,88 @@ private def partRequirement : String :=
   | .ok program => program.errors.isEmpty
   | .error _ => false
 #guard (shownErrors (partRequirement.replace "if 0 < task.state.hours" "if 0 < task.hours")).map (·.1) == [.K4]
+
+-- Matching on a direct call uses the callee's declared choices and checks its arguments.
+private def callSubjectSource : String :=
+  "type Key: int\ntype Lookup: found | missing\ntype Decision: proceed | unavailable\nop Key: <\n" ++
+  "fn lookup(key: Key): Lookup { return if 1 < key { found } else { missing } }\n" ++
+  "entry fn decide(key: Key): Decision {\n" ++
+  "  return match lookup(key) { found => proceed missing => unavailable }\n}\n"
+
+#guard (ButtermilkText.readCst callSubjectSource).toOption.map (·.write) == some callSubjectSource
+#guard (ButtermilkText.checkCommand "decide.bm" callSubjectSource).exit == 0
+#guard matchErrors (callSubjectSource.replace " missing => unavailable" "") == [.MA2]
+#guard contractErrors
+    (callSubjectSource.replace "entry fn decide" "fn positive(key: Key): Key requires key > 0 { return key }\nentry fn decide"
+      |>.replace "lookup(key)" "lookup(positive(0))") == [.K4]
+#guard (shownErrors (callSubjectSource.replace "match lookup" "match unknown")).any (·.1 == .F5)
+#guard (shownErrors (callSubjectSource.replace "match lookup(key)" "match lookup()")).any (·.1 == .F6)
+#guard matchErrors (callSubjectSource.replace "match lookup(key)" "match scalar(key)"
+    |>.replace "entry fn decide" "fn scalar(key: Key): Key { return key }\nentry fn decide") == [.MA1]
+
+-- The implicit binding does not cover the written call in editor name lookup.
+#guard match ButtermilkText.parseProgram callSubjectSource with
+  | .ok file => ((file.occurrenceAt? ⟨7, 16⟩).bind (·.decl)).map (·.text) == some "lookup"
+  | .error _ => false
+
+-- An arm cannot use or accidentally capture the generated name.
+private def accidentalBinding : String :=
+  callSubjectSource.replace "found => proceed" "found => lookupResult" |>.replace
+    "entry fn decide(key: Key): Decision" "entry fn decide(key: Key): Lookup" |>.replace
+    "missing => unavailable" "missing => missing" |>.replace "type Decision: proceed | unavailable\n" ""
+
+#guard boundNames accidentalBinding == ["lookupResult2"]
+#guard (ButtermilkText.checkCommand "decide.bm" accidentalBinding).exit == 1
+
+-- An effect in the call's argument runs once and after the earlier argument of pair.
+private def orderedCallSubject : String :=
+  orderedSource.replace "entry fn combine"
+    "fn classify(text: Message): Mode { return enabled(text = text) }\nentry fn combine" |>.replace
+    "}, match second {\n    disabled => \"skipped\" enabled => { Console.print(second.text) second.text }\n  })"
+    ("}, match classify(match second {\n" ++
+      "    disabled => \"skipped\" enabled => { Console.print(second.text) second.text }\n" ++
+      "  }) { disabled => \"bad\" enabled => \"done\" })")
+
+private def callTrace (source : String) (first second : Result) :
+    Option (List Call × Result) := do
+  let file ← (ButtermilkText.parseProgram source).toOption
+  if !(check file).isEmpty then none else do
+    let program := IR.lowerSource "match.bm" file
+    let f ← program.functions.find? (·.name == "combine")
+    IR.runBodyIR program [] f.returnValue [("first", first), ("second", second)] f.steps
+
+private def enabled (text : String) : Result := .tag "enabled" [("text", .text text)]
+
+#guard decide (callTrace orderedCallSubject (enabled "first") (enabled "second") =
+  some ([⟨"Console", "print", [.text "first"]⟩, ⟨"Console", "print", [.text "second"]⟩],
+    .parts [("first", .text "first"), ("second", .text "done")]))
+
+-- An else-if subject belongs to its own branch, including any calls in its arguments.
+private def guardedCallSubject : String := r#"
+platform Console { fn print(value: any): unit }
+type Message: string
+type Mode: disabled | enabled(text: Message)
+type Count: int
+op Count: <
+type Pair: (first: Message, second: Message)
+fn classify(text: Message): Mode { return enabled(text = text) }
+
+entry fn combine(first: Mode, second: Mode): Pair needs { Console } {
+  let flag: Count = match first { disabled => 0 enabled => 1 }
+  return if flag < 1 {
+    (first = "early", second = "early")
+  } else if flag < match classify(match second {
+    disabled => "skipped"
+    enabled => { Console.print(second.text) second.text }
+  }) { disabled => 1 enabled => 2 } {
+    (first = "later", second = "later")
+  } else {
+    (first = "fallback", second = "fallback")
+  }
+}
+"#
+
+#guard decide (callTrace guardedCallSubject (.tag "disabled" []) (enabled "second") =
+  some ([], .parts [("first", .text "early"), ("second", .text "early")]))
 
 end ButtermilkTest.Match

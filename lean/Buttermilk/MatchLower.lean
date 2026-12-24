@@ -201,6 +201,7 @@ private def compute (file : File) (kind : String → RefKind) (scope : ValueScop
   | .convert target value, _ => do
     let inner ← compute file kind scope value (file.storedPrimitive target.text)
     pure ⟨inner.steps, .convert target.text inner.value⟩
+  | .matchCall .., type => pure ⟨[], .ref .value "" type⟩
   | .matchValue subject _ arms position, type => do
     let arms ← computeArms file kind scope subject type arms
     let name ← freshName
@@ -1063,7 +1064,7 @@ private theorem lowerMatchFunction_runs (deps : Dependencies file p answers dept
 
 mutual
 private def containsControl : Value → Bool
-  | .matchValue .. | .ifValue .. | .forValue .. | .convert .. => true
+  | .matchValue .. | .matchCall .. | .ifValue .. | .forValue .. | .convert .. => true
   | .parts fields _ | .tag _ fields => fieldsContainControl fields
   | .binary _ left right | .range left right _ | .listAppend left right _ _ =>
     containsControl left || containsControl right

@@ -412,10 +412,17 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
     | some (.word, "for") => forAt depth i
     | some (.word, "match") => do
       let (subject, j) ← nameAt ts .P34 "expected a name after `match`" "match value { … }" (i + 1)
-      let (parts, j) ← pathAt ts ts.size j []
-      let j ← expectAt ts .openBrace .P34 "expected `{` after the matched name" "{" j
-      let (arms, j) ← matchArmsAt depth ts.size j []
-      .ok (.matchValue subject parts arms (indexPos i), j)
+      if isAt ts .openParen j then
+        let (args, j) ← if isAt ts .closeParen (j + 1) then .ok ([], j + 2)
+          else callArgsAt depth ts.size (j + 1) []
+        let j ← expectAt ts .openBrace .P34 "expected `{` after the matched call" "{" j
+        let (arms, j) ← matchArmsAt depth ts.size j []
+        .ok (.matchCall subject args arms (indexPos i), j)
+      else
+        let (parts, j) ← pathAt ts ts.size j []
+        let j ← expectAt ts .openBrace .P34 "expected `{` after the matched name" "{" j
+        let (arms, j) ← matchArmsAt depth ts.size j []
+        .ok (.matchValue subject parts arms (indexPos i), j)
     | some (.word, text) =>
       if isKeyword text then .error (errorAt ts .P6 "expected a value" "25" i)
       else if isNumber text then numericAt ts i (i + 1) text

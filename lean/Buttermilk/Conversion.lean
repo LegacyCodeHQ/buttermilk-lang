@@ -36,7 +36,7 @@ def Value.unwrappings (file : File) (scope : ValueScope) : Value → String → 
   | .tag tg fields, type => Value.fieldUnwrappings file scope fields (file.choicePartTypes type tg.text)
   | .binary _ left right, type =>
     Value.unwrappings file scope left type ++ Value.unwrappings file scope right type
-  | .call fn arguments, _ => Value.argUnwrappings file scope arguments (file.paramTypes fn.text)
+  | .call fn arguments, _ | .matchCall fn arguments _ _, _ => Value.argUnwrappings file scope arguments (file.paramTypes fn.text)
   | .range left right _, type =>
     let item := (file.rangeItem? type).getD ""
     Value.unwrappings file scope left item ++ Value.unwrappings file scope right item

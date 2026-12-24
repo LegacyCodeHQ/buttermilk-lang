@@ -166,6 +166,8 @@ inductive Value where
   that name, so only a match on a name has a meaning and a lowering of its own
   (notebook: reference/match#matching-on-a-part). -/
   | matchValue (subject : Name) (parts : List Name) (arms : List (MatchArm Value)) (position : Position)
+  /-- A direct call as a match subject. Resolution binds its result at the match site. -/
+  | matchCall (fn : Name) (arguments : List Value) (arms : List (MatchArm Value)) (position : Position)
   | ifValue (operator : OpSym) (left right : Value) (operandType : String)
       (yes no : ConditionalBranch Value) (position : Position)
   /-- A conversion, `Minute(minute / length * length)`: the type it gives, and one
@@ -228,7 +230,7 @@ def Value.position : Value → Position
   | .list _ position => position
   | .method target _ _ _ | .listAppend target _ _ _ => target.position
   | .forValue _ _ _ _ _ _ position => position
-  | .matchValue _ _ _ position => position
+  | .matchValue _ _ _ position | .matchCall _ _ _ position => position
   | .ifValue _ _ _ _ _ _ position => position
   | .convert type _ => type.position
 

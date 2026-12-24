@@ -406,6 +406,7 @@ def Value.heads : Value → List Name
   | .listAppend target item _ _ => Value.heads target ++ Value.heads item
   | .method target _ arguments _ => Value.heads target ++ Value.argHeads arguments
   | .matchValue subject _ _ _ => [subject]
+  | .matchCall _ args _ _ => Value.argHeads args
   | .forValue _ collection _ _ initial _ _ => Value.heads collection ++ Value.heads initial
   | .ifValue _ left right _ _ _ _ => Value.heads left ++ Value.heads right
   | .convert _ value => Value.heads value
@@ -508,6 +509,9 @@ def Value.deps (file : File) (params : List String) : Value → String → List 
       Value.branchDeps file params yes type ++ Value.branchDeps file params no type)
   | .matchValue subject _ arms _, type =>
     (if params.contains subject.text then [] else [.value subject.text]) ++
+      Value.armDeps file params arms type
+  | .matchCall fn args arms _, type =>
+    .fn fn.text :: Value.argDeps file params args (file.paramTypes fn.text) ++
       Value.armDeps file params arms type
   | .convert target value, _ => Value.deps file params value (file.storedPrimitive target.text)
 termination_by value _ => sizeOf value
@@ -1061,6 +1065,8 @@ def Value.uses (file : File) (scope : ValueScope) : Value → String → List Us
       | some type => arms.map (fun arm => Use.handles type arm.tag.text)
       | none => []
     subjectUse :: tagUses ++ Value.armUses file scope subject type arms
+  | .matchCall fn args _ _, _ =>
+    .fn fn.text :: Value.argUses file scope args (file.paramTypes fn.text)
   | .forValue item collection collectionType accumulator initial body _, type =>
     let itemType := (file.iterationItem? collectionType).getD ""
     Value.uses file scope collection collectionType ++ Value.uses file scope initial type ++

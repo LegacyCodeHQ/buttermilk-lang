@@ -28,6 +28,8 @@ def Value.same : Value → Value → Bool
   | .forValue i c ct a ini b p, .forValue i' c' ct' a' ini' b' p' =>
     i == i' && c.same c' && ct == ct' && a == a' && ini.same ini' && Value.sameBranch b b' && p == p'
   | .matchValue s ps as p, .matchValue s' ps' as' p' => s == s' && ps == ps' && Value.sameArms as as' && p == p'
+  | .matchCall f args arms p, .matchCall f' args' arms' p' =>
+    f == f' && Value.sameList args args' && Value.sameArms arms arms' && p == p'
   | .ifValue o l r t y n p, .ifValue o' l' r' t' y' n' p' =>
     o == o' && l.same l' && r.same r' && t == t' && Value.sameBranch y y' && Value.sameBranch n n' && p == p'
   | .convert t v, .convert t' v' => t == t' && v.same v'
@@ -135,6 +137,12 @@ theorem Value.eq_of_same : (a b : Value) → a.same b = true → a = b
       simp only [Value.same, Bool.and_eq_true, beq_iff_eq] at h
       rw [h.1.1.1, h.1.1.2, Value.eq_of_sameArms as as' h.1.2, h.2]
     | _ => simp [Value.same] at h
+  | .matchCall _ args arms _, b, h => by
+    cases b with
+    | matchCall _ args' arms' _ =>
+      simp only [Value.same, Bool.and_eq_true, beq_iff_eq] at h
+      rw [h.1.1.1, Value.eq_of_sameList args args' h.1.1.2, Value.eq_of_sameArms arms arms' h.1.2, h.2]
+    | _ => simp [Value.same] at h
   | .ifValue _ l r _ y n _, b, h => by
     cases b with
     | ifValue _ l' r' _ y' n' _ =>
@@ -221,6 +229,7 @@ theorem Value.same_refl : (a : Value) → a.same a = true
   | .forValue _ c _ _ ini br _ => by
     simp [Value.same, Value.same_refl c, Value.same_refl ini, Value.sameBranch_refl br]
   | .matchValue _ _ as _ => by simp [Value.same, Value.sameArms_refl as]
+  | .matchCall _ args arms _ => by simp [Value.same, Value.sameList_refl args, Value.sameArms_refl arms]
   | .ifValue _ l r _ y n _ => by
     simp [Value.same, Value.same_refl l, Value.same_refl r, Value.sameBranch_refl y, Value.sameBranch_refl n]
   | .convert _ v => by simp [Value.same, Value.same_refl v]

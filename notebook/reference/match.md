@@ -5,7 +5,7 @@ IR runner and the TypeScript, Go, and Java targets can run selected arms from
 IR. Lean also has a pure source evaluator for matches, with a proof that
 successful evaluation follows the source rules.
 
-A match chooses a value by looking at the tag of a [value with choices](./types#types-with-choices). Each arm starts with a tag. Inside the arm, ordinary dot access reads the parts declared by that tag.
+A match chooses a value by looking at the tag of a [value with choices](./types#types-with-choices). Each arm starts with a tag. For a subject written as a name or path, ordinary dot access in the arm reads the parts declared by that tag.
 
 ```bm
 type CommitSha: string
@@ -29,7 +29,7 @@ Inside `compared`, `comparison.head` is a `CommitSha`. The `inconclusive` arm ha
 
 | ID | Rule |
 | -- | ---- |
-| MA1 | The value after `match` is a name in scope, or [parts it leads to](#matching-on-a-part), and its type has choices. |
+| MA1 | The value after `match` is a name in scope, [parts it leads to](#matching-on-a-part), or a [direct function call](#matching-on-a-call). Its type has choices. |
 | MA2 | Each tag of that type has exactly one arm. |
 | MA3 | Inside an arm, the matched name or path exposes the parts of that arm's tag. This access ends with the arm. |
 | MA4 | An arm gives a value expression or a block ending in a value expression. The final expression fits the type expected at the match. |
@@ -99,6 +99,38 @@ entry fn note(task: Task): Note {
 - Matches nest: inside the `blocked` arm, `match task.state.reason { … }` matches a part
   of the matched part.
 
+## Matching on a call
+
+A direct call such as `match lookup(key) { … }` evaluates its arguments
+from left to right, calls the function once, and chooses the arm for the
+returned tag. The function's declared result type supplies the choices.
+The call uses the same argument and precondition checks as any other call.
+It runs where the match is evaluated, so a call in an unselected arm or
+branch does not run. Arm tags use the existing exhaustive match rules.
+
+```bm
+type CatalogKey: known | unknown
+type Lookup: found | missing
+type Decision: proceed | unavailable
+
+fn lookup(key: CatalogKey): Lookup {
+  return match key {
+    known => found
+    unknown => missing
+  }
+}
+
+entry fn decide(key: CatalogKey): Decision {
+  return match lookup(key) {
+    found => proceed
+    missing => unavailable
+  }
+}
+```
+
+A call does not introduce a name that an arm can refer to. To read parts
+of the returned choice in an arm, give the result a local name first.
+
 ## Where the tags come from
 
 - An entry point's input and a platform operation's answer can supply any choice
@@ -125,6 +157,6 @@ commit SHAs.
 
 ## Deferred
 
-- Matching directly on a call or another expression. Bind it to a name first.
+- Matching directly on other expressions, including a method call. Bind the result to a name first.
 - Binding or testing individual parts in the pattern.
 - Matches outside function bodies.

@@ -13,52 +13,62 @@ an error about it the words the program has (notebook: reference/match#matching-
 namespace Buttermilk
 
 mutual
-/-- Every name a value's blocks and folds bind, each with the value a `let` gives it. -/
-def Value.bound : Value → List (Name × Option Value)
-  | .decimal .. | .number .. | .text .. | .path .. => []
-  | .parts fields _ | .tag _ fields => Value.boundInFields fields
-  | .binary _ left right | .range left right _ | .listAppend left right _ _ => left.bound ++ right.bound
-  | .call _ arguments | .list arguments _ => Value.boundInList arguments
-  | .method target _ arguments _ => target.bound ++ Value.boundInList arguments
-  | .convert _ value => value.bound
+/-- The names a value binds and, when making a fresh name, the heads it reads. -/
+private def Value.bound (includeReads : Bool) : Value → List (Name × Option Value)
+  | .decimal .. | .number .. | .text .. => []
+  | .path head _ => if includeReads then [(head, none)] else []
+  | .parts fields _ | .tag _ fields => Value.boundInFields includeReads fields
+  | .binary _ left right | .range left right _ | .listAppend left right _ _ =>
+    left.bound includeReads ++ right.bound includeReads
+  | .call _ arguments | .list arguments _ => Value.boundInList includeReads arguments
+  | .method target _ arguments _ => target.bound includeReads ++ Value.boundInList includeReads arguments
+  | .convert _ value => value.bound includeReads
   | .forValue item collection _ accumulator initial body _ =>
-    (item, none) :: (accumulator, none) :: collection.bound ++ initial.bound ++ Value.boundInBranch body
+    (item, none) :: (accumulator, none) :: collection.bound includeReads ++ initial.bound includeReads ++
+      Value.boundInBranch includeReads body
   | .ifValue _ left right _ yes no _ =>
-    left.bound ++ right.bound ++ Value.boundInBranch yes ++ Value.boundInBranch no
-  | .matchValue _ _ arms _ => Value.boundInArms arms
+    left.bound includeReads ++ right.bound includeReads ++
+      Value.boundInBranch includeReads yes ++ Value.boundInBranch includeReads no
+  | .matchValue subject _ arms _ =>
+    (if includeReads then [(subject, none)] else []) ++ Value.boundInArms includeReads arms
+  | .matchCall _ args arms _ => Value.boundInList includeReads args ++ Value.boundInArms includeReads arms
 
-def Value.boundInFields : List (Name × Value) → List (Name × Option Value)
+private def Value.boundInFields (includeReads : Bool) : List (Name × Value) → List (Name × Option Value)
   | [] => []
-  | (_, value) :: rest => value.bound ++ Value.boundInFields rest
+  | (_, value) :: rest => value.bound includeReads ++ Value.boundInFields includeReads rest
 
-def Value.boundInList : List Value → List (Name × Option Value)
+private def Value.boundInList (includeReads : Bool) : List Value → List (Name × Option Value)
   | [] => []
-  | value :: rest => value.bound ++ Value.boundInList rest
+  | value :: rest => value.bound includeReads ++ Value.boundInList includeReads rest
 
-def Value.boundInBranch : ConditionalBranch Value → List (Name × Option Value)
-  | ⟨none, value⟩ => value.bound
-  | ⟨some steps, value⟩ => Value.boundInSteps steps ++ value.bound
+private def Value.boundInBranch (includeReads : Bool) : ConditionalBranch Value → List (Name × Option Value)
+  | ⟨none, value⟩ => value.bound includeReads
+  | ⟨some steps, value⟩ => Value.boundInSteps includeReads steps ++ value.bound includeReads
 
-def Value.boundInArms : List (MatchArm Value) → List (Name × Option Value)
+private def Value.boundInArms (includeReads : Bool) : List (MatchArm Value) → List (Name × Option Value)
   | [] => []
-  | ⟨_, none, value⟩ :: rest => value.bound ++ Value.boundInArms rest
-  | ⟨_, some steps, value⟩ :: rest => Value.boundInSteps steps ++ value.bound ++ Value.boundInArms rest
+  | ⟨_, none, value⟩ :: rest => value.bound includeReads ++ Value.boundInArms includeReads rest
+  | ⟨_, some steps, value⟩ :: rest =>
+    Value.boundInSteps includeReads steps ++ value.bound includeReads ++ Value.boundInArms includeReads rest
 
 /-- The names steps bind, and those bound inside their values. -/
-def Value.boundInSteps : List (StepOf Value) → List (Name × Option Value)
+private def Value.boundInSteps (includeReads : Bool) : List (StepOf Value) → List (Name × Option Value)
   | [] => []
-  | .bind name _ value :: rest => (name, some value) :: value.bound ++ Value.boundInSteps rest
+  | .bind name _ value :: rest =>
+    (name, some value) :: value.bound includeReads ++ Value.boundInSteps includeReads rest
   | .ask name _ _ _ arguments :: rest =>
-    (name, none) :: Value.boundInList arguments ++ Value.boundInSteps rest
-  | .call _ _ arguments :: rest => Value.boundInList arguments ++ Value.boundInSteps rest
+    (name, none) :: Value.boundInList includeReads arguments ++ Value.boundInSteps includeReads rest
+  | .call _ _ arguments :: rest => Value.boundInList includeReads arguments ++ Value.boundInSteps includeReads rest
 end
 
-/-- Every name a function binds, each with the value a `let` gives it. -/
-def FnDecl.bound (f : FnDecl) : List (Name × Option Value) :=
-  Value.boundInSteps f.steps ++ f.returnValue.bound
+private def FnDecl.localNames (f : FnDecl) (includeReads : Bool) : List (Name × Option Value) :=
+  Value.boundInSteps includeReads f.steps ++ f.returnValue.bound includeReads
 
-/-- The words a new local value's name must differ from: every name the file declares or
-binds, and each as a value's name, since a target can name a value for a platform. -/
+/-- Every name a function binds, each with the value a `let` gives it. -/
+def FnDecl.bound (f : FnDecl) : List (Name × Option Value) := f.localNames false
+
+/-- A new local name differs from the names the file declares, binds or reads,
+including the value name a target can give a platform. -/
 def File.takenNames (file : File) : List String :=
   let parts := fun (ps : List PartDecl) => ps.map (·.name.text)
   let params := fun (ps : List ParamDecl) => ps.map (·.name.text)
@@ -69,7 +79,7 @@ def File.takenNames (file : File) : List String :=
   let platforms := file.platforms.flatMap fun p =>
     p.name.text :: p.ops.flatMap fun o => o.name.text :: params o.params
   let functions := file.fns.flatMap fun f =>
-    f.name.text.splitOn "." ++ params f.params ++ f.bound.map (·.1.text)
+    f.name.text.splitOn "." ++ params f.params ++ (f.localNames true).map (·.1.text)
   let names := types ++ platforms ++ functions ++ file.values.map (·.name.text)
   names ++ names.map String.decapitalize
 

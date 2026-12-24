@@ -935,6 +935,17 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
     conditionalBranchErrors file test env needs no type ++
     [{ id := .IF0, message := "if expressions are only supported in function bodies", position,
        found := .text "if", fix := "move the conditional into a function body" }]
+  | .matchCall fn _ _ position, _ =>
+    match file.fnNamed? fn.text with
+    | none => [{
+      id := .F5, message := s!"`{fn.text}` is not a declared function", position := fn.position,
+      found := .text fn.text, fix := "call a declared function that returns a choice" }]
+    | some called =>
+      match file.typeNamed? called.result.text with
+      | some { body := .choices _, .. } => [matchUnavailable position]
+      | _ => [{
+          id := .MA1, message := s!"`{fn.text}` returns `{called.result.text}`, which has no choices to match",
+          position := fn.position, found := .text fn.text, fix := "call a function whose result type has choices" }]
   | .matchValue subject (part :: parts) _ _, _ => [matchPartError file env subject (part :: parts)]
   | .matchValue subject [] arms position, type =>
     match matchFormError? file env.values subject arms position with
@@ -2908,6 +2919,13 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
     simp only [fitErrors, List.append_eq_nil_iff, List.cons_ne_nil, and_false, false_iff]
     intro h
     cases h
+  | .matchCall .., _ => by
+    simp only [fitErrors]
+    split
+    · simp only [reduceCtorEq, false_iff]
+      intro h
+      cases h
+    · split <;> simp only [reduceCtorEq, false_iff] <;> intro h <;> cases h
   | .matchValue _ (_ :: _) _ _, _ => by
     simp only [fitErrors, reduceCtorEq, false_iff]
     intro h

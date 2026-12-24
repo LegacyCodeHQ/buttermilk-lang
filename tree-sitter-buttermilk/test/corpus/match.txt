@@ -128,3 +128,37 @@ fn note(task: Task): Note {
                   part: (name)
                   part: (name)
                   part: (name))))))))))
+
+================================================================================
+A match directly on a call
+================================================================================
+
+entry fn decide(key: Key): Decision {
+  return match lookup(key) {
+    found => proceed
+    missing => unavailable
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(file
+  (fn_decl
+    name: (name)
+    params: (params
+      (param
+        name: (name)
+        type: (name)))
+    result: (name)
+    body: (body
+      (return_step
+        value: (match_value
+          subject: (call
+            function: (name)
+            argument: (name))
+          (match_arm
+            tag: (name)
+            value: (name))
+          (match_arm
+            tag: (name)
+            value: (name)))))))
