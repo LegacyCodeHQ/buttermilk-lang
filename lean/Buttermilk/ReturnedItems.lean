@@ -1,4 +1,5 @@
 import Buttermilk.EveryItem
+import Buttermilk.KeyedErasure
 
 /-!
 # A guarantee for every item of a returned list
@@ -497,7 +498,7 @@ private def gathers (file : File) (claims : Relations.ClaimCheck) (facts : Bindi
               goal.fromCallee file goal.inputNames [[]] g.params (Relations.callTypes g value) args inner && claims g c
   | _, _, _, _, _, _, _, _, _ => false
 
-def proves (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (c : Claim) : Bool :=
+private def provesGathered (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (c : Claim) : Bool :=
   (goalFor file f c).any fun goal =>
     gathers file claims (Relations.bindingFacts file claims) goal (bodyDepth f.steps f.returnValue)
       (RelationalReturns.inputs file f) (f.params.map (·.name.text)) (here (f.params.map (·.name.text))) [] [[]] f.result.text f.steps f.returnValue
@@ -761,6 +762,67 @@ private theorem returnedItems {file : File} {type itemType : String} {r : Result
     cases named'
     simp [body] at body'
 
+private def erasureFor (file : File) (f : FnDecl) (claim : Claim) : Option KeyedErasure.Plan := do
+  let none := claim.given | none
+  let some ⟨each, .path root []⟩ := claim.each | none
+  let .compare (.path subject [field]) .ne (.path needle []) := claim.holds | none
+  let .forValue _ (.path input []) _ _ _ _ _ := f.returnValue | none
+  let element ← file.listItem? f.result.text
+  let inputParam ← f.params.find? (·.name.text == input.text)
+  if root.text == "result" && each.text == subject.text && each.text != needle.text &&
+      needle.text != "result" && inputParam.type.text == f.result.text &&
+      (OrderingClaim.inputType file f.params needle []).any (intBacked file) &&
+      (followParts file element [field]).any (intBacked file) &&
+      KeyedErasure.checks file f ⟨input, needle, field⟩
+  then some ⟨input, needle, field⟩ else none
+
+def proves (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (c : Claim) : Bool :=
+  provesGathered file claims f c || (erasureFor file f c).isSome
+
+private theorem erasureFor_sound {file : File} {f : FnDecl} {c : Claim} {args : List Result}
+    {r : Result} (listOK : ListOK file) (checked : (erasureFor file f c).isSome)
+    (shapes : ShapeArgs file args f.params) (shape : HasShape file r f.result.text)
+    (run : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
+    ∃ (each root : Name) (items : List Result),
+      c.each = some ⟨each, .path root []⟩ ∧ root.text = "result" ∧ r = .list items ∧
+      ∀ v ∈ items, expressionTrue file ((each.text, v) :: ("result", r) :: bindParams f.params args) c = true := by
+  unfold erasureFor at checked
+  split at checked <;> try contradiction
+  rename_i given
+  split at checked <;> try contradiction
+  rename_i each root eachClause
+  split at checked <;> try contradiction
+  rename_i subject field needle comparison
+  split at checked <;> try contradiction
+  rename_i row input listType acc initial body pos functionBody
+  simp only [Option.bind_eq_bind, Option.isSome_bind] at checked
+  cases listed : file.listItem? f.result.text <;> simp [listed] at checked
+  rename_i element
+  cases named : f.params.find? (·.name.text == input.text) <;> simp [named] at checked
+  rename_i parameter
+  obtain ⟨⟨⟨⟨⟨⟨⟨resultName, subjectName⟩, binderApart⟩, needleApart⟩, parameterType⟩,
+    numberType⟩, fieldType⟩, filter⟩ := checked
+  obtain ⟨rowsValue, rowsBound, rowsShape⟩ := shapedParameter shapes named
+  obtain ⟨rows, rfl, _⟩ := returnedItems listed (parameterType ▸ rowsShape)
+  obtain ⟨keyValue, key, keyBound, keyProjected⟩ := OrderingClaim.inputNumber listOK shapes numberType
+  simp only [Result.project, Option.some.injEq] at keyProjected
+  subst keyValue
+  obtain ⟨kept, returned, _, fresh⟩ := KeyedErasure.checks_excludes_int filter rowsBound keyBound run
+  obtain ⟨items, itemsEq, members⟩ := returnedItems listed shape
+  rw [itemsEq] at returned
+  cases returned
+  refine ⟨each, root, kept, eachClause, resultName, itemsEq, ?_⟩
+  intro v member
+  obtain ⟨value, read⟩ := EveryItem.resultNumber listOK fieldType (members v member)
+  have different := fresh v member
+  change v.project [field] ≠ some (.number key) at different
+  rw [read] at different
+  simp only [ne_eq, Option.some.injEq, Result.number.injEq] at different
+  simp [expressionTrue, given, comparison, conditionValue, claimValue, ← subjectName,
+    List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm binderApart),
+    beq_eq_false_iff_ne.mpr needleApart, keyBound, read, Result.project, ClaimValue.ofResult,
+    compareClaim, different]
+
 /-- A proved guarantee about the returned list holds for every item. -/
 theorem proves_sound {file : File} {claims : Relations.ClaimCheck} {f : FnDecl} {c : Claim} {args : List Result}
     {r : Result} (listOK : ListOK file) (nsd : NoStoredDefinedOps file)
@@ -773,7 +835,11 @@ theorem proves_sound {file : File} {claims : Relations.ClaimCheck} {f : FnDecl} 
     ∃ (each root : Name) (items : List Result),
       c.each = some ⟨each, .path root []⟩ ∧ root.text = "result" ∧ r = .list items ∧
       ∀ v ∈ items, expressionTrue file ((each.text, v) :: ("result", r) :: bindParams f.params args) c = true := by
-  unfold proves at checked
+  by_cases erasure : (erasureFor file f c).isSome
+  · exact erasureFor_sound listOK erasure shapes shape run
+  have checked : provesGathered file claims f c = true := by
+    simpa [proves, erasure] using checked
+  unfold provesGathered at checked
   cases isGoal : goalFor file f c with
   | none => simp [isGoal] at checked
   | some goal =>

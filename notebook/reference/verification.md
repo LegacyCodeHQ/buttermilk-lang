@@ -2589,3 +2589,34 @@ being appended. The same guarantee can follow a local, a record field, or
 a call to one of these checked helpers. All possible branches must supply
 the guarantee. As with other expression proofs, the soundness theorem
 takes the predicate calls to answer within the evaluator's limit.
+
+## Preserving disjoint keys across two lists
+
+**Status:** Decided. The Lean rules describe how edits preserve disjointness.
+Source proof recognition is tracked separately.
+
+Two lists are disjoint by key when no key occurs in both. Keys may occur
+more than once within either list. Removing occurrences from either list
+preserves disjointness. Appending to one list preserves it when the
+appended key is absent from the other list.
+
+Moving a row across lists is also safe when the result removes every
+occurrence of its key from the list it came from. The comparison uses the
+key of the row actually appended and the key actually removed. The
+operations may occur in either order within one returned value. Each path
+that can return the value must establish the same disjointness guarantee.
+
+Replacing a row in one list may reuse its key when the row was present
+before the update. A disjoint input then establishes that the key was
+absent from the opposite list. Reading a proposed key alone supplies no
+such evidence.
+
+The rules track keys and allow either list to have any length. They make
+no claims about non-key fields, the number of times a key occurs within
+one list, or which row the application selects.
+
+The verifier can prove `ensures kept.id != id for kept in result` for an
+integer-key filter that starts empty, skips a row exactly when its key
+equals the input key, and otherwise appends that same row. It checks the
+comparison field, the key argument, and both branches of the fold. The
+rule also applies when several input rows share the removed key.
