@@ -190,7 +190,11 @@ function rangeExpression(value, context) {
 
 function methodName(target, method) {
   if (target === "go") return upper(method) + (["plus", "minus", "divide"].includes(method) ? "_" : "");
-  return target === "rust" ? snake(method) : method;
+  if (target === "rust") {
+    const name = snake(method);
+    return name === "append" ? "append_" : name;
+  }
+  return method;
 }
 
 function helperCall(value, context) {
