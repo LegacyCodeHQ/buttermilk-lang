@@ -39,6 +39,10 @@ rather than being worked out from it. No inference is needed.
 
 A literal with no context to give it a type is an error.
 
+A [decimal literal](../primitives/floating-point-numbers) such as `-2.75`
+fits a type stored as `double`. Use `2.0` for a whole value of that type.
+The decimal point distinguishes it from an integer literal.
+
 ## Evaluation order
 
 When an expression has several pieces to evaluate, each piece finishes before

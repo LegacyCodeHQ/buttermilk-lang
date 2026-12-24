@@ -1,0 +1,20 @@
+type Temperature: double
+
+platform Sensor {
+  fn read(value: Temperature): Temperature
+}
+
+entry fn measure(value: Temperature): Temperature needs { Sensor } {
+  let reading: Temperature = Sensor.read(value)
+  return reading
+}
+
+test negativeZero {
+  Sensor.read(0.0) returns -0.0
+  measure(-0.0)
+}
+
+test positiveZero {
+  Sensor.read(-0.0) returns 0.0
+  measure(0.0)
+}

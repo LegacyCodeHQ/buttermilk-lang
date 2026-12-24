@@ -197,7 +197,7 @@ theorem domainAt_complete {file : File} : ∀ {fuel : Nat} {type : String} {r : 
             rw [Int.toNat_of_nonneg (by omega)]
             omega
         · cases hd
-    | text hn hb hs =>
+    | decimal hn hb hs | text hn hb hs =>
       rw [hn] at hd
       simp only [hb] at hd
       split at hd <;> (try split at hd) <;> simp_all
@@ -384,7 +384,7 @@ def claimNamesOK (file : File) (f : FnDecl) (other : Option String) : Value → 
     | .path head _ => head.text == "result" || f.params.any (·.name.text == head.text)
     | .number .. => true
     | _ => false
-  | .number .. | .text .. => true
+  | .decimal .. | .number .. | .text .. => true
   | .tag tag fields =>
     other.any (fun t => (choiceOf? file t tag.text).isSome) &&
       claimFieldsOK file f (partTypesOf file other (some tag.text)) fields
@@ -426,7 +426,7 @@ def writtenResults : Nat → Value → List Value
 record whose parts are such values. -/
 def fixedValueAt (f : FnDecl) : Nat → Value → Bool
   | 0, _ => false
-  | _ + 1, .number .. | _ + 1, .text .. => true
+  | _ + 1, .decimal .. | _ + 1, .number .. | _ + 1, .text .. => true
   | _ + 1, .path head [] => head.text != "result" && !f.params.any (·.name.text == head.text)
   | fuel + 1, .tag _ fields => fields.all fun (_, v) => fixedValueAt f fuel v
   | fuel + 1, .parts fields _ => fields.all fun (_, v) => fixedValueAt f fuel v

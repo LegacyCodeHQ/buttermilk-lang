@@ -15,6 +15,7 @@ mutual
 /-- Evaluating a value produces the calls made while obtaining its result. -/
 inductive RunValue (file : File) (answers : List Answer) : Nat → Env → Value → String → List Call → Result → Prop where
   | number : RunValue file answers depth env (.number digits position) type [] (.number digits.toInt!)
+  | decimal : RunValue file answers depth env (.decimal text position) type [] (.decimal (decimalBits text))
   | text : RunValue file answers depth env (.text text position) type [] (.text text)
   | parts :
       RunFields file answers depth env fields (file.partTypes type) calls results →
@@ -153,8 +154,8 @@ inductive RunBody (file : File) (answers : List Answer) : Nat → Env → List S
   | ask {contract operation name : Name} :
       (name.text = "_" ∨ ValidLowerName name.text) →
       ReadArgs file answers depth env arguments args →
-      answers.find? (·.call == ⟨contract.text, operation.text, args⟩) =
-        some ⟨⟨contract.text, operation.text, args⟩, bound⟩ →
+      answers.find? (·.call == ⟨contract.text, operation.text, args.map Result.answerKey⟩) =
+        some ⟨⟨contract.text, operation.text, args.map Result.answerKey⟩, bound⟩ →
       RunBody file answers depth ((name.text, bound) :: env) steps ret type calls result →
       RunBody file answers depth env (.ask name t contract operation arguments :: steps) ret type
         (⟨contract.text, operation.text, args⟩ :: calls) result
@@ -206,7 +207,7 @@ inductive RunTestLines (file : File) (depth : Nat) :
       file.contractNamed? contract.text = some c → c.opNamed? operation.text = some o →
       RunAnswerArgs file answers depth env arguments o.params args →
       RunValue file answers depth env value o.result.text [] result →
-      RunTestLines file depth (answers ++ [⟨⟨contract.text, operation.text, args⟩, result⟩]) env lines out →
+      RunTestLines file depth (answers ++ [⟨⟨contract.text, operation.text, args.map Result.answerKey⟩, result⟩]) env lines out →
       RunTestLines file depth answers env (.answer contract operation arguments value :: lines) out
   | run {name : Name} {f : FnDecl} :
       file.fnNamed? name.text = some f →

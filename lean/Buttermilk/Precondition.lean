@@ -2196,6 +2196,7 @@ def firstToken : Value → String
   | .binary _ left _ | .range left _ _ | .listAppend left .. | .method left .. => firstToken left
   | .list .. => "["
   | .parts .. => "("
+  | .decimal digits _ => digits
   | .text .. => "\""
   | .matchValue .. => "match"
   | .ifValue .. => "if"

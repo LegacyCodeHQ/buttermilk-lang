@@ -756,7 +756,7 @@ private theorem returnedItems {file : File} {type itemType : String} {r : Result
     dsimp only at body
     subst body
     simp [File.rangeItem?, named] at item
-  | number named' body' _ | text named' body' _ | parts named' body' _ | tag named' body' _ _ =>
+  | number named' body' _ | decimal named' body' _ | text named' body' _ | parts named' body' _ | tag named' body' _ _ =>
     rw [named] at named'
     cases named'
     simp [body] at body'

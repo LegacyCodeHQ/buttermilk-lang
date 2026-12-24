@@ -85,7 +85,7 @@ fn main_file(cx: &Context) -> String {
             } else {
                 format!(
                     "        let call = {call};\n        println!(\"  {{call}}\");\n        \
-                     match self.answers.get(&call).and_then(|answer| answer.downcast_ref::<{pkg}{}>()) {{\n            \
+                     match self.answers.get(&call.replace(\"double(\\\"9223372036854775808\\\")\", \"double(\\\"0\\\")\")).and_then(|answer| answer.downcast_ref::<{pkg}{}>()) {{\n            \
                      Some(answer) => answer.clone(),\n            None => panic!(\"{{call}} has no answer\"),\n        }}",
                     cx.type_name(&o.returns)
                 )
@@ -127,7 +127,7 @@ fn main_file(cx: &Context) -> String {
                         shown.join(", ")
                     )
                 };
-                lines.push(format!("        answers.insert({key}, Box::new({}));", body.value(returns).text));
+                lines.push(format!("        answers.insert({key}.replace(\"double(\\\"9223372036854775808\\\")\", \"double(\\\"0\\\")\"), Box::new({}));", body.value(returns).text));
             }
         }
         let args: Vec<String> = t.call.arguments.iter().map(|a| body.value(a).text).collect();

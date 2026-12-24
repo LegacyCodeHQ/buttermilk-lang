@@ -49,6 +49,7 @@ inductive Expr where
   /-- A number of this type. -/
   | number (n : Int) (type : String)
   /-- Text of this type. -/
+  | decimal (bits : UInt64) (type : String)
   | text (s : String) (type : String)
   /-- Named parts of a type with parts. -/
   | parts (type : String) (fields : List (String × Expr))
@@ -354,6 +355,7 @@ in scope, which are of this `kind`. -/
 def lowerValue (file : File) (kind : String → RefKind) (names : List (String × String)) :
     Value → String → Expr
   | .number text _, type => .number text.toInt! type
+  | .decimal s _, type => .decimal (decimalBits s) type
   | .text s _, type => .text s type
   | .parts fields _, type => .parts type (lowerFields file kind names fields (file.partTypes type))
   | .tag tg fields, type =>
@@ -588,6 +590,8 @@ the IR value `e` is `r`. -/
 inductive EvalIR (p : Program) : List (String × Result) → Expr → Result → Prop where
   | number {env : List (String × Result)} {n : Int} {type : String} :
       EvalIR p env (.number n type) (.number n)
+  | decimal {env : List (String × Result)} {bits : UInt64} {type : String} :
+      EvalIR p env (.decimal bits type) (.decimal bits)
   | text {env : List (String × Result)} {s : String} {type : String} :
       EvalIR p env (.text s type) (.text s)
   | parts {env : List (String × Result)} {type : String} {fields : List (String × Expr)}
@@ -723,7 +727,7 @@ inductive RunsBodyIR (p : Program) (answers : List Answer) :
       {arguments : List Expr} {steps : List Step} {rs : List Result} {a : Result} {lines : List Call}
       {r : Result} :
       EvalAllIR p env arguments rs →
-      answers.find? (·.call == ⟨contract, operation, rs⟩) = some ⟨⟨contract, operation, rs⟩, a⟩ →
+      answers.find? (·.call == ⟨contract, operation, rs.map Result.answerKey⟩) = some ⟨⟨contract, operation, rs.map Result.answerKey⟩, a⟩ →
       RunsBodyIR p answers ret ((name, a) :: env) steps lines r →
       RunsBodyIR p answers ret env (.ask name type at_ contract operation arguments :: steps)
         (⟨contract, operation, rs⟩ :: lines) r
@@ -767,7 +771,7 @@ inductive RunsTestIR (p : Program) :
       {at_ : At} {arguments : List Expr} {value : Expr} {steps : List TestStep} {call : Expr}
       {rs : List Result} {a : Result} {out : TestRecord} :
       EvalAllIR p env arguments rs → EvalIR p env value a →
-      RunsTestIR p (answers ++ [⟨⟨contract, operation, rs⟩, a⟩]) env steps call out →
+      RunsTestIR p (answers ++ [⟨⟨contract, operation, rs.map Result.answerKey⟩, a⟩]) env steps call out →
       RunsTestIR p answers env (.answer contract operation at_ arguments value :: steps) call out
   | run {answers : List Answer} {env : List (String × Result)} {fn : String} {arguments : List Expr}
       {type : String} {g : Function} {rs : List Result} {calls : List Call} {r : Result} :
@@ -782,6 +786,7 @@ mutual
 def evalExpr (p : Program) : Nat → List (String × Result) → Expr → Option Result
   | 0, _, _ => none
   | _ + 1, _, .number n _ => some (.number n)
+  | _ + 1, _, .decimal bits _ => some (.decimal bits)
   | _ + 1, _, .text s _ => some (.text s)
   | fuel + 1, env, .parts _ fields => (evalFieldsIR p fuel env fields).map .parts
   | fuel + 1, env, .tag _ tg fields => (evalFieldsIR p fuel env fields).map (.tag tg)
@@ -920,7 +925,7 @@ def runBodyIR (p : Program) (answers : List Answer) :
   | ret, env, .ask name _ _ contract operation arguments :: steps =>
     match evalAllIR p env arguments with
     | some rs =>
-      match answers.find? (·.call == ⟨contract, operation, rs⟩) with
+      match answers.find? (·.call == ⟨contract, operation, rs.map Result.answerKey⟩) with
       | some ans =>
         match runBodyIR p answers ret ((name, ans.result) :: env) steps with
         | some (lines, r) => some (⟨contract, operation, rs⟩ :: lines, r)
@@ -969,7 +974,7 @@ def runTestIR (p : Program) :
     | none => none
   | answers, env, .answer contract operation _ arguments value :: steps, call =>
     match evalAllIR p env arguments, evalExpr p evalFuel env value with
-    | some rs, some a => runTestIR p (answers ++ [⟨⟨contract, operation, rs⟩, a⟩]) env steps call
+    | some rs, some a => runTestIR p (answers ++ [⟨⟨contract, operation, rs.map Result.answerKey⟩, a⟩]) env steps call
     | _, _ => none
   | answers, env, [], .apply fn arguments _ =>
     match p.functions.find? (·.name == fn), evalArgsIR p evalFuel env arguments with
@@ -990,6 +995,8 @@ theorem evalExpr_sound (p : Program) : ∀ (fuel : Nat) (env : List (String × R
   | 0, _, _, _, h => by simp [evalExpr] at h
   | _ + 1, _, .number .., r, h => by
     simp only [evalExpr, Option.some.injEq] at h; subst h; exact .number
+  | _ + 1, _, .decimal .., r, h => by
+    simp only [evalExpr, Option.some.injEq] at h; subst h; exact .decimal
   | _ + 1, _, .text .., r, h => by
     simp only [evalExpr, Option.some.injEq] at h; subst h; exact .text
   | fuel + 1, env, .convert _ value, r, h => by
@@ -1283,7 +1290,7 @@ theorem runTestIR_sound (p : Program) : ∀ (answers : List Answer) (env : List 
       obtain ⟨⟨calls, r⟩, hb, rfl⟩ := h
       exact .run hg (evalArgsIR_sound p _ env arguments rs hrs) (runBodyIR_sound p _ _ _ _ calls r hb)
     · cases h
-  | _, _, [], .listAppend .., _, h | _, _, [], .range .., _, h | _, _, [], .number .., _, h | _, _, [], .text .., _, h | _, _, [], .parts .., _, h
+  | _, _, [], .listAppend .., _, h | _, _, [], .range .., _, h | _, _, [], .decimal .., _, h | _, _, [], .number .., _, h | _, _, [], .text .., _, h | _, _, [], .parts .., _, h
   | _, _, [], .tag .., _, h | _, _, [], .ref .., _, h | _, _, [], .part .., _, h
   | _, _, [], .call .., _, h => by simp [runTestIR] at h
 -- #endregion run-ir
@@ -1440,7 +1447,7 @@ theorem lowerParts_eval (file : File) (p : Program) (env : List (String × Resul
         exact lowerParts_eval file p env parts _ _ f r (.part he hf) hp
       · cases hp
     | number => simp [Result.project] at hp
-    | text => simp [Result.project] at hp
+    | decimal | text => simp [Result.project] at hp
     | tag tag fields =>
       simp only [Result.project] at hp
       split at hp
@@ -1515,6 +1522,7 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
     Evaluates file env v type r → ∀ (kind : String → RefKind) (names : List (String × String)),
     (∀ n, kind n ≠ .value) → ScopeOK names env → EvalIR (lower source file) env (lowerValue file kind names v type) r
   | _, _, _, _, .number, kind, names, _, _ => by simp only [lowerValue]; exact .number
+  | _, _, _, _, .decimal, kind, names, _, _ => by simp only [lowerValue]; exact .decimal
   | _, _, _, _, .text, kind, names, _, _ => by simp only [lowerValue]; exact .text
   | _, _, _, _, .list hi, kind, names, hk, hs => by
     simp only [lowerValue]; exact .list (evaluatesItems_lower file hv hi kind names hk hs)
@@ -1816,6 +1824,7 @@ theorem evalIR_det {p : Program} :
     ∀ {env : List (String × Result)} {e : Expr} {r r' : Result},
     EvalIR p env e r → EvalIR p env e r' → r = r'
   | _, _, _, _, .number, .number => rfl
+  | _, _, _, _, .decimal, .decimal => rfl
   | _, _, _, _, .text, .text => rfl
   | _, _, _, _, .convert h, .convert h' => evalIR_det h h'
   | _, _, _, _, .parts h, .parts h' => by rw [evalFieldsIR_det h h']

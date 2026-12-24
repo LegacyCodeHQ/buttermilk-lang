@@ -15,7 +15,7 @@ namespace Buttermilk
 mutual
 /-- Every name a value's blocks and folds bind, each with the value a `let` gives it. -/
 def Value.bound : Value → List (Name × Option Value)
-  | .number .. | .text .. | .path .. => []
+  | .decimal .. | .number .. | .text .. | .path .. => []
   | .parts fields _ | .tag _ fields => Value.boundInFields fields
   | .binary _ left right | .range left right _ | .listAppend left right _ _ => left.bound ++ right.bound
   | .call _ arguments | .list arguments _ => Value.boundInList arguments

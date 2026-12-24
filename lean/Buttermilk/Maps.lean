@@ -196,7 +196,7 @@ def walk (plans : List Plan) (loops : List Loop) : (replies : List (Call × Resu
     let some value := (c.answer.toList ++ replies).lookup key | throw s!"missing answer for {contract}.{op}"
     let b ← walk plans loops replies n c ((name, value) :: env) rest ret
     return ⟨⟨b.val.value, .call key :: b.val.events, fun σ a l =>
-      a.find? (·.call == substCall σ key) = some ⟨substCall σ key, inst σ value⟩ ∧
+      a.find? (·.call == (substCall σ key).answerKey) = some ⟨(substCall σ key).answerKey, inst σ value⟩ ∧
       ∃ tail, l = substCall σ key :: tail ∧ b.val.fits σ a tail⟩, fun σ h a l ok => by
         obtain ⟨reply, tail, rfl, valid⟩ := ok
         exact .ask (allArgs p (vs.property σ h)) reply (b.property σ h a tail valid)⟩

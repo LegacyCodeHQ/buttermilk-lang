@@ -170,6 +170,7 @@ def Value.mapNames (f : Position → Position) : List Name → List Name
 mutual
 /-- A value with each position replaced. -/
 def Value.mapPositions (f : Position → Position) : Value → Value
+  | .decimal digits position => .decimal digits (f position)
   | .number digits position => .number digits (f position)
   | .text s position => .text s (f position)
   | .parts fields position => .parts (Value.mapFields f fields) (f position)

@@ -68,6 +68,7 @@ type field struct {
 // A value: exactly one of number, tag (with parts), parts, ref, part or call.
 type expr struct {
 	Number *int64   `json:"number"`
+	Double *uint64  `json:"double,string"`
 	Long   *int64   `json:"long,string"`
 	Text   *string  `json:"text"`
 	Tag    *string  `json:"tag"`
@@ -788,6 +789,8 @@ func (w writer) expr(e expr) string {
 	switch {
 	case e.Number != nil:
 		return fmt.Sprint(*e.Number)
+	case e.Double != nil:
+		return w.pkg + w.typ(e.Type) + "(math.Float64frombits(" + fmt.Sprint(*e.Double) + "))"
 	case e.Long != nil:
 		return fmt.Sprint(*e.Long)
 	case e.Text != nil:
@@ -891,6 +894,8 @@ func (w writer) typeDecl(t typeDecl) string {
 		return "type " + w.typ(t.Name) + " []" + w.typ(*t.List)
 	case t.Stored != nil && *t.Stored == "string":
 		return "type " + w.typ(t.Name) + " string"
+	case t.Stored != nil && *t.Stored == "double":
+		return "type " + w.typ(t.Name) + " float64"
 	case t.Stored != nil && *t.Stored == "long":
 		return "type " + w.typ(t.Name) + " int64"
 	case t.Stored != nil:
@@ -988,6 +993,8 @@ func (w writer) show(types []typeDecl) string {
 		switch {
 		case t.Stored != nil && *t.Stored == "string":
 			lines = append(lines, "\tcase "+w.typ(t.Name)+":", "\t\treturn showText(string(v))")
+		case t.Stored != nil && *t.Stored == "double":
+			lines = append(lines, "\tcase "+w.typ(t.Name)+":", "\t\treturn fmt.Sprintf(\"double(\\\"%d\\\")\", math.Float64bits(float64(v)))")
 		case t.Stored != nil:
 			lines = append(lines, "\tcase "+w.typ(t.Name)+":", "\t\treturn fmt.Sprint(int64(v))")
 		case t.Choices != nil:
@@ -1254,7 +1261,7 @@ func (w writer) showSection(p Program) string {
 // and its text, formatted.
 func goFile(from, body string) (string, error) {
 	var imports []string
-	for _, pkg := range []string{"fmt", "strings"} {
+	for _, pkg := range []string{"fmt", "strings", "math"} {
 		if strings.Contains(body, pkg+".") {
 			imports = append(imports, "\t\""+pkg+"\"")
 		}
@@ -1426,6 +1433,7 @@ func TestRunner(p Program, module string) string {
 		}
 	}
 	var b strings.Builder
+	b.WriteString("func answerKey(call string) string { return strings.ReplaceAll(call, \"double(\\\"9223372036854775808\\\")\", \"double(\\\"0\\\")\") }\n\n")
 	for _, c := range p.Contracts {
 		b.WriteString("type " + c.Name + "Recorder struct{ answers map[string]any }\n\n")
 		for _, o := range c.Operations {
@@ -1450,7 +1458,7 @@ func TestRunner(p Program, module string) string {
 				t := "generated." + w.typ(o.Returns)
 				b.WriteString("func (r " + c.Name + "Recorder) " + exported(o.Name) + "(" + strings.Join(params, ", ") + ") " + t + " {\n" +
 					"\tcall := " + call + "\n\tfmt.Println(\"  \" + call)\n" +
-					"\tanswer, ok := r.answers[call]\n\tif !ok {\n\t\tpanic(call + \" has no answer\")\n\t}\n" +
+					"\tanswer, ok := r.answers[answerKey(call)]\n\tif !ok {\n\t\tpanic(call + \" has no answer\")\n\t}\n" +
 					"\treturn answer.(" + t + ")\n}\n\n")
 			}
 		}
@@ -1506,7 +1514,7 @@ func TestRunner(p Program, module string) string {
 				if len(shown) > 0 {
 					key = "\"" + st.Contract + "." + st.Operation + "(\" + " + strings.Join(shown, " + \", \" + ") + " + \")\""
 				}
-				methods.WriteString("\tanswers[" + key + "] = " + typed(*st.Returns) + "\n")
+				methods.WriteString("\tanswers[answerKey(" + key + ")] = " + typed(*st.Returns) + "\n")
 			}
 		}
 		args := make([]string, len(t.Call.Args))
@@ -1543,6 +1551,9 @@ func TestRunner(p Program, module string) string {
 	}
 	b.WriteString("func main() {\n" + runs.String() + "}\n")
 	imports := ""
+	if strings.Contains(b.String(), "math.") {
+		imports = "\t\"math\"\n" + imports
+	}
 	if strings.Contains(b.String(), "strings.") {
 		imports = "\t\"strings\"\n" + imports
 	}

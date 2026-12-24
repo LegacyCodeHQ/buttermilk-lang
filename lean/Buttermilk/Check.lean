@@ -713,6 +713,22 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
           fix := s!"a number in {(t.limits.map fun (lo, hi) => s!"{lo.text}..<{hi.text}").getD ""}" }]
       else doesNotFit representation.text
     | _ => doesNotFit "int"
+  | .decimal digits position, name =>
+    madeInErrors file test name position digits ++
+    match file.typeNamed? name with
+    | some { body := .stored representation, .. } =>
+      if representation.text == "double" then [] else [{
+        id := .V5
+        message := s!"decimal does not fit `{name}`, which is stored as `{representation.text}`"
+        position
+        found := .text digits
+        fix := s!"a value `{name}` can hold" }]
+    | _ => [{
+        id := .V5
+        message := s!"decimal does not fit `{name}`"
+        position
+        found := .text digits
+        fix := s!"a value `{name}` can hold" }]
   | .text _ position, name =>
     madeInErrors file test name position "\"" ++
     match file.typeNamed? name with
@@ -2536,6 +2552,38 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
               simp only [Bool.and_eq_true, decide_eq_true_eq]
               exact ⟨⟨⟨by simpa using hp, (isNumeral_iff _).mpr hnum⟩, hlo⟩, hhi⟩
             simp only [hc, ha, ↓reduceIte]
+      | parts ps =>
+        simp only [reduceCtorEq, and_false, false_iff]
+        intro hf; cases hf; simp_all
+      | choices cs =>
+        simp only [reduceCtorEq, and_false, false_iff]
+        intro hf; cases hf; simp_all
+      | list item ne | range item =>
+        simp only [reduceCtorEq, and_false, false_iff]
+        intro hf; cases hf; simp_all
+  | .decimal _ position, name => by
+    unfold fitErrors
+    rw [List.append_eq_nil_iff, madeInErrors_eq_nil_iff]
+    cases hn : file.typeNamed? name with
+    | none =>
+      simp only [reduceCtorEq, and_false, false_iff]
+      intro hf; cases hf; simp_all
+    | some t =>
+      obtain ⟨tn, body⟩ := t
+      cases body with
+      | stored r =>
+        simp only
+        constructor
+        · rintro ⟨hd, h⟩
+          split at h
+          · rename_i hc
+            exact .decimal hn rfl (by simpa using hc) hd
+          · simp at h
+        · intro hf
+          cases hf with
+          | decimal hn' hb hs hd =>
+            rw [hn] at hn'; cases hn'; cases hb
+            exact ⟨hd, by simp [hs]⟩
       | parts ps =>
         simp only [reduceCtorEq, and_false, false_iff]
         intro hf; cases hf; simp_all

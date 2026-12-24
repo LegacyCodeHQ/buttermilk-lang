@@ -78,6 +78,7 @@ import ButtermilkTest.ListAppend
 import ButtermilkTest.TypeFunctions
 import ButtermilkTest.Imports
 
+import ButtermilkTest.Double
 import ButtermilkTest.Long
 import ButtermilkTest.Range
 import ButtermilkTest.ForFold

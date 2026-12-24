@@ -258,7 +258,7 @@ private def valueBound (file : File) (c : Counter) (sizes : Sizes) : Nat → Val
     let args := sumBounds bound
     let branch := fun steps ret => bodyBound file c sizes fuel (steps.getD []) ret
     match value with
-    | .number .. | .text .. | .path .. => some (.constant 0)
+    | .decimal .. | .number .. | .text .. | .path .. => some (.constant 0)
     | .binary _ l r | .range l r _ | .listAppend l r _ _ => add (bound l) (bound r)
     | .convert _ v => bound v
     | .parts fs _ | .tag _ fs => args (fs.map Prod.snd)
@@ -403,7 +403,7 @@ private theorem valueBound_sound (fuel : Nat) {file answers depth env sizes valu
   | zero => simp [Bounds, valueBound]
   | succ fuel =>
     cases run with
-    | number | text | path | tagAlone => simpa only [valueBound] using bounds_nil c budget
+    | number | decimal | text | path | tagAlone => simpa only [valueBound] using bounds_nil c budget
     | parts fields | tag fields =>
       simp only [valueBound]
       exact fields_bound fields (fun _ _ {_ _ _} run => valueBound_sound fuel model run)
@@ -535,7 +535,7 @@ private theorem nonnegativeType_sound {file type value}
     have declared := storedNumberAdmitted_declared admits
     simp [TypeDecl.admits] at declared
     exact ⟨_, rfl, Int.le_trans allowed.2 declared.1⟩
-  | text h stored text =>
+  | decimal h stored text | text h stored text =>
     rw [named] at h
     cases h
     cases stored

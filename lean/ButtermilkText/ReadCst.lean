@@ -55,6 +55,7 @@ def limitsShape : Option (Name × Name) → List Shape
 mutual
 /-- A value's shape. -/
 def valueShape : Value → Shape
+  | .decimal digits _ => .node .decimal (if digits.startsWith "-" then [.token, .token, .token, .token] else [.token, .token, .token])
   | .number digits _ => if digits.startsWith "-" then .node .negative [.token, .token] else .token
   | .text .. => .token
   | .parts fields _ => fieldsShape fields

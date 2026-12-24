@@ -57,7 +57,9 @@ buttermilk ir meters.bm > meters.json
 
 | A value | Is |
 | ------- | -- |
-| `{ "number", "type" }` | A number of that type |
+| `{ "number", "type" }` | A signed 32-bit integer |
+| `{ "long", "type" }` | A signed 64-bit integer as decimal text |
+| `{ "double", "type" }` | The unsigned IEEE 754 binary64 bit pattern as decimal text, so JSON readers preserve all bits |
 | `{ "text", "type" }` | Text of that type, its escapes read |
 | `{ "parts", "type" }` | Named parts, each `{ "name", "value" }` |
 | `{ "tag", "parts", "type" }` | A tag of a type with choices, with its parts |

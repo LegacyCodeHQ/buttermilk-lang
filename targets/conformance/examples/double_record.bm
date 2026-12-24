@@ -1,0 +1,11 @@
+type FoodName: string
+type Grams: double
+type FoodItem: (name: FoodName, protein: Grams)
+
+entry fn roundTrip(food: FoodItem): FoodItem {
+  return food
+}
+
+test fractionalProtein {
+  roundTrip((name = "Yogurt", protein = 4.25))
+}

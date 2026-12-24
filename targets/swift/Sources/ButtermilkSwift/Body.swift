@@ -119,6 +119,9 @@ struct Body {
             }
             return Code(text: "\(base).\(cx.part(of.type, part))")
         }
+        if let bits = e.double {
+            return Code(text: "\(type(e.type))(Swift.Double(bitPattern: \(bits)))")
+        }
         if let digits = e.long ?? e.number.map(String.init) {
             if isPrimitive(e.type) { return Code(text: digits, atom: !digits.hasPrefix("-")) }
             return Code(text: "\(type(e.type))(\(digits))")

@@ -13,6 +13,7 @@ def inst (σ : Sub) : Result → Result
   | .parts fs => .parts (instEnv σ fs)
   | .tag tag fs => .tag tag (instEnv σ fs)
   | .list xs => .list (instList σ xs)
+  | .decimal bits => .decimal bits
   | .number n => .number n
 
 def instList (σ : Sub) : List Result → List Result
@@ -65,7 +66,7 @@ def substCall (σ : Sub) (c : Call) : Call :=
   { c with arguments := c.arguments.map (inst σ) }
 
 def answers (c : Context) (σ : Sub) : List Answer :=
-  c.answer.toList.map fun (key, v) => ⟨substCall σ key, inst σ v⟩
+  c.answer.toList.map fun (key, v) => ⟨(substCall σ key).answerKey, inst σ v⟩
 
 def Premise (p : Program) (c : Context) (σ : Sub) : Prop :=
   (∀ (f : IR.Function) args v, c.given.lookup (f.name, args) = some v →
@@ -306,7 +307,7 @@ def body : (fuel : Nat) → (env : Env) → (steps : List IR.Step) → (ret : Ex
         return ⟨(key :: v.val.1, v.val.2), fun σ h => by
           constructor
           · apply RunsBodyIR.ask (allArgs p (vs.property σ h)) _ (v.property σ h).1
-            simp [answers, hc, eq, key, substCall]
+            simp [answers, hc, eq, key, substCall, Call.answerKey]
           · simp⟩
       throw "unexpected platform arguments"
   | _ + 1, _, _, _ => .error "unsupported symbolic step"
@@ -322,7 +323,7 @@ def Equation (p : Program) (c : Context) (name : String) (inputs : List Result)
   ∃ f, p.functions.find? (·.name == name) = some f ∧
     ∀ σ, Premise p c σ →
       RunsBodyIR p (answers c σ) f.returnValue (bindNames f.params (inputs.map (inst σ)))
-        f.steps ((answers c σ).map Answer.call) (inst σ expected)
+        f.steps (c.answer.toList.map fun a => substCall σ a.1) (inst σ expected)
 
 def certify (p : Program) (c : Context) (name : String) (inputs : List Result)
     (expected : Result) : Except String { _unit : Unit // Equation p c name inputs expected } := do

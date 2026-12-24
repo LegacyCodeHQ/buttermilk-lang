@@ -26,6 +26,7 @@ theorem Value.mapNames_comp (g h : Position → Position) :
 mutual
 theorem Value.mapPositions_comp (g h : Position → Position) :
     ∀ v : Value, (v.mapPositions g).mapPositions h = v.mapPositions (h ∘ g)
+  | .decimal _ _ => by simp [Value.mapPositions]
   | .number _ _ => by simp [Value.mapPositions]
   | .text _ _ => by simp [Value.mapPositions]
   | .parts fields _ => by simp [Value.mapPositions, Value.mapFields_comp g h fields]

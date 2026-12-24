@@ -50,7 +50,7 @@ private def Rule.origin (rule : Rule) (call : Call) (answer : Result) : Result :
 
 def Selected (rule : Rule) (answers : List Answer) (call : Call) (origin : Result) : Prop :=
   rule.trigger.picks call.contract call.operation = true ∧
-    (∃ answer, ((answers.find? (·.call == call)).map (·.result)) = some answer ∧
+    (∃ answer, ((answers.find? (·.call == call.answerKey)).map (·.result)) = some answer ∧
       origin = rule.origin call answer) ∧ ReplyFlow.Fits rule.tags origin
 
 def Follows (rule : Rule) (reply : Result) : List Call → Prop
@@ -645,6 +645,7 @@ private def capture (p : Program) (rule : Rule) : (fuel : Nat) → (steps : List
         | ask supplied returned next =>
           rcases headOrTail atCall with ⟨rfl, eq⟩ | ⟨earlier, split⟩
           · obtain ⟨answer, observed, rfl⟩ := selected.2.1
+            simp only [Call.answerKey] at observed
             rw [returned] at observed
             cases observed
             exact ⟨_, by simp, eq ▸ found.property selected.2.2

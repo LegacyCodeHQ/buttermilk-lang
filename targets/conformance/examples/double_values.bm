@@ -1,0 +1,29 @@
+type Temperature: double
+
+entry fn roundTrip(value: Temperature): Temperature {
+  return value
+}
+
+test fractional {
+  roundTrip(36.5)
+}
+
+test negative {
+  roundTrip(-2.75)
+}
+
+test negativeZero {
+  roundTrip(-0.0)
+}
+
+test positiveZero {
+  roundTrip(0.0)
+}
+
+test tenth {
+  roundTrip(0.1)
+}
+
+test nextAfterTenth {
+  roundTrip(0.10000000000000002)
+}

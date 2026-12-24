@@ -48,6 +48,7 @@ pub struct Field {
 pub struct Expr {
     pub number: Option<i64>,
     pub long: Option<i64>,
+    pub double: Option<u64>,
     pub text: Option<String>,
     pub tag: Option<String>,
     pub parts: Option<Vec<Field>>,
@@ -256,6 +257,7 @@ pub fn expr(j: &Json) -> Result<Expr, String> {
     Ok(Expr {
         number: integer(j, "number")?,
         long: integer(j, "long")?,
+        double: opt_text(j, "double").map(|s| s.parse().map_err(|_| format!("invalid binary64 bits: {s}"))).transpose()?,
         text: opt_text(j, "text"),
         tag: opt_text(j, "tag"),
         parts: opt_list(j, "parts", |f| Ok(Field { name: text(f, "name"), value: expr(f.field("value").unwrap_or(&Json::Null))? }))?,

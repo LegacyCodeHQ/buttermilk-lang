@@ -38,6 +38,7 @@ inductive NodeKind where
   | group
   /-- A negative number, `-1`: the `-` and the digits. -/
   | negative
+  | decimal
   /-- A function, `entry fn main(): ExitCode needs { Console } { … }`. -/
   | fnDecl
   | precondition

@@ -13,6 +13,25 @@ let room: Celsius = 25
     value: (number)))
 
 ================================================================================
+Decimal values preserve the sign of zero
+================================================================================
+
+let a: Celsius = 36.5
+let b: Celsius = -0.0
+
+--------------------------------------------------------------------------------
+
+(file
+  (value_decl
+    name: (name)
+    type: (name)
+    value: (decimal (number) (number)))
+  (value_decl
+    name: (name)
+    type: (name)
+    value: (decimal (number) (number))))
+
+================================================================================
 Value that is a bare name, a tag or another value
 ================================================================================
 

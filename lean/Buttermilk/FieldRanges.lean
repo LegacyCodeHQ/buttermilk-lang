@@ -783,6 +783,7 @@ mutual
 /-- The contents of a literal, with all payloads intact. -/
 def contractLiteralResult (file : File) (ty : String) : Value → Option Result
   | .number digits _ => some (.number digits.toInt!)
+  | .decimal text _ => some (.decimal (decimalBits text))
   | .text text _ => some (.text text)
   | .path name [] =>
     if (choiceOf? file ty name.text).isSome then some (.tag name.text []) else none
@@ -817,6 +818,7 @@ theorem contractLiteralResult_sound {file : File} {env : Env} {ty : String} {wit
     (ev : SourceEvaluates file withMatch env v ty actual) : actual = expected := by
   cases v <;> try simp only [contractLiteralResult, reduceCtorEq] at known
   case number => cases ev; exact Option.some.inj known
+  case decimal => cases ev; exact Option.some.inj known
   case text => cases ev; exact Option.some.inj known
   case path name parts =>
     cases parts with

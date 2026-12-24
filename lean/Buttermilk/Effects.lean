@@ -125,7 +125,7 @@ private def pathOnly : Value → Bool
 -- Pure helper bodies emit no calls in RunValue.call. Arguments are
 -- evaluated separately, so they must be checked as well.
 private def quiet : Value → Bool
-  | .path .. | .number .. | .text .. => true
+  | .path .. | .decimal .. | .number .. | .text .. => true
   | .call _ args => args.all pathOnly
   | .tag _ fs | .parts fs _ => fs.all (fun f => pathOnly f.2)
   | _ => false

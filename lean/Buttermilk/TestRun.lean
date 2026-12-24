@@ -41,7 +41,7 @@ def runBodyDiag (p : Program) (answers : List Answer) :
     match evalAllIR p env arguments with
     | some rs =>
       let call : Call := ⟨contract, operation, rs⟩
-      match answers.find? (·.call == call) with
+      match answers.find? (·.call == call.answerKey) with
       | some ans => (runBodyDiag p answers ret ((name, ans.result) :: env) steps).map
           fun (lines, r) => (call :: lines, r)
       | none => .error (.noAnswer call)
@@ -94,7 +94,7 @@ def runTestErrors (p : Program) (test : Test) :
   | answers, env, .answer contract operation at_ arguments value :: steps, call =>
     match evalAllIR p env arguments, evalExpr p evalFuel env value with
     | some rs, some a =>
-      let c : Call := ⟨contract, operation, rs⟩
+      let c : Call := ⟨contract, operation, rs.map Result.answerKey⟩
       match answers.find? (·.1.call == c) with
       | some (_, first) =>
         errorAt .X6 s!"`{c.show}` already has an answer in `{test.name}`, at {first.line}:{first.column}"
@@ -106,7 +106,7 @@ def runTestErrors (p : Program) (test : Test) :
     | some g, some rs =>
       match runBodyDiag p (answers.map (·.1)) g.returnValue (bindNames g.params rs) g.steps with
       | .ok (calls, _) =>
-        (answers.filter fun (ans, _) => !calls.contains ans.call).map fun (ans, at_) =>
+        (answers.filter fun (ans, _) => !calls.any fun c => c.answerKey == ans.call).map fun (ans, at_) =>
           errorAt .U12 s!"the answer to `{ans.call.show}` is never used in `{test.name}`"
             "remove it, or give the call it answers" ans.call.contract at_
       | .error (.noAnswer c) =>

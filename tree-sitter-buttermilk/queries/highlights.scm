@@ -79,6 +79,7 @@
 
 (params (name) @variable.parameter)
 
+(decimal) @number
 (negative) @number
 (number) @number
 (text) @string

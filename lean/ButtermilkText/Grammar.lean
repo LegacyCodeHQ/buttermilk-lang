@@ -1,3 +1,4 @@
+import Buttermilk.Double
 import ButtermilkText.Lex
 import Buttermilk.File
 import Buttermilk.Error
@@ -184,6 +185,16 @@ def bodyAt (i : Nat) : Except Error (TypeBody × Nat) :=
 /-- Whether a word is a number: one or more ASCII digits. -/
 def isNumber (text : String) : Bool :=
   !text.isEmpty && text.toList.all (fun c => '0' ≤ c && c ≤ '9')
+
+private def numericAt (i j : Nat) (digits : String) : Except Error (Value × Nat) := do
+  if isAt ts .dot j then
+    if let some (.word, fraction) := ts[j + 1]? then
+      if isNumber fraction then
+        let text := digits ++ "." ++ fraction
+        if (decimalBits? text).isNone then
+          throw (errorAt ts .V5 "decimal literal overflows double" "a finite binary64 value" i)
+        return (.decimal text (indexPos i), j + 2)
+  return (.number digits (indexPos i), j)
 
 /-- What a text literal's body holds, its escapes read: `\"`, `\\`, `\n` and `\t`.
 None when a `\` starts no escape (P24). -/
@@ -394,7 +405,7 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
     | some (.minus, _) =>
       match ts[i + 1]? with
       | some (.word, text) =>
-        if isNumber text then .ok (.number ("-" ++ text) (indexPos i), i + 2)
+        if isNumber text then numericAt ts i (i + 2) ("-" ++ text)
         else .error (errorAt ts .P6 "expected a number after `-`" "-1" (i + 1))
       | _ => .error (errorAt ts .P6 "expected a number after `-`" "-1" (i + 1))
     | some (.word, "if") => conditionalAt depth i
@@ -407,7 +418,7 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
       .ok (.matchValue subject parts arms (indexPos i), j)
     | some (.word, text) =>
       if isKeyword text then .error (errorAt ts .P6 "expected a value" "25" i)
-      else if isNumber text then .ok (.number text (indexPos i), i + 1)
+      else if isNumber text then numericAt ts i (i + 1) text
       else if isAt ts .openParen (i + 1) && text.front.isUpper &&
           !(isAt ts .word (i + 2) && isAt ts .equals (i + 3)) && !isAt ts .closeParen (i + 2) then do
         -- A type's name and one value in parentheses is a conversion, `Minute(…)`.

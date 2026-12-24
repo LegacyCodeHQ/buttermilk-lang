@@ -24,7 +24,7 @@ type Name: primitive
 | `type`      | The keyword that starts a type declaration                  |
 | `Name`      | The new type's name, following [T3](#type-names)            |
 | `:`         | "Stored as"                                                 |
-| `primitive` | One of the [primitives](#primitives): `int` so far |
+| `primitive` | One of the [primitives](#primitives): `int`, `long`, `double` or `string` |
 
 ### Why `:` and not `=`
 
@@ -220,8 +220,9 @@ Only [a postcondition](./verification) gives `result` its special meaning.
 | Primitive                 | Page                                                           | In Lean |
 | ------------------------- | -------------------------------------------------------------- | ------- |
 | `int`                     | [Integers](../primitives/integers)                             | Done    |
-| `byte`, `short`, `long`   | [Integers](../primitives/integers)                             | Later   |
-| Floating-point numbers    | [Floating-point numbers](../primitives/floating-point-numbers) | Later   |
+| `long` | [Integers](../primitives/integers) | Done |
+| `string` | [Strings](../primitives/strings) | Done |
+| `double` | [Floating-point numbers](../primitives/floating-point-numbers) | Storage and decimal literals |
 
 The Lean specification starts with `int` alone, and adds each other primitive
 after it. `int` replaced `u8`: Buttermilk's integers follow Java's.

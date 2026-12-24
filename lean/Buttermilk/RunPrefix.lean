@@ -31,8 +31,8 @@ theorem RunPrefix.call (args : EvalAllIR p env arguments values) :
       [⟨contract, operation, values⟩] := ⟨fun rest => .call args rest⟩
 
 theorem RunPrefix.ask (args : EvalAllIR p env arguments values)
-    (found : answers.find? (·.call == ⟨contract, operation, values⟩) =
-      some ⟨⟨contract, operation, values⟩, value⟩) :
+    (found : answers.find? (·.call == ⟨contract, operation, values.map Result.answerKey⟩) =
+      some ⟨⟨contract, operation, values.map Result.answerKey⟩, value⟩) :
     RunPrefix p answers [.ask name type at_ contract operation arguments] env ((name, value) :: env)
       [⟨contract, operation, values⟩] := ⟨fun rest => .ask args found rest⟩
 

@@ -49,6 +49,7 @@ mutual
 def exprJson (wide : String → Bool) : Expr → Json
   | .number n type =>
     Json.mkObj [(if wide type then ("long", Json.str (toString n)) else ("number", Lean.toJson n)), ("type", type)]
+  | .decimal bits type => Json.mkObj [("double", Json.str (toString bits)), ("type", type)]
   | .text s type => Json.mkObj [("text", s), ("type", type)]
   | .convert type value => Json.mkObj [("convert", exprJson wide value), ("type", type)]
   | .parts type fields => Json.mkObj [("parts", fieldsJson wide fields), ("type", type)]

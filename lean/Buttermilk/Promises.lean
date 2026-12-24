@@ -35,7 +35,7 @@ mutual
 name it may not. -/
 def promiseReadError? (file : File) (c : ContractDecl) (o : ContractOpDecl) (other : Option String) :
     Value → Option String
-  | .number .. | .text .. => none
+  | .decimal .. | .number .. | .text .. => none
   | .path head [] =>
     if o.params.any (·.name.text == head.text) then none
     else if other.any (fun t => (choiceOf? file t head.text).isSome) then none

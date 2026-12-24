@@ -36,6 +36,8 @@ structure Hint where
 /-- After a number or text, its type; nothing for any other value, or where no type
 is expected. -/
 def literalHint : Value → String → List Hint
+  | .decimal digits p, type =>
+    if type.isEmpty then [] else [⟨{ p with column := p.column + digits.length }, s!": {type}", .type⟩]
   | .number digits p, type =>
     if type.isEmpty then [] else [⟨{ p with column := p.column + digits.length }, s!": {type}", .type⟩]
   | .text text p, type =>

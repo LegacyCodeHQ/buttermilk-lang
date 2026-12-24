@@ -20,6 +20,10 @@
             "named": true
           },
           {
+            "type": "decimal",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -114,6 +118,10 @@
             "named": true
           },
           {
+            "type": "decimal",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -191,6 +199,10 @@
           },
           {
             "type": "copy_value",
+            "named": true
+          },
+          {
+            "type": "decimal",
             "named": true
           },
           {
@@ -330,6 +342,10 @@
             "named": true
           },
           {
+            "type": "decimal",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -419,6 +435,10 @@
           },
           {
             "type": "copy_value",
+            "named": true
+          },
+          {
+            "type": "decimal",
             "named": true
           },
           {
@@ -533,6 +553,10 @@
             "named": true
           },
           {
+            "type": "decimal",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -620,6 +644,10 @@
           },
           {
             "type": "copy_value",
+            "named": true
+          },
+          {
+            "type": "decimal",
             "named": true
           },
           {
@@ -764,6 +792,10 @@
             "named": true
           },
           {
+            "type": "decimal",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -835,6 +867,10 @@
           },
           {
             "type": "copy_value",
+            "named": true
+          },
+          {
+            "type": "decimal",
             "named": true
           },
           {
@@ -928,6 +964,21 @@
     }
   },
   {
+    "type": "decimal",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "number",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "field",
     "named": true,
     "fields": {
@@ -955,6 +1006,10 @@
           },
           {
             "type": "copy_value",
+            "named": true
+          },
+          {
+            "type": "decimal",
             "named": true
           },
           {
@@ -1213,6 +1268,10 @@
             "named": true
           },
           {
+            "type": "decimal",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -1284,6 +1343,10 @@
           },
           {
             "type": "copy_value",
+            "named": true
+          },
+          {
+            "type": "decimal",
             "named": true
           },
           {
@@ -1497,6 +1560,10 @@
             "named": true
           },
           {
+            "type": "decimal",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -1637,6 +1704,10 @@
             "named": true
           },
           {
+            "type": "decimal",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -1727,6 +1798,10 @@
             "named": true
           },
           {
+            "type": "decimal",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -1808,6 +1883,10 @@
           },
           {
             "type": "copy_value",
+            "named": true
+          },
+          {
+            "type": "decimal",
             "named": true
           },
           {
@@ -1936,6 +2015,10 @@
           },
           {
             "type": "copy_value",
+            "named": true
+          },
+          {
+            "type": "decimal",
             "named": true
           },
           {
@@ -2086,6 +2169,10 @@
           },
           {
             "type": "copy_value",
+            "named": true
+          },
+          {
+            "type": "decimal",
             "named": true
           },
           {
@@ -2587,6 +2674,10 @@
             "named": true
           },
           {
+            "type": "decimal",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -2664,6 +2755,10 @@
           },
           {
             "type": "copy_value",
+            "named": true
+          },
+          {
+            "type": "decimal",
             "named": true
           },
           {
@@ -2883,6 +2978,10 @@
             "named": true
           },
           {
+            "type": "decimal",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -2950,6 +3049,10 @@
           },
           {
             "type": "copy_value",
+            "named": true
+          },
+          {
+            "type": "decimal",
             "named": true
           },
           {
@@ -3045,6 +3148,10 @@
             "named": true
           },
           {
+            "type": "decimal",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -3112,6 +3219,10 @@
           },
           {
             "type": "copy_value",
+            "named": true
+          },
+          {
+            "type": "decimal",
             "named": true
           },
           {
@@ -3206,6 +3317,10 @@
             "named": true
           },
           {
+            "type": "decimal",
+            "named": true
+          },
+          {
             "type": "fields",
             "named": true
           },
@@ -3283,6 +3398,10 @@
           },
           {
             "type": "copy_value",
+            "named": true
+          },
+          {
+            "type": "decimal",
             "named": true
           },
           {
@@ -3528,6 +3647,10 @@
           },
           {
             "type": "copy_value",
+            "named": true
+          },
+          {
+            "type": "decimal",
             "named": true
           },
           {

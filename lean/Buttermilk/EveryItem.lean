@@ -878,7 +878,7 @@ private theorem inputItems {file : File} {f : FnDecl} {root : Name} {parts : Lis
         cases listShape with
         | list named' body' _ items => rw [named] at named'; cases named'; simp at body'; exact ⟨_, rfl, body'.1 ▸ items⟩
         | range item _ _ _ => simp [File.rangeItem?, named] at item
-        | number named' body' _ | text named' body' _ | parts named' body' _ | tag named' body' _ _ =>
+        | number named' body' _ | decimal named' body' _ | text named' body' _ | parts named' body' _ | tag named' body' _ _ =>
           rw [named] at named'; cases named'; simp at body'
       obtain ⟨items, rfl, itemShapes⟩ := isList
       exact ⟨items, by simp [seen, projected], shapeItem itemShapes⟩

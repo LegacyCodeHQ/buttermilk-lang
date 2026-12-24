@@ -68,7 +68,7 @@ private func typeDecl(_ cx: Context, _ t: TypeDecl) -> [String] {
     }
 
     if let stored = t.stored {
-        let swift = stored == "string" ? "String" : stored == "long" ? "Int64" : "Int32"
+        let swift = stored == "string" ? "String" : stored == "double" ? "Swift.Double" : stored == "long" ? "Int64" : "Int32"
         var groups = [
             ["public var value: \(swift)"],
             ["public init(_ value: \(swift)) {", "    self.value = value", "}"],
@@ -85,7 +85,7 @@ private func typeDecl(_ cx: Context, _ t: TypeDecl) -> [String] {
         } else {
             groups += [
                 ["public static func < (left: \(name), right: \(name)) -> Bool {", "    left.value < right.value", "}"],
-                show(["String(value)"]),
+                show([stored == "double" ? "\"double(\\\"\\(value.bitPattern)\\\")\"" : "String(value)"]),
             ]
         }
         return declaration("struct \(name): Hashable, Comparable, Sendable, Show", groups)

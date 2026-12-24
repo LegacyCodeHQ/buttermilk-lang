@@ -51,6 +51,7 @@ String _file(Context cx, String file) {
     // Every file imports the library, whether it needs it or not. A match inside a
     // match on the same value keeps its other arms, which Dart sees cannot run.
     '// ignore_for_file: unused_import, pattern_never_matches_value_type',
+    if (file.isEmpty) "import 'dart:typed_data';",
     "import '$library';",
     // Where a member of a type would hide one of the library's names.
     if (text.contains(r'$program.')) "import '$library' as \$program;",
@@ -111,7 +112,7 @@ List<List<String>> _type(Context cx, TypeDecl t) {
     final text = stored == 'string';
     return [
       declaration('final class $name implements ${text ? '' : 'Comparable<$name>, '}Show', [
-        ['final ${text ? 'String' : 'int'} value;'],
+        ['final ${text ? 'String' : stored == 'double' ? 'double' : 'int'} value;'],
         ['const $name(this.value);'],
         ..._equality(name, ['value']),
         if (!text) ...[
@@ -119,7 +120,7 @@ List<List<String>> _type(Context cx, TypeDecl t) {
           for (final op in ['<', '<=', '>', '>=']) ['bool operator $op($name other) => value $op other.value;'],
         ],
         ...methods,
-        ..._shows(text ? r'$showText(value)' : r"'$value'"),
+        ..._shows(text ? r'$showText(value)' : stored == 'double' ? r'$showDouble(value)' : r"'$value'"),
       ]),
     ];
   }
@@ -339,6 +340,13 @@ final class BoundaryError extends Error {
 }
 
 /// Writes text as a literal: a quote, a backslash, a line break and a tab escaped.
+double $doubleFromBits(int bits) => (ByteData(8)..setUint64(0, bits)).getFloat64(0);
+
+String $showDouble(double value) {
+  final bits = (ByteData(8)..setFloat64(0, value)).getUint64(0);
+  return 'double("${BigInt.from(bits).toUnsigned(64)}")';
+}
+
 String $showText(String text) {
   final escaped = text
       .replaceAll(r'\', r'\\')
