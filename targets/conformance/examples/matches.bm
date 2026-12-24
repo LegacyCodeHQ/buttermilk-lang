@@ -1,5 +1,5 @@
 type Message: string
-type Mode: disabled | paused | enabled(text: Message) | queued(text: Message)
+type Mode: disabled | enabled(text: Message)
 type Messages: list<Message>
 type Amount: int
 
@@ -15,24 +15,24 @@ fn positive(amount: Amount): Amount
 
 entry fn countFor(mode: Mode): Amount {
   return positive(match mode {
-    disabled | paused => 1
-    enabled | queued => 2
+    disabled => 1
+    enabled => 2
   })
 }
 
 entry fn messages(first: Mode, second: Mode): Messages needs { Console } {
   return [match first {
-    disabled | paused => "skipped"
-    enabled | queued => match first {
-      disabled | paused => "skipped"
-      enabled | queued => {
+    disabled => "skipped"
+    enabled => match first {
+      disabled => "skipped"
+      enabled => {
         Console.print(first.text)
         first.text
       }
     }
   }, match second {
-    disabled | paused => "skipped"
-    enabled | queued => {
+    disabled => "skipped"
+    enabled => {
       Console.print(second.text)
       second.text
     }
@@ -51,6 +51,22 @@ test contracted {
   countFor(disabled)
 }
 
-test grouped {
-  messages(queued(text = "first"), paused)
+type Delivery: paused | cancelled | pending(text: Message) | queued(text: Message)
+
+entry fn deliveryMessage(delivery: Delivery): Message needs { Console } {
+  return match delivery {
+    paused | cancelled => "skipped"
+    pending | queued => {
+      Console.print(delivery.text)
+      delivery.text
+    }
+  }
+}
+
+test groupedDelivery {
+  deliveryMessage(queued(text = "first"))
+}
+
+test groupedSkip {
+  deliveryMessage(cancelled)
 }
