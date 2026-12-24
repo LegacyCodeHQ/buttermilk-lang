@@ -954,9 +954,14 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
       simpa [comparisonTrue, env, plain, expressionTrue, given, holds, conditionValue, leftValue, shiftedValue,
         compareClaim, Relations.compare, RelationalGuards.compare, cmp] using shifted
 
-/-- Entry points specify their observable runs. Pure helpers specify values. -/
+/-- A pure entry point can use the value verifier for a numeric comparison
+with an input. Existing effect contracts always use the run verifier. -/
+def usesEffectClaim (file : File) (f : FnDecl) (c : Claim) : Bool :=
+  f.entry && ((Effects.contract file f c).isSome ||
+    !(f.needs.isEmpty && c.each.isNone && (RelationalReturns.goalFor file f c).isSome))
+
 def checkedClaim (file : File) (f : FnDecl) (c : Claim) : Outcome :=
-  if f.entry then Effects.outcome file f c
+  if usesEffectClaim file f c then Effects.outcome file f c
   else
     let ordinary := claimOutcome file f c
     if ordinary.error?.isSome && returnRelationProved file f c then .proved { lo := none, hi := none }

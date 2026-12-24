@@ -73,26 +73,38 @@ theorem verified_effect {file : File} (valid : check file = []) (ok : verify fil
     (run : Source.RunBody file answers depth (bindParams f.params args) f.steps f.returnValue f.result.text calls r) :
     goal.holds file answers (bindParams f.params args) calls r := by
   have checked := acceptedClaim ok (List.mem_of_find?_eq_some named) hc
-  simp only [checkedClaim, entry, ↓reduceIte] at checked
+  have effect : usesEffectClaim file f c = true := by
+    simp [usesEffectClaim, entry, parsed]
+  simp only [checkedClaim, effect, ↓reduceIte] at checked
   exact Effects.outcome_sound checked parsed valid named shapes guarded run
 
-/-- A verified pure function's guarantees written as expressions hold: for every argument of
-each parameter's shape that meets the requirements, on every result the function
-gives. -/
-theorem verified_claim {file : File} (hv : Valid file) (ok : verify file = []) {f : FnDecl}
-    (mem : f ∈ file.fns) (pureFn : f.entry = false) {c : Claim} (hc : c ∈ f.claims) {args : List Result}
+/-- An accepted value guarantee holds for every pure evaluation on shaped
+arguments that meet the requirements. -/
+theorem verified_value_claim {file : File} (hv : Valid file) (ok : verify file = []) {f : FnDecl}
+    (mem : f ∈ file.fns) {c : Claim} (hc : c ∈ f.claims)
+    (valueClaim : usesEffectClaim file f c = false) {args : List Result}
     (shapes : ShapeArgs file args f.params) (meets : requirementsHold f args = true) {r : Result}
     (shape : HasShape file r f.result.text)
     (relationInputs : RelationalReturnInputs file f c args)
     (he : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
     claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
   have this := acceptedClaim ok mem hc
-  simp only [checkedClaim, pureFn, Bool.false_eq_true, ↓reduceIte] at this
+  simp only [checkedClaim, valueClaim, Bool.false_eq_true, ↓reduceIte] at this
   split at this
   · rename_i decision
     exact returnRelationProved_sound (valid_listOK file hv) (noStoredDefinedOps_of_valid hv) (Bool.and_eq_true_iff.mp decision).2
       shapes meets shape relationInputs he
   · exact claimOutcome_sound hv this shapes meets shape he
+
+/-- A verified pure helper's guarantee holds on each permitted evaluation. -/
+theorem verified_claim {file : File} (hv : Valid file) (ok : verify file = []) {f : FnDecl}
+    (mem : f ∈ file.fns) (pureFn : f.entry = false) {c : Claim} (hc : c ∈ f.claims) {args : List Result}
+    (shapes : ShapeArgs file args f.params) (meets : requirementsHold f args = true) {r : Result}
+    (shape : HasShape file r f.result.text)
+    (relationInputs : RelationalReturnInputs file f c args)
+    (he : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
+    claimTrue file f (("result", r) :: bindParams f.params args) c = true :=
+  verified_value_claim hv ok mem hc (by simp [usesEffectClaim, pureFn]) shapes meets shape relationInputs he
 
 /-- Every accepted obligation holds in all environments its bindings describe. -/
 theorem verified_calls {withMatch : Bool} {file : File} (ok : verify file = [])

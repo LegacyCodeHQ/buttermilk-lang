@@ -109,4 +109,16 @@ private def partBounds : String := include_str "../../targets/conformance/exampl
 #guard (checkCommand "part_bounds.bm" partBounds).exit == 0
 #guard (checkCommand "part_bounds.bm" (partBounds.replace "lastDay = later(milestone.day, today)" "lastDay = later(today, milestone.day)")).exit != 0
 
+-- A pure entry can guarantee that its nested auction deadline is preserved.
+private def auctionDeadline (nextDeadline : String) : String :=
+  "type Tick: long op Tick: < type Phase: open | closed " ++
+  "type Auction: (phase: Phase, deadline: Tick) type Reply: (auction: Auction) " ++
+  "entry fn close(auction: Auction, now: Tick): Reply " ++
+  "ensures result.auction.deadline == auction.deadline { " ++
+  "return if now < auction.deadline { (auction = auction) } " ++
+  "else { (auction = (phase = closed, deadline = " ++ nextDeadline ++ ")) } }"
+
+#guard ids (auctionDeadline "auction.deadline") == []
+#guard ids (auctionDeadline "now") == ["K5"]
+
 end ButtermilkTest.Verification

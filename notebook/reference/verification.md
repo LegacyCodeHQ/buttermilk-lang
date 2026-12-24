@@ -840,6 +840,17 @@ establishes that bound. For example, arms returning `(side = 1)` and
 Each arm can use its local bindings. The verifier may keep a weaker bound
 that covers all arms.
 
+### Comparing the result of a pure entry point with an input
+
+An entry point that declares no platform needs can compare a numeric result
+or a numeric field of its result with an input or an input field. For example,
+an auction command can write
+`ensures result.auction.deadline == auction.deadline`. This checks that every
+return preserves the deadline, even when the command constructs a new auction
+record. The same numeric comparison rules apply as for pure helpers (K2, K5).
+The effect verifier still checks entry guarantees about calls and platform
+observations.
+
 ### Entry point guarantees about calls
 
 **Status** Decided. For each completed source execution, count calls of
