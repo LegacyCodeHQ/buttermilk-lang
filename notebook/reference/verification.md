@@ -2559,3 +2559,33 @@ The rule recognizes direct list parameters, counter and predicate folds of
 the forms above, and either a filter or a match on a bound decision. In the
 match, the selected branch appends a record with a key from an input path
 and the other branches return the original list.
+
+## Preserving pairwise compatibility
+
+**Status:** Decided. Built for the prefix audit, availability fold, and
+list updates below. The rules apply at every list length.
+
+A list satisfies a pairwise relation when every row is compatible with
+every row after it. The relation may compare fields of both rows. For
+example, two bookings are compatible when they refer to different items
+or their half-open windows do not overlap.
+
+Removing occurrences from a compatible list preserves the relation.
+Appending one row preserves it when every existing row is compatible
+with the appended row. Successive updates can use the previous
+update's proven compatibility as their starting fact.
+
+The verifier reads a prefix audit with a successful choice carrying the
+list seen so far. A failed audit stays failed. At each turn the successful
+arm calls a compatibility scan on its prefix and the new row. The scan
+walks the list, calling the same two-row comparison with the earlier row
+first. It retains a failed verdict once reached. The audit appends the
+new row only when that scan accepts it.
+
+Write a preservation contract as a comparison with the audit's success
+tag on the input and output. The verifier recognizes a sublist fold or an
+append whose decision scans the original list against the actual row
+being appended. The same guarantee can follow a local, a record field, or
+a call to one of these checked helpers. All possible branches must supply
+the guarantee. As with other expression proofs, the soundness theorem
+takes the predicate calls to answer within the evaluator's limit.

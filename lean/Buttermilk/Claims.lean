@@ -13,6 +13,7 @@ import Buttermilk.WhenClaim
 import Buttermilk.ChoiceClaim
 import Buttermilk.ChoiceOrderFold
 import Buttermilk.KeyedUniquenessClaim
+import Buttermilk.PairwiseClaim
 import Buttermilk.StickyFold
 import Buttermilk.Effects
 
@@ -853,7 +854,8 @@ private def returnClaimAt (file : File) : Nat → Relations.ClaimCheck
           WhenClaim.proves file (returnClaimAt file depth) f c || choiceProved file (returnClaimAt file depth) f c)))
 
 def returnRelationProved (file : File) (f : FnDecl) (c : Claim) : Bool :=
-  if (taggedRule? f c).isNone && KeyedUniquenessClaim.proves file (returnClaimAt file file.fns.length) f c then true
+  if (taggedRule? f c).isNone && PairwiseClaim.proves file f c then true
+  else if (taggedRule? f c).isNone && KeyedUniquenessClaim.proves file (returnClaimAt file file.fns.length) f c then true
   else if c.each.isSome then itemsProved file (returnClaimAt file file.fns.length) f c
   else if (taggedRule? f c).isNone && claimComparisonsOK file f c && EveryItem.proves file (returnClaimAt file file.fns.length) f c then true
   else if (taggedRule? f c).isNone && claimComparisonsOK file f c && choiceProved file (returnClaimAt file file.fns.length) f c then true
@@ -871,7 +873,7 @@ def RelationalReturnInputs (file : File) (f : FnDecl) (c : Claim) (args : List R
         ChoiceClaim.CalleeChoices file (returnClaimAt file file.fns.length) ∧
         ChoiceClaim.CalleeEachChoices file (returnClaimAt file file.fns.length) ∧
         ∀ r, SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r →
-          EveryItem.Answers file f c args r
+          EveryItem.Answers file f c args r ∧ PairwiseClaim.Answers file f c args r
 
 theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args : List Result} {r : Result}
     (listOK : ListOK file) (nsd : NoStoredDefinedOps file) (checked : returnRelationProved file f c = true)
@@ -879,7 +881,8 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
     (inputs : RelationalReturnInputs file f c args)
     (run : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
     claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
-  obtain ⟨admitted, fields, contracts, callees, returns, choices, eachChoice, answers⟩ := inputs checked
+  obtain ⟨admitted, fields, contracts, callees, returns, choices, eachChoice, allAnswers⟩ := inputs checked
+  have answers := fun result evaluated => (allAnswers result evaluated).1
   have helpers : RelationalReturns.BindingModels file (Relations.bindingFacts file (returnClaimAt file file.fns.length)) := by
     intro ctx env n t v result models ev c member _
     exact Relations.bindingFacts_sound models.guards contracts ev member
@@ -890,6 +893,12 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
       simp only [requirementsHold, Bool.and_eq_true, List.all_eq_true] at meets
       exact meets.1 pred mem
   unfold returnRelationProved at checked
+  split at checked
+  · rename_i checkedPairwise
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at checkedPairwise
+    obtain ⟨single, holds⟩ := PairwiseClaim.proves_sound listOK nsd (allAnswers r run).2
+      shapes shape checkedPairwise.2 run
+    simpa [claimTrue, single, comparisonTrue, checkedPairwise.1] using holds
   split at checked
   · rename_i checkedKeyed
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at checkedKeyed

@@ -78,7 +78,7 @@ private def filterTurn (file : File) (item acc : String) (listType elemType : St
       arms.all fun arm => filterTurn file item acc listType elemType fuel (arm.steps.getD []) arm.result
     | _ => false
 
-private theorem boundPath {file : File} {env : List (String × Result)} {name : Name} {type : String} {value r : Result}
+theorem boundPath {file : File} {env : List (String × Result)} {name : Name} {type : String} {value r : Result}
     (plain : choiceOf? file type name.text = none) (atName : env.lookup name.text = some value)
     (ev : SourceEvaluates file true env (.path name []) type r) : r = value := by
   cases ev with
@@ -285,9 +285,9 @@ private theorem appendArm_appends {file : File} {input selected type : String}
     (read : env.lookup input = some (.list rows))
     (sameTag : arm.tag.text = selected) (checked : appendArm input selected type arm = true)
     (run : SourceEvaluatesBody file true env (arm.steps.getD []) arm.result type r) :
-    ∃ receiver itemType rowValue row,
-      (∃ root name, arm.result = .listAppend (.path root []) rowValue name receiver) ∧
-        file.listItem? receiver = some itemType ∧ SourceEvaluates file true env rowValue itemType row ∧
+    ∃ itemType rowValue row,
+      (∃ root name, arm.result = .listAppend (.path root []) rowValue name type) ∧
+        file.listItem? type = some itemType ∧ SourceEvaluates file true env rowValue itemType row ∧
         r = .list (appendItem rows row) := by
   simp only [appendArm, Bool.and_eq_true, List.isEmpty_iff, sameTag, beq_self_eq_true, ↓reduceIte] at checked
   rw [checked.1] at run
@@ -303,7 +303,7 @@ private theorem appendArm_appends {file : File} {input selected type : String}
       cases ev with
       | listAppend typed before row =>
         have retained := boundPath (same.symm ▸ plain) (same.symm ▸ read) before
-        exact ⟨type, _, value, _, ⟨root, name, written⟩, typed, row, congrArg (fun items => Result.list (appendItem items _))
+        exact ⟨_, value, _, ⟨root, name, written⟩, typed, row, congrArg (fun items => Result.list (appendItem items _))
           (Result.list.inj retained)⟩
     next => simp at checked
 
@@ -320,6 +320,7 @@ theorem selectsAppend_sound {file : File} {f : FnDecl} {input selected : String}
         f.steps = [.bind name decisionType decision] ∧
         SourceEvaluates file true env decision decisionType.text (.tag selected fields) ∧
         appendedRow f.returnValue selected = some rowValue ∧
+        file.listItem? f.result.text = some rowType ∧
         SourceEvaluates file true ((name.text, .tag selected fields) :: env) rowValue rowType row ∧
         r = .list (appendItem rows row) := by
   unfold selectsAppend at checked
@@ -346,14 +347,14 @@ theorem selectsAppend_sound {file : File} {f : FnDecl} {input selected : String}
           have actual := List.find?_some arm
           simp only [beq_iff_eq] at actual
           by_cases selectedArm : matchedArm.tag.text = selected
-          · obtain ⟨_, rowType, rowValue, row, ⟨root, method, wrote⟩, _, rowRun, append⟩ :=
+          · obtain ⟨rowType, rowValue, row, ⟨root, method, wrote⟩, listed, rowRun, append⟩ :=
               appendArm_appends (selected := selected) noTag inputRead selectedArm accepted branch
             have eqTag : tag = selected := actual.symm.trans selectedArm
             rw [eqTag] at decide rowRun
             have pulled : appendedRow f.returnValue selected = some rowValue := by
               rw [eqTag] at arm
               simp [appendedRow, ret, arm, wrote]
-            exact Or.inr ⟨decision, decisionType, name, _, rowValue, rowType, row, steps, decide, pulled, rowRun, append⟩
+            exact Or.inr ⟨decision, decisionType, name, _, rowValue, rowType, row, steps, decide, pulled, listed, rowRun, append⟩
           · exact Or.inl (appendArm_unchanged noTag inputRead selectedArm accepted branch)
   next => contradiction
 
@@ -373,7 +374,7 @@ theorem selectsAppend_preserves {file : File} {f : FnDecl} {input selected : Str
     ∃ result, r = .list result ∧ Unique key result := by
   rcases selectsAppend_sound checked read run with same | appended
   · exact ⟨rows, same, valid⟩
-  · obtain ⟨_, _, _, _, _, _, row, steps, decision, written, added, returned⟩ := appended
+  · obtain ⟨_, _, _, _, _, _, row, steps, decision, written, _, added, returned⟩ := appended
     refine ⟨appendItem rows row, returned, append_after_selection valid decision ?_⟩
     exact fun old member same => rejects steps written added ⟨old, member, same⟩
 

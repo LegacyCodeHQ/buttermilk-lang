@@ -61,6 +61,9 @@ import Buttermilk.EveryItem
 import Buttermilk.ChoiceClaim
 import Buttermilk.ChoiceOrderFold
 import Buttermilk.KeyedUniqueness
+import Buttermilk.PairwisePreservation
+import Buttermilk.CompatibilityScan
+import Buttermilk.PairwiseClaim
 import Buttermilk.KeyedUniquenessClaim
 import Buttermilk.ReturnedItems
 import Buttermilk.WhenClaim

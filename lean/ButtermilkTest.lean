@@ -98,6 +98,7 @@ import ButtermilkTest.EveryItem
 import ButtermilkTest.ChoiceClaim
 import ButtermilkTest.ChoiceOrderFold
 import ButtermilkTest.KeyedUniqueness
+import ButtermilkTest.PairwisePreservation
 import ButtermilkTest.KeyedUniquenessClaim
 import ButtermilkTest.ReturnedItems
 import ButtermilkTest.WhenClaim
