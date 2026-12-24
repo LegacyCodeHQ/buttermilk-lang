@@ -39,7 +39,7 @@ private def saved (config : System.FilePath)
     | IO.eprintln s!"{config}: expected file, initial value, depth and checks"
       return 2
   unless rules.any (fun r => r == "deadlock" ||
-      ["keep=", "always=", "reach=", "sticky=", "only=", "goal=", "pair=", "probe="].any
+      ["keep=", "always=", "reach=", "sticky=", "only=", "goal=", "pair=", "commute=", "probe="].any
         (r.startsWith ·)) do
     IO.eprintln s!"{config}: expected at least one assertion"
     return 2

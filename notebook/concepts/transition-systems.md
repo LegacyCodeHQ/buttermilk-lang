@@ -102,6 +102,12 @@ limited to the selected cases and the explicit environmental guards.
   counts. `terminal=path:tag` exempts a finished state from this check.
 - `pair=first:second:field` compares a field before and after every
   enabled two-action sequence with those labels, including cycles.
+- `commute=first:second` compares the complete end states of the two
+  orders. It checks each visited state that has both two-action paths in
+  the graph. Name two distinct actions. On a closed graph, the assertion
+  fails if no state has both paths. A differing pair reports both paths
+  and their end states. An open frontier remains inconclusive if no
+  counterexample was found.
 - `replay=a,b,c` executes that exact sequence again from the initial
   value, listing the state and platform calls at each step. Keep the
   original action and guard options. Disabled or unknown steps are errors.

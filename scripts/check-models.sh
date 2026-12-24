@@ -18,6 +18,7 @@ check_exit() {
   fi
 }
 check_exit 1 2 'sticky=$:done'
+check_exit 1 2 'commute=advance:reset'
 check_exit 3 1 'goal=$:done'
 check_exit 2 2 'step=advance'
 check_exit 2 2 'typo'

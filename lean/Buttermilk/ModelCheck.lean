@@ -178,6 +178,25 @@ private structure Failure where
   message : String
   visit : Option Visit := none
 
+private def Graph.after (g : Graph) (state : Result) (action : String) : Option Result :=
+  g.edges.findSome? fun (src, name, dst) =>
+    if src == state && name == action then some dst else none
+
+private def commutationFailure (g : Graph) (first second : String) : Option Failure := do
+  let mut compared := false
+  for v in g.visits do
+    let some forward := (g.after v.state first).bind (fun mid => g.after mid second)
+      | continue
+    let some backward := (g.after v.state second).bind (fun mid => g.after mid first)
+      | continue
+    compared := true
+    if forward != backward then
+      let other : Visit := ⟨backward, v.path ++ [second, first]⟩
+      return ⟨s!"other order: {other.trace}\n", some ⟨forward, v.path ++ [first, second]⟩⟩
+  if g.closed && !compared then
+    return ⟨"no state enables both orders", none⟩
+  none
+
 private def checkRule (g : Graph) (p : IR.Program) (functions : List IR.Function)
     (actions : List Action) (ty rule : String) : Check (Option Failure) := do
   let bad := s!"invalid check {rule}"
@@ -202,6 +221,11 @@ private def checkRule (g : Graph) (p : IR.Program) (functions : List IR.Function
         if (← observe path src) != (← observe path dst) then
           let some prev := g.visits.find? (·.state == src) | throw "missing predecessor"
           return some ⟨"", some ⟨dst, prev.path ++ [a, b]⟩⟩
+  | "commute", [first, second] =>
+    if first == second then throw bad
+    for name in [first, second] do
+      if !actions.any (·.name == name) then throw s!"unknown action {name}"
+    return commutationFailure g first second
   | "always", [name, tag] =>
     let some f := functions.find? (·.name == name) | throw s!"invalid observer {name}"
     validateTag p f.result "$" tag

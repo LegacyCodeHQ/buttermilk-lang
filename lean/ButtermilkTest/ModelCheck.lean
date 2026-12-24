@@ -95,6 +95,18 @@ private def recordCheck (args : List String) : Nat :=
 #guard (check 0 ["deadlock"]).1 == 3
 #guard (check 2 ["pair=advance:reset:$"]).1 == 1
 #guard (check 2 ["pair=advance:reset:$"]).2.contains "advance -> advance -> reset"
+-- Delivering two actions in either order must yield the same complete state.
+#guard (check 2 ["step=advance", "step=identity", "commute=advance:identity"]).1 == 0
+#guard (check 2 ["commute=advance:reset"]).1 == 1
+#guard (check 2 ["commute=advance:reset"]).2.contains "initial -> advance -> reset = start"
+#guard (check 2 ["commute=advance:reset"]).2.contains "initial -> reset -> advance = middle"
+#guard (check 2 ["commute=advance:missing"]).1 == 2
+#guard (check 2 ["commute=advance:advance"]).1 == 2
+#guard (check 2 ["when=reset:$:hidden", "commute=advance:reset"]).1 == 1
+#guard (check 2 ["when=reset:$:hidden", "commute=advance:reset"]).2.contains
+  "no state enables both orders"
+#guard (check 0 ["commute=advance:reset"]).1 == 3
+
 #guard (check 2 ["replay=advance,reset"]).2.contains "replay=advance,reset"
 #guard (check 2 ["when=advance:$:middle", "replay=advance"]).1 == 2
 
