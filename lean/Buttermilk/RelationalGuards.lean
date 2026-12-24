@@ -144,7 +144,7 @@ def refine (file : File) (visible : GuardScope) (state : State) (ty : String)
     (op : Op) (taken : Bool) (left right : Value) : State :=
   learn (refineFact file visible) (branchFacts ty op taken right left) state
 
-private theorem project_append {r a : Result} {parts : List Name} (tail : List Name)
+theorem project_append {r a : Result} {parts : List Name} (tail : List Name)
     (h : r.project parts = some a) : r.project (parts ++ tail) = a.project tail := by
   induction parts generalizing r with
   | nil => simp [Result.project] at h; subst r; rfl
@@ -154,7 +154,7 @@ private theorem project_append {r a : Result} {parts : List Name} (tail : List N
       repeat' split at h <;> simp_all only [↓reduceIte] <;> try contradiction
       all_goals first | rfl | apply ih; assumption
 
-private theorem read_bound_path {file : File} {env : Env} {head : Name} {parts : List Name}
+theorem read_bound_path {file : File} {env : Env} {head : Name} {parts : List Name}
     {ty : String} {r base : Result} {withMatch : Bool}
     (noChoice : choiceOf? file ty head.text = none) (bound : env.lookup head.text = some base)
     (ev : SourceEvaluates file withMatch env (.path head parts) ty r) :
@@ -177,7 +177,7 @@ theorem read_evaluated_path {file : File} {env : Env} {head : Name} {parts suffi
     exact projection
   rwa [project_append suffix (read_bound_path noChoice bound ev)] at pathEq
 
-private theorem read_bound_number {file : File} {env : Env} {head : Name} {parts : List Name}
+theorem read_bound_number {file : File} {env : Env} {head : Name} {parts : List Name}
     {ty : String} {r : Result} {withMatch : Bool}
     (numeric : intBacked file ty = true) (noChoice : choiceOf? file ty head.text = none)
     (bound : (env.lookup head.text).isSome)

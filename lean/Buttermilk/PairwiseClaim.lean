@@ -518,12 +518,12 @@ private def tracks (known : List PositionPath) (root : Name) (parts : List Name)
 private def tracked (file : File) (p : Plan) (known : List PositionPath) (env : Env) : Prop :=
   ∀ path ∈ known, ∃ rows, path.read env = some (.list rows) ∧ rows.Pairwise (p.scan.rel file)
 
-private def fieldSite (field : Name) : List (Name × Value) → List String → Option (Value × String)
+def fieldSite (field : Name) : List (Name × Value) → List String → Option (Value × String)
   | (name, value) :: more, ty :: rest =>
     if name.text == field.text then some (value, ty) else fieldSite field more rest
   | _, _ => none
 
-private theorem fieldSite_sound {file : File} {env : Env} {field : Name} {value : Value} {ty : String} :
+theorem fieldSite_sound {file : File} {env : Env} {field : Name} {value : Value} {ty : String} :
     ∀ {written types stored}, SourceEvaluatesFields file true env written types stored →
       fieldSite field written types = some (value, ty) →
       ∃ part, stored.lookup field.text = some part ∧ SourceEvaluates file true env value ty part

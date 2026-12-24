@@ -2592,8 +2592,8 @@ takes the predicate calls to answer within the evaluator's limit.
 
 ## Preserving disjoint keys across two lists
 
-**Status:** Decided. The Lean rules describe how edits preserve disjointness.
-Source proof recognition is tracked separately.
+**Status:** Decided. The verifier recognizes the audits and source edits
+described below.
 
 Two lists are disjoint by key when no key occurs in both. Keys may occur
 more than once within either list. Removing occurrences from either list
@@ -2606,10 +2606,10 @@ key of the row actually appended and the key actually removed. The
 operations may occur in either order within one returned value. Each path
 that can return the value must establish the same disjointness guarantee.
 
-Replacing a row in one list may reuse its key when the row was present
-before the update. A disjoint input then establishes that the key was
-absent from the opposite list. Reading a proposed key alone supplies no
-such evidence.
+When changing a row and retaining its key, the other list can remove that
+same key. The source verifier uses this explicit removal to settle the
+append, including when an earlier step in the same branch added the
+replacement.
 
 The rules track keys and allow either list to have any length. They make
 no claims about non-key fields, the number of times a key occurs within
@@ -2620,3 +2620,19 @@ integer-key filter that starts empty, skips a row exactly when its key
 equals the input key, and otherwise appends that same row. It checks the
 comparison field, the key argument, and both branches of the fold. The
 rule also applies when several input rows share the removed key.
+
+For a cross-list audit, scan one list and look up each row's key in the
+other list. A lookup starts at the missing tag, changes to the present tag
+on key equality, and retains its state otherwise. The audit remembers any
+hit. A successful audit therefore rules out every shared key.
+
+Write the contract as a comparison with the audit's success tag on two
+input list paths and on the two result list paths. The lists can be fields
+of records. The checker tracks an original list through local bindings, a
+recognized keyed filter, or a helper whose selected match arm appends the
+specified row. The other arms must return the helper's original list.
+List and key arguments to those helpers are paths. At each return it
+checks both resulting summaries together. A possible append counts as an
+append, so a branch that declines an append can return its original
+list. As with other comparison-call proofs, the soundness theorem takes
+both audit calls to answer within the evaluator's limit.

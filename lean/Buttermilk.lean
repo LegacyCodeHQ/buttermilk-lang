@@ -63,6 +63,11 @@ import Buttermilk.ChoiceOrderFold
 import Buttermilk.KeyedUniqueness
 import Buttermilk.KeyedDisjointness
 import Buttermilk.KeyedErasure
+import Buttermilk.KeyedPresence
+import Buttermilk.KeyedDisjointAudit
+import Buttermilk.KeyedListEdit
+import Buttermilk.KeyedDisjointFlow
+import Buttermilk.KeyedDisjointClaim
 import Buttermilk.PairwisePreservation
 import Buttermilk.CompatibilityScan
 import Buttermilk.PairwiseClaim

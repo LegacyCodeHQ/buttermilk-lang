@@ -100,6 +100,8 @@ import ButtermilkTest.ChoiceOrderFold
 import ButtermilkTest.KeyedUniqueness
 import ButtermilkTest.KeyedDisjointness
 import ButtermilkTest.KeyedErasure
+import ButtermilkTest.KeyedPresence
+import ButtermilkTest.KeyedDisjointClaim
 import ButtermilkTest.PairwisePreservation
 import ButtermilkTest.KeyedUniquenessClaim
 import ButtermilkTest.ReturnedItems

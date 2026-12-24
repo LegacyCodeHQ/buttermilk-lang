@@ -14,6 +14,7 @@ import Buttermilk.ChoiceClaim
 import Buttermilk.ChoiceOrderFold
 import Buttermilk.KeyedUniquenessClaim
 import Buttermilk.PairwiseClaim
+import Buttermilk.KeyedDisjointClaim
 import Buttermilk.StickyFold
 import Buttermilk.Effects
 
@@ -854,7 +855,8 @@ private def returnClaimAt (file : File) : Nat → Relations.ClaimCheck
           WhenClaim.proves file (returnClaimAt file depth) f c || choiceProved file (returnClaimAt file depth) f c)))
 
 def returnRelationProved (file : File) (f : FnDecl) (c : Claim) : Bool :=
-  if (taggedRule? f c).isNone && PairwiseClaim.proves file f c then true
+  if (taggedRule? f c).isNone && KeyedDisjointClaim.proves file f c then true
+  else if (taggedRule? f c).isNone && PairwiseClaim.proves file f c then true
   else if (taggedRule? f c).isNone && KeyedUniquenessClaim.proves file (returnClaimAt file file.fns.length) f c then true
   else if c.each.isSome then itemsProved file (returnClaimAt file file.fns.length) f c
   else if (taggedRule? f c).isNone && claimComparisonsOK file f c && EveryItem.proves file (returnClaimAt file file.fns.length) f c then true
@@ -873,7 +875,7 @@ def RelationalReturnInputs (file : File) (f : FnDecl) (c : Claim) (args : List R
         ChoiceClaim.CalleeChoices file (returnClaimAt file file.fns.length) ∧
         ChoiceClaim.CalleeEachChoices file (returnClaimAt file file.fns.length) ∧
         ∀ r, SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r →
-          EveryItem.Answers file f c args r ∧ PairwiseClaim.Answers file f c args r
+          EveryItem.Answers file f c args r ∧ PairwiseClaim.Answers file f c args r ∧ KeyedDisjointClaim.Answers file f c args r
 
 theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args : List Result} {r : Result}
     (listOK : ListOK file) (nsd : NoStoredDefinedOps file) (checked : returnRelationProved file f c = true)
@@ -894,9 +896,15 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
       exact meets.1 pred mem
   unfold returnRelationProved at checked
   split at checked
+  · rename_i checkedDisjoint
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at checkedDisjoint
+    obtain ⟨single, holds⟩ := KeyedDisjointClaim.proves_sound listOK nsd (allAnswers r run).2.2
+      shapes shape checkedDisjoint.2 run
+    simpa [claimTrue, single, comparisonTrue, checkedDisjoint.1] using holds
+  split at checked
   · rename_i checkedPairwise
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at checkedPairwise
-    obtain ⟨single, holds⟩ := PairwiseClaim.proves_sound listOK nsd (allAnswers r run).2
+    obtain ⟨single, holds⟩ := PairwiseClaim.proves_sound listOK nsd (allAnswers r run).2.1
       shapes shape checkedPairwise.2 run
     simpa [claimTrue, single, comparisonTrue, checkedPairwise.1] using holds
   split at checked
