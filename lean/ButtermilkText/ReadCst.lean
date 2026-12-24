@@ -78,7 +78,7 @@ def valueShape : Value → Shape
     .node .methodCall ([valueShape target, .token, .token, .token] ++ sepBy (argShapes arguments) ++ [.token])
   | .matchValue _ rest arms _ =>
     let subject := if rest.isEmpty then .token else Shape.node .path (.token :: rest.flatMap fun _ => [.token, .token])
-    .node .matchValue ([.token, subject, .token] ++ armShapes arms ++ [.token])
+    .node .matchValue ([.token, subject, .token] ++ armShapes arms 0 ++ [.token])
   | .forValue _ collection _ _ initial body _ =>
     .node .forValue [.token, .token, .token, valueShape collection, .token, .token, .token,
       valueShape initial, branchShape body]
@@ -107,13 +107,18 @@ def branchShape : ConditionalBranch Value → Shape
   | ⟨none, value⟩ => valueShape value
   | ⟨some steps, value⟩ => .node .matchBlock ([.token] ++ stepShapes steps ++ [valueShape value, .token])
 
-def armShapes : List (MatchArm Value) → List Shape
-  | [] => []
-  | ⟨_, none, value⟩ :: arms =>
-    .node .matchArm [.token, .token, .token, valueShape value] :: armShapes arms
-  | ⟨_, some steps, value⟩ :: arms =>
-    .node .matchArm [.token, .token, .token,
-      .node .matchBlock ([.token] ++ stepShapes steps ++ [valueShape value, .token])] :: armShapes arms
+/-- Arms expanded from one written group have the same body position. -/
+def armShapes : List (MatchArm Value) → Nat → List Shape
+  | [], _ => []
+  | ⟨_, steps, value⟩ :: arms, extra =>
+    if arms.head?.any (fun next => decide (value.position = next.result.position)) then
+      armShapes arms (extra + 1)
+    else
+      let header := List.replicate (2 * extra + 3) Shape.token
+      let body := match steps with
+        | none => valueShape value
+        | some block => .node .matchBlock ([.token] ++ stepShapes block ++ [valueShape value, .token])
+      .node .matchArm (header ++ [body]) :: armShapes arms 0
 
 def stepShapes : List Step → List Shape
   | [] => []

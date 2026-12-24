@@ -5,7 +5,7 @@ IR runner and the TypeScript, Go, and Java targets can run selected arms from
 IR. Lean also has a pure source evaluator for matches, with a proof that
 successful evaluation follows the source rules.
 
-A match chooses a value by looking at the tag of a [value with choices](./types#types-with-choices). Each arm starts with a tag. Inside the arm, ordinary dot access reads the parts declared by that tag.
+A match chooses a value by looking at the tag of a [value with choices](./types#types-with-choices). An arm starts with one or more tags. Inside the arm, ordinary dot access reads the parts declared by the selected tag.
 
 ```bm
 type CommitSha: string
@@ -30,7 +30,7 @@ Inside `compared`, `comparison.head` is a `CommitSha`. The `inconclusive` arm ha
 | ID | Rule |
 | -- | ---- |
 | MA1 | The value after `match` is a name in scope, or [parts it leads to](#matching-on-a-part), and its type has choices. |
-| MA2 | Each tag of that type has exactly one arm. |
+| MA2 | Each tag of that type appears exactly once across the arms. An arm can list several tags separated by a vertical bar. |
 | MA3 | Inside an arm, the matched name or path exposes the parts of that arm's tag. This access ends with the arm. |
 | MA4 | An arm gives a value expression or a block ending in a value expression. The final expression fits the type expected at the match. |
 | MA5 | An arm block can declare local values. Its local names are in scope only in that block. Platform calls follow the enclosing function's rules and declared needs. |
@@ -51,6 +51,29 @@ An arm's local binding must be read by a later step or by its final expression.
 When a contract needs an integer bound for a pure match, the verifier joins the
 bounds from all arms. If any arm has no proven bound, the match has no proven
 bound.
+
+## Sharing an arm across tags
+
+Use `|` between tags that have the same body:
+
+```bm
+type Phase: draft | pending | rejected | approved
+type ReviewAvailability: available | unavailable
+
+entry fn reviewAvailability(phase: Phase): ReviewAvailability {
+  return match phase {
+    draft | rejected | approved => unavailable
+    pending => available
+  }
+}
+```
+
+The reader expands a group into one ordinary arm for each tag, sharing the
+body as written. It checks that body in each tag's scope. A part it reads
+must be available whenever any of the grouped tags is selected. A repeated,
+unknown, or missing tag gets the usual exhaustive match diagnostic.
+Only the selected arm runs, so a platform call in a shared body runs once
+when any of its tags matches. The formatter keeps the grouped spelling.
 
 ## Matching on a part
 

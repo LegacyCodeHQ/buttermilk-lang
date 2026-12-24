@@ -128,3 +128,57 @@ fn note(task: Task): Note {
                   part: (name)
                   part: (name)
                   part: (name))))))))))
+
+==================
+A match arm shared by several tags
+==================
+
+type Phase: draft | pending | rejected | approved
+type Review: available | unavailable
+entry fn review(phase: Phase): Review {
+  return match phase {
+    draft | rejected | approved => unavailable
+    pending => available
+  }
+}
+
+---
+
+(file
+  (type_decl
+    (name)
+    (choices
+      (choice
+        (name))
+      (choice
+        (name))
+      (choice
+        (name))
+      (choice
+        (name))))
+  (type_decl
+    (name)
+    (choices
+      (choice
+        (name))
+      (choice
+        (name))))
+  (fn_decl
+    (name)
+    (params
+      (param
+        (name)
+        (name)))
+    (name)
+    (body
+      (return_step
+        (match_value
+          (name)
+          (match_arm
+            (name)
+            (name)
+            (name)
+            (name))
+          (match_arm
+            (name)
+            (name)))))))

@@ -370,9 +370,15 @@ export default grammar({
     // term = "match" name { "." name } "{" { arm } "}"   -- a value chosen by a choice's tag
     match_value: ($) => seq("match", field("subject", choice($._word, $.path)), "{", repeat($.match_arm), "}"),
 
-    // arm = name "=>" ( value | "{" { step } value "}" )
+    // arm = name { "|" name } "=>" ( value | "{" { step } value "}" )
     match_arm: ($) =>
-      seq(field("tag", $._word), "=", ">", field("value", choice($.match_block, $._value))),
+      seq(
+        field("tag", $._word),
+        repeat(seq("|", field("tag", $._word))),
+        "=",
+        ">",
+        field("value", choice($.match_block, $._value)),
+      ),
 
     // An arm's block: its steps, then its value. `Upper.word(` starts a platform call,
     // as at the start of a test line; anything else is the block's value.

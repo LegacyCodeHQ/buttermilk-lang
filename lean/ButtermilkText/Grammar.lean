@@ -51,7 +51,7 @@ joined = both { "or" both }                    -- `and` binds tighter
 both   = compared { "and" compared }
 compared = value comparison value
          | "(" joined ")"                       -- joined by `and` or `or`
-arm    = name "=>" ( value | "{" { step } value "}" )
+arm    = name { "|" name } "=>" ( value | "{" { step } value "}" )
 field  = name "=" value
 predicate = name comparison ( [ "-" ] number | name [ "." name ] )
 comparison = "<" | "<=" | ">" | ">=" | "==" | "!="
@@ -317,6 +317,15 @@ def bindingAt (i : Nat) : Except Error (Name × Name × Nat) := do
   let i ← expectAt ts .equals .P5 "expected `=` after the value's type" s!"let {name.text}: {type.text} = 0" i
   .ok (name, type, i)
 
+/-- Read the remaining tags into the reverse accumulator for the expanded arms. -/
+private def moreMatchTagsAt : Nat → Nat → List Name → Except Error (List Name × Nat)
+  | 0, i, tags => .ok (tags, i)
+  | fuel + 1, i, tags =>
+    if isAt ts .bar i then do
+      let (tag, next) ← nameAt ts .P34 "expected a choice tag after `|`" "tag" (i + 1)
+      moreMatchTagsAt fuel next (tag :: tags)
+    else .ok (tags, i)
+
 mutual
 /-- A value: terms joined by `+` and `-`, read left to right. `depth` bounds how
 deeply values nest. -/
@@ -533,14 +542,15 @@ def matchArmsAt (depth : Nat) : Nat → Nat → List (MatchArm Value) →
     if isAt ts .closeBrace i then .ok (arms.reverse, i + 1)
     else do
       let (armTag, j) ← nameAt ts .P34 "expected a choice tag or `}`" "tag => value" i
+      let (tags, j) ← moreMatchTagsAt ts ts.size j [armTag]
       let j ← expectAt ts .equals .P34 "expected `=>` after the choice tag" "=>" j
       let j ← expectAt ts .greater .P34 "expected `=>` after the choice tag" "=>" j
       if isAt ts .openBrace j then do
         let (steps, result, next) ← armBlockAt depth ts.size (j + 1) []
-        matchArmsAt depth count next (⟨armTag, some steps, result⟩ :: arms)
+        matchArmsAt depth count next ((tags.map fun tag => ⟨tag, some steps, result⟩) ++ arms)
       else do
         let (result, next) ← valueAt depth j
-        matchArmsAt depth count next (⟨armTag, none, result⟩ :: arms)
+        matchArmsAt depth count next ((tags.map fun tag => ⟨tag, none, result⟩) ++ arms)
 termination_by count _ _ => (8 * depth + 5, count)
 
 /-- The steps and final value of an arm block. -/
