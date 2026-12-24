@@ -1,13 +1,22 @@
+import std.lists { appendItem }
+
 platform Console {
   fn print(value: any): unit
 }
 
 type Item: int
 type Items: list<Item>
-op Items: append
+
+fn (items: Items) append(item: Item): Items {
+  return appendItem(items, item)
+}
 
 type NonEmpty: list<Item>+
-op NonEmpty: append, first
+op NonEmpty: first
+
+fn (items: NonEmpty) append(item: Item): NonEmpty {
+  return appendItem(items, item)
+}
 
 let empty: Items = []
 let created: Items = empty.append(1)

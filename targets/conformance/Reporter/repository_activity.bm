@@ -1,3 +1,4 @@
+import std.lists { appendItem }
 import utc_day { TimeCount, UnixSeconds, UtcDay }
 import calendar_activity { ReporterCalendar, selectActivityDateWindow, clipActivityDateWindow }
 import activity_days { ActivityDateWindow, ActivityDays, DailyCommitCount, zeroActivityDays }
@@ -9,7 +10,10 @@ platform ReporterCoverageInput {
 }
 
 type DatabaseDayCounts: list<DatabaseDayCount>
-op DatabaseDayCounts: append
+
+fn (items: DatabaseDayCounts) append(item: DatabaseDayCount): DatabaseDayCounts {
+  return appendItem(items, item)
+}
 
 type RepositoryId: string
 op RepositoryId: ==
@@ -27,7 +31,10 @@ platform ReporterRepositories {
 
 type DatabaseActivityRows: list<DatabaseActivityRow>
 type RepositoryActivities: list<RepositoryActivity>
-op RepositoryActivities: append
+
+fn (items: RepositoryActivities) append(item: RepositoryActivity): RepositoryActivities {
+  return appendItem(items, item)
+}
 
 type ActivitySelection: (now: UnixSeconds, period: ActivityPeriod, display: ActivityDateWindow)
 type PendingRepository: noRepository | collecting(first: DatabaseActivityRow, counts: DatabaseDayCounts)

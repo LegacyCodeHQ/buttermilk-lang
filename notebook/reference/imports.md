@@ -112,9 +112,12 @@ be opened and read.
 
 - **`Count` is there**, `type Count: int`, in `std/lists.bm`. A file that grants
   a list `count` imports it, `import std.lists { Count }`, or declares a `Count`
-  stored as `int` of its own (L5); nothing is built in any more. `std/lists.bm`
+  stored as `int` of its own (L5). `std/lists.bm`
   has an entry point only for its test, the stopgap above. `make check` checks
   every file in `std/`.
+- **`appendItem` is an explicit import.** The compiler supplies it from `std.lists`.
+  Its signature depends on the concrete list passed as its first argument. Importing
+  only the primitive brings no source declarations from `std.lists`.
 - **Lists stay built in.** `list<Name>`, `count` and `first` are the language's,
   and the transpilers map a list to each target's own: an array in TypeScript, a
   slice in Go, a `java.util.List` in Java. `list`, `count` and `first` stay

@@ -66,8 +66,8 @@ def Use.owner : Use → Option String
 order kept. -/
 def Program.reach (p : Program) (f : File) : List (String × File) :=
   let step := fun (keys : List String) =>
-    (keys ++ (p.deps.filter (keys.contains ·.1)).flatMap (·.2.imports.map Import.module)).eraseDups
-  let start := f.imports.map Import.module
+    (keys ++ (p.deps.filter (keys.contains ·.1)).flatMap (fun d => (d.2.imports.filter Import.takesSource).map Import.module)).eraseDups
+  let start := (f.imports.filter Import.takesSource).map Import.module
   let keys := (List.range (p.deps.length + 1)).foldl (fun ks _ => step ks) start
   p.deps.filter (keys.contains ·.1)
 
@@ -78,8 +78,9 @@ function resolved. -/
 def Program.combined (p : Program) (f : File) (keepPositions : Bool := false) : File :=
   let other := (p.reach f).flatMap fun (_, g) =>
     (g.decls.filter fun | .test _ => false | _ => true).map fun d =>
-      if keepPositions then d else Decl.mapPositions (fun _ => ⟨0, 0⟩) d
-  File.resolve { f with decls := other ++ f.decls }
+      ((if keepPositions then d else Decl.mapPositions (fun _ => ⟨0, 0⟩) d), g.imports)
+  let all : List (Decl × List Import) := other ++ f.decls.map (·, f.imports)
+  File.resolveDeclarations { f with decls := all.map Prod.fst } all
 
 /-- The program as one file for its IR: as `combined`, each declaration keeping
 where it is in its own file. -/
@@ -107,12 +108,15 @@ def Decl.declaredNameDecls : Decl → List Name
 from, for the files the program has. -/
 def Program.taken (p : Program) (f : File) : List (Import × Name × File) :=
   f.imports.flatMap fun i =>
-    match p.deps.lookup i.module with
-    | none => []
-    | some g => i.names.map fun n => (i, n, g)
+    if i.takesSource then
+      match p.deps.lookup i.module with
+      | none => []
+      | some g => i.names.map fun n => (i, n, g)
+    else i.names.map fun n => (i, n, { decls := [] })
 
 /-- Whether a file gives a name: declares it, as one another file may take. -/
-def gives (g : File) (n : String) : Bool := (g.decls.filterMap Decl.exportName?).contains n
+def gives (module : String) (g : File) (n : String) : Bool :=
+  (module == appendModule && n == appendName) || (g.decls.filterMap Decl.exportName?).contains n
 
 /-- The names a file declares, each where it is written. -/
 def ownSeen (f : File) : List (String × Position) :=
@@ -121,9 +125,11 @@ def ownSeen (f : File) : List (String × Position) :=
 /-- The names the other files of a file's program declare, each at the file's
 import that brings it. -/
 def Program.depNames (p : Program) (f : File) : List Name :=
-  (p.reach f).flatMap fun (key, g) =>
+  let primitive := (f.imports.filter (·.module == appendModule)).flatMap fun i =>
+    i.names.filter (·.text == appendName)
+  primitive ++ ((p.reach f).flatMap fun (key, g) =>
     let at_ := ((p.importOf? f key).bind (·.path.head?)).map (·.position) |>.getD f.endsAt
-    (g.decls.flatMap Decl.declaredNames).map fun n => ⟨n, at_⟩
+    (g.decls.flatMap Decl.declaredNames).map fun n => ⟨n, at_⟩)
 
 /-- The top-level names a file uses: by name, or through a type or platform. -/
 def Program.owners (p : Program) (f : File) : List String :=
@@ -161,21 +167,21 @@ is one its file gives (I2); no name is taken twice, nor taken and declared here
 but for one taken (I3); each name used from another file is seen here (I4); and
 each name taken is used (U14). -/
 def ValidImports (p : Program) (f : File) : Prop :=
-  (∀ x ∈ p.taken f, gives x.2.2 x.2.1.text = true) ∧
+  (∀ x ∈ p.taken f, gives x.1.module x.2.2 x.2.1.text = true) ∧
     (((p.taken f).map (·.2.1)).map (·.text)).Nodup ∧
     (∀ n ∈ (p.taken f).map (·.2.1), ∀ s ∈ ownSeen f, s.1 ≠ n.text) ∧
     ((p.depNames f).map (·.text)).Nodup ∧
     (∀ n ∈ p.depNames f, ∀ s ∈ (ownSeen f).filter (fun s => !((p.taken f).any (·.2.1.text == s.1))),
       s.1 ≠ n.text) ∧
     (∀ n ∈ p.owners f, p.elsewhere f n = true → p.visible f n = true) ∧
-    (∀ x ∈ p.taken f, p.uses f x.2.1.text = true ∨ gives x.2.2 x.2.1.text = false)
+    (∀ x ∈ p.taken f, p.uses f x.2.1.text = true ∨ gives x.1.module x.2.2 x.2.1.text = false)
 -- #endregion valid-imports
 
 /-- The errors in a file's imports, in the program, in order: I2, I3, I4, U14. -/
 def Program.importErrors (p : Program) (f : File) : List Error :=
   let taken := p.taken f
   let i2 := taken.filterMap fun (i, n, g) =>
-    if gives g n.text then none
+    if gives i.module g n.text then none
     else some (errorAtName .I2
       (if (g.decls.flatMap Decl.declaredNames).contains n.text then
         s!"`{n.text}` in `{i.module}` is an entry point or a type's function, so no other file takes it"
@@ -197,8 +203,8 @@ def Program.importErrors (p : Program) (f : File) : List Error :=
       some (errorAtName .I4 s!"`{n}` is declared in another file, and this file does not import it"
         s!"import it: `import … \{ {n} }`" at_)
     else none
-  let u14 := taken.filterMap fun (_, n, g) =>
-    if p.uses f n.text || !gives g n.text then none
+  let u14 := taken.filterMap fun (i, n, g) =>
+    if p.uses f n.text || !gives i.module g n.text then none
     else some (errorAtName .U14 s!"`{n.text}` is imported, but never used" "remove it from the import" n)
   i2 ++ i3 ++ i4 ++ u14
 
@@ -206,17 +212,17 @@ def Program.importErrors (p : Program) (f : File) : List Error :=
 theorem importErrors_eq_nil_iff (p : Program) (f : File) :
     p.importErrors f = [] ↔ ValidImports p f := by
   have hI2 : ∀ (l : List (Import × Name × File)), (l.filterMap fun (x : Import × Name × File) =>
-      if gives x.2.2 x.2.1.text then none
+      if gives x.1.module x.2.2 x.2.1.text then none
       else some (errorAtName .I2
         (if (x.2.2.decls.flatMap Decl.declaredNames).contains x.2.1.text then
           s!"`{x.2.1.text}` in `{x.1.module}` is an entry point or a type's function, so no other file takes it"
          else s!"`{x.1.module}` declares no `{x.2.1.text}`")
         s!"take a type, a value, a function or a platform `{x.1.module}` declares" x.2.1)) = [] ↔
-      ∀ x ∈ l, gives x.2.2 x.2.1.text = true := by
+      ∀ x ∈ l, gives x.1.module x.2.2 x.2.1.text = true := by
     intro l
     simp only [List.filterMap_eq_nil_iff]
     apply forall_congr'; intro x; apply forall_congr'; intro _
-    cases h : gives x.2.2 x.2.1.text <;> simp [h]
+    cases h : gives x.1.module x.2.2 x.2.1.text <;> simp [h]
   have hI4 : ∀ (l : List String) (g : String → Name), (l.filterMap fun n =>
       if p.elsewhere f n && !p.visible f n then
         some (errorAtName .I4 s!"`{n}` is declared in another file, and this file does not import it"
@@ -227,13 +233,13 @@ theorem importErrors_eq_nil_iff (p : Program) (f : File) :
     apply forall_congr'; intro n; apply forall_congr'; intro _
     cases h1 : p.elsewhere f n <;> cases h2 : p.visible f n <;> simp [h1, h2]
   have hU14 : ∀ (l : List (Import × Name × File)), (l.filterMap fun (x : Import × Name × File) =>
-      if p.uses f x.2.1.text || !gives x.2.2 x.2.1.text then none
+      if p.uses f x.2.1.text || !gives x.1.module x.2.2 x.2.1.text then none
       else some (errorAtName .U14 s!"`{x.2.1.text}` is imported, but never used" "remove it from the import" x.2.1)) = [] ↔
-      ∀ x ∈ l, p.uses f x.2.1.text = true ∨ gives x.2.2 x.2.1.text = false := by
+      ∀ x ∈ l, p.uses f x.2.1.text = true ∨ gives x.1.module x.2.2 x.2.1.text = false := by
     intro l
     simp only [List.filterMap_eq_nil_iff]
     apply forall_congr'; intro x; apply forall_congr'; intro _
-    cases h1 : p.uses f x.2.1.text <;> cases h2 : gives x.2.2 x.2.1.text <;> simp [h1, h2]
+    cases h1 : p.uses f x.2.1.text <;> cases h2 : gives x.1.module x.2.2 x.2.1.text <;> simp [h1, h2]
   unfold Program.importErrors ValidImports
   simp only [List.append_eq_nil_iff, List.map_eq_nil_iff, walk_eq_nil_iff, id, hI2, hI4, hU14, List.not_mem_nil,
     implies_true, true_and, forall_const, and_assoc]
@@ -306,7 +312,8 @@ def readProgram (text : String) (sources : List (String × String)) : Except (Li
   -- Depth-first, so each file comes after those it imports.
   let rec visit (fuel : Nat) (stack : List String) (key : String) (i : Import)
       (deps : List (String × File)) : Except (List Error) (List (String × File)) :=
-    match fuel with
+    if !i.takesSource then .ok deps
+    else match fuel with
     | 0 => .ok deps
     | fuel + 1 =>
       if stack.contains key then

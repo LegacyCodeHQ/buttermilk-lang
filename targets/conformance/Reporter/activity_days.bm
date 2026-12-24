@@ -1,3 +1,4 @@
+import std.lists { appendItem }
 import utc_day { TimeCount, UnixSeconds, UtcDay }
 
 op TimeCount: +, -
@@ -11,7 +12,10 @@ platform ReporterActivity {
 }
 
 type ActivityDays: list<ActivityDay>
-op ActivityDays: append
+
+fn (items: ActivityDays) append(item: ActivityDay): ActivityDays {
+  return appendItem(items, item)
+}
 
 fn activityWindow(now: UnixSeconds): ActivityDateWindow {
   let today: UtcDay = now.utcDay()

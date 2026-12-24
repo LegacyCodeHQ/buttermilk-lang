@@ -38,7 +38,7 @@ namespace ButtermilkTest.KeyedUniqueness
 open Buttermilk ButtermilkText KeyedUniqueness
 
 private def retention (leaf : String) : String :=
-  "type Key: int op Key: == type Row: (key: Key) type Rows: list<Row> op Rows: append " ++
+  "import std.lists { appendItem } type Key: int op Key: == type Row: (key: Key) type Rows: list<Row> fn (items: Rows) append(item: Row): Rows { return appendItem(items, item) } " ++
   "fn discard(rows: Rows, key: Key): Rows { return for row in rows with kept = [] { " ++
   "if row.key == key { kept } else { " ++ leaf ++ " } } } " ++
   "entry fn run(rows: Rows, key: Key): Rows { return discard(rows, key) }"
@@ -53,7 +53,7 @@ private def recognizes (leaf : String) : Bool :=
 #guard !recognizes "kept.append(row).append(row)"
 
 private def acquisition (onAccepted onRefused : String) : String :=
-  "type Key: int type Row: (key: Key) type Rows: list<Row> op Rows: append " ++
+  "import std.lists { appendItem } type Key: int type Row: (key: Key) type Rows: list<Row> fn (items: Rows) append(item: Row): Rows { return appendItem(items, item) } " ++
   "type Decision: collect | refuse " ++
   "fn add(rows: Rows, row: Row, allowed: Decision): Rows { let choice: Decision = allowed " ++
   "return match choice { collect => " ++ onAccepted ++ " refuse => " ++ onRefused ++ " } } " ++
@@ -70,7 +70,7 @@ private def recognizesAppend (onAccepted onRefused : String) : Bool :=
 #guard !recognizesAppend "rows.append(row)" "rows.append(row)"
 
 private def evaluateFold (rows : List Result) : Option Result := do
-  let file ← (parseProgram ("type Key: int type Row: (key: Key) type Rows: list<Row> op Rows: append " ++
+  let file ← (parseProgram ("import std.lists { appendItem } type Key: int type Row: (key: Key) type Rows: list<Row> fn (items: Rows) append(item: Row): Rows { return appendItem(items, item) } " ++
     "fn copy(rows: Rows): Rows { return for row in rows with kept = [] { kept.append(row) } } " ++
     "entry fn run(rows: Rows): Rows { return copy(rows) }")).toOption
   let fn ← file.fnNamed? "copy"

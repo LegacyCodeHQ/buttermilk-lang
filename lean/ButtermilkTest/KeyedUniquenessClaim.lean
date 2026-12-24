@@ -6,7 +6,7 @@ namespace ButtermilkTest.KeyedUniquenessClaim
 open Buttermilk ButtermilkText Verification.KeyedUniquenessClaim
 
 private def counter (last : String) : String :=
-  "type Key: int op Key: == type Row: (id: Key, other: Key) type Rows: list<Row> " ++
+  "import std.lists { appendItem } type Key: int op Key: == type Row: (id: Key, other: Key) type Rows: list<Row> " ++
   "type Counted: zero | one | many " ++
   "fn count(rows: Rows, target: Key): Counted { " ++
   "return for row in rows with total = zero { if row.id == target { " ++
@@ -41,7 +41,7 @@ private def invariantRecognized (multiple : String) : Bool :=
 
 private def preservation (pickupMatch decisionKey returnedRow repeated : String) : String :=
   invariant repeated ++
-  "type Pickup: collect | busy op Rows: append " ++
+  "type Pickup: collect | busy fn (items: Rows) append(item: Row): Rows { return appendItem(items, item) } " ++
   "fn decide(rows: Rows, target: Key): Pickup " ++
   "ensures result != collect for row in rows when row.id == target " ++
   "{ return for row in rows with status = collect { " ++

@@ -10,9 +10,9 @@ open ButtermilkText
 
 /-- A program that uses all it declares. `f` returns rows, promises `promise` and has the body `body`. -/
 private def made (promise body : String) : String :=
-  "type Day: int op Day: < type State: open | done | late(by: Day) op State: == " ++
+  "import std.lists { appendItem } type Day: int op Day: < type State: open | done | late(by: Day) op State: == " ++
   "type Task: (day: Day, own: Day, state: State) type Tasks: list<Task> " ++
-  "type Row: (task: Task, day: Day, limit: Day) type Rows: list<Row> op Rows: append " ++
+  "type Row: (task: Task, day: Day, limit: Day) type Rows: list<Row> fn (items: Rows) append(item: Row): Rows { return appendItem(items, item) } " ++
   "fn later(a: Day, b: Day): Day ensures result >= a ensures result >= b { return if a < b { b } else { a } } " ++
   "fn due(task: Task, today: Day): Day ensures result >= task.day ensures result >= today when task.state == open " ++
   "{ return if task.state == open { later(task.day, today) } else { task.day } } " ++

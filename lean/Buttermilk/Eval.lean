@@ -1496,7 +1496,8 @@ theorem declares_form (file : File) (hv : Valid file) (type : String) (op : Op)
       have ho : ∃ o ∈ ops, o.op = op := by
         simpa [OpDecl.symbols, hf] using hop
       obtain ⟨o, hom, rfl⟩ := ho
-      exact (hform o hom).1
+      have granted := (hform o hom).1
+      cases hop : o.op <;> simp_all [Op.grantedOnList, Op.onList]
     | defined o p q body => rw [hf] at hform; exact hform.elim
 
 /-- A valid file's lists are as `ListOK` says. -/
@@ -1671,7 +1672,7 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
     obtain ⟨rs, hev, hs⟩ := fitsArgs_evaluates file hv env envR he ha (fun d h => hdeps d (Or.inr h))
     obtain ⟨r, hb, hsr⟩ := hdeps (.fn fn.text) (Or.inl rfl) f hf hent rs hs
     exact ⟨r, .call hf hev hb, hr ▸ hsr⟩
-  | .listAppend target item methodName type, _, .listAppend endpoint _ lhs rhs _, hdeps => by
+  | .listAppend target item methodName type, _, .listAppend endpoint lhs rhs _, hdeps => by
     simp only [Value.deps, endpoint, Option.getD_some, List.mem_append] at hdeps
     obtain ⟨value, leftEv, leftShape⟩ :=
       fits_evaluates file hv env envR he lhs (fun d h => hdeps d (Or.inl h))

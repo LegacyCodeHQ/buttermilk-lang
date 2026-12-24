@@ -1,3 +1,4 @@
+import std.lists { appendItem }
 import utc_day { TimeCount }
 
 type CommitSha: string
@@ -6,7 +7,10 @@ op TimeCount: <
 
 type Commit: (sha: CommitSha, committedAt: TimeCount)
 type Commits: list<Commit>
-op Commits: append
+
+fn (items: Commits) append(item: Commit): Commits {
+  return appendItem(items, item)
+}
 
 type Lookup: missing | found(at: TimeCount)
 type Decision: addCommit | keepHistory | rejectHistory

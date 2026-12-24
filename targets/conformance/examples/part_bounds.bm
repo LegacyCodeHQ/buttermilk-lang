@@ -1,3 +1,5 @@
+import std.lists { appendItem }
+
 type Day: int
 op Day: <
 
@@ -9,7 +11,10 @@ type Milestones: list<Milestone>
 type Window: (startBy: Day, lastDay: Day)
 type Row: (title: Title, window: Window)
 type Rows: list<Row>
-op Rows: append
+
+fn (items: Rows) append(item: Row): Rows {
+  return appendItem(items, item)
+}
 
 type Best: (title: Title, day: Day)
 

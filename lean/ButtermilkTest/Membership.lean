@@ -29,14 +29,15 @@ entry fn search(keys: Keys, key: Key): Found {
 #guard !checks "seen" "literal"
 
 private def extendsList (spec : String) : Bool :=
-  let source := "type Item: int
+  let source := "import std.lists { appendItem }
+type Item: int
 type Items: list<Item>
-op Items: append
+fn (items: Items) append(item: Item): Items { return appendItem(items, item) }
 entry fn extend(xs: Items, x: Item): Items {
   return xs.append(x)
 }
 "
-  match ButtermilkText.readProgram source [] with
+  match ButtermilkText.readProgram source [("std.lists", include_str "../../std/lists.bm")] with
   | .error _ => false
   | .ok p => p.errors.isEmpty && (ButtermilkText.Equations.verify p.forIR spec).isOk
 

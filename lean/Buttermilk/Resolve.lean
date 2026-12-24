@@ -128,6 +128,37 @@ private def before (value : Value) (type : String) (later : Prelude) : Resolving
   modify fun s => { s with prelude := s.prelude.append later }
   return value
 
+/-- An exact forwarding method can have the same checked append behavior at its
+call sites. Methods with steps, conversions or contracts keep ordinary calls. -/
+private def File.forwardsAppend (file : File) (f : FnDecl) (receiverName next : Name) : Bool :=
+  match f.params with
+  | [receiver, item] =>
+    f.method && f.short != appendName && !f.entry && f.needs.isEmpty && f.steps.isEmpty &&
+    f.unwraps.isEmpty && f.pre.isEmpty && f.post.isEmpty && f.claims.isEmpty && f.relations.isEmpty &&
+    receiverName.text == receiver.name.text && next.text == item.name.text && receiver.name.text != item.name.text &&
+    f.result.text == receiver.type.text && file.listItem? receiver.type.text == some item.type.text
+  | _ => false
+
+private def File.markAppend (file : File) (imports : List Import) : Decl → Decl
+  | .fn f =>
+    match f.returnValue with
+    | .call name [.path receiverName [], .path next []] =>
+      if name.text == appendName && importsAppend imports &&
+        file.forwardsAppend f receiverName next then
+        .fn { f with returnValue := .listAppend (.path receiverName []) (.path next []) name f.result.text }
+      else .fn f
+    | _ => .fn f
+  | d => d
+
+private def File.isAppendMethod (file : File) (key : String) : Bool :=
+  match file.fnNamed? key with
+  | some f =>
+    match f.returnValue with
+    | .listAppend (.path receiverName []) (.path next []) name receiver =>
+      name.text == appendName && receiver == f.result.text && file.forwardsAppend f receiverName next
+    | _ => false
+  | none => false
+
 mutual
 /-- A value with each call of a type's function given the type of the value it is
 called on, with `env` the names in scope, each with its type. -/
@@ -142,6 +173,14 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     let left ← left.resolve file env type
     let (later, right) ← apart (right.resolve file env type)
     return .binary op (← before left type later) right
+  | .call fn [target, item] => do
+    if fn.text == appendName && importsAppend file.imports then
+      let target ← target.resolve file env type
+      let receiver := (env.scope.typeOf? file target).getD type
+      let itemType := (file.listItem? receiver).getD ""
+      let (later, item) ← apart (item.resolve file env itemType)
+      return .listAppend (← before target receiver later) item fn receiver
+    return .call fn (← Value.resolveArgs file env [target, item] (file.paramTypes fn.text))
   | .call fn arguments => return .call fn (← Value.resolveArgs file env arguments (file.paramTypes fn.text))
   | .range left right position => do
     let item := (file.rangeItem? type).getD ""
@@ -165,9 +204,8 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
           return .parts (copiedParts parts head path fields) position
         | _, _ => return .method (.path head path) fn [.parts fields position] ""
     let param := ((file.paramTypes (methodKey receiver fn.text)).drop 1).headD ""
-    let item := file.listItem? receiver
-    let appends := fn.text == "append" && item.isSome && (file.fnNamed? (methodKey receiver fn.text)).isNone
-    let fields ← Value.resolveFields file env fields (fieldTypes file (if appends then item.getD "" else param))
+    let appends := file.isAppendMethod (methodKey receiver fn.text)
+    let fields ← Value.resolveFields file env fields (fieldTypes file param)
     let argument := Value.parts fields position
     return if appends then .listAppend (.path head path) argument fn receiver
       else .method (.path head path) fn [argument] receiver
@@ -175,9 +213,8 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     let target ← target.resolve file env ""
     let receiver := (env.scope.typeOf? file target).getD ""
     let key := methodKey receiver fn.text
-    let listItem := file.listItem? receiver
-    let appends := fn.text == "append" && listItem.isSome && (file.fnNamed? key).isNone
-    let params := if appends then listItem.toList else (file.paramTypes key).drop 1
+    let appends := file.isAppendMethod key
+    let params := (file.paramTypes key).drop 1
     let (later, arguments) ← apart (Value.resolveArgs file env arguments params)
     let target ← before target receiver later
     return match arguments with
@@ -379,9 +416,17 @@ private def promoteOrderingPosts (file : File) : Nat → File
     if decls.any (·.2) then promoteOrderingPosts { file with decls := decls.map (·.1) } remaining
     else file
 
+/-- Resolve declarations together, retaining the primitive imports of the file in
+which each declaration was written. -/
+def File.resolveDeclarations (file : File) (declarations : List (Decl × List Import)) : File :=
+  let prepared := declarations.map fun d => (file.markAppend d.2 d.1, d.2)
+  let scope := { file with decls := prepared.map Prod.fst }
+  let decls := prepared.map fun (decl, imports) => Decl.resolve { scope with imports := imports } decl
+  let resolved := { file with decls }
+  promoteOrderingPosts resolved resolved.fns.length
+
 /-- A file with each call of a type's function resolved. -/
 def File.resolve (file : File) : File :=
-  let resolved := { file with decls := file.decls.map (Decl.resolve file) }
-  promoteOrderingPosts resolved resolved.fns.length
+  file.resolveDeclarations (file.decls.map (·, file.imports))
 
 end Buttermilk

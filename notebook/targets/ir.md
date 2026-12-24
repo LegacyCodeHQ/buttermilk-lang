@@ -26,6 +26,11 @@ target is a separate tool that turns the IR into its language.
 | 14 | `tests` holds each test: its name, its `steps`, shaped as a function's, and its `call` to an entry point. Targets write nothing for it; the check runs it ([Tests](../reference/tests)) |
 | 14 | A platform type is a type with `"platform": "in"`, `"out"` or `"in out"` |
 
+An `append` expression needs an immutable append helper for its concrete list
+type. The JSON emitter adds one primitive `append` operation descriptor per list type
+used this way. This descriptor tells targets to emit the helper. It does not
+grant an operation in source.
+
 ## The format
 
 `buttermilk ir meters.bm` writes JSON; `targets/ir.schema.json` describes it, and

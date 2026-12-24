@@ -3,15 +3,16 @@ import Buttermilk.NestedEdit
 open Buttermilk
 
 private def checks (value other : String) (cell : String := "$x") : Bool :=
-  let source := "type Key: string
+  let source := "import std.lists { appendItem }
+type Key: string
 op Key: ==
 type Meta: (id: Key, info: Key)
 type Child: (id: Key, value: Key, other: Key)
 type Children: list<Child>
-op Children: append
+fn (items: Children) append(item: Child): Children { return appendItem(items, item) }
 type Row: (meta: Meta, children: Children)
 type Rows: list<Row>
-op Rows: append
+fn (items: Rows) append(item: Row): Rows { return appendItem(items, item) }
 entry fn infoOf(meta: Meta): Key {
   return meta.info
 }
@@ -42,7 +43,7 @@ entry fn edit(rows: Rows, path: Key, name: Key, choice: Key): Rows {
   let spec := r#"[["nestedEdit","edit",
     ["","meta",["","id","$key","info","$x"],"children","$children"],
     ["","id","$key","value","$value","other","CELL"]]]"#.replace "CELL" cell
-  match ButtermilkText.readProgram source [] with
+  match ButtermilkText.readProgram source [("std.lists", include_str "../../std/lists.bm")] with
   | .error _ => false
   | .ok file => file.errors.isEmpty && (ButtermilkText.Equations.verify file.forIR spec).isOk
 

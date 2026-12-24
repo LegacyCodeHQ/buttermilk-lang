@@ -31,7 +31,7 @@ namespace ButtermilkTest.PairwisePreservation
 open Buttermilk ButtermilkText
 
 private def availabilityFixture :=
-  "type Minute: int op Minute: < type Window: (start: Minute, end: Minute) " ++
+  "import std.lists { appendItem } type Minute: int op Minute: < type Window: (start: Minute, end: Minute) " ++
   "type Windows: list<Window> type Availability: free | occupied " ++
   "fn compare(old: Window, new: Window): Availability { " ++
   "return if old.start < new.end and new.start < old.end { occupied } else { free } } " ++
@@ -52,7 +52,7 @@ private def scanRecognized (source : String) : Bool :=
 
 private def updates (scanInput keep : String) : String :=
   availabilityFixture.replace "op Minute: <" "op Minute: <, ==" ++
-  "op Windows: append type Audit: clear(previous: Windows) | conflict " ++
+  "fn (items: Windows) append(item: Window): Windows { return appendItem(items, item) } type Audit: clear(previous: Windows) | conflict " ++
   "type Schedule: (confirmed: Windows) " ++
   "fn valid(windows: Windows): Audit { return for window in windows with seen = clear(previous = []) { " ++
     "match seen { clear => { let decision: Availability = availability(seen.previous, window) " ++

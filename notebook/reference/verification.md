@@ -2317,6 +2317,8 @@ step from the called function's guarantee to the caller's (`Cond.within_sound`,
 A function that builds a list can say something of every item in it, by going over `result`:
 
 ```bm
+import std.lists { appendItem }
+
 type Day: int
 op Day: <
 
@@ -2327,7 +2329,10 @@ type Milestone: (day: Day, status: Status)
 type Milestones: list<Milestone>
 type Row: (milestone: Milestone, heading: Day)
 type Rows: list<Row>
-op Rows: append
+
+fn (items: Rows) append(item: Row): Rows {
+  return appendItem(items, item)
+}
 
 fn later(a: Day, b: Day): Day
   ensures result >= a

@@ -59,28 +59,39 @@ list. Buttermilk follows Dafny: a sequence, which every target has as an array.
 
 ## Adding one item
 
-Grant `append` on a named list type. Call it with one item of the list's declared
-element type. The result has the receiver's named type. It contains the existing
-elements in order, followed by the new item. Appending to an empty list produces
-a one-item list. A one-or-more list still yields its own type.
+Import `appendItem` from `std.lists` to append one item to a named list.
+The first argument supplies the list type, and the second must fit its item type.
+The result has the first argument's named type, keeps the existing items in order,
+and adds the new item at the end. An empty input yields one item, and a nonempty
+list still yields its own nonempty type.
 
 ```bm
+import std.lists { appendItem }
+
 type Commit: string
 type Commits: list<Commit>
-op Commits: append
 
-let commits: Commits = ["a"]
-let updated: Commits = commits.append("b")
+fn (commits: Commits) append(commit: Commit): Commits {
+  return appendItem(commits, commit)
+}
+
+entry fn copyCommits(source: Commits): Commits {
+  return for commit in source with result = [] {
+    result.append(commit)
+  }
+}
 ```
 
-The receiver and the item are evaluated once, in that order. Append is a pure
-operation. The original list remains available as a value. A named list type
-must grant the operation before its values can use it.
+The two arguments are evaluated once, in order. Append is pure, so the original
+list remains available. The named method declares which operation the domain
+offers. A method that only forwards its receiver and item to the primitive,
+without steps or contracts, has the primitive's append behavior in the verifier.
+The former `op Commits: append` grant is rejected.
 
 ## The standard library
 
 `Count` is in the standard library, `std/lists.bm`, an ordinary declaration a
-program imports. The list operations are built in.
+program imports. `appendItem` is exported by the compiler through the same module.
 
 - **Shown as written**, by the reference and by each target's own `show`, never a
   language's printing: `Console.print(["Ada", "Bo"])`, `Console.print([])`.

@@ -1,3 +1,4 @@
+import std.lists { appendItem }
 import utc_day { UnixSeconds, UtcDay }
 import deduplicate_commits { Commit, CommitSha, Commits }
 import refresh_schedule { RepositoryId, BranchRef }
@@ -12,7 +13,10 @@ type PageUrl: string
 op PageUrl: ==, !=
 
 type PageUrls: list<PageUrl>
-op PageUrls: append
+
+fn (items: PageUrls) append(item: PageUrl): PageUrls {
+  return appendItem(items, item)
+}
 
 type BranchSelection: defaultBranch | specificBranch(ref: BranchRef)
 type ImportHistory: allHistory | sinceDay(day: UtcDay)

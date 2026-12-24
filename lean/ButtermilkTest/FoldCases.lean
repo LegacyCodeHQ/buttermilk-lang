@@ -1,9 +1,10 @@
 import ButtermilkText
 
 private def acceptsFold (spec : String) : Bool :=
-  let source := "type Name: string
+  let source := "import std.lists { appendItem }
+type Name: string
 type Names: list<Name>
-op Names: append
+fn (items: Names) append(item: Name): Names { return appendItem(items, item) }
 type Groups: list<Names>
 entry fn flatten(groups: Groups): Names {
   return for group in groups with all = [] {
@@ -13,7 +14,7 @@ entry fn flatten(groups: Groups): Names {
   }
 }
 "
-  match ButtermilkText.readProgram source [] with
+  match ButtermilkText.readProgram source [("std.lists", include_str "../../std/lists.bm")] with
   | .error _ => false
   | .ok p => p.errors.isEmpty && (ButtermilkText.Equations.verify p.forIR spec).isOk
 

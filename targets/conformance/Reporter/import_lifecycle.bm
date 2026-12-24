@@ -1,3 +1,4 @@
+import std.lists { appendItem }
 import utc_day { UnixSeconds }
 import deduplicate_commits { Commit, CommitSha, Commits }
 import finish_import { ImportCheckpoint, ImportMode, PageProgress, Publication, PublicationCandidate, HistoryOrdering, preparePublication }
@@ -11,7 +12,10 @@ op ImportJobId: ==, !=
 op InstallationId: !=
 
 type CleanupJobs: list<ImportJobId>
-op CleanupJobs: append
+
+fn (items: CleanupJobs) append(item: ImportJobId): CleanupJobs {
+  return appendItem(items, item)
+}
 
 type PublishedImport: nothingPublished | publishedJob(jobId: ImportJobId, history: Publication)
 type JobSelection: noJob | selected(jobId: ImportJobId)

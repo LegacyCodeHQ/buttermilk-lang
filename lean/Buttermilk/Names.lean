@@ -162,7 +162,10 @@ def valueUses (file : File) (scope : Scope) : Value → String → List Occurren
     valueUses file scope left item ++ valueUses file scope right item
   | .list items _, expected => itemUses file scope items ((file.listItem? expected).getD "")
   | .listAppend target item name receiver, _ =>
-    valueUses file scope target receiver ++ opUse file receiver { op := .append, position := name.position } ++
+    let declaration := (file.fnNamed? (methodKey receiver name.text)).map FnDecl.written
+    let call : Occurrence := ⟨name, declaration, ""⟩
+    (if name.text == appendName then call :: valueUses file scope target receiver
+      else valueUses file scope target receiver ++ [call]) ++
       valueUses file scope item ((file.listItem? receiver).getD "")
   | .method target fn arguments receiver, _ =>
     match file.fnNamed? (methodKey receiver fn.text) with

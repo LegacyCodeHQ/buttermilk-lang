@@ -325,7 +325,7 @@ inductive Fits (file : File) (test : Bool) (env : List (String × String)) : Val
       (test = false → file.platformDir? name ≠ some .in) →
       Fits file test env (.list items position) name
   | listAppend {target item : Value} {name : Name} {type itemType : String} :
-      file.listItem? type = some itemType → Declares file type .append →
+      file.listItem? type = some itemType →
       Fits file test env target type → Fits file test env item itemType →
       (test = false → file.platformDir? type ≠ some .in) →
       Fits file test env (.listAppend target item name type) type
@@ -375,7 +375,7 @@ def FormFits : TypeBody → OpForm → Prop
     (r.text = "int" ∧ ∀ o ∈ ops, o.op.onList = false) ∨
     (r.text = "long" ∧ ∀ o ∈ ops, ((o.op == .plus || o.op == .minus || o.op == .divide || o.op == .times) || o.op.isComparison) = true) ∨
     (r.text = "string" ∧ ∀ o ∈ ops, o.op.isEquality = true)
-  | .list _ nonEmpty, .short ops => ∀ o ∈ ops, o.op.onList = true ∧ (o.op = .first → nonEmpty = true)
+  | .list _ nonEmpty, .short ops => ∀ o ∈ ops, o.op.grantedOnList = true ∧ (o.op = .first → nonEmpty = true)
   | .choices _, .short ops => ∀ o ∈ ops, o.op.isEquality = true
   | .parts _, .defined o .. => (o.op.isComparison || o.op.onList || o.op == .divide || o.op == .times) = false
   | _, _ => False
@@ -1052,8 +1052,9 @@ def Value.uses (file : File) (scope : ValueScope) : Value → String → List Us
     Value.uses file scope left item ++ Value.uses file scope right item
   | .list items _, type =>
     Value.argUses file scope items (items.map fun _ => (file.listItem? type).getD "")
-  | .listAppend target item _ receiver, _ =>
-    .op receiver .append :: (Value.uses file scope target receiver ++
+  | .listAppend target item name receiver, _ =>
+    .fn (if name.text == appendName then appendName else methodKey receiver name.text) ::
+      (Value.uses file scope target receiver ++
       Value.uses file scope item ((file.listItem? receiver).getD ""))
   | .method target fn arguments receiver, _ =>
     .fn (methodKey receiver fn.text) :: (Value.uses file scope target receiver ++

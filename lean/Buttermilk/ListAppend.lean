@@ -5,6 +5,16 @@ The receiver and result have the same named list type. -/
 
 namespace Buttermilk
 
+def appendModule : String := "std.lists"
+def appendName : String := "appendItem"
+
+def importsAppend (imports : List Import) : Bool :=
+  imports.any fun i => i.module == appendModule && i.names.any (·.text == appendName)
+
+/-- A primitive-only import takes no source declarations from the module. -/
+def Import.takesSource (i : Import) : Bool :=
+  i.module != appendModule || i.names.any (·.text != appendName)
+
 /-- A list type's item type. -/
 def File.listItem? (file : File) (type : String) : Option String :=
   match file.typeNamed? type with

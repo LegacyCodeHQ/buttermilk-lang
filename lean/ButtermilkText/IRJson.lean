@@ -1,5 +1,6 @@
 import Lean.Data.Json
 import Buttermilk.IR
+import Buttermilk.Precondition
 
 /-!
 # The IR as JSON
@@ -13,6 +14,17 @@ namespace ButtermilkText
 open Lean (Json)
 open Buttermilk.IR
 open Buttermilk (Op)
+
+/-- Append expressions use target helpers that are independent of source grants. -/
+def withAppendHelpers (file : Buttermilk.File) (program : Program) : Program :=
+  let types := Buttermilk.Verification.walkFileValues file fun _ _ _ value =>
+    match value with
+    | .listAppend _ _ _ type => [type]
+    | _ => []
+  let helpers : List OpDecl := types.eraseDups.map fun type =>
+    let position := ((file.typeNamed? type).map (·.name.position)).getD ⟨0, 0⟩
+    { type, op := .append, at_ := atOf position, body := .primitive }
+  { program with operations := program.operations ++ helpers }
 
 -- #region ir-json
 /-- A source position. -/

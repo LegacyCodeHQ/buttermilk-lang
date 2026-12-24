@@ -79,7 +79,7 @@ private def batch (source config : String) (out : System.FilePath) (rules : List
     let stem := stemOf name
     IO.FS.createDirAll out
     IO.FS.writeFile (out / "program.json")
-      ((programJson ir (program.fileOf stem) (program.files stem)).pretty ++ "\n")
+      ((programJson (withAppendHelpers file ir) (program.fileOf stem) (program.files stem)).pretty ++ "\n")
     IO.FS.writeFile (out / "reference.txt") (String.join (recorded.map fun r => snapshotText r.2))
     return 0
 

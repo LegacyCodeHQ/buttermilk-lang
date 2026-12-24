@@ -1,3 +1,5 @@
+import std.lists { appendItem }
+
 type Day: int
 op Day: <
 
@@ -20,7 +22,10 @@ type Milestone: (id: MilestoneId, day: Day, progress: Progress, waitsFor: Milest
 type Milestones: list<Milestone>
 type Row: (milestone: Milestone, heading: Day)
 type Rows: list<Row>
-op Rows: append
+
+fn (items: Rows) append(item: Row): Rows {
+  return appendItem(items, item)
+}
 
 type Waits: yes | no
 op Waits: ==

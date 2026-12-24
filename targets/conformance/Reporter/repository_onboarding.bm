@@ -1,3 +1,4 @@
+import std.lists { appendItem }
 import refresh_schedule { RepositoryId, RepositoryRefresh, queueRefresh, ReporterRefresh, TrackedBranch, LastUtcCheck }
 import import_checkpoint { BranchSelection, ImportHistory }
 import installation_access { InstallationId, ReporterInstallation }
@@ -8,11 +9,17 @@ op RepositoryName: !=
 type RepositoryAccess: (repositoryId: RepositoryId, installationId: InstallationId, name: RepositoryName)
 type RegisteredRepository: (access: RepositoryAccess, monitoring: Monitoring, settings: RepositorySettings, refresh: RepositoryRefresh)
 type RepositoryCatalog: list<RegisteredRepository>
-op RepositoryCatalog: append
+
+fn (items: RepositoryCatalog) append(item: RegisteredRepository): RepositoryCatalog {
+  return appendItem(items, item)
+}
 
 type MissingRepository: missingRepository | knownRepository(repo: RegisteredRepository)
 type FirstBackfills: list<RepositoryId>
-op FirstBackfills: append
+
+fn (items: FirstBackfills) append(item: RepositoryId): FirstBackfills {
+  return appendItem(items, item)
+}
 
 platform ReporterOnboarding {
   in type RegistrationAttempt: committed(access: RepositoryAccess) | rolledBack(access: RepositoryAccess)

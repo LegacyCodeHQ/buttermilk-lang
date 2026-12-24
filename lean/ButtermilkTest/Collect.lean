@@ -1,11 +1,12 @@
 import ButtermilkText
 
 private def accepts (spec : String) : Bool :=
-  let source := "type Time: long
+  let source := "import std.lists { appendItem }
+type Time: long
 op Time: +, <=
 type Flag: ready | pending
 type Flags: list<Flag>
-op Flags: append
+fn (items: Flags) append(item: Flag): Flags { return appendItem(items, item) }
 fn due(start: Time, clock: Time): Flag {
   return if start + 60 <= clock {
     ready
@@ -21,7 +22,7 @@ entry fn safe(start: Time, clock: Time): Flag {
   }
 }
 type SomeFlags: list<Flag>+
-op SomeFlags: append
+fn (items: SomeFlags) append(item: Flag): SomeFlags { return appendItem(items, item) }
 type Batch: empty | full(values: SomeFlags)
 fn gather(rows: Flags, seed: Batch): Batch {
   return for row in rows with acc = seed {
@@ -44,7 +45,7 @@ entry fn copy(rows: Flags): Flags {
   }
 }
 "
-  match ButtermilkText.readProgram source [] with
+  match ButtermilkText.readProgram source [("std.lists", include_str "../../std/lists.bm")] with
   | .error _ => false
   | .ok file => file.errors.isEmpty && (ButtermilkText.Equations.verify file.forIR spec).isOk
 

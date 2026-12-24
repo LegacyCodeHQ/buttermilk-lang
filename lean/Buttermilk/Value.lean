@@ -65,6 +65,11 @@ def Op.onList : Op → Bool
   | .count | .first | .append => true
   | _ => false
 
+/-- The list operations still made available through an `op` declaration. -/
+def Op.grantedOnList : Op → Bool
+  | .count | .first => true
+  | _ => false
+
 /-- Text comparisons use exact equality. -/
 def Op.isEquality : Op → Bool
   | .equal | .notEqual => true

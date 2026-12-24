@@ -1,3 +1,5 @@
+import std.lists { appendItem }
+
 type Day: int
 type Title: string
 type Dates: (start: Day, end: Day)
@@ -6,7 +8,11 @@ type Milestone: (title: Title, dates: Dates, state: State)
 type Milestones: list<Milestone>
 
 op Day: +
-op Milestones: append
+
+fn (items: Milestones) append(item: Milestone): Milestones {
+  return appendItem(items, item)
+}
+
 op Dates: + (p, q) = (p with end = p.end + q.end)
 
 let week: Dates = (start = 1, end = 5)
