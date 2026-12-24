@@ -23,6 +23,8 @@ evaluation point, so earlier compound values are saved before its binding and
 unselected branches keep their call bindings inside the branch.
 
 A copy, `(m with day = 12)`, is written as the value with parts it stands for (Copy).
+When the replacements are out of declaration order, a function saves compound
+values in written order before assembling the record.
 -/
 
 namespace Buttermilk
@@ -58,10 +60,19 @@ private def Around.path (env : Around) (head : Name) (parts : List Name) : Name 
   | some (start, name) => (⟨name.text, head.position⟩, parts.drop (start.length - 1))
   | none => (head, parts)
 
-/-- The names taken in the file, and the bindings to write before the step being read. -/
+/-- Generated bindings before a value. Projection readings can move early.
+A computed binding must follow preceding expressions and stay in its branch. -/
+private structure Prelude where
+  steps : List Step := []
+  ordered : Bool := false
+
+private def Prelude.append (first later : Prelude) : Prelude :=
+  ⟨first.steps ++ later.steps, first.ordered || later.ordered⟩
+
+/-- Fresh names and the bindings to write before the step being read. -/
 private structure Pending where
   taken : List String
-  steps : List Step := []
+  prelude : Prelude := {}
 
 private abbrev Resolving := StateM Pending
 
@@ -71,12 +82,12 @@ private def _root_.Buttermilk.ConditionalBranch.after (body : ConditionalBranch 
   if own.isEmpty then body else { body with steps := some (own ++ body.steps.getD []) }
 
 /-- A value or block resolved apart from the steps around it, with its own bindings. -/
-private def apart (resolving : Resolving α) : Resolving (List Step × α) := do
-  let before := (← get).steps
-  modify ({ · with steps := [] })
+private def apart (resolving : Resolving α) : Resolving (Prelude × α) := do
+  let before := (← get).prelude
+  modify ({ · with prelude := {} })
   let result ← resolving
-  let own := (← get).steps
-  modify ({ · with steps := before })
+  let own := (← get).prelude
+  modify ({ · with prelude := before })
   return (own, result)
 
 /-- Bind the parts a match is on, when they lead to a value with choices and a function
@@ -89,7 +100,7 @@ private def bindMatched (file : File) (env : Around) (head : Name) (parts : List
   let some { body := .choices _, .. } := file.typeNamed? type | return (subject, rest, env)
   let name := matchedName (← get).taken head parts
   modify fun s => { taken := name.text :: s.taken
-                    steps := s.steps ++ [.bind name ⟨type, head.position⟩ (.path subject rest)] }
+                    prelude := s.prelude.append ⟨[.bind name ⟨type, head.position⟩ (.path subject rest)], false⟩ }
   return (name, [], { env with
     scope := env.scope.bind name.text type
     matched := (head.text :: parts.map (·.text), name) :: env.matched })
@@ -98,24 +109,23 @@ private def bindMatched (file : File) (env : Around) (head : Name) (parts : List
 private def saveAt (base : Name) (value : Value) (type : String) : Resolving Name := do
   let name := matchedName (← get).taken base []
   modify fun s => { taken := name.text :: s.taken
-                    steps := s.steps ++ [.bind name ⟨type, ⟨0, 0⟩⟩ value] }
+                    prelude := s.prelude.append ⟨[.bind name ⟨type, ⟨0, 0⟩⟩ value], true⟩ }
   return name
 
-/-- Path readings can move early, but a call subject's arguments can include decisions with
-platform steps. Keep earlier compound expressions ahead of the call. -/
-private def hasCallBinding (steps : List Step) : Bool := steps.any fun
-  | .bind _ _ (.call ..) => true
-  | _ => false
+/-- Simple readings stay in place in the final expression. Save a compound value
+when its evaluation would otherwise move past another expression. -/
+private def saveCompound (base : String) (type : String) (value : Value) : Resolving Value := do
+  match value with
+  | .path .. | .number .. | .decimal .. | .text .. => pure value
+  | _ =>
+    if type.isEmpty then pure value
+    else do
+      let name ← saveAt ⟨base, value.position⟩ value type
+      pure (.path name [])
 
-private def before (value : Value) (type : String) (later : List Step) : Resolving Value := do
-  let value ← match value with
-    | .path .. | .number .. | .decimal .. | .text .. => pure value
-    | _ =>
-      if hasCallBinding later && !type.isEmpty then do
-        let name ← saveAt ⟨"matchInput", value.position⟩ value type
-        pure (.path name [])
-      else pure value
-  modify fun s => { s with steps := s.steps ++ later }
+private def before (value : Value) (type : String) (later : Prelude) : Resolving Value := do
+  let value ← if later.ordered then saveCompound "earlierValue" type value else pure value
+  modify fun s => { s with prelude := s.prelude.append later }
   return value
 
 mutual
@@ -145,9 +155,15 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     let receiver := (env.scope.follow file head path).getD ""
     if fn.text == copyName then
       let fields ← Value.resolveFields file env fields (fieldTypes file receiver)
-      return match copyError? file env.scope type head path fields, file.typeNamed? receiver with
-        | none, some { body := .parts parts, .. } => .parts (copiedParts parts head path fields) position
-        | _, _ => .method (.path head path) fn [.parts fields position] ""
+      match copyError? file env.scope type head path fields, file.typeNamed? receiver with
+        | none, some { body := .parts parts, .. } => do
+          let fields ← if env.runs && !copyInOrder parts fields then
+            fields.mapM fun (name, value) => do
+              let type := ((parts.find? (·.name.text == name.text)).map (·.type.text)).getD ""
+              return (name, ← saveCompound (name.text ++ "Override") type value)
+          else pure fields
+          return .parts (copiedParts parts head path fields) position
+        | _, _ => return .method (.path head path) fn [.parts fields position] ""
     let param := ((file.paramTypes (methodKey receiver fn.text)).drop 1).headD ""
     let item := file.listItem? receiver
     let appends := fn.text == "append" && item.isSome && (file.fnNamed? (methodKey receiver fn.text)).isNone
@@ -198,7 +214,7 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     let (later, initial) ← apart (initial.resolve file env type)
     let collection ← before collection collectionType later
     let (own, body) ← apart (resolveBranch file bodyEnv type ⟨steps, result⟩)
-    return .forValue item collection collectionType accumulator initial (body.after own) position
+    return .forValue item collection collectionType accumulator initial (body.after own.steps) position
   | v => return v
 
 /-- A branch's call bindings stay inside the branch. Readings of parts can still go
@@ -207,13 +223,13 @@ private def resolveBranch (file : File) (env : Around) (type : String) :
     ConditionalBranch Value → Resolving (ConditionalBranch Value)
   | ⟨none, result⟩ => do
     let (own, result) ← apart (result.resolve file env type)
-    if hasCallBinding own then return ⟨some own, result⟩
-    modify fun s => { s with steps := s.steps ++ own }
+    if own.ordered then return ⟨some own.steps, result⟩
+    modify fun s => { s with prelude := s.prelude.append own }
     return ⟨none, result⟩
   | ⟨some steps, result⟩ => do
     let (steps, localEnv) ← resolveSteps file env steps
     let (own, result) ← apart (result.resolve file localEnv type)
-    return ⟨some (steps ++ own), result⟩
+    return ⟨some (steps ++ own.steps), result⟩
 
 /-- An arm's local bindings end with its result. -/
 private def Value.resolveArms (file : File) (env : Around) (subject : Name) (type : String) :
@@ -221,12 +237,12 @@ private def Value.resolveArms (file : File) (env : Around) (subject : Name) (typ
   | [] => return []
   | ⟨armTag, none, result⟩ :: arms => do
     let (own, result) ← apart (result.resolve file (env.select file subject armTag) type)
-    return ⟨armTag, if own.isEmpty then none else some own, result⟩ ::
+    return ⟨armTag, if own.steps.isEmpty then none else some own.steps, result⟩ ::
       (← Value.resolveArms file env subject type arms)
   | ⟨armTag, some steps, result⟩ :: arms => do
     let (steps, localEnv) ← resolveSteps file (env.select file subject armTag) steps
     let (own, result) ← apart (result.resolve file localEnv type)
-    return ⟨armTag, some (steps ++ own), result⟩ :: (← Value.resolveArms file env subject type arms)
+    return ⟨armTag, some (steps ++ own.steps), result⟩ :: (← Value.resolveArms file env subject type arms)
 
 /-- Values, each resolved using its expected positional type. -/
 private def Value.resolveArgs (file : File) (env : Around) : List Value → List String → Resolving (List Value)
@@ -253,15 +269,15 @@ private def resolveSteps (file : File) : Around → List Step → Resolving (Lis
   | env, .bind name type value :: steps => do
     let (own, value) ← apart (value.resolve file env type.text)
     let (rest, out) ← resolveSteps file (env.bind name.text type.text) steps
-    return (own ++ .bind name type value :: rest, out)
+    return (own.steps ++ .bind name type value :: rest, out)
   | env, .call contract operation arguments :: steps => do
     let (own, arguments) ← apart (Value.resolveArgs file env arguments [])
     let (rest, out) ← resolveSteps file env steps
-    return (own ++ .call contract operation arguments :: rest, out)
+    return (own.steps ++ .call contract operation arguments :: rest, out)
   | env, .ask name type contract operation arguments :: steps => do
     let (own, arguments) ← apart (Value.resolveArgs file env arguments [])
     let (rest, out) ← resolveSteps file (if name.text == "_" then env else env.bind name.text type.text) steps
-    return (own ++ .ask name type contract operation arguments :: rest, out)
+    return (own.steps ++ .ask name type contract operation arguments :: rest, out)
 end
 
 /-- A value no function runs, with these names in scope: it can bind nothing before it. -/
@@ -277,7 +293,7 @@ private def FnDecl.resolveBody (file : File) (f : FnDecl) : List Step × Value :
   let resolving : Resolving (List Step × Value) := do
     let (steps, env) ← resolveSteps file { scope := ⟨f.scope, []⟩, runs := true } f.steps
     let (own, result) ← apart (f.returnValue.resolve file env f.result.text)
-    return (steps ++ own, result)
+    return (steps ++ own.steps, result)
   (resolving.run { taken := file.takenNames }).1
 
 /-- A test's lines resolved, with `env` its values so far. -/

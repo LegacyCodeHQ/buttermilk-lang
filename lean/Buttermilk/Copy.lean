@@ -16,22 +16,25 @@ holds the parts given. `with` is a keyword, so no function has that name.
 
 namespace Buttermilk
 
-/-- What is wrong with the parts a copy gives, against those declared: each is
-declared, and they come in the declared order, each once. -/
+/-- Each replacement names a declared part, and each name is given once. -/
 private def copiedPartError? (type : String) (all : List PartDecl) :
-    List (Name × Value) → List PartDecl → Option Error
+    List (Name × Value) → List String → Option Error
   | [], _ => none
-  | (given, _) :: fields, parts =>
+  | (given, _) :: fields, seen =>
     let error := fun message fix => some {
       id := .V6, message, position := given.position, found := .text given.text, fix : Error }
-    match parts.dropWhile (·.name.text != given.text) with
-    | _ :: later => copiedPartError? type all fields later
-    | [] =>
-      if all.any (·.name.text == given.text) then
-        error s!"`{given.text}` is given twice, or after a part declared later"
-          s!"each part once, in the declared order: {", ".intercalate (all.map (·.name.text))}"
-      else error s!"`{type}` has no part `{given.text}`"
+    if seen.contains given.text then
+      error s!"`{given.text}` is given twice" "give each part at most once"
+    else if all.any (·.name.text == given.text) then
+      copiedPartError? type all fields (given.text :: seen)
+    else
+      error s!"`{type}` has no part `{given.text}`"
         s!"one of its parts: {", ".intercalate (all.map (·.name.text))}"
+
+/-- Whether the replacements already follow declaration order. -/
+def copyInOrder (parts : List PartDecl) (fields : List (Name × Value)) : Bool :=
+  let written := fields.map (·.1.text)
+  (parts.map (·.name.text)).filter written.contains == written
 
 /-- Why a copy of `head.path` with these parts is not a value of the type `expected`
 (V6), if it is not: the value copied is of that type, which has parts, and the copy
@@ -48,7 +51,7 @@ def copyError? (file : File) (scope : ValueScope) (expected : String) (head : Na
     | some { body := .parts parts, .. } =>
       if type != expected then
         error s!"`{written}` has type `{type}`, but `{expected}` is expected here" s!"a value of `{expected}`"
-      else (copiedPartError? type parts fields parts).orElse fun _ =>
+      else (copiedPartError? type parts fields []).orElse fun _ =>
         if fields.length == parts.length then
           error s!"every part of `{written}` is changed, so nothing is copied"
             "the parts alone, without the name and `with`"

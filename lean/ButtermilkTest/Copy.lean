@@ -44,12 +44,33 @@ private def copyErrors (value : String) : List (ErrorId × Found) :=
 -- Another type with the same parts is still another type.
 #guard copyErrors "(t with day = 12)" == [(.V6, .text "t")]
 
--- The parts are declared, each once, in order, and some are kept.
+-- The parts are declared, each once, and some are kept.
 #guard copyErrors "(m with days = 12)" == [(.V6, .text "days")]
 #guard copyErrors "(m with day = 12, day = 13)" == [(.V6, .text "day")]
-#guard copyErrors "(m with day = 12, name = \"Beta\")" == [(.V6, .text "name")]
+#guard copyErrors "(m with day = 12, name = \"Beta\")" == [(.V6, .text "m")]
 #guard copyErrors "(m with name = \"Beta\", day = 12)" == [(.V6, .text "m")]
 #guard copyErrors "(m with day = \"Beta\")" == [(.V5, .text "\"")]
+
+-- Reversed overrides reach the same named parts and preserve the omitted part.
+private def threeParts : String := r#"
+type Day: int
+type Title: string
+type Milestone: (title: Title, start: Day, end: Day)
+entry fn move(m: Milestone): Milestone {
+  return (m with end = 10, start = 2)
+}
+"#
+#guard errors threeParts == []
+#guard errors (threeParts.replace
+    "entry fn move(m: Milestone): Milestone {\n  return (m with end = 10, start = 2)\n}"
+    ("let m: Milestone = (title = \"plan\", start = 0, end = 1)\n" ++
+      "let moved: Milestone = (m with end = 10, start = 2)\n" ++
+      "entry fn move(): Milestone { return moved }")) == []
+#guard errors (threeParts.replace "end = 10, start = 2" "end = 10, start = 2, end = 11") ==
+  [(.V6, .text "end")]
+#guard errors (threeParts.replace "end = 10, start = 2" "end = 10, deadline = 2") ==
+  [(.V6, .text "deadline")]
+#guard errors (threeParts.replace "(m with end = 10, start = 2)" "(title = m.title, end = 10, start = 2)") != []
 
 -- A copy has its parentheses, and gives at least one part.
 #guard copyErrors "m with day = 12" == [(.P22, .text "with")]
@@ -72,5 +93,45 @@ private def same (one other : String) : Bool :=
 #guard same "(p.left with name = \"Beta\")" "(name = \"Beta\", day = p.left.day)"
 #guard !same "(m with day = 12)" "(name = m.name, day = 13)"
 #guard !same "(t with day = 12)" "(name = t.name, day = 12)"
+
+-- A reordered copy evaluates each replacement once at its written point,
+-- including when the copy follows another effectful field in a larger record.
+private def orderedEffects : String := r#"
+platform Console { fn print(value: any): unit }
+type Text: string
+type Mode: quiet | loud
+type Profile: (name: Text, locale: Text, zone: Text)
+type Report: (previous: Text, profile: Profile)
+
+entry fn edit(profile: Profile, mode: Mode): Report needs { Console } {
+  return (previous = match mode {
+    quiet => profile.name
+    loud => { Console.print(profile.name) profile.name }
+  }, profile = (profile with zone = match mode {
+    quiet => "UTC"
+    loud => { Console.print(profile.zone) "UTC" }
+  }, locale = match mode {
+    quiet => "en"
+    loud => { Console.print(profile.locale) "en" }
+  }))
+}
+"#
+
+private def runEdit (mode : String) : Option (List Call × Result) := do
+  let file ← (parseProgram orderedEffects).toOption
+  let ir := IR.lowerSource "copy.bm" file
+  let edit ← ir.functions.find? (·.name == "edit")
+  let profile := Result.parts [("name", .text "Ada"), ("locale", .text "fr"), ("zone", .text "EST")]
+  IR.runBodyIR ir [] edit.returnValue [("profile", profile), ("mode", .tag mode [])] edit.steps
+
+private def edited : Result :=
+  .parts [("previous", .text "Ada"),
+    ("profile", .parts [("name", .text "Ada"), ("locale", .text "en"), ("zone", .text "UTC")])]
+
+#guard errors orderedEffects == []
+#guard decide (runEdit "loud" =
+  some ([⟨"Console", "print", [.text "Ada"]⟩, ⟨"Console", "print", [.text "EST"]⟩,
+    ⟨"Console", "print", [.text "fr"]⟩], edited))
+#guard decide (runEdit "quiet" = some ([], edited))
 
 end ButtermilkTest.Copy

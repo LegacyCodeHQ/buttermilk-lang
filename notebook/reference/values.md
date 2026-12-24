@@ -79,7 +79,7 @@ them apart. The names of a type's parts follow the same rule (Types, T6).
 | V3  | A value gives exactly the parts its type declares, each once, in the declared order | There are no default values yet, and one order reads the same everywhere | `(x = 3, y = 0)`, not `(x = 3)`, `(y = 0, x = 3)` or `(x = 3, y = 0, z = 1)` |
 | V4  | A value's type must be declared in the file | A name that no declaration gives means nothing | Declare it, `type Kelvin: int`, or use a declared type |
 | V5  | A value must fit its type: a number in its range for a single-value type, parts for a type with parts, and one of its tags for a type with choices | A value is checked against its type, and nothing else | `let room: Celsius = 25`, not `256`; `let p: Point = (x = 3, y = 0)`, not `3`; `let l: Light = on`, not `dim` |
-| V6  | A copy, `(m with day = 12)`, copies a name, or a part of one, of the expected type, which has parts. It gives some of the parts, but not all, each once, in the declared order | A copy that keeps nothing copies nothing, and one order reads the same everywhere | `(m with day = 12)`, not `(m with days = 12)`; `(name = "Beta", day = 12)` when every part changes |
+| V6  | A copy, `(m with day = 12)`, copies a name, or a part of one, of the expected type, which has parts. It gives at least one part, each at most once, in any order, and keeps at least one part from the original | A copy keeps part of the original and identifies every replacement by its name | `(m with day = 12)`, not `(m with days = 12)`; `(name = "Beta", day = 12)` when every part changes |
 
 As with types (T4), the first declaration of a name is the value, and each later
 declaration with that name gets V2, pointing back to the first. A value and a type
@@ -139,7 +139,7 @@ entry fn moved(m: Milestone, day: Day): Milestone {
 }
 
 entry fn renamed(m: Milestone, day: Day): Milestone {
-  return (m with name = "Beta", day = day)
+  return (m with day = day, name = "Beta")
 }
 ```
 
@@ -147,9 +147,14 @@ Read `(m with day = 12)` as "`m`, with its `day` 12". `m` itself is as it was.
 
 - **It means the value it stands for.** `(m with day = 12)` is
   `(name = m.name, day = 12, end = m.end)`, and is checked, proved and generated as
-  that value. Adding a part to the type changes no copy.
-- **Commas separate the parts**, in the order the type declares them, as when a value
-  gives every part (V3).
+  that value. When changed parts are given out of declaration order in a
+  function, resolution can bind their values before constructing the record
+  in declaration order. The bindings preserve evaluation at the copy's site.
+  Adding a part to the type changes no existing copy.
+- **Commas separate the parts.** Changed parts can come in any order. Each name
+  must be declared by the type and appear at most once. The copy keeps the
+  original value for every omitted part, and at least one part must be omitted.
+  The changed values follow the same evaluation order as other expressions.
 - **The parentheses are always written**, as around any value with parts.
 - **What is copied is a name, or a part of one**: `m` or `task.dates`. Name the result
   of a call first.
