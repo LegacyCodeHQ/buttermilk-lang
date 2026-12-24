@@ -108,4 +108,43 @@ private def wraps (promise : String) : String :=
 -- A guarantee still restates no body.
 #guard ids (shows "result == atRisk when launch.day < expected" (using_ call)) == ["K7"]
 
+/-- A matching item establishes an allowed tag even when the fold starts free.
+An unrelated item must preserve the result already established. -/
+private def bookingFold (overlap otherwise : String) : String :=
+  "type Item: int op Item: == type Minute: int op Minute: < " ++
+  "type Window: (item: Item, start: Minute, end: Minute) type Windows: list<Window> " ++
+  "type Availability: free | occupied " ++
+  "fn availability(windows: Windows, request: Window): Availability " ++
+  "ensures result != free for current in windows when current.item == request.item and " ++
+  "current.start < request.end and request.start < current.end " ++
+  "{ return for current in windows with status = free { " ++
+  "if current.item == request.item and current.start < request.end and request.start < current.end " ++
+  "{ " ++ overlap ++ " } else { " ++ otherwise ++ " } } } " ++
+  "entry fn checkBooking(windows: Windows, request: Window): Availability " ++
+  "{ return availability(windows, request) }"
+
+#guard ids (bookingFold "occupied" "status") == []
+#guard (ids (bookingFold "occupied" "free")).contains "K5"
+#guard ids ((bookingFold "occupied" "status").replace
+  "and request.start < current.end { occupied }" "and current.end < request.start { occupied }") == ["K5"]
+
+/-- The booking decision can rule out the helper's free arm for an overlapping item. -/
+private def bookingDecision (busy available list : String) : String :=
+  (bookingFold "occupied" "status").replace
+    "entry fn checkBooking(windows: Windows, request: Window): Availability { return availability(windows, request) }"
+    ("op Minute: <= op Availability: == type Decision: invalid | waitlisted | confirmed " ++
+      "fn book(windows: Windows, other: Windows, request: Window): Decision " ++
+      "ensures result != confirmed for current in windows when current.item == request.item and " ++
+      "current.start < request.end and request.start < current.end " ++
+      "{ let checked: Availability = availability(" ++ (if list == "windows" then "other" else "windows") ++ ", request) " ++
+      "return if request.end <= request.start or checked == free { invalid } else { " ++
+      "let status: Availability = availability(" ++ list ++ ", request) " ++
+      "match status { occupied => " ++ busy ++ " free => " ++ available ++ " } } } " ++
+      "entry fn checkBooking(windows: Windows, other: Windows, request: Window): Decision " ++
+      "{ return book(windows, other, request) }")
+
+#guard ids (bookingDecision "waitlisted" "confirmed" "windows") == []
+#guard ids (bookingDecision "confirmed" "waitlisted" "windows") == ["K5"]
+#guard ids (bookingDecision "waitlisted" "confirmed" "other") == ["K5"]
+
 end ButtermilkTest.Verification

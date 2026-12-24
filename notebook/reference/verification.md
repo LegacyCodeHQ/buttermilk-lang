@@ -2220,6 +2220,27 @@ Lean proves it from evaluation being deterministic (`callMeets_sound` in `EveryI
 The checker runs a call in a guarantee for at most 10,000 steps of depth, so the theorem takes as a
 premise that each call answers within them (`EveryItem.Answers`).
 
+### A choice established by an item
+
+A fold over an input list can rule out a choice in its final result when
+one of its items meets a condition. For example, if an existing booking for
+the same item overlaps the requested window, the scan cannot return
+`free`.
+
+For each iteration, check two things. When its own item meets the
+condition, the iteration must return an allowed choice. When its starting
+accumulator is already an allowed choice, the iteration must keep it
+allowed regardless of its own item. Neither obligation assumes the list has
+a known length. An empty list has no item that can trigger the guarantee.
+
+This uses the same `for item in list when …` clause as numeric list
+guarantees. The checked result can compare choices by tag, without reading
+their payloads. The initial accumulator need not be an allowed choice.
+
+A caller can use a checked guarantee of this form to rule out a match arm
+on a helper's returned choice. It must pass the same list and establish the
+helper's condition for the item in question, using the arguments it passes.
+
 ### Passing on a guarantee for every item
 
 **Status:** Decided. Built for the calls described here.

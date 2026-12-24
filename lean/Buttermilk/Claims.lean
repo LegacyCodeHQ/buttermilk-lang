@@ -833,7 +833,7 @@ def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
       fix := "return the selected tag and copy the parameter or literal choice on every matching path" }
 
 private def itemsProved (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (c : Claim) : Bool :=
-  eachNamesOK file f c && (EveryItem.proves file claims f c || ReturnedItems.proves file claims f c)
+  eachNamesOK file f c && (EveryItem.proves file claims f c || ReturnedItems.proves file claims f c || ChoiceClaim.provesEach file claims f c)
 
 /-- A guarantee about the choice returned that does not restate the body (K7). -/
 private def choiceProved (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (c : Claim) : Bool :=
@@ -865,6 +865,7 @@ def RelationalReturnInputs (file : File) (f : FnDecl) (c : Claim) (args : List R
         EveryItem.CalleeItems file (returnClaimAt file file.fns.length) ∧
         ReturnedItems.CalleeReturns file (returnClaimAt file file.fns.length) ∧
         ChoiceClaim.CalleeChoices file (returnClaimAt file file.fns.length) ∧
+        ChoiceClaim.CalleeEachChoices file (returnClaimAt file file.fns.length) ∧
         ∀ r, SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r →
           EveryItem.Answers file f c args r
 
@@ -874,7 +875,7 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
     (inputs : RelationalReturnInputs file f c args)
     (run : SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r) :
     claimTrue file f (("result", r) :: bindParams f.params args) c = true := by
-  obtain ⟨admitted, fields, contracts, callees, returns, choices, answers⟩ := inputs checked
+  obtain ⟨admitted, fields, contracts, callees, returns, choices, eachChoice, answers⟩ := inputs checked
   have helpers : RelationalReturns.BindingModels file (Relations.bindingFacts file (returnClaimAt file file.fns.length)) := by
     intro ctx env n t v result models ev c member _
     exact Relations.bindingFacts_sound models.guards contracts ev member
@@ -889,12 +890,18 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
   · rename_i listed
     unfold itemsProved at checked
     simp only [Bool.and_eq_true, Bool.or_eq_true] at checked
-    rcases checked.2 with proved | proved
+    rcases checked.2 with (proved | proved) | proved
     rotate_left
     · obtain ⟨each, root, items, written, isResult, rfl, holds⟩ :=
         ReturnedItems.proves_sound listOK nsd helpers contracts callees returns (answers r run) proved shapes shape models run
       have read : eachItems (("result", Result.list items) :: bindParams f.params args) (.path root []) = some items := by
         simp [eachItems, isResult, Result.project]
+      simp only [claimTrue, written, read, List.all_eq_true]
+      exact holds
+    · obtain ⟨each, root, parts, items, written, rootName, list, holds⟩ :=
+        ChoiceClaim.provesEach_sound listOK nsd helpers choices eachChoice (answers r run) proved shapes shape models run
+      have read : eachItems (("result", r) :: bindParams f.params args) (.path root parts) = some items := by
+        simp [eachItems, List.lookup_cons, beq_eq_false_iff_ne.mpr rootName, list]
       simp only [claimTrue, written, read, List.all_eq_true]
       exact holds
     obtain ⟨each, root, parts, items, written, rootName, list, holds⟩ :=

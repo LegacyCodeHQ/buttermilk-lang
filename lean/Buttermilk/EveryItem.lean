@@ -359,7 +359,7 @@ private theorem weaken_sound {comparison : Comparison} {x y z : Int}
   cases comparison <;> simp [weaken, Relations.compare, RelationalGuards.compare] at * <;> omega
 
 /-- A turn over the list gains its own item and loses none, so the fold ends with all. -/
-private theorem folded {file : File} {env : Env} {item acc type : String} {body : ConditionalBranch Value}
+theorem folded {file : File} {env : Env} {item acc type : String} {body : ConditionalBranch Value}
     {items : List Result} {has : Result → Result → Prop}
     (turn : ∀ {value state next}, value ∈ items →
       SourceEvaluatesBody file true ((acc, state) :: (item, value) :: env) (body.steps.getD []) body.result type next →
@@ -854,7 +854,7 @@ theorem shapeItem {file : File} {type : String} : ∀ {items : List Result}, Sha
     · exact shapeItem rest v member
 
 /-- The list a goal is about is one, of items with its item type's shape. -/
-private theorem inputItems {file : File} {f : FnDecl} {root : Name} {parts : List Name} {args : List Result}
+theorem inputItems {file : File} {f : FnDecl} {root : Name} {parts : List Name} {args : List Result}
     (listOK : ListOK file) (shapes : ShapeArgs file args f.params)
     {type : String} (element : itemType file f root parts = some type) :
     ∃ items, ((bindParams f.params args).lookup root.text).bind (·.project parts) = some (.list items) ∧
