@@ -29,6 +29,7 @@ theorem evaluates_deterministic {file : File} {withMatch : Bool} (nsd : NoStored
     ∀ {env : List (String × Result)} {v : Value} {type : String} {r₁ r₂ : Result},
     SourceEvaluates file withMatch env v type r₁ → SourceEvaluates file withMatch env v type r₂ → r₁ = r₂
   | _, _, _, _, _, .number, h₂ => by cases h₂; rfl
+  | _, _, _, _, _, .decimal, h₂ => by cases h₂; rfl
   | _, _, _, _, _, .text, h₂ => by cases h₂; rfl
   | _, _, _, _, _, .parts f₁, h₂ => by
     cases h₂ with

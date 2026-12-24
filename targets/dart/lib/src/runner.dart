@@ -34,7 +34,7 @@ Files runner(Program p) {
                   else ...[
                     '  final \$call = $call;',
                     r'  $record($call);',
-                    "  return (\$answers[\$call] ?? (throw StateError('\${\$call} has no answer'))) as $prefix${cx.type(o.returns)};",
+                    "  return (\$answers[\$key(\$call)] ?? (throw StateError('\${\$call} has no answer'))) as $prefix${cx.type(o.returns)};",
                   ],
                   '}',
                 ];
@@ -50,7 +50,7 @@ Files runner(Program p) {
         final body = Body(cx, prefix: prefix), lines = <String>[];
         for (final (i, s) in t.steps.indexed) {
           if (s.returns case final returns?) {
-            lines.add('\$answers[${callText('${s.contract}.${s.operation}', s.arguments.map((a) => body.value(a).wrapped))}] = ${body.value(returns).text};');
+            lines.add('\$answers[\$key(${callText('${s.contract}.${s.operation}', s.arguments.map((a) => body.value(a).wrapped))})] = ${body.value(returns).text};');
           } else if ((s.binding, s.value) case (final name?, final e?)) {
             // A test may name a value it never reads.
             final used = t.call.reads(name) || t.steps.skip(i + 1).any((u) => u.reads(name) || (u.returns?.reads(name) ?? false));
@@ -87,6 +87,8 @@ Files runner(Program p) {
             if (tested.isNotEmpty) "import 'package:${cx.package}/${cx.package}.dart' as \$p;",
           ],
           if (tested.isNotEmpty) [r"void $record(String text) => print('  $text');"],
+          if (p.contracts.any((c) => needed.contains(c.name) && c.operations.any((o) => o.returns != 'unit')))
+            [r'''String $key(String call) => call.replaceAll('double("9223372036854775808")', 'double("0")');'''],
           ...recorders,
           ...runs,
           ['void main() {', for (final (t, _) in tested) '  \$${t.name}();', '}'],

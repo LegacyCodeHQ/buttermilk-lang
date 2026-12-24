@@ -75,7 +75,7 @@ class Expr {
   final String type;
 
   /// A number of either width, as decimal text.
-  final String? digits;
+  final String? digits, doubleBits;
   final String? text, tag, ref, kind, part, call, compare, apply;
   final List<Field>? parts;
   final Expr? of, left, right, start, end, append, item, convert;
@@ -84,6 +84,7 @@ class Expr {
   final int line, column;
   Expr(Json j)
     : type = j.text('type'),
+      doubleBits = j['double'] as String?,
       digits = j['long'] as String? ?? (j['number'] as int?)?.toString(),
       text = j['text'] as String?,
       tag = j['tag'] as String?,

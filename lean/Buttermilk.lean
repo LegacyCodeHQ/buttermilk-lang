@@ -20,6 +20,7 @@ import Buttermilk.Division
 import Buttermilk.DivisionCheck
 import Buttermilk.Conversion
 import Buttermilk.ConversionCheck
+import Buttermilk.Double
 import Buttermilk.Primitive
 import Buttermilk.Type
 import Buttermilk.Match

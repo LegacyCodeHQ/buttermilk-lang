@@ -41,6 +41,8 @@ pub struct Context<'p> {
     contract_params: HashMap<(String, String), Vec<String>>,
     /// The types whose values hold, at any depth, a value of a type with a range.
     pub guarded: HashSet<String>,
+    /// Rust's f64 has neither Eq nor Hash. Containers inherit that restriction.
+    pub holds_double: HashSet<String>,
     /// Each file's module, in the order of `files`, then `builtin`.
     pub modules: Vec<(String, String)>,
     /// Every function name the crate takes, which no local may hide.
@@ -160,6 +162,7 @@ impl<'p> Context<'p> {
             contract_methods,
             contract_params,
             guarded,
+            holds_double: containing(&program.types, |t| t.stored.as_deref() == Some("double")),
             modules,
             crate_functions,
         }
@@ -299,22 +302,26 @@ fn find_boxed(program: &Program, types: &HashMap<String, &TypeDecl>) -> HashSet<
 
 /// The types whose values hold, at any depth, a value of a type with a range.
 pub fn find_guarded(types: &[TypeDecl]) -> HashSet<String> {
+    containing(types, |t| t.limits.is_some())
+}
+
+fn containing(types: &[TypeDecl], seed: impl Fn(&TypeDecl) -> bool) -> HashSet<String> {
     let declared: HashSet<&str> = types.iter().map(|t| t.name.as_str()).collect();
-    let mut guarded: HashSet<String> = types.iter().filter(|t| t.limits.is_some()).map(|t| t.name.clone()).collect();
+    let mut found: HashSet<String> = types.iter().filter(|t| seed(t)).map(|t| t.name.clone()).collect();
     let mut changed = true;
     while changed {
         changed = false;
         for t in types {
-            if guarded.contains(&t.name) {
+            if found.contains(&t.name) {
                 continue;
             }
             let mut held = inside(t);
             held.extend(t.list.clone());
-            if held.iter().any(|n| guarded.contains(n) && declared.contains(n.as_str())) {
-                guarded.insert(t.name.clone());
+            if held.iter().any(|n| found.contains(n) && declared.contains(n.as_str())) {
+                found.insert(t.name.clone());
                 changed = true;
             }
         }
     }
-    guarded
+    found
 }

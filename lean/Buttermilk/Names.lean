@@ -54,6 +54,7 @@ def Name.isBuiltin (name : Name) : Bool := name.position.line == 0
 def builtinDescription? (text : String) : Option String :=
   match Primitive.ofName? text with
   | some .int => some "`int`: a primitive, a signed 32-bit integer"
+  | some .double => some "`double`: a primitive, IEEE 754 binary64"
   | some .long => some "`long`: a primitive, a signed 64-bit integer"
   | some .string => some "`string`: a primitive, text"
   | none =>
@@ -128,6 +129,8 @@ mutual
 /-- The names in a value that must have the type `expected`, `""` when any type
 may be written there. -/
 def valueUses (file : File) (scope : Scope) : Value → String → List Occurrence
+  | .decimal digits position, expected =>
+    if expected.isEmpty then [] else [⟨⟨digits, position⟩, none, expected⟩]
   | .number digits position, expected =>
     if expected.isEmpty then [] else [⟨⟨digits, position⟩, none, expected⟩]
   | .text text position, expected =>

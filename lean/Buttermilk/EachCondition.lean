@@ -585,7 +585,7 @@ private theorem sortOf_sound {file : File} {type : String} {sort : Sort'} {r : R
   cases shape with
   | tag named body chosen parts => exact ⟨_, _, rfl, .tag named body chosen parts⟩
   | range item _ _ _ => simp [File.rangeItem?, found] at item
-  | number named body _ | text named body _ | parts named body _ | list named body _ _ =>
+  | number named body _ | decimal named body _ | text named body _ | parts named body _ | list named body _ _ =>
     rw [found] at named; cases named; simp at body
 
 variable {file : File} {f : FnDecl} {item itemType : String} {args : List Result} {v : Result}

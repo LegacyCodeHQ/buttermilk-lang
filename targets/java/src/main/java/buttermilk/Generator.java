@@ -389,6 +389,10 @@ final class Generator {
     if (e.number() != null) {
       return e.type().equals("int") ? e.number().toString() : "new " + pkg + typeName(e.type()) + "(" + e.number() + ")";
     }
+    if (e.doubleBits() != null) {
+      long bits = Long.parseUnsignedLong(e.doubleBits());
+      return "new " + pkg + typeName(e.type()) + "(java.lang.Double.longBitsToDouble(" + bits + "L))";
+    }
     if (e.longValue() != null) {
       return e.type().equals("long") ? e.longValue() + "L" : "new " + pkg + typeName(e.type()) + "(" + e.longValue() + "L)";
     }
@@ -580,7 +584,7 @@ final class Generator {
       return ops.isEmpty() ? header + " {}\n" : header + " {\n" + ops + "}\n";
     }
     String stored = t.stored() == null ? null
-        : t.stored().equals("string") ? "java.lang.String" : t.stored().equals("long") ? "long" : javaType(t.stored());
+        : t.stored().equals("string") ? "java.lang.String" : t.stored().equals("long") ? "long" : t.stored().equals("double") ? "double" : javaType(t.stored());
     String header = "public record " + n + "(" + (stored != null ? stored + " value" : components(t.parts())) + ")";
     String ops = joined(operations(t, "  ", false), checked);
     return ops.isEmpty() ? header + " {}\n" : header + " {\n" + ops + "}\n";
@@ -620,6 +624,8 @@ final class Generator {
       String n = typeName(t.name());
       if (t.stored() != null && t.stored().equals("string")) {
         b.append("      case ").append(n).append(" v -> showText(v.value());\n");
+      } else if ("double".equals(t.stored())) {
+        b.append("      case ").append(n).append(" v -> \"double(\\\"\" + java.lang.Long.toUnsignedString(java.lang.Double.doubleToRawLongBits(v.value())) + \"\\\")\";\n");
       } else if (t.stored() != null) {
         b.append("      case ").append(n).append(" v -> show(v.value());\n");
       } else if (t.range() != null) {
@@ -1243,6 +1249,7 @@ final class Generator {
         + "// Runs each test, recording each call to a contract (notebook: reference/tests).\n"
         + "package tests;\n\n"
         + "public final class TestRunner {\n  private TestRunner() {}\n");
+    b.append("  static String key(String call) { return call.replace(\"double(\\\"9223372036854775808\\\")\", \"double(\\\"0\\\")\"); }\n");
     for (Contract c : program.contracts()) {
       b.append("\n  static final class ").append(c.name()).append("Recorder implements generated.")
           .append(typeName(c.name())).append(" {\n")
@@ -1264,9 +1271,9 @@ final class Generator {
             .append(o.name()).append("(\"").append(args).append("\")\";\n")
             .append("      java.lang.System.out.println(\"  \" + call);\n");
         if (!o.returns().equals("unit")) {
-          b.append("      if (!answers.containsKey(call)) {\n")
+          b.append("      if (!answers.containsKey(key(call))) {\n")
               .append("        throw new java.lang.IllegalStateException(call + \" has no answer\");\n      }\n")
-              .append("      return (").append(result).append(") answers.get(call);\n");
+              .append("      return (").append(result).append(") answers.get(key(call));\n");
         }
         b.append("    }\n");
       }
@@ -1301,8 +1308,8 @@ final class Generator {
               shown.add("generated.Show.show(" + expr(a, Place.OPERATION) + ")");
             }
             String args = shown.isEmpty() ? " + " : " + " + String.join(" + \", \" + ", shown) + " + ";
-            methods.append("      answers.put(\"").append(s.contract()).append(".").append(s.operation())
-                .append("(\"").append(args).append("\")\", ").append(expr(s.returns(), Place.OPERATION))
+            methods.append("      answers.put(key(\"").append(s.contract()).append(".").append(s.operation())
+                .append("(\"").append(args).append("\")\"), ").append(expr(s.returns(), Place.OPERATION))
                 .append(");\n");
           }
         }

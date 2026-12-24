@@ -118,7 +118,9 @@ test known {
 - Only an operation that returns a value takes an answer: `Console.print` records
   its call and needs none.
 - A call's answer is found by its values: the same call gets the same answer. A
-  call has one answer in a test.
+  call has one answer in a test. For `double` arguments, positive and negative
+  zero match the same answer. The trace still records the sign of the actual
+  argument and of the result.
 - The checker runs each test, every value in it being known before it runs: a call
   with no answer is an error (X4), and so is an answer no call uses (U12). When
   Buttermilk has values not known in advance, this becomes an error of the run.

@@ -25,6 +25,7 @@ export default grammar({
   conflicts: ($) => [
     // `(` before a value's parts or a condition's comparisons.
     [$._term, $.field],
+    [$._term, $.decimal], [$._lead_term, $.decimal], [$.negative, $.decimal],
     // After `ensures`, a name starts a clause form or an expression.
     [$.postcondition, $._word],
     // `in` after a platform type's body starts its range, or the next `in type`.
@@ -329,7 +330,7 @@ export default grammar({
     //      | term "." name "(" [ value { "," value } ] ")"  -- a type's function: price.doubled()
     _term: ($) =>
       choice(
-        $.number, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.copy_value, $.group, $.list_value,
+        $.number, $.decimal, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.copy_value, $.group, $.list_value,
         $.method_call, $.match_value, $.if_value, $.for_value,
       ),
 
@@ -422,7 +423,7 @@ export default grammar({
 
     _lead_term: ($) =>
       choice(
-        $.number, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.copy_value, $.group, $.list_value,
+        $.number, $.decimal, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.copy_value, $.group, $.list_value,
         alias($._lead_method_call, $.method_call), $.match_value, $.if_value, $.for_value,
       ),
 
@@ -454,6 +455,7 @@ export default grammar({
 
     // A negative number: `-` where a term starts, then a number. After a term, `-`
     // is subtraction, so `a - -3` is `a` minus negative 3.
+    decimal: ($) => seq(optional("-"), $.number, ".", $.number),
     negative: ($) => seq("-", choice($.number, $._not_a_number)),
 
     // A word after `-` that is not a number, such as `256type` or `a`, which Lean

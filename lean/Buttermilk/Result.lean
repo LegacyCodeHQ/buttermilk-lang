@@ -10,6 +10,7 @@ namespace Buttermilk
 inductive Result where
   /-- A number. -/
   | number (n : Int)
+  | decimal (bits : UInt64)
   /-- Text. -/
   | text (s : String)
   /-- Named parts, in order. -/
@@ -23,5 +24,23 @@ inductive Result where
 /-- A range value stores its two endpoints using the ordinary field projection. -/
 def rangeResult (start upper : Int) : Result :=
   .parts [("start", .number start), ("end", .number upper)]
+
+mutual
+/-- Only lookup keys identify the two zeros. The recorded call keeps its bits. -/
+def Result.answerKey : Result → Result
+  | .decimal bits => .decimal (if bits == 0x8000000000000000 then 0 else bits)
+  | .parts fs => .parts (answerFields fs)
+  | .tag name fs => .tag name (answerFields fs)
+  | .list xs => .list (answerItems xs)
+  | r => r
+
+def Result.answerFields : List (String × Result) → List (String × Result)
+  | [] => []
+  | (n, v) :: fs => (n, v.answerKey) :: answerFields fs
+
+def Result.answerItems : List Result → List Result
+  | [] => []
+  | v :: vs => v.answerKey :: answerItems vs
+end
 
 end Buttermilk

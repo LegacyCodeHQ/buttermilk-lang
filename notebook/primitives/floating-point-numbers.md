@@ -1,8 +1,28 @@
 # Floating-point numbers
 
-**Status:** Proposed
+**Status:** Decided for storage and decimal literals. Arithmetic, comparisons,
+conversions and numeric contracts are deferred.
 
-`f32` and `f64` are IEEE 754 binary floats: a finite set of numbers, together with
+## Storing a double
+
+A named type stored as `double` carries an IEEE 754 binary64 value. A decimal
+literal has digits on both sides of a point and an optional leading minus.
+The reader rounds once to nearest, breaking ties to even. Overflow is a
+[V5](../reference/values) error. The sign of zero survives a round trip.
+Integer literals stay with integer types. Exponent notation is deferred.
+
+Platform answers match either sign of zero, including inside a record or list.
+The IR and conformance records preserve the exact 64 bits. A platform may
+choose its own text for display. Two adjacent values must stay distinct even
+when a display rounds them to the same text.
+
+```bm
+type Temperature: double
+```
+
+## Further operations (proposed)
+
+`float` and `double` are IEEE 754 binary floats: a finite set of numbers, together with
 $+\infty$, $-\infty$, $-0$ and NaN ("not a number"). They are representations of
 named types, as
 [Primitives and representations](../concepts/primitives-and-representations)
@@ -22,7 +42,7 @@ trouble is that the float may be NaN, an infinity, or a rounded answer.
 | 5   | Two zeros                  | `-0.0 == 0.0`, but `1.0 / -0.0` is `-∞`         | Decided |
 | 6   | Rounding                   | `0.1 + 0.2` is not `0.3`                        | Decided |
 | 7   | Conversion to an integer   | `3.7`, `1e10` or NaN to an `i32`                | Decided |
-| 8   | Conversion from an integer | a `u64` above $2^{53}$ to an `f64` loses digits | Decided |
+| 8   | Conversion from an integer | a `u64` above $2^{53}$ to a `double` loses digits | Decided |
 | 9   | Literal not exact          | `0.1` has no exact binary float                 | Decided |
 
 Every failure is handled as Rust handles it, which is as IEEE 754 says: no float
@@ -84,7 +104,7 @@ $2^{53} + 1$ becomes $2^{53}$.
 
 **Decided:** a literal is rounded to the nearest float, so `0.1` is accepted and
 stored as the float closest to it. A literal too large for the type, such as
-`1e400` for an `f64`, is refused when compiling.
+`1e400` for a `double`, is refused when compiling.
 
 ## Deferred
 

@@ -374,12 +374,12 @@ test("tests/run.ts records each test's call, its contracts' calls and what it re
   const out = testRunner(p);
   assert.ok(out.includes('import * as generated from "../generated/index.ts";'));
   assert.ok(out.includes("class ConsoleRecorder implements generated.Console {\n"));
-  assert.ok(out.includes("  print(value: unknown): void {\n    const call = `Console.print(${generated.show(value)})`;\n" +
+  assert.ok(out.includes("  print(value: unknown): void {\n    const call = `Console.print(${trace(value, \"any\", false)})`;\n" +
     "    console.log(`  ${call}`);\n  }"));
   assert.ok(out.includes('  "small"(answers: Map<string, unknown>): [generated.Request] {\n    const r: generated.Request = { size: 2 as generated.Meters };\n' +
     "    return [r];\n  },"));
   assert.ok(!out.includes("generated.main("));
-  assert.ok(out.includes('record("small", "handle", tests["small"], (answers: Map<string, unknown>, request: generated.Request) => ' +
+  assert.ok(out.includes('record("small", "handle", ["Request"], "Meters", tests["small"], (answers: Map<string, unknown>, request: generated.Request) => ' +
     "generated.handle(new ConsoleRecorder(answers), request));"));
   assert.ok(!out.includes("process"));
 });

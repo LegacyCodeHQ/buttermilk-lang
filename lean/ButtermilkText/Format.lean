@@ -63,7 +63,7 @@ it starts a value, after `=`, `(`, `,`, `+`, `-`, `return` or `in`. -/
 def signAfter (prev : Tok) : Bool :=
   prev.1 == .equals || prev.1 == .openParen || prev.1 == .comma || prev.1 == .plus ||
     prev.1 == .minus || prev.1 == .slash || prev.1 == .star || prev.1 == .greater || prev.1 == .less ||
-    (prev.1 == .word && (prev.2 == "return" || prev.2 == "in"))
+    (prev.1 == .word && (prev.2 == "return" || prev.2 == "returns" || prev.2 == "in"))
 
 /-- A keyword written inside a line, which starts none: `needs` and `returns` after
 what they follow, `if`, `for` and `match` where a value is, and `when`, `and` and

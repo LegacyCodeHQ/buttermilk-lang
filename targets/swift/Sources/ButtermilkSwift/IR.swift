@@ -48,6 +48,7 @@ final class Expr: Decodable {
     let number: Int64?
     /// Decimal text, so that no reader rounds it.
     let long: String?
+    let double: String?
     let text: String?
     let tag: String?
     let parts: [Field]?

@@ -276,6 +276,7 @@
           "enum": [
             "int",
             "long",
+            "double",
             "string"
           ]
         },
@@ -561,6 +562,20 @@
               "type": "integer",
               "minimum": -2147483648,
               "maximum": 2147483647
+            },
+            "type": {
+              "$ref": "#/$defs/name"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["double", "type"],
+          "additionalProperties": false,
+          "properties": {
+            "double": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,19})$"
             },
             "type": {
               "$ref": "#/$defs/name"

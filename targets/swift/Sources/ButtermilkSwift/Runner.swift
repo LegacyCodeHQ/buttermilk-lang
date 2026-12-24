@@ -21,6 +21,9 @@ func runner(_ p: Program) -> [File] {
         "import \(cx.modules.generated)",
     ], [
         "enum Recording {",
+        "    static func key(_ call: String) -> String {",
+        "        call.replacingOccurrences(of: \"double(\\\"9223372036854775808\\\")\", with: \"double(\\\"0\\\")\")",
+        "    }",
         "    /// Writes a line at once, so that a program that stops loses none.",
         "    static func line(_ text: String) {",
         "        FileHandle.standardOutput.write(Data((text + \"\\n\").utf8))",
@@ -37,7 +40,7 @@ func runner(_ p: Program) -> [File] {
                 lines += [
                     "    let _call = \(callText("\(c.name).\(o.name)", values))",
                     "    Recording.line(\"  \" + _call)",
-                    "    guard let _answer = _answers[_call] as? \(module)\(cx.typeName(o.returns)) else { Swift.fatalError(\"\\(_call) has no answer\") }",
+                    "    guard let _answer = _answers[Recording.key(_call)] as? \(module)\(cx.typeName(o.returns)) else { Swift.fatalError(\"\\(_call) has no answer\") }",
                     "    return _answer",
                 ]
             }
@@ -60,7 +63,7 @@ func runner(_ p: Program) -> [File] {
                 lines.append("_ = \(body.local(name))")
             } else if let returns = s.returns {
                 let shown = (s.arguments ?? []).map { body.value($0).wrapped }
-                lines.append("_answers[\(callText("\(s.contract ?? "").\(s.operation ?? "")", shown))] = \(body.value(returns).text)")
+                lines.append("_answers[Recording.key(\(callText("\(s.contract ?? "").\(s.operation ?? "")", shown)))] = \(body.value(returns).text)")
             }
         }
         let given = zip(t.call.arguments ?? [], f.params).enumerated().map { i, a in

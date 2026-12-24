@@ -2,7 +2,7 @@
 # Primitives
 
 The primitives a type can be stored as: `int` and `long`, as in Java (notebook:
-primitives/integers), and `string`, text (notebook: primitives/strings).
+primitives/integers), `double`, IEEE 754 binary64, and `string`, text (notebook: primitives/strings).
 -/
 
 namespace Buttermilk
@@ -14,6 +14,7 @@ inductive Primitive where
   | int
   /-- A signed 64-bit integer, as Java's `long`. -/
   | long
+  | double
   /-- Text: an immutable sequence of Unicode characters. -/
   | string
   deriving DecidableEq, Repr
@@ -23,12 +24,14 @@ inductive Primitive where
 /-- How a primitive is written. -/
 def Primitive.name : Primitive → String
   | .int => "int"
+  | .double => "double"
   | .long => "long"
   | .string => "string"
 
 /-- The primitive a word names, if it names one. -/
 def Primitive.ofName? : String → Option Primitive
   | "int" => some .int
+  | "double" => some .double
   | "long" => some .long
   | "string" => some .string
   | _ => none

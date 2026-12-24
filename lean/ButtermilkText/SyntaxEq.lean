@@ -13,6 +13,7 @@ namespace Buttermilk
 mutual
 /-- Whether two values are written alike, part by part. -/
 def Value.same : Value → Value → Bool
+  | .decimal t p, .decimal t' p' => t == t' && p == p'
   | .number t p, .number t' p' => t == t' && p == p'
   | .text t p, .text t' p' => t == t' && p == p'
   | .parts ps p, .parts ps' p' => Value.sameFields ps ps' && p == p'
@@ -72,7 +73,7 @@ end
 
 mutual
 theorem Value.eq_of_same : (a b : Value) → a.same b = true → a = b
-  | .number .., b, h | .text .., b, h | .path .., b, h => by cases b <;> simp_all [Value.same]
+  | .decimal .., b, h | .number .., b, h | .text .., b, h | .path .., b, h => by cases b <;> simp_all [Value.same]
   | .parts ps _, b, h => by
     cases b with
     | parts ps' _ =>
@@ -209,7 +210,7 @@ end
 
 mutual
 theorem Value.same_refl : (a : Value) → a.same a = true
-  | .number .. | .text .. | .path .. => by simp [Value.same]
+  | .decimal .. | .number .. | .text .. | .path .. => by simp [Value.same]
   | .parts ps _ | .tag _ ps => by simp [Value.same, Value.sameFields_refl ps]
   | .binary _ l r => by simp [Value.same, Value.same_refl l, Value.same_refl r]
   | .call _ as => by simp [Value.same, Value.sameList_refl as]

@@ -31,7 +31,7 @@ mutual
 /-- What a value does with unwrapped types, outside any conversion, given the type
 it must have and the names in scope. -/
 def Value.unwrappings (file : File) (scope : ValueScope) : Value → String → List Unwrapping
-  | .number .., _ | .text .., _ | .path .., _ => []
+  | .decimal .., _ | .number .., _ | .text .., _ | .path .., _ => []
   | .parts fields _, type => Value.fieldUnwrappings file scope fields (file.partTypes type)
   | .tag tg fields, type => Value.fieldUnwrappings file scope fields (file.choicePartTypes type tg.text)
   | .binary _ left right, type =>

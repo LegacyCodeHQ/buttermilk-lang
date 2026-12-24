@@ -24,6 +24,7 @@ type Field = { name: string; value: Expr };
 type Expr =
   | { number: number; type: string }
   | { long: string; type: string }
+  | { double: string; type: string }
   | { text: string; type: string }
   | { parts: Field[]; type: string }
   | { tag: string; parts: Field[]; type: string }
@@ -259,6 +260,12 @@ const object = (members: string[]): string => (members.length === 0 ? "{}" : `{ 
 function expr(e: Expr, matched: ReadonlyMap<string, string> = new Map()): string {
   const render = (value: Expr) => expr(value, matched);
   if ("number" in e) return isPrimitive(e.type) ? `${e.number}` : `${e.number} as ${qual}${ty(e.type)}`;
+  if ("double" in e) {
+    const view = new DataView(new ArrayBuffer(8));
+    view.setBigUint64(0, BigInt(e.double));
+    const value = view.getFloat64(0);
+    return (Object.is(value, -0) ? "-0" : String(value)) + " as " + qual + ty(e.type);
+  }
   if ("long" in e) return isPrimitive(e.type) ? `${BigInt(e.long)}n` : `${BigInt(e.long)}n as ${qual}${ty(e.type)}`;
   // A named type stored as a number is that number: it is read as the primitive,
   // then given the conversion's type.
@@ -759,6 +766,27 @@ export function typescriptFiles(p: Program): Map<string, string> {
  * each test's values are in a method of their own, so no name of the runner meets
  * one of the program's.
  */
+// Numeric brands disappear at runtime. Keep type information for nested values.
+function traceSupport(p: Program): string {
+  const types = Object.fromEntries(p.types.map((t) => [t.name, t]));
+  return `type Field = { name: string; type: string };
+type Shape = { stored?: string; list?: string; parts?: Field[]; choices?: { tag: string; parts: Field[] }[] };
+const shapes = ${JSON.stringify(types)} as unknown as Record<string, Shape>;
+function trace(value: unknown, type: string, key = false): string {
+  const shape = shapes[type];
+  if (shape?.stored === "double") {
+    const view = new DataView(new ArrayBuffer(8));
+    view.setFloat64(0, key && value === 0 ? 0 : value as number);
+    return "double(" + JSON.stringify(String(view.getBigUint64(0))) + ")";
+  }
+  if (shape?.list) return "[" + (value as unknown[]).map(v => trace(v, shape.list!, key)).join(", ") + "]";
+  const obj = value as Record<string, unknown>;
+  const fields = shape?.parts ?? shape?.choices?.find(c => c.tag === obj.$tag)?.parts;
+  if (!fields?.length) return generated.show(value);
+  return String(obj.$tag ?? "") + "(" + fields.map(f => f.name + " = " + trace(obj[f.name], f.type, key)).join(", ") + ")";
+}`;
+}
+
 export function testRunner(p: Program): string {
   takeNames(p);
   qual = "generated.";
@@ -766,12 +794,12 @@ export function testRunner(p: Program): string {
   const recorder = (c: Contract): string => {
     const ops = c.operations.map((o) => {
       const params = o.params.map((q) => `${tsName(q.name)}: ${q.type === "any" ? "unknown" : g(q.type)}`);
-      const shown = o.params.map((q) => `\${generated.show(${tsName(q.name)})}`).join(", ");
-      const call = `const call = \`${c.name}.${o.name}(${shown})\`;\n    console.log(\`  \${call}\`);`;
+      const render = (key: boolean) => o.params.map((q) => `\${trace(${tsName(q.name)}, ${JSON.stringify(q.type)}, ${key})}`).join(", ");
+      const call = `const call = \`${c.name}.${o.name}(${render(false)})\`;\n    console.log(\`  \${call}\`);`;
       if (o.returns === "unit") return `  ${o.name}(${params.join(", ")}): void {\n    ${call}\n  }`;
       return `  ${o.name}(${params.join(", ")}): ${g(o.returns)} {\n    ${call}\n` +
-        `    if (!this.answers.has(call)) throw new Error(\`\${call} has no answer\`);\n` +
-        `    return this.answers.get(call) as ${g(o.returns)};\n  }`;
+        `    const key = \`${c.name}.${o.name}(${render(true)})\`;\n    if (!this.answers.has(key)) throw new Error(\`\${call} has no answer\`);\n` +
+        `    return this.answers.get(key) as ${g(o.returns)};\n  }`;
     });
     return `class ${c.name}Recorder implements ${g(c.name)} {\n` +
       `  readonly answers: Map<string, unknown>;\n\n` +
@@ -789,7 +817,7 @@ export function testRunner(p: Program): string {
     const lines = t.steps.map((st) =>
       "value" in st
         ? `    const ${tsName(st.let)}: ${g(st.type)} = ${expr(st.value)};`
-        : `    answers.set(\`${st.contract}.${st.operation}(${st.arguments.map((a) => `\${generated.show(${expr(a)})}`).join(", ")})\`, ` +
+        : `    answers.set(\`${st.contract}.${st.operation}(${st.arguments.map((a) => `\${trace(${expr(a)}, ${JSON.stringify(a.type)}, true)}`).join(", ")})\`, ` +
           `${expr(st.returns)});`);
     methods.push([
       `  ${JSON.stringify(t.name)}(answers: Map<string, unknown>): [${types.join(", ")}] {`,
@@ -798,7 +826,7 @@ export function testRunner(p: Program): string {
       "  },",
     ].join("\n"));
     const params = f.params.map((q, i) => `${tsName(q.name)}: ${types[i]}`);
-    runs.push(`record(${JSON.stringify(t.name)}, ${JSON.stringify(call.apply)}, tests[${JSON.stringify(t.name)}], ` +
+    runs.push(`record(${JSON.stringify(t.name)}, ${JSON.stringify(call.apply)}, ${JSON.stringify(f.params.map(q => q.type))}, ${JSON.stringify(f.result)}, tests[${JSON.stringify(t.name)}], ` +
       `(${["answers: Map<string, unknown>", ...params].join(", ")}) => ` +
       `generated.${tsName(call.apply)}(${[...given(f.needs, "answers"), ...f.params.map((q) => tsName(q.name))].join(", ")}));`);
   }
@@ -809,19 +837,20 @@ export function testRunner(p: Program): string {
     "",
     'import * as generated from "../generated/index.ts";',
     "",
+    traceSupport(p),
     ...p.contracts.map((c) => `${recorder(c)}\n`),
     "/** Each test's values for its entry point; it gives the answers its calls need. */",
     `const tests = {\n${methods.join("\n")}\n};`,
     "",
     "/** Runs a test's entry point with its values, recording the call, each call to a contract, and what it returns. */",
-    "function record<A extends unknown[]>(test: string, entry: string, given: (answers: Map<string, unknown>) => A,",
+    "function record<A extends unknown[]>(test: string, entry: string, types: string[], resultType: string, given: (answers: Map<string, unknown>) => A,",
     "    run: (answers: Map<string, unknown>, ...values: A) => unknown): void {",
     "  const answers = new Map<string, unknown>();",
     "  const values = given(answers);",
     "  console.log(`test ${test}`);",
-    '  console.log(`  ${entry}(${values.map(generated.show).join(", ")})`);',
+    '  console.log(`  ${entry}(${values.map((v, i) => trace(v, types[i])).join(", ")})`);',
     "  const result = run(answers, ...values);",
-    "  console.log(`  returns ${generated.show(result)}`);",
+    "  console.log(`  returns ${trace(result, resultType)}`);",
     "}",
     "",
     ...runs,

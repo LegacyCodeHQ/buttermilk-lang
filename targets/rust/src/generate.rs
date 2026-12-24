@@ -137,6 +137,7 @@ fn field_type(cx: &Context, key: &str, part: &crate::ir::PartType) -> String {
 }
 
 fn type_decl(cx: &Context, t: &TypeDecl) -> String {
+    let derives = if cx.holds_double.contains(&t.name) { "#[derive(Clone, Debug, PartialEq)]" } else { DERIVES };
     let name = cx.type_name(&t.name);
     let doc = match t.platform.as_deref() {
         Some(direction) => format!("/// A platform type, `{direction}`: Buttermilk's view of the framework's.\n"),
@@ -144,14 +145,15 @@ fn type_decl(cx: &Context, t: &TypeDecl) -> String {
     };
     if let Some(item) = &t.range {
         let item = cx.type_name(item);
-        return format!("{doc}{DERIVES}\npub struct {name} {{\n    pub start: {item},\n    pub end: {item},\n}}");
+        return format!("{doc}{derives}\npub struct {name} {{\n    pub start: {item},\n    pub end: {item},\n}}");
     }
     if let Some(item) = &t.list {
-        return format!("{doc}{DERIVES}\npub struct {name}(pub Vec<{}>);", cx.type_name(item));
+        return format!("{doc}{derives}\npub struct {name}(pub Vec<{}>);", cx.type_name(item));
     }
     if let Some(stored) = &t.stored {
         let rust = match stored.as_str() {
             "string" => "String",
+            "double" => return format!("{doc}#[derive(Clone, Debug, PartialEq, PartialOrd)]\npub struct {name}(pub f64);"),
             "long" => "i64",
             _ => "i32",
         };
@@ -175,17 +177,17 @@ fn type_decl(cx: &Context, t: &TypeDecl) -> String {
                 }
             })
             .collect();
-        return format!("{doc}{DERIVES}\npub enum {name} {{\n{}\n}}", variants.join("\n"));
+        return format!("{doc}{derives}\npub enum {name} {{\n{}\n}}", variants.join("\n"));
     }
     let parts = t.parts.clone().unwrap_or_default();
     if parts.is_empty() {
-        return format!("{doc}{DERIVES}\npub struct {name} {{}}");
+        return format!("{doc}{derives}\npub struct {name} {{}}");
     }
     let fields: Vec<String> = parts
         .iter()
         .map(|q| format!("    pub {}: {},", cx.field(&t.name, &q.name), field_type(cx, &t.name, q)))
         .collect();
-    format!("{doc}{DERIVES}\npub struct {name} {{\n{}\n}}", fields.join("\n"))
+    format!("{doc}{derives}\npub struct {name} {{\n{}\n}}", fields.join("\n"))
 }
 
 /// `Show`, which writes a value as Buttermilk does, and `Display`, which uses it.
@@ -201,6 +203,8 @@ fn show_impl(cx: &Context, t: &TypeDecl) -> String {
     };
     let body = if t.stored.as_deref() == Some("string") {
         "show_text(&self.0)".to_string()
+    } else if t.stored.as_deref() == Some("double") {
+        "format!(\"double(\\\"{}\\\")\", self.0.to_bits())".to_string()
     } else if t.stored.is_some() {
         "self.0.to_string()".to_string()
     } else if t.list.is_some() {

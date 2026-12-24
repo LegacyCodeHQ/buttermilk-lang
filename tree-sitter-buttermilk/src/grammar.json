@@ -2606,6 +2606,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "decimal"
+        },
+        {
+          "type": "SYMBOL",
           "name": "text"
         },
         {
@@ -3363,6 +3367,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "decimal"
+        },
+        {
+          "type": "SYMBOL",
           "name": "text"
         },
         {
@@ -3673,6 +3681,35 @@
           }
         ]
       }
+    },
+    "decimal": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "-"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "SYMBOL",
+          "name": "number"
+        },
+        {
+          "type": "STRING",
+          "value": "."
+        },
+        {
+          "type": "SYMBOL",
+          "name": "number"
+        }
+      ]
     },
     "negative": {
       "type": "SEQ",
@@ -4042,6 +4079,18 @@
     [
       "_term",
       "field"
+    ],
+    [
+      "_term",
+      "decimal"
+    ],
+    [
+      "_lead_term",
+      "decimal"
+    ],
+    [
+      "negative",
+      "decimal"
     ],
     [
       "postcondition",

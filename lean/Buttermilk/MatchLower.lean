@@ -141,6 +141,7 @@ mutual
 private def compute (file : File) (kind : String → RefKind) (scope : ValueScope) :
     Value → String → Lower Computation
   | .number text _, type => pure ⟨[], .number text.toInt! type⟩
+  | .decimal text _, type => pure ⟨[], .decimal (decimalBits text) type⟩
   | .text text _, type => pure ⟨[], .text text type⟩
   | .parts fields _, type => do
     let (steps, fields) ← computeFields file kind scope fields (file.partTypes type)
@@ -324,7 +325,7 @@ private theorem project_cons (value : Result) (part : Name) (rest : List Name) :
 private theorem part_eval (evaluation : EvalIR p env expr value)
     (partValue : value.project [part] = some result) : EvalIR p env (.part expr part.text type) result := by
   cases value with
-  | number | text => cases partValue
+  | number | decimal | text => cases partValue
   | parts fields =>
     simp only [Result.project] at partValue
     split at partValue
@@ -780,6 +781,9 @@ private theorem compute_value_lower (deps : Dependencies file p answers depth)
   | _, .number .., _, _, _, .number, _, _, _, _ => by
     rw [compute]
     exact computes_value .number
+  | _, .decimal .., _, _, _, .decimal, _, _, _, _ => by
+    rw [compute]
+    exact computes_value .decimal
   | _, .text .., _, _, _, .text, _, _, _, _ => by
     rw [compute]
     exact computes_value .text
@@ -1129,6 +1133,7 @@ private theorem legacy_value_lower (deps : Dependencies file p answers depth)
       ∀ names before, ScopeAgreement { values := names } source before →
       EvalIR p before (lowerValue file kind names value type) result
   | _, .number .., _, _, _, .number, _, _, _, _, _ => .number
+  | _, .decimal .., _, _, _, .decimal, _, _, _, _, _ => .decimal
   | _, .text .., _, _, _, .text, _, _, _, _, _ => .text
   | _, .parts _ _, _, _, _, .parts fields, without, quiet, names, before, agrees =>
     .parts (legacy_fields_lower deps kind nonGlobal fields without quiet names before agrees)
@@ -1249,7 +1254,7 @@ mutual
 private theorem legacy_value_silent :
     ∀ {value type calls result}, Source.RunValue file answers depth env value type calls result →
       containsControl value = false → calls = []
-  | _, _, _, _, .number, _ | _, _, _, _, .text, _ |
+  | _, _, _, _, .decimal, _ | _, _, _, _, .number, _ | _, _, _, _, .text, _ |
     _, _, _, _, .tagAlone _, _ | _, _, _, _, .path .., _ => rfl
   | _, _, _, _, .parts fields, free | _, _, _, _, .tag fields, free =>
     legacy_fields_silent fields free
@@ -1336,7 +1341,7 @@ termination_by structural _ _ _ _ _ _ run _ _ _ _ _ => run
 mutual
 private theorem fitsContainsNoMatch {file : File} {test : Bool} {env : List (String × String)} :
     ∀ {v : Value} {type : String}, Fits file test env v type → containsControl v = false
-  | _, _, .number .. | _, _, .text .. | _, _, .path .. | _, _, .tagAlone .. => rfl
+  | _, _, .decimal .. | _, _, .number .. | _, _, .text .. | _, _, .path .. | _, _, .tagAlone .. => rfl
   | _, _, .parts _ _ _ h | _, _, .tag _ _ _ _ h => fieldsFitContainNoMatch h
   | _, _, .binary _ _ left right _ | _, _, .range _ _ left right _ | _, _, .listAppend _ _ left right _ =>
     by simp [containsControl, fitsContainsNoMatch left, fitsContainsNoMatch right]

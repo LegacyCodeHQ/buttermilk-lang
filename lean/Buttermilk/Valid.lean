@@ -1,3 +1,4 @@
+import Buttermilk.Double
 import Buttermilk.ListAppend
 import Buttermilk.Match
 import Buttermilk.Range
@@ -36,7 +37,7 @@ def ValidLowerName (name : String) : Prop :=
     IsAsciiLower first ∧ ∀ c ∈ rest, IsAsciiLetterOrDigit c
 
 /-- A word that names a primitive: `int` or `string`. -/
-def IsPrimitive (word : String) : Prop := word = "int" ∨ word = "long" ∨ word = "string"
+def IsPrimitive (word : String) : Prop := word = "int" ∨ word = "long" ∨ word = "double" ∨ word = "string"
 
 /-- One part of a type: a valid name (T6), and a type that is no primitive (T2) and
 is declared in the file (T10). -/
@@ -277,6 +278,11 @@ inductive Fits (file : File) (test : Bool) (env : List (String × String)) : Val
       integerMin representation.text ≤ text.toInt! → text.toInt! ≤ integerMax representation.text →
       t.admits text.toInt! = true → (test = false → file.platformDir? name ≠ some .in) →
       Fits file test env (.number text position) name
+  | decimal {text : String} {position : Position} {name : String} {t : TypeDecl}
+      {representation : Name} :
+      file.typeNamed? name = some t → t.body = .stored representation →
+      representation.text = "double" → (test = false → file.platformDir? name ≠ some .in) →
+      Fits file test env (.decimal text position) name
   | text {text : String} {position : Position} {name : String} {t : TypeDecl}
       {representation : Name} :
       file.typeNamed? name = some t → t.body = .stored representation →
@@ -388,6 +394,7 @@ mutual
 /-- Every name a value starts a path with, `a` in `a.x + 1`, as written. -/
 def Value.heads : Value → List Name
   | .number .. => []
+  | .decimal .. => []
   | .text .. => []
   | .parts fields _ => Value.fieldHeads fields
   | .tag _ fields => Value.fieldHeads fields
@@ -471,6 +478,7 @@ mutual
 scope: each top-level value it names, and each operation it uses. -/
 def Value.deps (file : File) (params : List String) : Value → String → List Node
   | .number .., _ => []
+  | .decimal .., _ => []
   | .text .., _ => []
   | .parts fields _, type => Value.fieldDeps file params fields (file.partTypes type)
   | .tag tg fields, type => Value.fieldDeps file params fields (file.choicePartTypes type tg.text)
@@ -832,7 +840,7 @@ def fieldLiteralType (file : File) (f : FnDecl) (c : Predicate) : Option String 
 mutual
 /-- Literal comparisons do not evaluate bindings or operations. -/
 def contractLiteral : Value → Bool
-  | .text .. | .number .. | .path _ [] => true
+  | .text .. | .decimal .. | .number .. | .path _ [] => true
   | .tag _ parts | .parts parts _ => contractLiteralParts parts
   | .list values _ => contractLiteralItems values
   | _ => false
@@ -1013,6 +1021,7 @@ with its type: as `Fits` reads it, a name alone is a tag when the type has a
 choice of that tag, and otherwise a name in scope or a top-level value. -/
 def Value.uses (file : File) (scope : ValueScope) : Value → String → List Use
   | .number .., _ => []
+  | .decimal .., _ => []
   | .text .., _ => []
   | .parts fields _, type => Value.fieldUses file scope fields (file.partTypes type)
   | .tag tg fields, type =>

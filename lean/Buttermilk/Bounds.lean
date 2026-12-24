@@ -26,6 +26,7 @@ def Holds (c : Predicate) (x : Int) : Prop :=
 private def literalDescription : Nat → Value → String
   | 0, _ => "…"
   | _ + 1, .text text _ => reprStr text
+  | _ + 1, .decimal digits _ => digits
   | _ + 1, .number digits _ => digits
   | _ + 1, .path name [] => name.text
   | fuel + 1, .tag tag fields =>

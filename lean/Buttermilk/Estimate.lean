@@ -82,7 +82,7 @@ def typeRange (file : File) (ty : String) : Option Bounds :=
   match file.typeNamed? ty with
   | some t =>
     match t.body, t.limits with
-    | .stored rep, some (lo, hi) => if rep.text == "string" then none else some ⟨lo.text.toInt!, hi.text.toInt! - 1⟩
+    | .stored rep, some (lo, hi) => if rep.text == "string" || rep.text == "double" then none else some ⟨lo.text.toInt!, hi.text.toInt! - 1⟩
     | _, _ => none
   | none => none
 

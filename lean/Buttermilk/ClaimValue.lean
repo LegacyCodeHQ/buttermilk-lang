@@ -35,6 +35,7 @@ Arithmetic is mathematical. A call runs as it runs anywhere. A name that nothing
 binds is a tag; a tag or a record written with parts has the parts' values. -/
 def claimValue (file : File) (env : List (String × Result)) : Value → Option ClaimValue
   | .number text _ => text.toInt?.map .int
+  | .decimal text _ => some (.other (.decimal (decimalBits text)))
   | .text text _ => some (.other (.text text))
   | .path head parts =>
     match env.lookup head.text with

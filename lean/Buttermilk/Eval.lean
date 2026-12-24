@@ -34,6 +34,7 @@ def Op.test : Op → Result → Result → Bool
 mutual
 /-- Whether two results are the same. -/
 def Result.decEq : (a b : Result) → Decidable (a = b)
+  | .decimal m, .decimal n => if h : m = n then isTrue (h ▸ rfl) else isFalse (fun e => by cases e; exact h rfl)
   | .number m, .number n => if h : m = n then isTrue (h ▸ rfl) else isFalse (fun e => by cases e; exact h rfl)
   | .text s, .text t => if h : s = t then isTrue (h ▸ rfl) else isFalse (fun e => by cases e; exact h rfl)
   | .parts fs, .parts gs =>
@@ -50,6 +51,16 @@ def Result.decEq : (a b : Result) → Decidable (a = b)
     match Result.decEqList as bs with
     | isTrue h => isTrue (h ▸ rfl)
     | isFalse h => isFalse (fun e => by cases e; exact h rfl)
+  | .decimal _, .number _
+  | .number _, .decimal _
+  | .decimal _, .text _
+  | .text _, .decimal _
+  | .decimal _, .parts _
+  | .parts _, .decimal _
+  | .decimal _, .tag _ _
+  | .tag _ _, .decimal _
+  | .decimal _, .list _
+  | .list _, .decimal _
   | .number _, .text _
   | .number _, .parts _
   | .number _, .tag _ _
@@ -144,6 +155,9 @@ inductive HasShape (file : File) : Result → String → Prop where
   | number {n : Int} {name : String} {t : TypeDecl} {representation : Name} :
       file.typeNamed? name = some t → t.body = .stored representation → storedNumberAdmitted t representation n = true →
       HasShape file (.number n) name
+  | decimal {bits : UInt64} {name : String} {t : TypeDecl} {representation : Name} :
+      file.typeNamed? name = some t → t.body = .stored representation →
+      representation.text = "double" → HasShape file (.decimal bits) name
   | text {s : String} {name : String} {t : TypeDecl} {representation : Name} :
       file.typeNamed? name = some t → t.body = .stored representation →
       representation.text = "string" → HasShape file (.text s) name
@@ -194,6 +208,7 @@ private theorem append_preserves_shape {file : File} {type itemType : String} {r
   subst body
   cases target with
   | number found body _ => rw [named] at found; cases found; cases body
+  | decimal found body _ => rw [named] at found; cases found; cases body
   | text found body _ => rw [named] at found; cases found; cases body
   | parts found body _ => rw [named] at found; cases found; cases body
   | tag found body _ _ => rw [named] at found; cases found; cases body
@@ -216,6 +231,7 @@ def admitsResult (file : File) (type : String) (r : Result) : Bool :=
   | some t =>
     match t.body, r with
     | .stored rep, .number n => storedNumberAdmitted t rep n
+    | .stored rep, .decimal _ => rep.text == "double"
     | .stored rep, _ => rep.text != "long" && rep.text != "int" && (rep.text == "string" || t.limits.isNone)
     | .parts ps, .parts fields => admitsParts file ps fields
     | .parts _, _ => false
@@ -246,6 +262,8 @@ with parts, it is the result of the type's defined operation. -/
 inductive SourceEvaluates (file : File) (withMatch : Bool) : List (String × Result) → Value → String → Result → Prop where
   | number {env : List (String × Result)} {text : String} {position : Position} {type : String} :
       SourceEvaluates file withMatch env (.number text position) type (.number text.toInt!)
+  | decimal {env : List (String × Result)} {s : String} {position : Position} {type : String} :
+      SourceEvaluates file withMatch env (.decimal s position) type (.decimal (decimalBits s))
   | text {env : List (String × Result)} {s : String} {position : Position} {type : String} :
       SourceEvaluates file withMatch env (.text s position) type (.text s)
   | parts {env : List (String × Result)} {fields : List (Name × Value)} {position : Position}
@@ -460,6 +478,7 @@ mutual
 def evalSourceValue (file : File) (withMatch : Bool) : Nat → List (String × Result) → Value → String → Option Result
   | 0, _, _, _ => none
   | _ + 1, _, .number text _, _ => some (.number text.toInt!)
+  | _ + 1, _, .decimal s _, _ => some (.decimal (decimalBits s))
   | _ + 1, _, .text s _, _ => some (.text s)
   | fuel + 1, env, .parts fields _, type =>
     (evalSourceFields file withMatch fuel env fields (file.partTypes type)).map .parts
@@ -624,6 +643,7 @@ def escapeText (s : String) : String :=
 mutual
 /-- A result written as a Buttermilk value: `3`, `(x = 3, y = 7)`, `circle(radius = 5)`. -/
 def Result.show : Result → String
+  | .decimal bits => "double(\"" ++ toString bits ++ "\")"
   | .number n => toString n
   | .text s => "\"" ++ escapeText s ++ "\""
   | .parts fields => "(" ++ Result.showFields fields ++ ")"
@@ -661,6 +681,8 @@ theorem evalSourceValue_sound (file : File) (withMatch : Bool) : ∀ (fuel : Nat
   | 0, _, _, _, _, h => by simp [evalSourceValue] at h
   | _ + 1, _, .number _ _, _, r, h => by
     simp only [evalSourceValue, Option.some.injEq] at h; subst h; exact .number
+  | _ + 1, _, .decimal _ _, _, r, h => by
+    simp only [evalSourceValue, Option.some.injEq] at h; subst h; exact .decimal
   | _ + 1, _, .text _ _, _, r, h => by
     simp only [evalSourceValue, Option.some.injEq] at h; subst h; exact .text
   | fuel + 1, env, .parts fields _, type, r, h => by
@@ -920,6 +942,9 @@ structure Call where
   arguments : List Result
   deriving Repr, DecidableEq
 
+def Call.answerKey (c : Call) : Call :=
+  { c with arguments := c.arguments.map Result.answerKey }
+
 /-- A call as the reference writes it: `Console.print((x = 0, y = 0))`. -/
 def Call.show (c : Call) : String :=
   c.contract ++ "." ++ c.operation ++ "(" ++ ", ".intercalate (c.arguments.map Result.show) ++ ")"
@@ -970,7 +995,7 @@ inductive RunsBody (file : File) (answers : List Answer) (returnValue : Value) (
   | ask {env : List (String × Result)} {name t contract operation : Name} {arguments : List Value}
       {steps : List Step} {rs : List Result} {a : Result} {lines : List Call} {r : Result} :
       PrintsAll file env arguments rs →
-      answers.find? (·.call == ⟨contract.text, operation.text, rs⟩) = some ⟨⟨contract.text, operation.text, rs⟩, a⟩ →
+      answers.find? (·.call == ⟨contract.text, operation.text, rs.map Result.answerKey⟩) = some ⟨⟨contract.text, operation.text, rs.map Result.answerKey⟩, a⟩ →
       RunsBody file answers returnValue type ((name.text, a) :: env) steps lines r →
       RunsBody file answers returnValue type env (.ask name t contract operation arguments :: steps)
         (⟨contract.text, operation.text, rs⟩ :: lines) r
@@ -1020,7 +1045,7 @@ inductive RunsTestLines (file : File) :
       {o : ContractOpDecl} {rs : List Result} {a : Result} {out : TestRecord} :
       file.contractNamed? contract.text = some c → c.opNamed? operation.text = some o →
       AnswerArgs file env arguments o.params rs → Evaluates file env value o.result.text a →
-      RunsTestLines file (answers ++ [⟨⟨contract.text, operation.text, rs⟩, a⟩]) env lines out →
+      RunsTestLines file (answers ++ [⟨⟨contract.text, operation.text, rs.map Result.answerKey⟩, a⟩]) env lines out →
       RunsTestLines file answers env (.answer contract operation arguments value :: lines) out
   | run {answers : List Answer} {env : List (String × Result)} {fn : Name} {arguments : List Value}
       {lines : List TestLine} {f : FnDecl} {rs : List Result} {calls : List Call} {r : Result} :
@@ -1048,13 +1073,13 @@ inductive StopsBody (file : File) (answers : List Answer) :
   | answered {env : List (String × Result)} {name t contract operation : Name}
       {arguments : List Value} {steps : List Step} {rs : List Result} {a : Result} {c : Call} :
       PrintsAll file env arguments rs →
-      answers.find? (·.call == ⟨contract.text, operation.text, rs⟩) = some ⟨⟨contract.text, operation.text, rs⟩, a⟩ →
+      answers.find? (·.call == ⟨contract.text, operation.text, rs.map Result.answerKey⟩) = some ⟨⟨contract.text, operation.text, rs.map Result.answerKey⟩, a⟩ →
       StopsBody file answers ((name.text, a) :: env) steps c →
       StopsBody file answers env (.ask name t contract operation arguments :: steps) c
   | unanswered {env : List (String × Result)} {name t contract operation : Name}
       {arguments : List Value} {steps : List Step} {rs : List Result} :
       PrintsAll file env arguments rs →
-      answers.find? (·.call == ⟨contract.text, operation.text, rs⟩) = none →
+      answers.find? (·.call == ⟨contract.text, operation.text, rs.map Result.answerKey⟩) = none →
       StopsBody file answers env (.ask name t contract operation arguments :: steps)
         ⟨contract.text, operation.text, rs⟩
 
@@ -1071,7 +1096,7 @@ inductive StopsTestLines (file : File) :
       {o : ContractOpDecl} {rs : List Result} {a : Result} {c : Call} :
       file.contractNamed? contract.text = some cd → cd.opNamed? operation.text = some o →
       AnswerArgs file env arguments o.params rs → Evaluates file env value o.result.text a →
-      StopsTestLines file (answers ++ [⟨⟨contract.text, operation.text, rs⟩, a⟩]) env lines c →
+      StopsTestLines file (answers ++ [⟨⟨contract.text, operation.text, rs.map Result.answerKey⟩, a⟩]) env lines c →
       StopsTestLines file answers env (.answer contract operation arguments value :: lines) c
   | run {answers : List Answer} {env : List (String × Result)} {fn : Name} {arguments : List Value}
       {lines : List TestLine} {f : FnDecl} {rs : List Result} {c : Call} :
@@ -1206,6 +1231,7 @@ theorem project_shape (file : File) (hl : ListOK file) : ∀ (parts : List Name)
           rw [hp] at hf
           cases hs with
           | number ht' hb => rw [ht] at ht'; cases ht'; cases hb
+          | decimal ht' hb _ => rw [ht] at ht'; cases ht'; cases hb
           | text ht' hb _ => rw [ht] at ht'; cases ht'; cases hb
           | tag ht' hb _ _ => rw [ht] at ht'; cases ht'; cases hb
           | @parts fields _ _ ps' ht' hb hsp =>
@@ -1232,6 +1258,7 @@ theorem project_shape (file : File) (hl : ListOK file) : ∀ (parts : List Name)
               exact ⟨r', by simp [rangeResult, Result.project, List.lookup, last, hr'], hs'⟩
             · simp [first, last] at hf
         | number seen body => rw [ht] at seen; cases seen; cases body
+        | decimal seen body _ => rw [ht] at seen; cases seen; cases body
         | text seen body _ => rw [ht] at seen; cases seen; cases body
         | parts seen body _ => rw [ht] at seen; cases seen; cases body
         | tag seen body _ _ => rw [ht] at seen; cases seen; cases body
@@ -1241,6 +1268,7 @@ theorem project_shape (file : File) (hl : ListOK file) : ∀ (parts : List Name)
         simp only at hf
         cases hs with
         | number ht' hb => rw [ht] at ht'; cases ht'; cases hb
+        | decimal ht' hb _ => rw [ht] at ht'; cases ht'; cases hb
         | text ht' hb _ => rw [ht] at ht'; cases ht'; cases hb
         | parts ht' hb _ => rw [ht] at ht'; cases ht'; cases hb
         | tag ht' hb _ _ => rw [ht] at ht'; cases ht'; cases hb
@@ -1300,6 +1328,7 @@ mutual
 theorem shape_admits {file : File} {r : Result} {type : String} :
     HasShape file r type → admitsResult file type r = true
   | .number hn hb ha => by simp [admitsResult, hn, hb, ha]
+  | .decimal hn hb hs => by simp [admitsResult, hn, hb, hs]
   | .text hn hb hs => by simp [admitsResult, hn, hb, hs]
   | .parts hn hb hs => by
     have inner := shapeParts_admits hs
@@ -1463,6 +1492,7 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
       ∃ r, Evaluates file envR v type r ∧ HasShape file r type
   | _, _, .number hn hb numeric _ lo hi ha _, _ =>
     ⟨_, .number, .number hn hb (literal_storedNumberAdmitted lo hi ha numeric)⟩
+  | _, _, .decimal hn hb hs _, _ => ⟨_, .decimal, .decimal hn hb hs⟩
   | _, _, .text hn hb hs _, _ => ⟨_, .text, .text hn hb hs⟩
   | .parts fields _, type, .parts (t := t) (parts := ps) hn hb _ hfp, hdeps => by
     have htypes : file.partTypes type = ps.map (·.type.text) := by
@@ -1537,6 +1567,10 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
             simp [storedNumberAdmitted, wide] at admitted
             exact admitted.1
           simp [storedNumberAdmitted, TypeDecl.admits, unranged, narrow]
+      | decimal hn' hb' hs' =>
+        rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
+        have := (declares_form file hv type op.op hd (Bool.or_eq_false_iff.mp hno).2 t hn).2.2.1 rep hbody
+        rcases this with h | h <;> rw [h] at hs' <;> contradiction
       | text hn' hb' hs' =>
         rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
         have := (declares_form file hv type op.op hd (Bool.or_eq_false_iff.mp hno).2 t hn).2.2.1 rep hbody
@@ -1562,6 +1596,9 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
       have := (declares_form file hv type op.op hd (Bool.or_eq_false_iff.mp hno).2 t hn).2.2.2 item ne hbody
       have notList := (Bool.or_eq_false_iff.mp hno).1
       rw [this] at notList; cases notList
+    | @decimal _ _ t rep hn hbody hs =>
+      have := (declares_form file hv type op.op hd (Bool.or_eq_false_iff.mp hno).2 t hn).2.2.1 rep hbody
+      rcases this with h | h <;> rw [h] at hs <;> contradiction
     | @text _ _ t rep hn hbody hs =>
       have := (declares_form file hv type op.op hd (Bool.or_eq_false_iff.mp hno).2 t hn).2.2.1 rep hbody
       rcases this with h | h <;> rw [h] at hs <;> contradiction
@@ -1885,11 +1922,11 @@ theorem body_runs (file : File) (hv : Valid file) (needs : List String) (result 
     | some o =>
       rw [hon] at hcall hask
       obtain ⟨rs, hrs⟩ := argsFit_prints file hv env envR he o.params arguments hcall
-      cases hf : answers.find? (·.call == (⟨contract.text, operation.text, rs⟩ : Call)) with
+      cases hf : answers.find? (·.call == (⟨contract.text, operation.text, rs.map Result.answerKey⟩ : Call)) with
       | none => exact .inr ⟨_, .unanswered hrs hf⟩
       | some ans =>
         have hmem : ans ∈ answers := List.mem_of_find?_eq_some hf
-        have hcall' : ans.call = ⟨contract.text, operation.text, rs⟩ := by
+        have hcall' : ans.call = ⟨contract.text, operation.text, rs.map Result.answerKey⟩ := by
           simpa using List.find?_some hf
         obtain ⟨acall, a⟩ := ans
         simp only at hcall'
@@ -1978,7 +2015,7 @@ theorem testLines_run (file : File) (hv : Valid file) :
     obtain ⟨_, ⟨cd, o, hcn, hon, _, hlen, hargs, hval⟩, hrest⟩ := hl
     obtain ⟨rs, hrs⟩ := answerArgs_exist file hv env envR he o.params arguments hlen hargs
     obtain ⟨a, hea, hsa⟩ := fits_evaluates file hv env envR he hval (fun d _ => valid_nodeOK file hv d)
-    have ha' : AnswersOK file (answers ++ [⟨⟨contract.text, operation.text, rs⟩, a⟩]) := by
+    have ha' : AnswersOK file (answers ++ [⟨⟨contract.text, operation.text, rs.map Result.answerKey⟩, a⟩]) := by
       intro ans hm
       rcases List.mem_append.mp hm with h | h
       · exact ha ans h

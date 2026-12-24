@@ -121,6 +121,9 @@ impl<'c, 'p> Body<'c, 'p> {
                 Code::atom(format!("{}.clone()", place.text))
             };
         }
+        if let Some(bits) = e.double {
+            return Code::atom(format!("{}(f64::from_bits({bits}))", self.ty(&e.ty)));
+        }
         if let Some(n) = e.number.or(e.long) {
             if is_primitive(&e.ty) {
                 let suffix = if e.ty == "long" { "i64" } else { "i32" };

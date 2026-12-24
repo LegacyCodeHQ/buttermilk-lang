@@ -122,6 +122,10 @@ class Body {
       }
       return Code('$base.${cx.part(of.type, part)}');
     }
+    if (e.doubleBits case final bits?) {
+      final hex = BigInt.parse(bits).toRadixString(16);
+      return Code('${type(e.type)}(${prefix}\$doubleFromBits(0x$hex))');
+    }
     if (e.digits case final digits?) {
       return isPrimitive(e.type) ? Code(digits, atom: !digits.startsWith('-')) : Code('${type(e.type)}($digits)');
     }
