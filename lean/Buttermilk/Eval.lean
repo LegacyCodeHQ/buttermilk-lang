@@ -552,7 +552,13 @@ def evalSourceValue (file : File) (withMatch : Bool) : Nat → List (String × R
         let rs ← evalSourceArgs file withMatch fuel env arguments ((f.params.drop 1).map (·.type.text))
         evalSourceBody file withMatch fuel (bindParams f.params (a :: rs)) f.steps f.returnValue f.result.text
     | none => none
-  | _ + 1, _, .forValue .., _ => none
+  | fuel + 1, env, .forValue item collection collectionType acc initial body _, type =>
+    if withMatch then do
+      let values ← evalSourceValue file withMatch fuel env collection collectionType
+      let cursor ← ForCursor.ofResult values
+      let start ← evalSourceValue file withMatch fuel env initial type
+      evalSourceFold file withMatch fuel env item.text acc.text body type cursor start
+    else none
   | fuel + 1, env, .ifValue op left right operandType yes no _, type =>
     if withMatch then do
       let a ← evalSourceValue file withMatch fuel env left operandType
@@ -619,6 +625,23 @@ def evalSourceBody (file : File) (withMatch : Bool) (fuel : Nat) (env : List (St
   | .call .. :: _, _, _ => none
   | .ask .. :: _, _, _ => none
 termination_by steps => (fuel, 2, steps.length)
+
+/-- Run each turn at the same depth, advancing the cursor after a successful turn. -/
+def evalSourceFold (file : File) (withMatch : Bool) (fuel : Nat) (env : List (String × Result))
+    (item acc : String) (body : ConditionalBranch Value) (type : String)
+    (cursor : ForCursor) (state : Result) : Option Result :=
+  match h : cursor.advance with
+  | none => some state
+  | some (value, rest) => do
+    let next ← evalSourceBody file withMatch fuel ((acc, state) :: (item, value) :: env)
+      (body.steps.getD []) body.result type
+    evalSourceFold file withMatch fuel env item acc body type rest next
+termination_by (fuel, 3, cursor.remaining)
+decreasing_by
+  · simp_wf
+    exact .right _ (.left _ _ (by decide))
+  · simp_wf
+    exact .right _ (.right _ (ForCursor.advance_decreases (by assumption)))
 end
 
 abbrev evalValue (file : File) := evalSourceValue file false
@@ -830,7 +853,14 @@ theorem evalSourceValue_sound (file : File) (withMatch : Bool) : ∀ (fuel : Nat
         (evalSourceArgs_sound file withMatch fuel env arguments _ rs hrs)
         (evalSourceBody_sound file withMatch fuel _ f.steps f.returnValue f.result.text r h)
     · cases h
-  | _ + 1, _, .forValue .., _, _, h => by simp [evalSourceValue] at h
+  | fuel + 1, env, .forValue item collection collectionType acc initial body _, type, r, h => by
+    cases withMatch
+    · simp [evalSourceValue] at h
+    · simp only [evalSourceValue, ↓reduceIte, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      obtain ⟨values, collectionRun, cursor, advanced, state, startRun, folded⟩ := h
+      exact .forValue rfl (evalSourceValue_sound file true fuel env collection collectionType values collectionRun)
+        advanced (evalSourceValue_sound file true fuel env initial type state startRun)
+        (evalSourceFold_sound file true fuel env item.text acc.text body type cursor state r folded)
   | fuel + 1, env, .ifValue op left right operandType yes no _, type, r, h => by
     cases withMatch
     · simp [evalSourceValue] at h
@@ -925,6 +955,29 @@ theorem evalSourceBody_sound (file : File) (withMatch : Bool) (fuel : Nat) : ∀
   | env, .call .. :: _, _, _, _, h => by simp [evalSourceBody] at h
   | env, .ask .. :: _, _, _, _, h => by simp [evalSourceBody] at h
 termination_by _ steps => (fuel, 2, steps.length)
+
+/-- The cursor evaluator follows one source fold step for every retained turn. -/
+theorem evalSourceFold_sound (file : File) (withMatch : Bool) (fuel : Nat)
+    (env : List (String × Result)) (item acc : String) (body : ConditionalBranch Value)
+    (type : String) (cursor : ForCursor) (state r : Result)
+    (run : evalSourceFold file withMatch fuel env item acc body type cursor state = some r) :
+    SourceEvaluatesFor file withMatch env item acc body type cursor state r := by
+  rw [evalSourceFold] at run
+  split at run
+  · rename_i finished
+    cases run
+    exact .done finished
+  · rename_i value rest advanced
+    obtain ⟨next, evaluated, continued⟩ := Option.bind_eq_some_iff.mp run
+    exact .next advanced (evalSourceBody_sound file withMatch fuel _
+      (body.steps.getD []) body.result type next evaluated)
+      (evalSourceFold_sound file withMatch fuel env item acc body type rest next r continued)
+termination_by (fuel, 3, cursor.remaining)
+decreasing_by
+  · simp_wf
+    exact .right _ (.left _ _ (by decide))
+  · simp_wf
+    exact .right _ (.right _ (ForCursor.advance_decreases (by assumption)))
 end
 
 abbrev evalValue_sound (file : File) := evalSourceValue_sound file false

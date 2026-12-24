@@ -2520,3 +2520,42 @@ argument returned by another helper, the verifier composes the two
 comparisons back to the original input. This gives
 `return step(step(amount))` the same two-unit guarantee as naming the
 first result and then passing that local to the second call.
+
+## Preserving uniqueness by key
+
+**Status:** Decided. Built for the count-based predicate and the list
+updates below. Lean proves the append and sublist rules for any list length.
+
+A list is unique by a key when two different positions cannot hold rows
+with the same key. Equal rows at different positions count as duplicates.
+
+Appending one row preserves uniqueness when its key differs from every
+key already in the list. A caller can establish freshness from a checked
+decision guarantee that rules out its selected tag whenever an input row
+has that key.
+
+Taking a sublist preserves uniqueness. A fold that starts empty and either
+drops the current row or appends it once to its accumulator produces a
+sublist. Each occurrence in the output must account for a different
+occurrence in the input. Membership alone cannot establish this rule.
+
+Write the guarantee as `ensures exclusiveCustody(result) == safe when exclusiveCustody(loans) == safe`.
+The verifier checks the same predicate on the input and the result. For an
+append, it reads the key from the appended record and uses the selected
+branch's checked callee guarantee. A guarantee about a different key
+does not establish freshness.
+
+A pure call in a contract can compute a fold. The evaluator uses the same
+ordered list or range cursor as source evaluation. Each turn evaluates the
+body with the current item and accumulator bound. The evaluation limit
+bounds the depth of each turn. The cursor advances until it is exhausted.
+
+For the count-based form, the verifier can read a two-level scan as a
+uniqueness predicate. The inner fold starts at zero and advances to one and
+then many only on key equality. The outer fold scans every row's key,
+remembers any many verdict, and otherwise preserves its verdict. The rule
+checks both fold bodies, the integer key projections, and the chosen tags.
+The rule recognizes direct list parameters, counter and predicate folds of
+the forms above, and either a filter or a match on a bound decision. In the
+match, the selected branch appends a record with a key from an input path
+and the other branches return the original list.

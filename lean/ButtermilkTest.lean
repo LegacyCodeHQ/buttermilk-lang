@@ -97,6 +97,8 @@ import ButtermilkTest.PartBounds
 import ButtermilkTest.EveryItem
 import ButtermilkTest.ChoiceClaim
 import ButtermilkTest.ChoiceOrderFold
+import ButtermilkTest.KeyedUniqueness
+import ButtermilkTest.KeyedUniquenessClaim
 import ButtermilkTest.ReturnedItems
 import ButtermilkTest.WhenClaim
 import ButtermilkTest.CallClaim

@@ -650,6 +650,25 @@ private theorem provesEachFold_sound {file : File} {claims : Relations.ClaimChec
       exact allows_sound (goal := { q.goal with given := .always }) helpers callees (by rfl) noBindingTests_sound _ context held
         (by simpa [Kept] using known met) (by simp [TagFacts.Hold]) ⟨[], by simp, by simp⟩ keeps turn
 
+/-- Use the checked quantified guarantees of a call at a decision. -/
+def provesEachCall (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (q : EachGoal)
+    (value : Value) : Bool :=
+  (eachBindingTests file claims q (RelationalReturns.inputs file f) (inputNames f) [[]] value).any
+    (·.implies q.goal.test)
+
+theorem provesEachCall_sound {file : File} {claims : Relations.ClaimCheck} {f : FnDecl} {q : EachGoal}
+    {args items : List Result} {value : Value} {type : String} {r v : Result} (nsd : NoStoredDefinedOps file)
+    (eachCallee : CalleeEachChoices file claims) (shapes : ShapeArgs file args f.params)
+    (models : (RelationalReturns.inputs file f).Models (bindParams f.params args))
+    (listed : ((bindParams f.params args).lookup q.root.text).bind (·.project q.parts) = some (.list items))
+    (member : v ∈ items) (owed : q.goal.given.value file (bindParams f.params args) v = true)
+    (checked : provesEachCall file claims f q value = true)
+    (run : SourceEvaluates file true (bindParams f.params args) value type r) :
+    q.goal.test.eval (chosen r) = true := by
+  obtain ⟨test, supported, implies⟩ := List.any_eq_true.mp checked
+  exact Test.implies_sound implies (eachBindingTests_sound eachCallee listed member owed models
+    (inputNames_hold nsd shapes v) ⟨[], by simp, by simp⟩ run test supported)
+
 /-- A proved quantified choice guarantee holds for every item of the list. -/
 theorem provesEach_sound {file : File} {claims : Relations.ClaimCheck} {f : FnDecl} {c : Claim}
     {args : List Result} {r : Result} (listOK : ListOK file) (nsd : NoStoredDefinedOps file)

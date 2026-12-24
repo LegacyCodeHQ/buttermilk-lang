@@ -12,6 +12,7 @@ import Buttermilk.ReturnedItems
 import Buttermilk.WhenClaim
 import Buttermilk.ChoiceClaim
 import Buttermilk.ChoiceOrderFold
+import Buttermilk.KeyedUniquenessClaim
 import Buttermilk.StickyFold
 import Buttermilk.Effects
 
@@ -852,7 +853,8 @@ private def returnClaimAt (file : File) : Nat → Relations.ClaimCheck
           WhenClaim.proves file (returnClaimAt file depth) f c || choiceProved file (returnClaimAt file depth) f c)))
 
 def returnRelationProved (file : File) (f : FnDecl) (c : Claim) : Bool :=
-  if c.each.isSome then itemsProved file (returnClaimAt file file.fns.length) f c
+  if (taggedRule? f c).isNone && KeyedUniquenessClaim.proves file (returnClaimAt file file.fns.length) f c then true
+  else if c.each.isSome then itemsProved file (returnClaimAt file file.fns.length) f c
   else if (taggedRule? f c).isNone && claimComparisonsOK file f c && EveryItem.proves file (returnClaimAt file file.fns.length) f c then true
   else if (taggedRule? f c).isNone && claimComparisonsOK file f c && choiceProved file (returnClaimAt file file.fns.length) f c then true
   else if c.given.isSome then (taggedRule? f c).isNone && claimComparisonsOK file f c && WhenClaim.proves file (returnClaimAt file file.fns.length) f c
@@ -888,6 +890,12 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
       simp only [requirementsHold, Bool.and_eq_true, List.all_eq_true] at meets
       exact meets.1 pred mem
   unfold returnRelationProved at checked
+  split at checked
+  · rename_i checkedKeyed
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at checkedKeyed
+    obtain ⟨single, holds⟩ := KeyedUniquenessClaim.proves_sound listOK nsd eachChoice
+      shapes shape models checkedKeyed.2 run
+    simpa [claimTrue, single, comparisonTrue, checkedKeyed.1] using holds
   split at checked
   · rename_i listed
     unfold itemsProved at checked

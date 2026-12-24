@@ -60,6 +60,8 @@ import Buttermilk.EachCondition
 import Buttermilk.EveryItem
 import Buttermilk.ChoiceClaim
 import Buttermilk.ChoiceOrderFold
+import Buttermilk.KeyedUniqueness
+import Buttermilk.KeyedUniquenessClaim
 import Buttermilk.ReturnedItems
 import Buttermilk.WhenClaim
 import Buttermilk.OrderingClaim
