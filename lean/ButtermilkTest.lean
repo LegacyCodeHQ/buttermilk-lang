@@ -96,6 +96,7 @@ import ButtermilkTest.FoldBounds
 import ButtermilkTest.PartBounds
 import ButtermilkTest.EveryItem
 import ButtermilkTest.ChoiceClaim
+import ButtermilkTest.ChoiceOrderFold
 import ButtermilkTest.ReturnedItems
 import ButtermilkTest.WhenClaim
 import ButtermilkTest.CallClaim

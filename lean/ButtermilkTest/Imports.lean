@@ -77,6 +77,33 @@ def shop (names : String) := s!"import shapes \{ {names} }\n" ++
 -- What a library declares and the program does not use is not reported; the
 -- library's unused `Meters` operation is used by it.
 #guard ids (shop "Square, Meters, twice") [("shapes", shapes ++ "type Unused: int\n")] == []
+/-- Returning the input cannot satisfy a guarantee that the result grows. -/
+private def increase (body : String) : String :=
+  "fn increase(x: Quantity): Quantity ensures result > x { return " ++ body ++ " }\n"
+
+private def runIncrease := "entry fn run(x: Quantity): Quantity { return increase(x) }\n"
+private def quantity := "type Quantity: int\nop Quantity: +\n"
+private def importsQuantity := "import quantity { Quantity }\n"
+private def importsIncrease := "import quantity { Quantity, increase }\n"
+
+-- An unused operation from a dependency must not stop checking the application's contracts.
+#guard ids (importsQuantity ++ increase "x" ++ runIncrease) [("quantity", quantity)] == [.K5]
+#guard ids (importsQuantity ++ (increase "x").replace "result > x" "result >= x" ++ runIncrease)
+  [("quantity", quantity)] == []
+#guard ids (importsQuantity ++ "entry fn run(x: Quantity): Quantity { return x }\n")
+  [("quantity", quantity)] == []
+
+-- Check a dependency's contracts, including one the application never uses.
+#guard all (importsIncrease ++ runIncrease) [("quantity", quantity ++ increase "x")] == [(.I5, 1, 8)]
+#guard all (importsQuantity ++ "entry fn run(x: Quantity): Quantity { return x }\n")
+  [("quantity", quantity ++ increase "x")] == [(.I5, 1, 8)]
+#guard (irCommand "app.bm" (importsIncrease ++ runIncrease) [("quantity", quantity ++ increase "x")]).exit == 1
+
+-- An unused import in a dependency must not suppress that dependency's false contract.
+#guard all (importsIncrease ++ runIncrease)
+  [("quantity", "import extra { Spare }\n" ++ quantity ++ increase "x"), ("extra", "type Spare: int\n")] ==
+    [(.I5, 1, 8)]
+
 -- I6: imports form no cycle.
 #guard ids "import a { A }\nentry fn f(x: A): A {\n  return x\n}\n"
   [("a", "import b { B }\ntype A: int\n"), ("b", "import a { A }\ntype B: int\n")] == [.I6]

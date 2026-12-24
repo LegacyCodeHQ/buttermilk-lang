@@ -563,7 +563,7 @@ private theorem eachBindingTests_sound {file : File} {claims : Relations.ClaimCh
   cases same
   exact holds v member (EachCondition.Cond.within_sound held arguments said matched.2 owed)
 
-private def turnNames (f : FnDecl) (item acc : Name) : Names :=
+def turnNames (f : FnDecl) (item acc : Name) : Names :=
   (item.text, .item []) :: ((inputNames f).filter (·.1 != item.text)).filter (·.1 != acc.text)
 
 private def provesEachFold (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (q : EachGoal) : Bool :=
@@ -589,7 +589,7 @@ private def provesEachUsingCalls (file : File) (claims : Relations.ClaimCheck) (
 def provesEach (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (c : Claim) : Bool :=
   (eachGoalFor file f c).any fun q => provesEachFold file claims f q || provesEachUsingCalls file claims f q
 
-private theorem turnNames_hold {file : File} {f : FnDecl} {args : List Result} {item acc : Name} {value state : Result}
+theorem turnNames_hold {file : File} {f : FnDecl} {args : List Result} {item acc : Name} {value state : Result}
     (nsd : NoStoredDefinedOps file) (shapes : ShapeArgs file args f.params) (different : item.text ≠ acc.text) :
     (turnNames f item acc).Hold file (bindParams f.params args)
       ((acc.text, state) :: (item.text, value) :: bindParams f.params args) value := by

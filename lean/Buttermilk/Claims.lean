@@ -11,6 +11,7 @@ import Buttermilk.EveryItem
 import Buttermilk.ReturnedItems
 import Buttermilk.WhenClaim
 import Buttermilk.ChoiceClaim
+import Buttermilk.ChoiceOrderFold
 import Buttermilk.StickyFold
 import Buttermilk.Effects
 
@@ -121,7 +122,7 @@ def claimTrue (file : File) (f : FnDecl) (env : Env) (c : Claim) : Bool :=
   | none => comparisonTrue file f env c
   | some each =>
     match eachItems env each.collection with
-    | some items => items.all fun item => expressionTrue file ((each.item.text, item) :: env) c
+    | some items => items.all fun item => ChoiceOrderFold.itemTrue file f ((each.item.text, item) :: env) c
     | none => false
 
 /-- How deep a parameter's type may nest types inside it before the check stops. -/
@@ -833,7 +834,8 @@ def claimOutcome (file : File) (f : FnDecl) (c : Claim) : Outcome :=
       fix := "return the selected tag and copy the parameter or literal choice on every matching path" }
 
 private def itemsProved (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (c : Claim) : Bool :=
-  eachNamesOK file f c && (EveryItem.proves file claims f c || ReturnedItems.proves file claims f c || ChoiceClaim.provesEach file claims f c)
+  eachNamesOK file f c && (EveryItem.proves file claims f c || ReturnedItems.proves file claims f c || ChoiceClaim.provesEach file claims f c ||
+    ChoiceOrderFold.proves file claims f c)
 
 /-- A guarantee about the choice returned that does not restate the body (K7). -/
 private def choiceProved (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (c : Claim) : Bool :=
@@ -890,16 +892,22 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
   · rename_i listed
     unfold itemsProved at checked
     simp only [Bool.and_eq_true, Bool.or_eq_true] at checked
-    rcases checked.2 with (proved | proved) | proved
+    rcases checked.2 with ((proved | proved) | proved) | proved
     rotate_left
     · obtain ⟨each, root, items, written, isResult, rfl, holds⟩ :=
         ReturnedItems.proves_sound listOK nsd helpers contracts callees returns (answers r run) proved shapes shape models run
       have read : eachItems (("result", Result.list items) :: bindParams f.params args) (.path root []) = some items := by
         simp [eachItems, isResult, Result.project]
       simp only [claimTrue, written, read, List.all_eq_true]
-      exact holds
+      exact fun v member => ChoiceOrderFold.itemTrue_of_expression (holds v member)
     · obtain ⟨each, root, parts, items, written, rootName, list, holds⟩ :=
         ChoiceClaim.provesEach_sound listOK nsd helpers choices eachChoice (answers r run) proved shapes shape models run
+      have read : eachItems (("result", r) :: bindParams f.params args) (.path root parts) = some items := by
+        simp [eachItems, List.lookup_cons, beq_eq_false_iff_ne.mpr rootName, list]
+      simp only [claimTrue, written, read, List.all_eq_true]
+      exact fun v member => ChoiceOrderFold.itemTrue_of_expression (holds v member)
+    · obtain ⟨each, root, parts, items, written, rootName, list, holds⟩ :=
+        ChoiceOrderFold.proves_sound listOK nsd helpers (answers r run) proved shapes shape models run
       have read : eachItems (("result", r) :: bindParams f.params args) (.path root parts) = some items := by
         simp [eachItems, List.lookup_cons, beq_eq_false_iff_ne.mpr rootName, list]
       simp only [claimTrue, written, read, List.all_eq_true]
@@ -910,7 +918,7 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
     have read : eachItems (("result", r) :: bindParams f.params args) (.path root parts) = some items := by
       simp [eachItems, List.lookup_cons, beq_eq_false_iff_ne.mpr rootName, list]
     simp only [claimTrue, written, read, List.all_eq_true]
-    exact holds
+    exact fun v member => ChoiceOrderFold.itemTrue_of_expression (holds v member)
   rename_i single
   simp only [Bool.not_eq_true, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] at single
   simp only [claimTrue, single]

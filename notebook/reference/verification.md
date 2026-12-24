@@ -2252,6 +2252,23 @@ A caller can use a checked guarantee of this form to rule out a match arm
 on a helper's returned choice. It must pass the same list and establish the
 helper's condition for the item in question, using the arguments it passes.
 
+### Ordering a choice's payload against every matching item
+
+A list fold can guarantee that a numeric part of its selected choice is at
+most or at least the corresponding value of every item meeting a condition.
+For example, a waitlist can return a ticket whose number is no greater than
+every eligible ticket. Write the result choice first in the condition,
+as in `ensures result.id <= candidate.id for candidate in queue when result == promote and candidate.eligible == ready`.
+A different result choice has no such part to read.
+
+For an item meeting the condition, the turn must establish the selected
+choice and the comparison for that item. Once a turn has established them,
+each later turn must still return that choice and must preserve or improve
+the bound. The verifier uses the same list induction as a numeric fold.
+The initial accumulator may be another choice. This rule checks the direct
+fold itself, with a single numeric field on the selected choice and an item part,
+and reports K5 if establishment or preservation cannot be checked.
+
 ### Passing on a guarantee for every item
 
 **Status:** Decided. Built for the calls described here.

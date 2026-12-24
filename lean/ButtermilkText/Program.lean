@@ -239,18 +239,29 @@ theorem importErrors_eq_nil_iff (p : Program) (f : File) :
     implies_true, true_and, forall_const, and_assoc]
 
 
-/-- The errors in a file as part of a program: its imports', then its own, those of
-other files left out. -/
+/-- Whether an error is for something nothing uses. -/
+def isUnusedError (e : Error) : Bool := e.id.code.startsWith "U"
+
+/-- An imported declaration has no position here. Its own check reports its errors.
+Unused declarations are allowed in a library. -/
+private def visibleErrors (runTests : Bool) (errors : List Error) : List Error :=
+  errors.filter fun e => e.position.line != 0 && e.id != .U13 && (runTests || !isUnusedError e)
+
+/-- Check the file's own declarations and contracts in the context of its imports.
+Discard diagnostics owned by dependencies and unused library declarations before
+deciding whether to proceed. Only the root file runs its tests. -/
 def Program.fileErrors (p : Program) (f : File) (runTests : Bool) : List Error :=
-  match p.importErrors f with
+  match (p.importErrors f).filter (fun e => runTests || !isUnusedError e) with
   | [] =>
     let combined := p.combined f
-    let errors := (if runTests then checkAll combined else check combined).filter
-      (·.position.line != 0) |>.map combined.asWritten
+    let errors := match visibleErrors runTests (check combined) with
+      | [] => match visibleErrors runTests (verify combined) with
+        | [] => if runTests then visibleErrors true (IR.runErrors combined) else []
+        | errors => errors
+      | errors => errors
     -- A program has an entry point of its own file (U13), not of another's.
     let entryless := !(f.decls.any fun | .fn g => g.entry | _ => false)
-    let errors := errors.filter (·.id != .U13)
-    errors ++ (if entryless && runTests then [{
+    errors.map combined.asWritten ++ (if entryless && runTests then [{
       id := .U13
       message := "the program has no entry point, so nothing in it is used"
       position := f.endsAt
@@ -258,14 +269,11 @@ def Program.fileErrors (p : Program) (f : File) (runTests : Bool) : List Error :
       fix := "mark a function the platform calls `entry`: `entry fn main(): ExitCode`" }] else [])
   | errors => errors
 
-/-- Whether an error is for something nothing uses. -/
-def isUnusedError (e : Error) : Bool := e.id.code.startsWith "U"
-
 /-- The errors in a program: each imported file with errors (I5), at the import that
 brings it; otherwise the checked file's, its tests run. -/
 def Program.errors (p : Program) : List Error :=
   let broken := p.deps.filterMap fun (key, g) =>
-    let errors := (p.fileErrors g false).filter (!isUnusedError ·)
+    let errors := p.fileErrors g false
     if errors.isEmpty then none
     else (p.importOf? p.main key).map fun i =>
       errorAtName .I5 s!"`{key}` has errors: check it on its own"

@@ -41,7 +41,7 @@ import std.lists { Count }
 | I2 | An import takes names the file declares and gives: a type, a value, a function that is no entry point and belongs to no type, or a platform |
 | I3 | A name is declared once in a program, and taken once in a file |
 | I4 | A file uses only what it declares or imports; a type brings its parts, choices, operations and functions, a platform its types and operations |
-| I5 | Every imported file is valid, apart from what nothing uses |
+| I5 | Every imported file is valid and its contracts verify, apart from what nothing uses |
 | I6 | Imports form no cycle |
 | U14 | A file uses every name it imports |
 | P32 | Imports come before every declaration |
@@ -60,6 +60,19 @@ file's imports exactly when they are valid:
 The reference runs a program's own tests on the combined file. The IR says which
 file each declaration is in, and lists the files, each with its imports, so each
 target writes a file of its own for each `.bm` file.
+
+## Checking a program with imports
+
+Check each dependency's language rules and verify its contracts before
+accepting the program. Report a dependency's error as I5 at the import that
+brings it into the program. Run only the checked file's tests.
+
+Ignore unused declarations and imports in a dependency before deciding whether checking
+can proceed to verification. For example, a library may offer an arithmetic
+operation that one application never uses. If the application claims a function
+increases its input but the function returns the input unchanged, checking
+still reports the failed guarantee. The same failed guarantee in a library is
+an import error, even when its application does not rely on the guarantee.
 
 ## Unused, across files
 

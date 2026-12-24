@@ -151,7 +151,7 @@ private def reflexive : Comparison → Bool
   | .le | .ge | .eq => true
   | _ => false
 
-private def provesPath (file : File) (goal : Goal) (ty : String) (ctx : Context)
+def provesPath (file : File) (goal : Goal) (ty : String) (ctx : Context)
     (name : Name) (parts : List Name) : Bool :=
   let state := Relations.withAssumptions ctx.records.relations ctx.assumptions
   let left : Path := ⟨name.text, parts.map Name.text⟩
@@ -401,7 +401,7 @@ theorem Context.Models.bindUnknown {ctx : Context} {env : Env} {name type : Stri
   · exact RecordModels.bind (fields := fun _ => .unknown) (paths := fun _ => .unknown) (facts := fun _ => none)
       (literals := fun _ => none) models.records (by simp) (by simp)
 
-private theorem provesPath_read {file : File} {goal : Goal} {ty : String} {ctx : Context}
+theorem provesPath_read {file : File} {goal : Goal} {ty : String} {ctx : Context}
     {env : Env} {name : Name} {parts : List Name} {y : Int}
     (models : ctx.Models env) (right : goal.target.read env = some (.number y))
     (checked : provesPath file goal ty ctx name parts = true) :
