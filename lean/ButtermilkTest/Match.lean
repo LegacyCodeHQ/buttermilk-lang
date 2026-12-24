@@ -5,7 +5,6 @@ import Buttermilk.MatchRun
 import Buttermilk.TestRun
 import Buttermilk.Check
 import ButtermilkText.Command
-import ButtermilkText.Format
 import ButtermilkText.Parse
 import ButtermilkText.Program
 
@@ -44,38 +43,6 @@ private def matchErrors (source : String) : List ErrorId :=
 #guard matchErrors (reporterSource.replace "    inconclusive => unknown\n" "") == [.MA2]
 #guard matchErrors (reporterSource.replace "compared => {" "inconclusive => {") == [.MA2]
 #guard matchErrors (reporterSource.replace "compared => {" "unexpected => {") == [.MA2]
-
--- Several tags share one source arm, while each tag still checks its own scope.
-private def groupedSource : String :=
-  reporterSource.replace "inconclusive | compared" "inconclusive | pending | compared"
-    |>.replace "inconclusive => unknown" "inconclusive | pending => unknown"
-
-#guard matchErrors groupedSource == []
-#guard matchErrors (groupedSource.replace "inconclusive | pending =>" "inconclusive | pending | pending =>") == [.MA2]
-#guard matchErrors (groupedSource.replace "inconclusive | pending =>" "inconclusive =>") == [.MA2]
-#guard matchErrors (groupedSource.replace "inconclusive | pending =>" "inconclusive | missing =>") == [.MA2]
-#guard matchErrors (groupedSource.replace "inconclusive | pending =>" "inconclusive | =>") == [.P34]
-#guard (ButtermilkText.format (groupedSource.replace "inconclusive | pending =>" "inconclusive|pending=>")).toOption.any
-  (·.contains "    inconclusive | pending => unknown\n")
-
-private def groupedBlock := groupedSource.replace "pending => unknown"
-  "pending => {\n      let result: ComparedHead = unknown\n      result\n    }"
-
-#guard (ButtermilkText.readCst groupedBlock).toOption.map (·.write) == some groupedBlock
-#guard (ButtermilkText.checkCommand "grouped.bm" groupedBlock).exit == 0
-#guard (ButtermilkText.checkCommand "grouped.bm"
-  (groupedSource.replace "inconclusive | pending => unknown" "inconclusive | pending => known(sha = comparison.head)")).stderr.contains
-  "error[O7]"
-
-#guard match ButtermilkText.parseProgram groupedSource with
-  | .ok file =>
-    match file.fnNamed? "comparedHead" with
-    | some f =>
-      ["inconclusive", "pending"].all fun tag =>
-        decide (evalSourceValue file true 30 [("comparison", .tag tag [])] f.returnValue
-          f.result.text = some (.tag "unknown" []))
-    | none => false
-  | .error _ => false
 
 -- A call inside an arm is subject to the same cycle check as any other call.
 #guard match ButtermilkText.parseProgram

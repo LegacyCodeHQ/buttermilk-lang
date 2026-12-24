@@ -60,7 +60,7 @@
 (choice tag: (name) @constructor)
 (tag_value tag: (name) @constructor)
 (match_arm tag: (name) @constructor)
-(match_arm ["|" "=" ">"] @operator)
+(match_arm ["=" ">"] @operator)
 (comparison ["=" "!" "<" ">"] @operator)
 (range_value ["." "<"] @operator)
 (limits ["." "<"] @operator)

@@ -1772,7 +1772,7 @@
     "named": true,
     "fields": {
       "tag": {
-        "multiple": true,
+        "multiple": false,
         "required": true,
         "types": [
           {

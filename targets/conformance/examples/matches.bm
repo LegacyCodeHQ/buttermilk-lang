@@ -50,23 +50,3 @@ test skipFirst {
 test contracted {
   countFor(disabled)
 }
-
-type Delivery: paused | cancelled | pending(text: Message) | queued(text: Message)
-
-entry fn deliveryMessage(delivery: Delivery): Message needs { Console } {
-  return match delivery {
-    paused | cancelled => "skipped"
-    pending | queued => {
-      Console.print(delivery.text)
-      delivery.text
-    }
-  }
-}
-
-test groupedDelivery {
-  deliveryMessage(queued(text = "first"))
-}
-
-test groupedSkip {
-  deliveryMessage(cancelled)
-}
