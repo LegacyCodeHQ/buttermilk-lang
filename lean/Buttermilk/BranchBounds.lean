@@ -143,6 +143,7 @@ theorem reversed_test {op : Op} (compares : op.isComparison = true) (a b : Resul
     first
     | rfl
     | simp only [reversed, Op.test]; exact Bool.beq_comm
+    | simp only [reversed, Op.test]; exact Bool.and_comm _ _
     | simp only [reversed, Op.test, bne]; exact congrArg _ Bool.beq_comm
 
 private def refineName (file : File) (scope : Scope) (name : Name) (type : String)

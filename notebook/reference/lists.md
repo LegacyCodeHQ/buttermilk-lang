@@ -78,6 +78,18 @@ original list its nonempty type. Both types must declare the same item type.
 Any length range on the result must hold for all lengths the original list can
 have after excluding zero. The conversion preserves the original items and order.
 
+## Checking for an empty list
+
+A named list type can grant `==` on its `op` line. In an `if`, that grant
+permits comparing an immutable list path with `[]`. The condition reads the
+list once and selects the first branch exactly when the list has no items.
+This check does not require a length bound or a count type. The grant does not
+permit comparing two lists or comparing a list with a nonempty literal.
+
+Inside `else`, the same immutable path is known to be nonempty. An explicit
+conversion can use that fact under the same item and length rules as for an
+iteration witness. The fact ends with the branch or when its root is shadowed.
+
 ## Counting into a named type
 
 Import `count` from `std.lists` and give the call a declared result type.

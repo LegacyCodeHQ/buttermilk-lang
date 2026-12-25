@@ -289,6 +289,12 @@ def ValueScope.hasListItem (scope : ValueScope) (value : Value) : Bool :=
   | .path head parts => scope.nonEmptyLists.contains (head.text :: parts.map (·.text))
   | _ => false
 
+/-- A list emptiness test compares a path with the literal empty list. -/
+def isListEmptyTest (op : Op) (left right : Value) : Bool :=
+  match left, right with
+  | .path .., .list [] _ => op == .equal
+  | _, _ => false
+
 /-- Once zero is excluded, the original length interval must fit the destination. -/
 def TypeDecl.narrowsNonempty (source target : TypeDecl) : Bool :=
   match source.body, target.body with

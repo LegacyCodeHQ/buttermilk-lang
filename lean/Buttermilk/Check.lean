@@ -651,6 +651,14 @@ private def comparisonErrors (file : File) (env : List (String × String)) (op :
         fix := s!"declare it with `op {type}: {op.op.symbol}`" }]
     else badType
   | some { body := .choices _, .. } => choiceComparisonErrors file env op type left right
+  | some { body := .list .., .. } =>
+    if !isListEmptyTest op.op left right then [{
+      id := .IF1, message := "a list can only be compared with the empty list",
+      position := op.position, found := .text op.op.symbol, fix := "write a list path followed by `== []`" }]
+    else if file.declaredOps.contains (type, .equal) then []
+    else [{
+      id := .O4, message := s!"`{type}` does not declare `==`",
+      position := op.position, found := .text op.op.symbol, fix := s!"declare it with `op {type}: ==`" }]
   | _ => badType
 
 /-- Closed integer arithmetic is enough to diagnose a statically zero divisor. -/
@@ -939,13 +947,16 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
            found := .text "if", fix := "move the conditional into a function body" }]
     else
     let predicateErrors := comparisonErrors file env.values op operandType left right
+    let testsEmpty := (file.listItem? operandType).isSome && isListEmptyTest op.op left right
+    let otherwise := env.assumeListLength op.op left right false
+    let otherwise := if testsEmpty then otherwise.observeListItem left else otherwise
     (if predicateErrors.isEmpty then
       -- A compared choice is only looked for, so the platform can be the one that makes it.
       (if (comparedChoice? file operandType left).isSome then [] else fitErrors file test env needs left operandType) ++
-        (if (comparedChoice? file operandType right).isSome then [] else fitErrors file test env needs right operandType)
+        (if testsEmpty || (comparedChoice? file operandType right).isSome then [] else fitErrors file test env needs right operandType)
      else predicateErrors) ++
     conditionalBranchErrors file test (env.assumeListLength op.op left right true) needs yes type ++
-    conditionalBranchErrors file test (env.assumeListLength op.op left right false) needs no type ++
+    conditionalBranchErrors file test otherwise needs no type ++
     [{ id := .IF0, message := "if expressions are only supported in function bodies", position,
        found := .text "if", fix := "move the conditional into a function body" }]
   | .matchCall fn _ _ position, _ =>
@@ -1020,7 +1031,7 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
        else if !env.hasListItem value then [{
          id := .L10, position := target.position, found := .text target.text,
          message := "cannot establish that this list has an item",
-         fix := "convert the same list path inside the body of a loop over it" }]
+         fix := "test that this list is nonempty, or convert it inside a loop over it" }]
        else []
      | _ => if primitive == "int" || primitive == "long" then conversionErrors file test env needs value primitive
        else []) ++
@@ -1313,11 +1324,11 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
       (ops.filter (!·.op.grantedOnList)).map (fun o => {
           id := .O2
           message := if o.op == .append then "append is defined as a list method"
-            else s!"`{d.type.text}` is a list, so its only `op` grant is `first`"
+            else s!"`{d.type.text}` is a list, so its `op` grants are `first` and `==`"
           position := o.position
           found := .text o.op.symbol
           fix := if o.op == .append then "import std.lists { appendItem } and call it from a method"
-            else "grant `first` on a nonempty list" }) ++
+            else "grant `first` on a nonempty list, or `==` for an emptiness check" }) ++
       (if nonEmpty then [] else (ops.filter (·.op == .first)).map fun o => {
           id := .L4
           message := s!"`{d.type.text}` may be empty, so it has no `first`"

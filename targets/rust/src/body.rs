@@ -252,6 +252,9 @@ impl<'c, 'p> Body<'c, 'p> {
     fn comparison(&mut self, e: &Expr, op: &str) -> String {
         let left = self.operand(e.left.as_deref().unwrap_or(e));
         let right = self.operand(e.right.as_deref().unwrap_or(e));
+        if e.left.as_deref().is_some_and(|left| self.cx.types.get(&left.ty).is_some_and(|t| t.list.is_some())) {
+            return format!("{left}.0.is_empty() && {right}.0.is_empty()");
+        }
         format!("{left} {op} {right}")
     }
 

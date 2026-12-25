@@ -19,12 +19,14 @@ inductive Key where
   | int (n : Int)
   | text (s : String)
   | tag (name : String)
+  | emptyList
   deriving DecidableEq
 
 def keyOf : Result → Option Key
   | .number n => some (.int n)
   | .text s => some (.text s)
   | .tag name _ => some (.tag name)
+  | .list items => if items.isEmpty then some .emptyList else none
   | _ => none
 
 /-- What a call is given: a part of the item, a part of an input, or a number. -/
@@ -107,11 +109,13 @@ def Signs.test (s : Signs) : Key → Key → Bool
   | .int a, .int b => if a < b then s.lt else if a = b then s.eq else s.gt
   | .text a, .text b => s.lt == s.gt && if a = b then s.eq else s.lt
   | .tag a, .tag b => s.lt == s.gt && if a = b then s.eq else s.lt
+  | .emptyList, .emptyList => s.lt == s.gt && s.eq
   | _, _ => false
 
 theorem Signs.test_swap (s : Signs) (a b : Key) : s.swap.test b a = s.test a b := by
   obtain ⟨lt, eq, gt⟩ := s
   cases a <;> cases b <;> simp only [Signs.test, Signs.swap]
+  case emptyList.emptyList => cases lt <;> cases eq <;> cases gt <;> rfl
   case int.int a b =>
     by_cases h : a < b
     · simp [h, show ¬b < a by omega, show ¬b = a by omega]
@@ -1243,7 +1247,7 @@ private theorem test_signs {op : Op} {signs : Signs} (known : signsOfOp op = som
     simp only [Op.test, keyOf, signsOf, Signs.test] <;> (try rfl)
   all_goals
     repeat' split
-    all_goals simp_all <;> omega
+    all_goals simp_all <;> first | omega | grind
 
 theorem branchFact_sound (held : names.Hold file inputs env v) {op : Op} {type : String} {left right : Value} {truth : Bool}
     {a b : Result} (first : SourceEvaluates file true env left type a) (second : SourceEvaluates file true env right type b)

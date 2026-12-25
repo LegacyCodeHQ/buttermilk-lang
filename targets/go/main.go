@@ -850,6 +850,9 @@ func (w writer) expr(e expr) string {
 	case e.Compare != nil:
 		typeName := w.pkg + w.typ(e.Type)
 		test := w.expr(*e.Left) + " " + *e.Compare + " " + w.expr(*e.Right)
+		if t, ok := w.types[e.Left.Type]; ok && t.List != nil {
+			test = "len(" + w.expr(*e.Left) + ") == 0 && len(" + w.expr(*e.Right) + ") == 0"
+		}
 		return "func() " + typeName + " { if " + test + " { return " + w.choiceStruct(e.Type, "holds") +
 			"{} }; return " + w.choiceStruct(e.Type, "fails") + "{} }()"
 	case e.Convert != nil:

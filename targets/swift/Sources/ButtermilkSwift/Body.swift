@@ -181,6 +181,9 @@ struct Body {
 
     private func comparison(_ e: Expr) -> String {
         guard let op = e.compare, let left = e.left, let right = e.right else { return "true" }
+        if cx.types[left.type]?.list != nil {
+            return "\(value(left).wrapped).items.isEmpty && \(value(right).wrapped).items.isEmpty"
+        }
         return "\(value(left).wrapped) \(op) \(value(right).wrapped)"
     }
 

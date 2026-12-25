@@ -17,13 +17,15 @@ namespace Buttermilk
 -- #region result
 /-- Test exact text equality, signed integer equality and ordering, or whether two values
 have the same tag, on checked operands. The checker compares a value with choices only
-with a choice that has no parts, so equal tags are equal values. -/
+with a choice that has no parts, so equal tags are equal values. For lists,
+equality tests whether the list is empty. -/
 def Op.test : Op → Result → Result → Bool
   | .equal, .text a, .text b => a == b
   | .notEqual, .text a, .text b => a != b
   | .equal, .number a, .number b => a == b
   | .notEqual, .number a, .number b => a != b
   | .equal, .tag a _, .tag b _ => a == b
+  | .equal, .list a, .list b => a.isEmpty && b.isEmpty
   | .notEqual, .tag a _, .tag b _ => a != b
   | .less, .number a, .number b => decide (a < b)
   | .lessEqual, .number a, .number b => decide (a ≤ b)
@@ -1536,7 +1538,7 @@ theorem declares_form (file : File) (hv : Valid file) (type : String) (op : Op)
         simpa [OpDecl.symbols, hf] using hop
       obtain ⟨o, hom, rfl⟩ := ho
       have granted := (hform o hom).1
-      cases hop : o.op <;> simp_all [Op.grantedOnList, Op.onList]
+      cases hop : o.op <;> simp_all [Op.grantedOnList, Op.onList, Op.isComparison, Op.isEquality]
     | defined o p q body => rw [hf] at hform; exact hform.elim
 
 /-- A valid file's lists are as `ListOK` says. -/

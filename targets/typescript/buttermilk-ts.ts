@@ -317,6 +317,9 @@ function expr(e: Expr, matched: ReadonlyMap<string, string> = new Map()): string
   if ("compare" in e) {
     const operator = e.compare === "==" ? "===" : e.compare === "!=" ? "!==" : e.compare;
     const compared = typesByName.get(e.left.type);
+    if (lists.has(e.left.type)) {
+      return `((${render(e.left)}).length === 0 && (${render(e.right)}).length === 0 ? { $tag: "holds" } : { $tag: "fails" })`;
+    }
     if (compared && "choices" in compared) {
       // An object is equal only to itself, so the tags are compared: one side is always a
       // choice without parts. As strings, since TypeScript may already know a side's tag.

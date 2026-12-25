@@ -167,7 +167,13 @@ class Body {
     return Code('$name(${[for (final MapEntry(:key, :value) in parts.entries) '${cx.choicePart(type, key)}: $value'].join(', ')})');
   }
 
-  String _comparison(Expr e) => '${value(e.left!).wrapped} ${e.compare} ${value(e.right!).wrapped}';
+  String _comparison(Expr e) {
+    final left = e.left!, right = e.right!;
+    if (cx.types[left.type]?.list != null) {
+      return '${value(left).wrapped}.items.isEmpty && ${value(right).wrapped}.items.isEmpty';
+    }
+    return '${value(left).wrapped} ${e.compare} ${value(right).wrapped}';
+  }
 
   /// A value as the number it is stored as, where a primitive is expected.
   Code _number(Expr e) {

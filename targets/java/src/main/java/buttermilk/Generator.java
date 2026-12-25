@@ -460,7 +460,8 @@ final class Generator {
     if (e.compare() != null) {
       String left = expr(e.left(), place);
       String right = expr(e.right(), place);
-      String test = switch (e.compare()) {
+      boolean list = types.get(e.left().type()) != null && types.get(e.left().type()).list() != null;
+      String test = list ? left + ".value().isEmpty() && " + right + ".value().isEmpty()" : switch (e.compare()) {
         case "==" -> left + ".equals(" + right + ")";
         case "!=" -> "!" + left + ".equals(" + right + ")";
         default -> integerOperand(e.left(), left) + " " + e.compare() + " " + integerOperand(e.right(), right);

@@ -85,4 +85,22 @@ private def nonempty := include_str "../../targets/conformance/examples/nonempty
       [some "  returns noCopies", some "  returns keptCopies(items = [\"breath\", \"sleep\"])"]
   | .error _ => false
 
+private def emptyGuard := include_str "../../targets/conformance/examples/list_empty_guard.bm"
+
+#guard (checked emptyGuard).exit == 0
+#guard (checked (emptyGuard.replace "op Downloads: ==" "")).stderr.startsWith "error[O4]"
+#guard (checked (emptyGuard.replace "downloads == []" "downloads == downloads")).stderr.startsWith "error[IF1]"
+#guard (checked (emptyGuard.replace "downloads == []" "downloads == [\"extra\"]")).stderr.startsWith "error[IF1]"
+#guard (checked ((emptyGuard.replace "classify(downloads: Downloads)"
+  "classify(observed: Downloads, downloads: Downloads)").replace
+  "if downloads == []" "if observed == []")).stderr.startsWith "error[L10]"
+#guard (checked (emptyGuard.replace "noCopies\n  } else {\n    keptCopies(items = NonEmptyDownloads(downloads))"
+  "keptCopies(items = NonEmptyDownloads(downloads))\n  } else {\n    noCopies")).stderr.startsWith "error[L10]"
+
+#guard match parseProgram emptyGuard with
+  | .ok file =>
+    (IR.runTestsIR (IR.lowerSource "list_empty_guard.bm" file)).map (fun (_, trace) => trace.bind List.getLast?) ==
+      [some "  returns noCopies", some "  returns keptCopies(items = [\"breath\", \"sleep\"])"]
+  | .error _ => false
+
 end ButtermilkTest.ListCount
