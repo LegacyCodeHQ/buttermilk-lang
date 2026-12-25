@@ -17,6 +17,7 @@ import Buttermilk.PairwiseClaim
 import Buttermilk.KeyedDisjointClaim
 import Buttermilk.RankedListDrain
 import Buttermilk.RankedRecordDrain
+import Buttermilk.ProjectedCallClaim
 import Buttermilk.StickyFold
 import Buttermilk.Effects
 
@@ -857,7 +858,8 @@ private def returnClaimAt (file : File) : Nat → Relations.ClaimCheck
           WhenClaim.proves file (returnClaimAt file depth) f c || choiceProved file (returnClaimAt file depth) f c)))
 
 def returnRelationProved (file : File) (f : FnDecl) (c : Claim) : Bool :=
-  if (taggedRule? f c).isNone && RankedRecordDrain.proves file f c then true
+  if (taggedRule? f c).isNone && ProjectedCallClaim.proves file f c then true
+  else if (taggedRule? f c).isNone && RankedRecordDrain.proves file f c then true
   else if (taggedRule? f c).isNone && RankedListDrain.proves file f c then true
   else if (taggedRule? f c).isNone && KeyedDisjointClaim.proves file f c then true
   else if (taggedRule? f c).isNone && PairwiseClaim.proves file f c then true
@@ -881,7 +883,7 @@ def RelationalReturnInputs (file : File) (f : FnDecl) (c : Claim) (args : List R
         ∀ r, SourceEvaluatesBody file true (bindParams f.params args) f.steps f.returnValue f.result.text r →
           EveryItem.Answers file f c args r ∧ PairwiseClaim.Answers file f c args r ∧
             KeyedDisjointClaim.Answers file f c args r ∧ RankedListDrain.Answers file f c args r ∧
-            RankedRecordDrain.Answers file f c args r
+            RankedRecordDrain.Answers file f c args r ∧ ProjectedCallClaim.Answers file f c args r
 
 theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args : List Result} {r : Result}
     (listOK : ListOK file) (nsd : NoStoredDefinedOps file) (checked : returnRelationProved file f c = true)
@@ -902,10 +904,16 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
       exact meets.1 pred mem
   unfold returnRelationProved at checked
   split at checked
+  · rename_i checkedCall
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at checkedCall
+    obtain ⟨single, holds⟩ := ProjectedCallClaim.proves_sound nsd shapes
+      checkedCall.2 (allAnswers r run).2.2.2.2.2 run
+    simpa [claimTrue, single, comparisonTrue, checkedCall.1] using holds
+  split at checked
   · rename_i checkedRecord
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at checkedRecord
     obtain ⟨single, holds⟩ := RankedRecordDrain.proves_sound listOK nsd shapes
-      checkedRecord.2 (allAnswers r run).2.2.2.2 run
+      checkedRecord.2 (allAnswers r run).2.2.2.2.1 run
     simpa [claimTrue, single, comparisonTrue, checkedRecord.1] using holds
   split at checked
   · rename_i checkedDrain

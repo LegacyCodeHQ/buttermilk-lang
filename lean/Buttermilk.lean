@@ -81,6 +81,7 @@ import Buttermilk.InvariantFold
 import Buttermilk.FoldExhaustion
 import Buttermilk.RankedListDrain
 import Buttermilk.RankedRecordDrain
+import Buttermilk.ProjectedCallClaim
 import Buttermilk.ProjectedValue
 import Buttermilk.PairwiseClaim
 import Buttermilk.KeyedUniquenessClaim

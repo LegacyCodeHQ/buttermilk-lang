@@ -105,6 +105,7 @@ import ButtermilkTest.ChoiceKeyOrigin
 import ButtermilkTest.RankedListDrain
 import ButtermilkTest.RankedRecordDrain
 import ButtermilkTest.ProjectedValue
+import ButtermilkTest.ProjectedCallClaim
 import ButtermilkTest.ChoiceRowWitness
 import ButtermilkTest.KeyedUniqueness
 import ButtermilkTest.KeyedDisjointness

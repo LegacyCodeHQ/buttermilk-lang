@@ -2721,3 +2721,10 @@ original queue supplied enough steps to empty it.
 A removal may read its key from an immutable record prepared for the
 transfer. Follow copied fields backwards through local bindings and
 check that the key still comes from the selector's payload.
+
+A record can return data derived from another field. When a guarantee
+compares a returned field with a pure helper call, the verifier can
+check that the field was written by that same helper with the same
+arguments. An argument can read an input directly or a field copied
+into the returned record. Immutable local bindings must preserve the
+function's input names.
