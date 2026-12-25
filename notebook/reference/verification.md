@@ -2692,3 +2692,12 @@ same calendar as finished. A successful turn must carry forward the
 updated calendar and remain active. The proof must check the value each
 branch returns. A phase tag alone is not evidence that a queue has been
 drained.
+
+A list drain can write its stopping condition as a guarantee on the
+returned list. The fold starts with its input list and gets one turn per
+input row. On every turn it runs the same selector on the current list.
+The missing choice returns the list unchanged. The selected choice must
+erase the key it selected from that same list. The selector must return
+the missing choice on an empty list, and its selected key must come from
+a row it visited. The verifier checks the selector and the erasure from
+their source bodies before using the fold's iteration budget.

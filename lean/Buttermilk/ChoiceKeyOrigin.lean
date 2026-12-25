@@ -195,4 +195,41 @@ theorem checks_sound {file : File} {fn : FnDecl} {plan : Plan} {env : List (Stri
         exact fold_sound apart bodySteps validTurn (fun _ h => h) (empty seedRun) folded key selected
   next => contradiction
 
+/-- On an empty input the selector returns its initial missing choice. -/
+def startsMissing (file : File) (fn : FnDecl) (input missing : Name) : Bool :=
+  match fn.steps, fn.returnValue with
+  | [], .forValue _ (.path collection []) ty _ (.path seed []) _ _ =>
+    collection.text == input.text && (choiceOf? file ty collection.text).isNone &&
+      seed.text == missing.text && (choiceOf? file fn.result.text seed.text).isSome
+  | _, _ => false
+
+theorem startsMissing_sound {file : File} {fn : FnDecl} {input missing : Name} {env : List (String × Result)}
+    {result : Result} (checked : startsMissing file fn input missing = true)
+    (bound : env.lookup input.text = some (.list []))
+    (run : SourceEvaluatesBody file true env fn.steps fn.returnValue fn.result.text result) :
+    result = .tag missing.text [] := by
+  unfold startsMissing at checked
+  split at checked
+  next item collection ty accumulator seed body pos steps returned =>
+    simp only [Bool.and_eq_true, and_assoc, beq_iff_eq, Option.isNone_iff_eq_none, Option.isSome_iff_exists] at checked
+    obtain ⟨sameInput, plain, sameTag, ⟨_, tag⟩⟩ := checked
+    rw [steps, returned] at run
+    cases run with
+    | ret evaluated =>
+      cases evaluated with
+      | forValue _ collectionRun cursor seedRun folded =>
+        have found := RelationalGuards.read_bound_path plain (sameInput.symm ▸ bound) collectionRun
+        simp only [Result.project, Option.some.injEq] at found
+        subst_vars
+        simp only [ForCursor.ofResult, Option.some.injEq] at cursor
+        subst_vars
+        cases folded with
+        | done =>
+          cases seedRun with
+          | tagAlone => rw [sameTag]
+          | param noTag => rw [noTag rfl] at tag; contradiction
+          | value noTag => rw [noTag rfl] at tag; contradiction
+        | next advanced => simp [ForCursor.advance] at advanced
+  next => contradiction
+
 end Buttermilk.Verification.ChoiceKeyOrigin
