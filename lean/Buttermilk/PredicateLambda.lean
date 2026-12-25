@@ -1,4 +1,4 @@
-import Buttermilk.Value
+import Buttermilk.File
 
 /-! A predicate is a typed, pure condition whose parameter is in scope only
 inside that condition. -/
@@ -10,6 +10,22 @@ def predicateLambdaName : String := "#predicate"
 
 def predicateLambda (param type : Name) (condition : IfCondition) (position : Position) : Value :=
   .call ⟨predicateLambdaName, position⟩ [.path param [], .path type [], condition.value]
+
+/-- The source representation of a named predicate before closure conversion. -/
+def predicateBody (item : Name) : TypeBody :=
+  .stored { item with text := "#predicate:" ++ item.text }
+
+def TypeBody.predicateItem? : TypeBody → Option Name
+  | .stored name =>
+    if name.text.startsWith "#predicate:" then
+      some { name with text := (name.text.drop "#predicate:".length).toString }
+    else none
+  | _ => none
+
+/-- A predicate application in a condition, represented before its operand is typed. -/
+def predicateCondition (call : Value) : IfCondition :=
+  .compare ⟨.greater, call.position, false⟩ (.call ⟨"#predicateTest", call.position⟩ [call])
+    (.number "0" call.position)
 
 mutual
 /-- An inline condition can read captured values, including platform results

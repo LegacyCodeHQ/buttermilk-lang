@@ -1,4 +1,4 @@
-import Buttermilk.File
+import Buttermilk.PredicateLambda
 import Buttermilk.Error
 
 /-!
@@ -12,17 +12,22 @@ an error about it the words the program has (notebook: reference/match#matching-
 
 namespace Buttermilk
 
+private def written (includeReads : Bool) (name : Name) : List (Name × Option Value) :=
+  if includeReads then [(name, none)] else []
+
 mutual
 /-- The names a value binds and, when making a fresh name, the heads it reads. -/
 private def Value.bound (includeReads : Bool) : Value → List (Name × Option Value)
   | .decimal .. | .number .. | .text .. => []
   | .path head _ => if includeReads then [(head, none)] else []
-  | .parts fields _ | .tag _ fields => Value.boundInFields includeReads fields
+  | .parts fields _ => Value.boundInFields includeReads fields
+  | .tag tagName fields => written includeReads tagName ++ Value.boundInFields includeReads fields
   | .binary _ left right | .range left right _ | .listAppend left right _ _ =>
     left.bound includeReads ++ right.bound includeReads
-  | .call _ arguments | .list arguments _ => Value.boundInList includeReads arguments
+  | .call name arguments => written includeReads name ++ Value.boundInList includeReads arguments
+  | .list arguments _ => Value.boundInList includeReads arguments
   | .method target _ arguments _ => target.bound includeReads ++ Value.boundInList includeReads arguments
-  | .convert _ value => value.bound includeReads
+  | .convert type value => written includeReads type ++ value.bound includeReads
   | .forValue item collection _ accumulator initial body _ =>
     (item, none) :: (accumulator, none) :: collection.bound includeReads ++ initial.bound includeReads ++
       Value.boundInBranch includeReads body
@@ -31,7 +36,8 @@ private def Value.bound (includeReads : Bool) : Value → List (Name × Option V
       Value.boundInBranch includeReads yes ++ Value.boundInBranch includeReads no
   | .matchValue subject _ arms _ =>
     (if includeReads then [(subject, none)] else []) ++ Value.boundInArms includeReads arms
-  | .matchCall _ args arms _ => Value.boundInList includeReads args ++ Value.boundInArms includeReads arms
+  | .matchCall name args arms _ =>
+    written includeReads name ++ Value.boundInList includeReads args ++ Value.boundInArms includeReads arms
 
 private def Value.boundInFields (includeReads : Bool) : List (Name × Value) → List (Name × Option Value)
   | [] => []
@@ -47,17 +53,18 @@ private def Value.boundInBranch (includeReads : Bool) : ConditionalBranch Value 
 
 private def Value.boundInArms (includeReads : Bool) : List (MatchArm Value) → List (Name × Option Value)
   | [] => []
-  | ⟨_, none, value⟩ :: rest => value.bound includeReads ++ Value.boundInArms includeReads rest
-  | ⟨_, some steps, value⟩ :: rest =>
-    Value.boundInSteps includeReads steps ++ value.bound includeReads ++ Value.boundInArms includeReads rest
+  | ⟨tagName, none, value⟩ :: rest => written includeReads tagName ++ value.bound includeReads ++ Value.boundInArms includeReads rest
+  | ⟨tagName, some steps, value⟩ :: rest =>
+    written includeReads tagName ++ Value.boundInSteps includeReads steps ++ value.bound includeReads ++
+      Value.boundInArms includeReads rest
 
 /-- The names steps bind, and those bound inside their values. -/
 private def Value.boundInSteps (includeReads : Bool) : List (StepOf Value) → List (Name × Option Value)
   | [] => []
-  | .bind name _ value :: rest =>
-    (name, some value) :: value.bound includeReads ++ Value.boundInSteps includeReads rest
-  | .ask name _ _ _ arguments :: rest =>
-    (name, none) :: Value.boundInList includeReads arguments ++ Value.boundInSteps includeReads rest
+  | .bind name type value :: rest =>
+    (name, some value) :: written includeReads type ++ value.bound includeReads ++ Value.boundInSteps includeReads rest
+  | .ask name type _ _ arguments :: rest =>
+    (name, none) :: written includeReads type ++ Value.boundInList includeReads arguments ++ Value.boundInSteps includeReads rest
   | .call _ _ arguments :: rest => Value.boundInList includeReads arguments ++ Value.boundInSteps includeReads rest
 end
 
@@ -70,17 +77,26 @@ def FnDecl.bound (f : FnDecl) : List (Name × Option Value) := f.localNames fals
 /-- A new local name differs from the names the file declares, binds or reads,
 including the value name a target can give a platform. -/
 def File.takenNames (file : File) : List String :=
-  let parts := fun (ps : List PartDecl) => ps.map (·.name.text)
-  let params := fun (ps : List ParamDecl) => ps.map (·.name.text)
+  let parts := fun (ps : List PartDecl) => ps.flatMap fun p => [p.name.text, p.type.text]
+  let params := fun (ps : List ParamDecl) => ps.flatMap fun p => [p.name.text, p.type.text]
   let types := file.types.flatMap fun t => t.name.text :: match t.body with
     | .parts ps => parts ps
     | .choices cs => cs.flatMap fun c => c.tag.text :: parts c.parts
-    | _ => []
+    | .list item _ | .range item => [item.text]
+    | body => body.predicateItem?.toList.map (·.text)
   let platforms := file.platforms.flatMap fun p =>
-    p.name.text :: p.ops.flatMap fun o => o.name.text :: params o.params
+    p.name.text :: p.ops.flatMap fun o => o.name.text :: o.result.text :: params o.params
   let functions := file.fns.flatMap fun f =>
-    f.name.text.splitOn "." ++ params f.params ++ (f.localNames true).map (·.1.text)
-  let names := types ++ platforms ++ functions ++ file.values.map (·.name.text)
+    f.name.text.splitOn "." ++ [f.result.text] ++ params f.params ++ (f.localNames true).map (·.1.text)
+  let values := file.values.flatMap fun v => v.name.text :: v.type.text :: (v.value.bound true).map (·.1.text)
+  let operations := file.ops.flatMap fun o => o.type.text :: match o.form with
+    | .short _ => []
+    | .defined _ a b body => a.text :: b.text :: (body.bound true).map (·.1.text)
+  let tests := file.tests.flatMap fun t => t.lines.flatMap fun
+    | .bind name type value => name.text :: type.text :: (value.bound true).map (·.1.text)
+    | .run name args => name.text :: (Value.boundInList true args).map (·.1.text)
+    | .answer _ _ args value => (Value.boundInList true (value :: args)).map (·.1.text)
+  let names := types ++ platforms ++ functions ++ values ++ operations ++ tests
   names ++ names.map String.decapitalize
 
 /-- A name for the value `head.parts` leads to that no taken name equals: `taskState` for

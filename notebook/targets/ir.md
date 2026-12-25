@@ -15,7 +15,7 @@ target is a separate tool that turns the IR into its language.
 | 3  | Everything explicit: every value carries its type, every name says what it refers to (a top-level value, a value a function declares, or a parameter of a function or an operation), and every `+` says whose operation it is and whether it is the primitive's own |
 | 4  | Versioned: the file says `"version": "0.0.0"`, and a target refuses a version it does not know. It was `"-50"` until the IR recorded its source |
 | 5  | Buttermilk's names, exactly: each target renames what clashes in its own language |
-| 6  | Source positions on every declaration and step, so a target can point back to the `.bm` line |
+| 6  | Source positions on declarations and steps, so a target can point back to the `.bm` line. Generated code with no source position uses line and column zero. |
 | 7  | Top-level values in dependency order, each after what it uses |
 | 8  | Every operation is in the IR: a defined one with its result, a short-form one marked as the primitive's own; the target writes it as a function, a method or inline |
 | 9  | Contracts are declared with their name and operations, each operation with its parameters, `{ "name", "type" }`, and what it returns |

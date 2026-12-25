@@ -1,0 +1,72 @@
+import std.lists { removeOne }
+
+type DeckId: string
+op DeckId: ==
+
+type Deck: (id: DeckId)
+type Decks: list<Deck>
+type DeckPredicate: predicate<Deck>
+type DeckRemoval: (removed: Decks, remaining: Decks)
+type Deletion: deckNotFound | deckRemoved(removed: Deck, remaining: Decks)
+
+fn (decks: Decks) removeOne(matches: DeckPredicate): Deletion {
+  let deletion: DeckRemoval = removeOne(decks, matches)
+  return for deck in deletion.removed with outcome = deckNotFound {
+    deckRemoved(removed = deck, remaining = deletion.remaining)
+  }
+}
+
+entry fn deleteInline(decks: Decks, requestedId: DeckId): Deletion {
+  return decks.removeOne(fn (deck: Deck) {
+    deck.id == requestedId
+  })
+}
+
+entry fn deleteNamed(decks: Decks, requestedId: DeckId): Deletion {
+  let matches: DeckPredicate = fn (deck: Deck) {
+    deck.id == requestedId or deck.id == "extra"
+  }
+  return decks.removeOne(matches)
+}
+
+type Selection: chosen(id: DeckId) | noSelection
+
+entry fn deleteSelected(decks: Decks, selection: Selection): Deletion {
+  return match selection {
+    chosen => decks.removeOne(fn (deck: Deck) {
+      deck.id == selection.id
+    })
+    noSelection => deckNotFound
+  }
+}
+
+entry fn testPredicate(deck: Deck, requestedId: DeckId): Deletion {
+  let matches: DeckPredicate = fn (candidate: Deck) {
+    candidate.id == requestedId
+  }
+  return if matches(deck) and deck.id == requestedId {
+    deckRemoved(removed = deck, remaining = [])
+  } else {
+    deckNotFound
+  }
+}
+
+test withInline {
+  deleteInline([(id = "focus"), (id = "rest"), (id = "focus")], "focus")
+}
+
+test withName {
+  deleteNamed([(id = "rest"), (id = "extra"), (id = "focus")], "focus")
+}
+
+test absent {
+  deleteNamed([(id = "rest")], "focus")
+}
+
+test capturesChoice {
+  deleteSelected([(id = "rest"), (id = "focus")], chosen(id = "focus"))
+}
+
+test callsNamedPredicate {
+  testPredicate((id = "focus"), "focus")
+}

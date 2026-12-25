@@ -170,6 +170,10 @@ def bodyAt (i : Nat) : Except Error (TypeBody × Nat) :=
         let (first, j) ← choiceAt ts i
         let (rest, j) ← moreChoicesAt ts ts.size j []
         .ok (.choices (first :: rest), j)
+      else if text == "predicate" && isAt ts .less (i + 1) then do
+        let (item, j) ← nameAt ts .P30 "expected the item type after `predicate<`" "predicate<Item>" (i + 2)
+        let j ← expectAt ts .greater .P30 "expected `>` after the predicate's item type" ">" j
+        .ok (predicateBody item, j)
       else if text == "range" && isAt ts .less (i + 1) then do
         let (item, j) ← nameAt ts .P35 "expected the endpoint type after `range<`" "range<Name>" (i + 2)
         let j ← expectAt ts .greater .P35 "expected `>` after the endpoint type" ">" j
@@ -489,7 +493,9 @@ def ifComparisonAt : Nat → Nat → Except Error (IfCondition × Nat)
     else do
       let (left, j) ← valueAt (depth + 1) i
       let some (op, afterOp) := comparisonAt? ts j
-        | .error (errorAt ts .P34 "expected a comparison operator in the condition" "==" j)
+        | match left with
+          | .call _ [_] => .ok (predicateCondition left, j)
+          | _ => .error (errorAt ts .P34 "expected a comparison operator in the condition" "==" j)
       let (right, next) ← valueAt (depth + 1) afterOp
       .ok (.compare { op, position := indexPos j } left right, next)
 termination_by depth _ => (8 * depth + 1, 0)

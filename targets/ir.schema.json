@@ -190,7 +190,7 @@
       "type": "string"
     },
     "at": {
-      "description": "Where a declaration or step starts in the .bm file.",
+      "description": "Where a declaration or step starts in the .bm file. Generated code with no source position uses line and column zero.",
       "type": "object",
       "required": [
         "line",
@@ -198,15 +198,16 @@
       ],
       "additionalProperties": false,
       "properties": {
-        "line": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "column": {
-          "type": "integer",
-          "minimum": 1
-        }
-      }
+        "line": { "type": "integer" },
+        "column": { "type": "integer" }
+      },
+      "oneOf": [
+        { "properties": {
+          "line": { "type": "integer", "minimum": 1 },
+          "column": { "type": "integer", "minimum": 1 }
+        } },
+        { "properties": { "line": { "const": 0 }, "column": { "const": 0 } } }
+      ]
     },
     "op": {
       "enum": [

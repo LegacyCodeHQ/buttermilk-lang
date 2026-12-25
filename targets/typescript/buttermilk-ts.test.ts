@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stripTypeScriptTypes } from "node:module";
-import { agentFiles, implFile, testRunner, typescript } from "./buttermilk-ts.ts";
+import { agentFiles, implFile, testRunner, typescript, typescriptFiles } from "./buttermilk-ts.ts";
 import { checkControlFlow, checkMatches } from "./match-check.mjs";
 
 const at = { line: 1, column: 1 };
@@ -451,4 +451,32 @@ test("a program without a range writes no checks", () => {
     types: [meters, { name: "ExitCode", builtin: false, at, platform: "out", stored: "int" }] }));
   assert.ok(!out.includes("BoundaryError"));
   assert.ok(!out.includes("$check"));
+});
+
+test("a library can refer to a closure dispatcher and capture type in its caller", () => {
+  const generatedAt = { line: 0, column: 0 };
+  const files = typescriptFiles(program({
+    files: [{ name: "library" }, { name: "caller" }],
+    types: [
+      { name: "Predicate", builtin: false, file: "library", at, parts: [{ name: "capture", type: "Selection" }] },
+      { name: "Selection", builtin: false, file: "caller", at, stored: "string" },
+      { name: "PredicateResult", builtin: false, file: "caller", at: generatedAt, stored: "int" },
+    ],
+    operations: [],
+    contracts: [],
+    functions: [
+      { name: "testPredicate", entry: false, file: "library", at, params: [{ name: "predicate", type: "Predicate" }],
+        result: "PredicateResult", needs: [], steps: [], returnValue: {
+          apply: "applyPredicate", arguments: [ref("predicate", "param", "Predicate")], type: "PredicateResult",
+        } },
+      { name: "applyPredicate", entry: false, file: "caller", at: generatedAt,
+        params: [{ name: "predicate", type: "Predicate" }], result: "PredicateResult", needs: [], steps: [],
+        returnValue: { number: 1, type: "PredicateResult" },
+      },
+    ],
+  }));
+  assert.ok(files.get("library.ts")!.includes(
+    'import { type Selection, type PredicateResult, applyPredicate } from "./caller.ts";'));
+  assert.equal(files.get("index.ts")!.split("\n").find((line) => line.startsWith("export")),
+    'export * from "./caller.ts";');
 });

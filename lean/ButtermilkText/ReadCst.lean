@@ -17,6 +17,7 @@ namespace ButtermilkText
 open Buttermilk
 
 -- #region shape
+
 /-- The shape of a tree: where its nodes are, and where each significant token goes. -/
 inductive Shape where
   /-- One significant token. -/
@@ -36,7 +37,8 @@ def partsShape (parts : List PartDecl) : Shape :=
 
 /-- What follows a type's `:`. -/
 def bodyShape : TypeBody → List Shape
-  | .stored _ => [.token]
+  | body@(.stored _) =>
+    if body.predicateItem?.isSome then [.node .predicateType [.token, .token, .token, .token]] else [.token]
   | .parts parts => [partsShape parts]
   | .choices choices =>
     [.node .choices (sepBy (choices.map fun c =>
@@ -90,6 +92,8 @@ def valueShape : Value → Shape
   | .forValue _ collection _ _ initial body _ =>
     .node .forValue [.token, .token, .token, valueShape collection, .token, .token, .token,
       valueShape initial, branchShape body]
+  | .ifValue _ (.call ⟨"#predicateTest", _⟩ [application]) _ _ yes no _ =>
+    .node .ifValue [.token, valueShape application, branchShape yes, .token, branchShape no]
   | .ifValue op left right operandType yes no _ =>
     .node .ifValue ([.token] ++
       (if operandType == joinedType then
@@ -102,9 +106,12 @@ value `IfCondition.value` gives it: after `and` the second side is where the fir
 holds, after `or` where it fails, and the other branch is a number. -/
 def joinedShapes : Value → List Shape
   | .ifValue op left right operandType ⟨_, yes⟩ ⟨_, no⟩ _ =>
-    let first := if operandType == joinedType then
-        if op.grouped then [.node .group ([.token] ++ joinedShapes left ++ [.token])] else joinedShapes left
-      else [.node .comparison ([valueShape left] ++ List.replicate op.op.symbol.length .token ++ [valueShape right])]
+    let first := match left with
+      | .call ⟨"#predicateTest", _⟩ [application] => [valueShape application]
+      | comparisonLeft =>
+        if operandType == joinedType then
+          if op.grouped then [.node .group ([.token] ++ joinedShapes comparisonLeft ++ [.token])] else joinedShapes comparisonLeft
+        else [.node .comparison ([valueShape comparisonLeft] ++ List.replicate op.op.symbol.length .token ++ [valueShape right])]
     match yes, no with
     | .number .., .number .. => first
     | second, .number .. => first ++ [.token] ++ joinedShapes second
@@ -140,6 +147,7 @@ def fieldsShape (fields : List (Name × Value)) : Shape :=
 def fieldShapes : List (Name × Value) → List Shape
   | [] => []
   | (_, value) :: fields => .node .field [.token, .token, valueShape value] :: fieldShapes fields
+
 /-- A step's shape. -/
 def stepShape : Step → Shape
   | .bind _ _ value => .node .letStep [.token, .token, .token, .token, .token, valueShape value]
@@ -148,6 +156,8 @@ def stepShape : Step → Shape
   | .ask _ _ _ _ arguments =>
     .node .askStep ([.token, .token, .token, .token, .token, .token, .token, .token, .token] ++
       sepBy (argShapes arguments) ++ [.token])
+
+
 end
 
 /-- A test's line's shape. -/

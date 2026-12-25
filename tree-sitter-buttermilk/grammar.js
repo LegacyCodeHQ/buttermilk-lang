@@ -92,16 +92,18 @@ export default grammar({
     //      | "(" part { "," part } ")"   -- parts
     //      | choice { "|" choice }       -- choices
     // A name alone is a primitive; it is a choice when parts or `|` follow it.
-    _body: ($) => choice($._body_word, $.list_type, $.range_type, $.parts, $.choices),
+    _body: ($) => choice($._body_word, $.list_type, $.range_type, $.predicate_type, $.parts, $.choices),
 
     // `list` is no keyword: where a body starts, it is the word `list` unless `<` follows.
-    _body_word: ($) => choice($.name, alias("list", $.name), alias("range", $.name)),
+    _body_word: ($) => choice($.name, alias("list", $.name), alias("range", $.name), alias("predicate", $.name)),
 
     // body = "list" "<" name ">" [ "+" ]   -- a list: zero or more, or with + one or more
     list_type: ($) =>
       seq("list", "<", field("item", $.name), ">", optional(field("one_or_more", "+"))),
 
     range_type: ($) => seq("range", "<", field("item", $.name), ">"),
+
+    predicate_type: ($) => seq("predicate", "<", field("item", $.name), ">"),
 
     choices: ($) =>
       choice(seq($.choice, repeat1(seq("|", $.choice))), alias($._choice_with_parts, $.choice)),
@@ -353,7 +355,9 @@ export default grammar({
     // Comparisons joined by `and` and `or`; Lean reads `and` as binding tighter.
     // Parentheses hold at least two: (a < b or b < c) and c < d
     _joined: ($) => seq($._compared, repeat(seq(choice("and", "or"), $._compared))),
-    _compared: ($) => field("condition", choice($.comparison, alias($.condition_group, $.group))),
+    _compared: ($) => field("condition", choice($.comparison, alias($._predicate_call, $.call), alias($.condition_group, $.group))),
+    _predicate_call: ($) =>
+      prec(1, seq(field("function", $.name), "(", field("argument", $._value), ")")),
     condition_group: ($) => seq("(", $._compared, repeat1(seq(choice("and", "or"), $._compared)), ")"),
 
     // term = "if" joined block "else" ( "if" … | block )
@@ -427,7 +431,7 @@ export default grammar({
     _lead_term: ($) =>
       choice(
         $.number, $.decimal, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.copy_value, $.group, $.list_value,
-        alias($._lead_method_call, $.method_call), $.match_value, $.if_value, $.for_value,
+        alias($._lead_method_call, $.method_call), $.match_value, $.if_value, $.for_value, $.predicate_lambda,
       ),
 
     _lead_method_call: ($) =>

@@ -2,7 +2,7 @@ import Buttermilk.Valid
 import Buttermilk.Claims
 import Buttermilk.MatchPart
 import Buttermilk.Copy
-import Buttermilk.PredicateLambda
+import Buttermilk.PredicateClosure
 
 /-!
 # Resolving calls of a type's functions
@@ -74,6 +74,8 @@ private def Prelude.append (first later : Prelude) : Prelude :=
 private structure Pending where
   taken : List String
   prelude : Prelude := {}
+  closures : Option PredicateClosures := none
+  cases : List PredicateCase := []
 
 private abbrev Resolving := StateM Pending
 
@@ -100,8 +102,9 @@ private def bindMatched (file : File) (env : Around) (head : Name) (parts : List
   let some type := env.scope.follow file subject rest | return (subject, rest, env)
   let some { body := .choices _, .. } := file.typeNamed? type | return (subject, rest, env)
   let name := matchedName (← get).taken head parts
-  modify fun s => { taken := name.text :: s.taken
-                    prelude := s.prelude.append ⟨[.bind name ⟨type, head.position⟩ (.path subject rest)], false⟩ }
+  modify fun s => { s with
+    taken := name.text :: s.taken
+    prelude := s.prelude.append ⟨[.bind name ⟨type, head.position⟩ (.path subject rest)], false⟩ }
   return (name, [], { env with
     scope := env.scope.bind name.text type
     matched := (head.text :: parts.map (·.text), name) :: env.matched })
@@ -114,8 +117,9 @@ private def freshLocal (base : Name) : Resolving Name := do
 /-- Give an expression a fresh local name at its own evaluation point. -/
 private def saveAt (base : Name) (value : Value) (type : String) : Resolving Name := do
   let name := matchedName (← get).taken base []
-  modify fun s => { taken := name.text :: s.taken
-                    prelude := s.prelude.append ⟨[.bind name ⟨type, ⟨0, 0⟩⟩ value], true⟩ }
+  modify fun s => { s with
+    taken := name.text :: s.taken
+    prelude := s.prelude.append ⟨[.bind name ⟨type, ⟨0, 0⟩⟩ value], true⟩ }
   return name
 
 /-- Simple readings stay in place in the final expression. Save a compound value
@@ -165,6 +169,16 @@ private def File.isAppendMethod (file : File) (key : String) : Bool :=
     | _ => false
   | none => false
 
+private def removal (fn item : Name) (shape : RemovalShape) (target condition : Value)
+    (steps : List Step) : Resolving Value := do
+  let state ← freshLocal ⟨"removalState", fn.position⟩
+  let skipped ← freshLocal ⟨"removedItem", fn.position⟩
+  let skipState ← freshLocal ⟨"alreadyRemoved", fn.position⟩
+  return removalFold fn item state skipped skipState shape target condition steps
+
+private def PredicateClosures.alias? (plan : PredicateClosures) (type : String) : Option PredicateAlias :=
+  plan.aliases.find? (·.name.text == type)
+
 mutual
 /-- A value with each call of a type's function given the type of the value it is
 called on, with `env` the names in scope, each with its type. -/
@@ -180,16 +194,33 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     let (later, right) ← apart (right.resolve file env type)
     return .binary op (← before left type later) right
   | .call fn [target, .call ⟨"#predicate", at_⟩ [.path item [], .path itemType [], condition]] => do
-    let unchanged := Value.call fn [target, .call ⟨predicateLambdaName, at_⟩
-      [.path item [], .path itemType [], condition]]
-    if !env.runs || !importsRemoval file.imports fn.text then return unchanged
-    let some shape := file.removalShape? type itemType.text | return unchanged
-    let target ← target.resolve file env shape.listType
-    let state ← freshLocal ⟨"removalState", fn.position⟩
-    let skipped ← freshLocal ⟨"removedItem", fn.position⟩
-    let skipState ← freshLocal ⟨"alreadyRemoved", fn.position⟩
-    let (own, condition) ← apart (condition.resolve file (env.bind item.text itemType.text) joinedType)
-    return (removalFold fn item state skipped skipState shape target condition own.steps)
+    if env.runs && importsRemoval file.imports fn.text then
+      if let some shape := file.removalShape? type itemType.text then
+        let target ← target.resolve file env shape.listType
+        let (own, condition) ← apart (condition.resolve file (env.bind item.text itemType.text) joinedType)
+        return ← removal fn item shape target condition own.steps
+    return .call fn (← Value.resolveArgs file env
+      [target, .call ⟨predicateLambdaName, at_⟩ [.path item [], .path itemType [], condition]] (file.paramTypes fn.text))
+  | .call ⟨"#predicate", at_⟩ [.path parameter [], .path item [], condition] => do
+    let unchanged := Value.call ⟨predicateLambdaName, at_⟩ [.path parameter [], .path item [], condition]
+    let some plan := (← get).closures | return unchanged
+    let some alias := plan.alias? type | return unchanged
+    if !env.runs || alias.item.text != item.text then return unchanged
+    let inside := env.bind parameter.text item.text
+    let (own, condition) ← apart (condition.resolve file inside joinedType)
+    let uses := stepUses file joinedType condition inside.scope.values own.steps
+    let captures := env.scope.values.filterMap fun (name, type) =>
+      if name != parameter.text && uses.contains (.inScope name) then
+        some (PartDecl.mk ⟨name, at_⟩ ⟨type, at_⟩)
+      else none
+    let refinements := captures.filterMap fun part => do
+      let choice ← env.scope.choices.lookup part.name.text
+      let { body := .choices choices, .. } ← file.typeNamed? part.type.text | none
+      return CaptureRefinement.mk part.name choice.tag choices
+    let tag ← freshLocal ⟨"predicateSite", ⟨0, 0⟩⟩
+    modify fun s => { s with
+      cases := ⟨alias.name.text, tag, captures, refinements, parameter, own.steps, condition⟩ :: s.cases }
+    return .tag { tag with position := at_ } (captures.map fun part => (part.name, .path part.name []))
   | .call fn [target, item] => do
     if fn.text == appendName && importsAppend file.imports then
       let target ← target.resolve file env type
@@ -197,6 +228,19 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
       let itemType := (file.listItem? receiver).getD ""
       let (later, item) ← apart (item.resolve file env itemType)
       return .listAppend (← before target receiver later) item fn receiver
+    if env.runs && importsRemoval file.imports fn.text then
+      if let some plan := (← get).closures then
+        let candidate := (env.scope.typeOf? file item).getD ""
+        if let some alias := plan.alias? candidate then
+          if let some shape := file.removalShape? type alias.item.text then
+            let target ← target.resolve file env shape.listType
+            let target ← saveCompound "removalInput" shape.listType target
+            let predicate ← item.resolve file env candidate
+            let predicate ← saveCompound "removalPredicate" candidate predicate
+            let element ← freshLocal ⟨"removalItem", fn.position⟩
+            let condition := alias.test plan.result predicate (.path element [])
+              ⟨none, .number "1" fn.position⟩ ⟨none, .number "0" fn.position⟩ fn.position
+            return ← removal fn element shape target condition []
     return .call fn (← Value.resolveArgs file env [target, item] (file.paramTypes fn.text))
   | .call fn arguments => return .call fn (← Value.resolveArgs file env arguments (file.paramTypes fn.text))
   | .range left right position => do
@@ -249,6 +293,17 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     let subject ← saveAt ⟨fn.text ++ "Result", position⟩ (.call fn args) called.result.text
     let armEnv := env.bind subject.text called.result.text
     return .matchValue subject [] (← Value.resolveArms file armEnv subject type arms) position
+  | .ifValue op (.call ⟨"#predicateTest", at_⟩ [.call fn [argument]]) right given yes no position => do
+    let some plan := (← get).closures
+      | return .ifValue op (.call ⟨"#predicateTest", at_⟩ [.call fn [argument]]) right given yes no position
+    let (name, parts) := env.path fn []
+    let typeOfPredicate := (env.scope.follow file name parts).getD ""
+    let some alias := plan.alias? typeOfPredicate
+      | return .ifValue op (.call ⟨"#predicateTest", at_⟩ [.call fn [argument]]) right given yes no position
+    let argument ← argument.resolve file env alias.item.text
+    let yes ← resolveBranch file env type yes
+    let no ← resolveBranch file env type no
+    return alias.test plan.result (.path name parts) argument yes no position
   | .ifValue op left right given yes no position => do
     -- A joined condition's value is a number the reader wrote, not one of a type in scope.
     if given == joinedType then
@@ -343,12 +398,10 @@ private def Value.resolveArgsAlone (file : File) (env : List (String × String))
   ((Value.resolveArgs file { scope := ⟨env, []⟩ } values types).run { taken := [] }).1
 
 /-- A function's steps and result resolved. -/
-private def FnDecl.resolveBody (file : File) (f : FnDecl) : List Step × Value :=
-  let resolving : Resolving (List Step × Value) := do
-    let (steps, env) ← resolveSteps file { scope := ⟨f.scope, []⟩, runs := true } f.steps
-    let (own, result) ← apart (f.returnValue.resolve file env f.result.text)
-    return (steps ++ own.steps, result)
-  (resolving.run { taken := file.takenNames }).1
+private def FnDecl.resolveBody (file : File) (f : FnDecl) : Resolving (List Step × Value) := do
+  let (steps, env) ← resolveSteps file { scope := ⟨f.scope, []⟩, runs := true } f.steps
+  let (own, result) ← apart (f.returnValue.resolve file env f.result.text)
+  return (steps ++ own.steps, result)
 
 /-- A test's lines resolved, with `env` its values so far. -/
 def resolveTestLines (file : File) : List (String × String) → List TestLine → List TestLine
@@ -398,20 +451,23 @@ def promoteGuarantees (file : File) (f : FnDecl) : List Predicate × List Claim 
   else ([], f.post.map Predicate.asClaim ++ f.claims)
 
 /-- A declaration resolved. -/
-def Decl.resolve (file : File) : Decl → Decl
-  | .value v => .value { v with value := v.value.resolveAlone file [] v.type.text }
+private def Decl.resolveTracked (file : File) : Decl → Resolving Decl
+  | .value v => pure (.value { v with value := v.value.resolveAlone file [] v.type.text })
   | .op d =>
     match d.form with
     | .defined sym left right body =>
       let env := [(left.text, d.type.text), (right.text, d.type.text)]
-      .op { d with form := .defined sym left right (body.resolveAlone file env d.type.text) }
-    | .short _ => .op d
-  | .fn f =>
-    let (steps, returnValue) := f.resolveBody file
+      pure (.op { d with form := .defined sym left right (body.resolveAlone file env d.type.text) })
+    | .short _ => pure (.op d)
+  | .fn f => do
+    let (steps, returnValue) ← f.resolveBody file
     let (post, claims) := promoteGuarantees file f
-    .fn { f with steps, returnValue, post, claims }
-  | .test t => .test { t with lines := resolveTestLines file [] t.lines }
-  | d => d
+    return .fn { f with steps, returnValue, post, claims }
+  | .test t => pure (.test { t with lines := resolveTestLines file [] t.lines })
+  | d => pure d
+
+def Decl.resolve (file : File) (decl : Decl) : Decl :=
+  ((decl.resolveTracked file).run { taken := file.takenNames }).1
 
 /-- Keep ordinary range evidence when it exists. Move an otherwise unproved
 comparison to the expression checker only when the ordering proof succeeds. -/
@@ -438,8 +494,13 @@ which each declaration was written. -/
 def File.resolveDeclarations (file : File) (declarations : List (Decl × List Import)) : File :=
   let prepared := declarations.map fun d => (file.markAppend d.2 d.1, d.2)
   let scope := { file with decls := prepared.map Prod.fst }
-  let decls := prepared.map fun (decl, imports) => Decl.resolve { scope with imports := imports } decl
-  let resolved := { file with decls }
+  let plan := scope.predicateClosures
+  let resolving := prepared.mapM fun (decl, imports) => decl.resolveTracked { scope with imports := imports }
+  let (decls, state) := resolving.run { taken := plan.taken, closures := some plan }
+  let decls := decls.filter fun
+    | .type t => t.body.predicateItem?.isNone
+    | _ => true
+  let resolved := { file with decls := decls ++ plan.declarations state.cases.reverse }
   promoteOrderingPosts resolved resolved.fns.length
 
 /-- A file with each call of a type's function resolved. -/

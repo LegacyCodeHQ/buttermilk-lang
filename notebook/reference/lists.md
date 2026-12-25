@@ -126,6 +126,38 @@ A removal call's result is a declared record with `removed` and `remaining`
 fields of the input's named, possibly empty list type. A domain offering removal
 from a nonempty list must specify what happens when its last item is removed.
 
+## A predicate parameter on a domain method
+
+A named predicate type specifies the type of the item it examines. A domain
+method can take a value of that type, use it as a condition, or give it to a
+list-removal operation. A lambda captures the immutable values it reads where
+it is written. Binding the lambda with `let` preserves those captures.
+
+```bm
+import std.lists { removeOne }
+
+type Deck: string
+op Deck: ==
+
+type Decks: list<Deck>
+type DeckPredicate: predicate<Deck>
+type DeckRemoval: (removed: Decks, remaining: Decks)
+
+fn (decks: Decks) removeOne(matches: DeckPredicate): DeckRemoval {
+  return removeOne(decks, matches)
+}
+
+entry fn deleteDeck(decks: Decks, requested: Deck): DeckRemoval {
+  return decks.removeOne(fn (deck: Deck) {
+    deck == requested
+  })
+}
+```
+
+The item type must match the predicate parameter's declared item type. The
+predicate body obeys the same rules as an inline predicate passed directly to
+the standard library.
+
 ## The standard library
 
 `Count` is in the standard library, `std/lists.bm`, an ordinary declaration a

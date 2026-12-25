@@ -375,6 +375,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "predicate_type"
+        },
+        {
+          "type": "SYMBOL",
           "name": "parts"
         },
         {
@@ -404,6 +408,15 @@
           "content": {
             "type": "STRING",
             "value": "range"
+          },
+          "named": true,
+          "value": "name"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "STRING",
+            "value": "predicate"
           },
           "named": true,
           "value": "name"
@@ -457,6 +470,31 @@
         {
           "type": "STRING",
           "value": "range"
+        },
+        {
+          "type": "STRING",
+          "value": "<"
+        },
+        {
+          "type": "FIELD",
+          "name": "item",
+          "content": {
+            "type": "SYMBOL",
+            "name": "name"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ">"
+        }
+      ]
+    },
+    "predicate_type": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "predicate"
         },
         {
           "type": "STRING",
@@ -2828,10 +2866,52 @@
             "type": "ALIAS",
             "content": {
               "type": "SYMBOL",
+              "name": "_predicate_call"
+            },
+            "named": true,
+            "value": "call"
+          },
+          {
+            "type": "ALIAS",
+            "content": {
+              "type": "SYMBOL",
               "name": "condition_group"
             },
             "named": true,
             "value": "group"
+          }
+        ]
+      }
+    },
+    "_predicate_call": {
+      "type": "PREC",
+      "value": 1,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "FIELD",
+            "name": "function",
+            "content": {
+              "type": "SYMBOL",
+              "name": "name"
+            }
+          },
+          {
+            "type": "STRING",
+            "value": "("
+          },
+          {
+            "type": "FIELD",
+            "name": "argument",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_value"
+            }
+          },
+          {
+            "type": "STRING",
+            "value": ")"
           }
         ]
       }
@@ -3486,6 +3566,10 @@
         {
           "type": "SYMBOL",
           "name": "for_value"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "predicate_lambda"
         }
       ]
     },

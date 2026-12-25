@@ -1,3 +1,4 @@
+import Buttermilk.PredicateLambda
 import Buttermilk.Double
 import Buttermilk.ListAppend
 import Buttermilk.Match
@@ -1179,7 +1180,7 @@ def TypeDecl.typeUses (t : TypeDecl) : List Use :=
   ((t.partDecls.map fun (_, p) => Use.type p.type.text) ++
     match t.body with
     | .list item _ | .range item => [Use.type item.text]
-    | _ => []).filter (· != .type t.name.text)
+    | body => body.predicateItem?.toList.map (fun item => .type item.text)).filter (· != .type t.name.text)
 
 /-- A type's choices; none for a type without choices. -/
 def TypeDecl.choiceDecls (t : TypeDecl) : List ChoiceDecl :=

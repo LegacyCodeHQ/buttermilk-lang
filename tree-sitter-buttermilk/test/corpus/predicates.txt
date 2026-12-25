@@ -1,0 +1,51 @@
+==============================================================================
+A named predicate can be bound and called in a condition
+==============================================================================
+
+type DeckPredicate: predicate<Deck>
+
+fn (decks: Decks) choose(deck: Deck, requested: Deck): Deck {
+  let matches: DeckPredicate = fn (candidate: Deck) { candidate == requested }
+  return if matches(deck) { deck } else { requested }
+}
+
+---
+
+(file
+  (type_decl
+    (name)
+    (predicate_type
+      (name)))
+  (fn_decl
+    (receiver
+      (param
+        (name)
+        (name)))
+    (name)
+    (params
+      (param
+        (name)
+        (name))
+      (param
+        (name)
+        (name)))
+    (name)
+    (body
+      (let_step
+        (name)
+        (name)
+        (predicate_lambda
+          (name)
+          (name)
+          (comparison
+            (name)
+            (name))))
+      (return_step
+        (if_value
+          (call
+            (name)
+            (name))
+          (match_block
+            (name))
+          (match_block
+            (name)))))))

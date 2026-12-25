@@ -1476,6 +1476,10 @@
         "required": false,
         "types": [
           {
+            "type": "call",
+            "named": true
+          },
+          {
             "type": "comparison",
             "named": true
           },
@@ -1505,6 +1509,10 @@
         "multiple": true,
         "required": true,
         "types": [
+          {
+            "type": "call",
+            "named": true
+          },
           {
             "type": "comparison",
             "named": true
@@ -1653,6 +1661,10 @@
           },
           {
             "type": "path",
+            "named": true
+          },
+          {
+            "type": "predicate_lambda",
             "named": true
           },
           {
@@ -1987,6 +1999,10 @@
           },
           {
             "type": "path",
+            "named": true
+          },
+          {
+            "type": "predicate_lambda",
             "named": true
           },
           {
@@ -2610,6 +2626,10 @@
             "named": true
           },
           {
+            "type": "predicate_type",
+            "named": true
+          },
+          {
             "type": "range_type",
             "named": true
           }
@@ -3042,6 +3062,10 @@
         "required": true,
         "types": [
           {
+            "type": "call",
+            "named": true
+          },
+          {
             "type": "comparison",
             "named": true
           },
@@ -3062,6 +3086,22 @@
         ]
       },
       "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "predicate_type",
+    "named": true,
+    "fields": {
+      "item": {
         "multiple": false,
         "required": true,
         "types": [
@@ -3706,6 +3746,10 @@
             "named": true
           },
           {
+            "type": "predicate_type",
+            "named": true
+          },
+          {
             "type": "range_type",
             "named": true
           }
@@ -4027,6 +4071,10 @@
   },
   {
     "type": "platform",
+    "named": false
+  },
+  {
+    "type": "predicate",
     "named": false
   },
   {
