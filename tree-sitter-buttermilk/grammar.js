@@ -355,9 +355,7 @@ export default grammar({
     // Comparisons joined by `and` and `or`; Lean reads `and` as binding tighter.
     // Parentheses hold at least two: (a < b or b < c) and c < d
     _joined: ($) => seq($._compared, repeat(seq(choice("and", "or"), $._compared))),
-    _compared: ($) => field("condition", choice($.comparison, alias($._predicate_call, $.call), alias($.condition_group, $.group))),
-    _predicate_call: ($) =>
-      prec(1, seq(field("function", $.name), "(", field("argument", $._value), ")")),
+    _compared: ($) => field("condition", choice($.comparison, $.call, alias($.condition_group, $.group))),
     condition_group: ($) => seq("(", $._compared, repeat1(seq(choice("and", "or"), $._compared)), ")"),
 
     // term = "if" joined block "else" ( "if" … | block )

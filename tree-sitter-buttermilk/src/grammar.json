@@ -2863,13 +2863,8 @@
             "name": "comparison"
           },
           {
-            "type": "ALIAS",
-            "content": {
-              "type": "SYMBOL",
-              "name": "_predicate_call"
-            },
-            "named": true,
-            "value": "call"
+            "type": "SYMBOL",
+            "name": "call"
           },
           {
             "type": "ALIAS",
@@ -2879,39 +2874,6 @@
             },
             "named": true,
             "value": "group"
-          }
-        ]
-      }
-    },
-    "_predicate_call": {
-      "type": "PREC",
-      "value": 1,
-      "content": {
-        "type": "SEQ",
-        "members": [
-          {
-            "type": "FIELD",
-            "name": "function",
-            "content": {
-              "type": "SYMBOL",
-              "name": "name"
-            }
-          },
-          {
-            "type": "STRING",
-            "value": "("
-          },
-          {
-            "type": "FIELD",
-            "name": "argument",
-            "content": {
-              "type": "SYMBOL",
-              "name": "_value"
-            }
-          },
-          {
-            "type": "STRING",
-            "value": ")"
           }
         ]
       }
