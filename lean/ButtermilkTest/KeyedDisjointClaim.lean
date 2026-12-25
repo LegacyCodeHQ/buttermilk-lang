@@ -4,11 +4,12 @@ import ButtermilkText
 open Buttermilk
 
 private def source (key waitingOut : String) : String :=
-  "type Id: int
+  "import std.lists { appendItem }
+
+type Id: int
 op Id: ==, <
 type Row: (id: Id, other: Id)
 type Rows: list<Row>
-op Rows: append
 type Calendar: (confirmed: Rows, waiting: Rows)
 type Presence: missing | present
 type Audit: disjoint | shared
@@ -32,7 +33,7 @@ fn audit(confirmed: Rows, waiting: Rows): Audit {
 
 fn erase(rows: Rows, id: Id): Rows {
   return for row in rows with kept = [] {
-    if row.id == id { kept } else { kept.append(row) }
+    if row.id == id { kept } else { appendItem(kept, row) }
   }
 }
 
@@ -43,7 +44,7 @@ fn allow(row: Row): Approval {
 fn appendIfAllowed(rows: Rows, row: Row): Rows {
   let decision: Approval = allow(row)
   return match decision {
-    accept => rows.append(row)
+    accept => appendItem(rows, row)
     reject => rows
   }
 }

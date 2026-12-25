@@ -4,12 +4,13 @@ import ButtermilkText
 open Buttermilk
 
 private def accepts (comparison : String) (whenEqual : String := "kept")
-    (whenDifferent : String := "kept.append(row)") : Bool :=
-  let source := "type BookingId: int
+    (whenDifferent : String := "appendItem(kept, row)") : Bool :=
+  let source := "import std.lists { appendItem }
+
+type BookingId: int
 op BookingId: ==
 type Row: (id: BookingId, other: BookingId)
 type Rows: list<Row>
-op Rows: append
 fn remove(rows: Rows, id: BookingId): Rows
   ensures keptRow.id != id for keptRow in result
 {
@@ -33,4 +34,4 @@ entry fn run(rows: Rows, id: BookingId): Rows {
 
 #guard accepts "row.id == id"
 #guard !accepts "row.other == id"
-#guard !accepts "row.id == id" "kept.append(row)" "kept"
+#guard !accepts "row.id == id" "appendItem(kept, row)" "kept"
