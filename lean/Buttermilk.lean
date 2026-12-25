@@ -80,6 +80,7 @@ import Buttermilk.CompatibilityScan
 import Buttermilk.InvariantFold
 import Buttermilk.FoldExhaustion
 import Buttermilk.RankedListDrain
+import Buttermilk.ProjectedValue
 import Buttermilk.PairwiseClaim
 import Buttermilk.KeyedUniquenessClaim
 import Buttermilk.ReturnedItems

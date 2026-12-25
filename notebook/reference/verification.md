@@ -2701,3 +2701,9 @@ erase the key it selected from that same list. The selector must return
 the missing choice on an empty list, and its selected key must come from
 a row it visited. The verifier checks the selector and the erasure from
 their source bodies before using the fold's iteration budget.
+
+A ranked fold can keep its queue in a record field. To inspect that
+field, follow the fields written in a returned record. If the record
+copies an existing value, follow the remaining path in the copied
+value. The same rule lets the verifier compare a fold's input list with
+the queue stored in its initial accumulator.
