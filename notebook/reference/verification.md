@@ -2685,3 +2685,10 @@ branch conditions establish the row's eligibility. A turn that retains
 the previous selection must copy all the same fields. It cannot combine
 the current row's key with the previous row's data. The selected tag
 then carries the fields of an eligible row, even if keys repeat.
+
+For a queue-draining fold, an inactive state must keep the calendar it
+already has. An active turn that finds no selectable row may mark that
+same calendar as finished. A successful turn must carry forward the
+updated calendar and remain active. The proof must check the value each
+branch returns. A phase tag alone is not evidence that a queue has been
+drained.
