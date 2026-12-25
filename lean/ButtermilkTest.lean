@@ -103,6 +103,7 @@ import ButtermilkTest.ChoiceClaim
 import ButtermilkTest.ChoiceOrderFold
 import ButtermilkTest.ChoiceKeyOrigin
 import ButtermilkTest.RankedListDrain
+import ButtermilkTest.RankedRecordDrain
 import ButtermilkTest.ProjectedValue
 import ButtermilkTest.ChoiceRowWitness
 import ButtermilkTest.KeyedUniqueness

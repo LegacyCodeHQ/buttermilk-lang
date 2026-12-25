@@ -2707,3 +2707,13 @@ field, follow the fields written in a returned record. If the record
 copies an existing value, follow the remaining path in the copied
 value. The same rule lets the verifier compare a fold's input list with
 the queue stored in its initial accumulator.
+
+A fold with an active and a finished phase can use its waiting queue
+as the rank. When the selector misses, the step may mark the batch
+finished if it preserves the selector's inputs. A finished step
+returns the same batch. When the selector finds a row, the step
+keeps the active phase and removes the selected key using a checked
+helper. The selector reads the current queue and other current batch
+fields, together with the same context on every step. At the end the
+selector must miss, either because it missed before or because the
+original queue supplied enough steps to empty it.

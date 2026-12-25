@@ -17,7 +17,7 @@ private def Stops (file : File) (selector missed : String) (state : Result) : Pr
     SourceEvaluatesBody file true (bindParams f.params [state]) f.steps f.returnValue f.result.text choice →
     ∃ fields, choice = .tag missed fields
 
-private def erasedField (fn : FnDecl) : Option Name :=
+def erasedField (fn : FnDecl) : Option Name :=
   match fn.returnValue with
   | .forValue _ _ _ _ _ body _ =>
     match body.result with
@@ -95,7 +95,7 @@ private theorem singleArgument {file : File} {env : Env} {types : List String}
     have read := RelationalGuards.read_bound_path (plain _ (by simp)) bound first
     simpa [Result.project, Option.some.injEq] using read.symm
 
-private theorem projectedInteger {file : File} {env : Env} {root field : Name} {type : String}
+theorem projectedInteger {file : File} {env : Env} {root field : Name} {type : String}
     {base value : Result} (integer : intBacked file type = true)
     (bound : env.lookup root.text = some base)
     (run : SourceEvaluates file true env (.path root [field]) type value) :

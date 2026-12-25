@@ -1,0 +1,902 @@
+import Buttermilk.ProjectedValue
+import Buttermilk.RankedListDrain
+import Buttermilk.ChoiceKeyOrigin
+import Buttermilk.KeyedErasure
+import Buttermilk.FoldExhaustion
+import Buttermilk.CompatibilityScan
+import Buttermilk.ClaimValue
+
+/-! Use a list projected from a phased accumulator as the fold's rank. -/
+
+namespace Buttermilk.Verification.RankedRecordDrain
+
+open RelationalGuards (Path pathOf read_bound_path)
+open ProjectedValue (site copiedPath)
+abbrev Env := List (String × Result)
+
+structure Plan where
+  state : Name
+  selector : Name
+  arguments : List Path
+  rank : Path
+  phase : Name
+  active : Name
+  finished : Name
+  missed : Name
+
+def reads (paths : List Path) (env : Env) : Option (List Result) :=
+  match paths with
+  | [] => some []
+  | path :: rest => (path.read env).bind fun value => (reads rest env).map (value :: ·)
+
+def Stops (file : File) (plan : Plan) (env : Env) : Prop :=
+  ∀ fn args choice, file.fnNamed? plan.selector.text = some fn →
+    reads plan.arguments env = some args →
+    SourceEvaluatesBody file true (bindParams fn.params args) fn.steps fn.returnValue fn.result.text choice →
+    ∃ fields, choice = .tag plan.missed.text fields
+
+def samePath (value : Value) (path : Path) : Bool :=
+  decide (pathOf value = some path)
+
+def readArgs (file : File) : List String → List Value → List Path → Bool
+  | [], [], [] => true
+  | ty :: types, .path name parts :: values, expected :: paths =>
+    samePath (.path name parts) expected && (choiceOf? file ty name.text).isNone &&
+      readArgs file types values paths
+  | _, _, _ => false
+
+theorem readArgs_sound {file : File} {env : Env} :
+    ∀ {types values paths args}, readArgs file types values paths = true →
+      (∀ path ∈ paths, (env.lookup path.root).isSome = true) →
+      SourceEvaluatesArgs file true env values types args → reads paths env = some args := by
+  intro types values paths
+  induction paths generalizing types values with
+  | nil =>
+    intro args checked _ run
+    cases run with
+    | nil => rfl
+    | @cons _ value _ _ _ _ _ _ _ => cases value <;> contradiction
+  | cons path paths ih =>
+    intro args checked localNames run
+    cases run with
+    | nil => contradiction
+    | cons first rest =>
+      rename_i value values type types headResult tailResults
+      unfold readArgs at checked
+      split at checked
+      · contradiction
+      · rename_i ty restTypes name parts restValues expected restPaths typeShape valueShape pathShape
+        obtain ⟨rfl, rfl⟩ := List.cons.inj typeShape
+        obtain ⟨rfl, rfl⟩ := List.cons.inj valueShape
+        obtain ⟨rfl, rfl⟩ := List.cons.inj pathShape
+        simp only [Bool.and_eq_true, samePath, decide_eq_true_eq, Option.isNone_iff_eq_none] at checked
+        obtain ⟨⟨equal, plain⟩, tail⟩ := checked
+        simp [pathOf] at equal
+        subst path
+        have read : (Path.mk name.text (parts.map Name.text)).read env = some headResult := by
+          cases first with
+          | tagAlone tag => rw [plain] at tag; contradiction
+          | param _ bound projected _ =>
+            simp only [Path.read, bound, Option.bind_some]
+            exact (projectNames (by simp [Path.names, Function.comp_def])).trans projected
+          | value _ missing _ _ _ _ =>
+            have held := localNames (Path.mk name.text (parts.map Name.text)) (by simp)
+            simp [missing] at held
+        have tailRead := ih tail (fun path member => localNames path (List.mem_cons_of_mem _ member)) rest
+        simp [reads, read, tailRead]
+      · contradiction
+
+def tagSite (file : File) (ty : String) (value : Value) (fieldTag : Name) (tag : Name) : Bool :=
+  (site file [fieldTag] ty value).any fun atField =>
+    atField.remaining.isEmpty &&
+    match atField.value with
+    | .path head [] => head.text == tag.text && (choiceOf? file atField.type head.text).isSome
+    | _ => false
+
+theorem tagSite_sound {file : File} {env : Env} {ty : String} {value : Value}
+    {fieldTag tag : Name} {result : Result}
+    (checked : tagSite file ty value fieldTag tag = true)
+    (run : SourceEvaluates file true env value ty result) :
+    result.project [fieldTag] = some (.tag tag.text []) := by
+  obtain ⟨found, named, proof⟩ := (Option.any_eq_true ..).mp checked
+  simp only [Bool.and_eq_true, List.isEmpty_iff] at proof
+  obtain ⟨part, evaluated, read⟩ := ProjectedValue.site_sound named run
+  split at proof <;> try contradiction
+  next name shape =>
+    rw [shape] at evaluated
+    simp only [Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at proof
+    obtain ⟨empty, same, choice, declared⟩ := proof
+    cases evaluated with
+    | tagAlone => simpa [empty, Result.project, same] using read
+    | param plain => rw [plain rfl] at declared; contradiction
+    | value plain => rw [plain rfl] at declared; contradiction
+  next => exact False.elim (by simp at proof)
+
+def preservedRoots (names : List String) : List Step → Bool
+  | [] => true
+  | .bind name _ _ :: rest => !names.contains name.text && preservedRoots names rest
+  | _ => false
+
+theorem preservedRoots_sound {file : File} {names : List String} {type : String} {value : Value}
+    {result : Result} : ∀ {steps env}, preservedRoots names steps = true →
+    SourceEvaluatesBody file true env steps value type result →
+    ∃ extended, (∀ n ∈ names, extended.lookup n = env.lookup n) ∧
+      SourceEvaluates file true extended value type result := by
+  intro steps
+  induction steps with
+  | nil =>
+    intro env _ run
+    cases run with
+    | ret evaluated => exact ⟨env, by simp, evaluated⟩
+  | cons first rest ih =>
+    intro env checked run
+    cases run with
+    | bind evaluated body =>
+      simp only [preservedRoots, Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem,
+        decide_eq_false_iff_not] at checked
+      obtain ⟨extended, same, evaluated⟩ := ih checked.2 body
+      refine ⟨extended, fun n member => (same n member).trans ?_, evaluated⟩
+      rw [List.lookup_cons]
+      split
+      · rename_i equal
+        exact (checked.1 ((beq_iff_eq.mp equal) ▸ member)).elim
+      · rfl
+
+private def sameCopies (file : File) (plan : Plan) (type : String) (value : Value) : Bool :=
+  plan.arguments.all fun path =>
+    path.root != plan.state.text ||
+      decide (copiedPath file type value path.names = some path)
+
+private theorem sameCopies_reads {file : File} {plan : Plan} {type : String}
+    {value : Value} {env actual : Env} {old new : Result}
+    (bound : env.lookup plan.state.text = some old)
+    (transport : ∀ path ∈ plan.arguments, actual.lookup path.root = env.lookup path.root)
+    (copied : sameCopies file plan type value = true)
+    (run : SourceEvaluates file true actual value type new) :
+    reads plan.arguments ((plan.state.text, new) :: env) = reads plan.arguments env := by
+  have unchanged (path : Path) (member : path ∈ plan.arguments) :
+      path.read ((plan.state.text, new) :: env) = path.read env := by
+    by_cases stateRoot : path.root = plan.state.text
+    · have copy := List.all_eq_true.mp copied path member
+      simp [stateRoot] at copy
+      have actualBound : actual.lookup path.root = some old := by rw [transport path member, stateRoot, bound]
+      have same := ProjectedValue.copiedPath_sound copy (by simp [actualBound]) run
+      have lookup : actual.lookup plan.state.text = some old := by simpa only [stateRoot] using actualBound
+      simp [Path.read, stateRoot, lookup, bound] at same ⊢
+      exact same
+    · simp [Path.read, List.lookup_cons, beq_eq_false_iff_ne.mpr stateRoot]
+  have congruent : ∀ paths, (∀ path ∈ paths, path ∈ plan.arguments) →
+      reads paths ((plan.state.text, new) :: env) = reads paths env := by
+    intro paths
+    induction paths with
+    | nil => simp [reads]
+    | cons path rest ih =>
+      intro sub
+      simp only [reads, unchanged path (sub path (by simp)), ih (fun p mem => sub p (List.mem_cons_of_mem _ mem))]
+  exact congruent _ (fun _ member => member)
+
+structure Erasure where
+  function : Name
+  selectorKey : Name
+  queuePath : List Name
+
+private def erasureAt (file : File) (plan : Plan) (type : String) (selected : Name) (value : Value) :
+    Option Erasure := do
+  let found ← site file plan.rank.names type value
+  if !found.remaining.isEmpty then none else
+  match found.value with
+  | .call erase [.path queue queuePath, .path choice [key]] =>
+    if samePath (.path queue queuePath) plan.rank && choice.text == selected.text then
+      some ⟨erase, key, queuePath⟩
+    else none
+  | _ => none
+
+private def erasureChecks (file : File) (plan : Plan) (picker erase : FnDecl) (key : Name) : Bool :=
+  match picker.params, erase.params, RankedListDrain.erasedField erase with
+  | input :: _, [queue, needle], some field =>
+    queue.type.text == input.type.text && (file.listItem? queue.type.text).isSome &&
+      queue.name.text != needle.name.text && intBacked file needle.type.text &&
+      ChoiceKeyOrigin.startsMissing file picker input.name plan.missed &&
+      ChoiceKeyOrigin.checks file picker ⟨input.name, field, key⟩ &&
+      KeyedErasure.checks file erase ⟨queue.name, needle.name, field⟩
+  | _, _, _ => false
+
+private theorem leadingRead {params : List ParamDecl} {param : ParamDecl} {queue : Result}
+    {tail : List Result} (first : ∃ rest, params = param :: rest) :
+    (bindParams params (queue :: tail)).lookup param.name.text = some queue := by
+  obtain ⟨_, rfl⟩ := first
+  simp [bindParams]
+
+private theorem eraseBySelector {file : File} {plan : Plan} {picker erase : FnDecl} {env : Env}
+    {state selection next : Result} {queueRoot choiceRoot field : Name} {queuePath : List Name}
+    {rows : List Result} {tail : List Result} {type : String} {callee : Name}
+    (called : file.fnNamed? callee.text = some erase)
+    (checked : erasureChecks file plan picker erase field = true)
+    (queueBound : env.lookup queueRoot.text = some state)
+    (readQueue : state.project queuePath = some (.list rows))
+    (choiceBound : env.lookup choiceRoot.text = some selection)
+    (chosen : SourceEvaluatesBody file true (bindParams picker.params (.list rows :: tail))
+      picker.steps picker.returnValue picker.result.text selection)
+    (run : SourceEvaluates file true env (.call callee [.path queueRoot queuePath, .path choiceRoot [field]]) type next) :
+    ∃ kept, next = .list kept ∧ kept.length < rows.length := by
+  unfold erasureChecks at checked
+  split at checked
+  next input inputs queue needle rowField pickerParams eraseParams readField =>
+    simp only [Bool.and_eq_true, and_assoc, beq_iff_eq, bne_iff_ne, Option.isSome_iff_exists] at checked
+    obtain ⟨_, ⟨element, listType⟩, apart, integer, _, origin, erased⟩ := checked
+    cases run with
+    | call named actual evaluated =>
+      rw [called] at named
+      cases named
+      rw [eraseParams] at actual
+      cases actual with
+      | cons queueRun rest =>
+        cases rest with
+        | cons keyRun rest =>
+          cases rest
+          have value := read_bound_path (CompatibilityScan.list_no_choice listType _) queueBound queueRun
+          rw [readQueue, Option.some.injEq] at value
+          obtain ⟨n, keyEq, keyRead⟩ := RankedListDrain.projectedInteger integer choiceBound keyRun
+          obtain ⟨row, present, sameKey⟩ := ChoiceKeyOrigin.checks_sound origin
+            (leadingRead ⟨inputs, pickerParams⟩) chosen keyRead
+          subst_vars
+          exact KeyedErasure.checks_shortens_int erased (by simp [eraseParams, bindParams])
+            (by simp [eraseParams, bindParams, List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm apart)])
+            present sameKey evaluated
+  next => contradiction
+
+private def Good (file : File) (plan : Plan) (env : Env) (state : Result) : Prop :=
+  ∃ rows, state.project plan.rank.names = some (.list rows) ∧
+    (∀ fields, state.project [plan.phase] = some (.tag plan.finished.text fields) →
+      Stops file plan ((plan.state.text, state) :: env))
+
+private def work (plan : Plan) (state : Result) : Nat :=
+  match state.project plan.rank.names with
+  | some (.list rows) => rows.length
+  | _ => 0
+
+private def advanced (file : File) (plan : Plan) (type : String) (picker : FnDecl)
+    (selected : Name) (branch : MatchArm Value) : Bool :=
+  preservedRoots [plan.state.text, selected.text] (branch.steps.getD []) &&
+  tagSite file type branch.result plan.phase plan.active &&
+  (erasureAt file plan type selected branch.result).any fun use =>
+    (file.fnNamed? use.function.text).any fun eraser => erasureChecks file plan picker eraser use.selectorKey
+
+private def activeArm (file : File) (plan : Plan) (type : String) (arm : MatchArm Value) : Bool :=
+  match arm.steps.getD [], arm.result with
+  | [.bind selected _ (.call select args)], .matchValue subject [] [missing, hit] _ =>
+    select.text == plan.selector.text && subject.text == selected.text &&
+    selected.text != plan.state.text &&
+    !(plan.arguments.any (·.root == selected.text)) &&
+    missing.tag.text == plan.missed.text && hit.tag.text != plan.missed.text &&
+    (missing.steps.getD []).isEmpty && sameCopies file plan type missing.result &&
+    tagSite file type missing.result plan.phase plan.finished &&
+    (file.fnNamed? select.text).any fun picker =>
+      readArgs file (picker.params.map (·.type.text)) args plan.arguments &&
+      advanced file plan type picker selected hit
+  | _, _ => false
+
+private def checkTurn (file : File) (plan : Plan) (type : String) (steps : List Step) (result : Value) : Bool :=
+  match steps, result with
+  | [.bind phase _ (.path state [phaseField])], .matchValue subject [] [idle, go] _ =>
+    state.text == plan.state.text && phaseField.text == plan.phase.text &&
+    subject.text == phase.text && phase.text != plan.state.text &&
+    !(plan.arguments.any (·.root == phase.text)) &&
+    idle.tag.text == plan.finished.text && go.tag.text == plan.active.text &&
+    (idle.steps.getD []).isEmpty && samePath idle.result ⟨plan.state.text, []⟩ &&
+    (choiceOf? file type plan.state.text).isNone && activeArm file plan type go
+  | _, _ => false
+
+private theorem reads_congr {paths : List Path} {env env' : Env}
+    (same : ∀ path ∈ paths, env'.lookup path.root = env.lookup path.root) :
+    reads paths env' = reads paths env := by
+  induction paths with
+  | nil => rfl
+  | cons path paths ih =>
+    simp [reads, Path.read, same path (by simp), ih (fun p m => same p (List.mem_cons_of_mem _ m))]
+
+private theorem putLookup {env : Env} {name root : String} {value : Result}
+    (apart : root ≠ name) : (((name, value) :: env).lookup root) = env.lookup root := by
+  simp [List.lookup_cons, beq_eq_false_iff_ne.mpr apart]
+
+private theorem setSameState {plan : Plan} {env : Env} {state : Result}
+    (bound : env.lookup plan.state.text = some state) :
+    reads plan.arguments ((plan.state.text, state) :: env) = reads plan.arguments env := by
+  apply reads_congr
+  intro path _
+  by_cases same : path.root = plan.state.text
+  · simp [same, bound]
+  · exact putLookup same
+
+private theorem readFirst {env : Env} {args : List Result} {rank : Path} {more : List Path}
+    {rows : List Result} (found : reads (rank :: more) env = some args)
+    (queue : rank.read env = some (.list rows)) :
+    ∃ tail, args = .list rows :: tail := by
+  simp only [reads, queue, Option.bind_some] at found
+  obtain ⟨tail, _, same⟩ := Option.map_eq_some_iff.mp found
+  exact ⟨tail, same.symm⟩
+
+private theorem erasureAt_sound {file : File} {plan : Plan} {type : String} {selected : Name}
+    {value : Value} {erasure : Erasure} {env : Env} {result : Result}
+    (found : erasureAt file plan type selected value = some erasure)
+    (run : SourceEvaluates file true env value type result) :
+    ∃ queueRoot choiceRoot kept callType, queueRoot.text = plan.rank.root ∧
+      erasure.queuePath.map Name.text = plan.rank.parts ∧ choiceRoot.text = selected.text ∧
+      result.project plan.rank.names = some kept ∧
+      SourceEvaluates file true env (.call erasure.function
+        [.path queueRoot erasure.queuePath, .path choiceRoot [erasure.selectorKey]]) callType kept := by
+  unfold erasureAt at found
+  obtain ⟨foundSite, locate, typeMatch⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨kept, evaluated, projected⟩ := ProjectedValue.site_sound locate run
+  split at typeMatch
+  · contradiction
+  · rename_i notEmpty
+    have empty : foundSite.remaining = [] := by simpa using notEmpty
+    split at typeMatch
+    next erase queue queuePath choice key matchCall =>
+      split at typeMatch
+      next checks =>
+        cases typeMatch
+        simp only [Bool.and_eq_true, samePath, decide_eq_true_eq, beq_iff_eq] at checks
+        obtain ⟨agrees, choiceName⟩ := checks
+        have pathFields := Option.some.inj agrees
+        exact ⟨queue, choice, kept, foundSite.type, congrArg Path.root pathFields,
+          congrArg Path.parts pathFields, choiceName,
+          by simpa [empty, Result.project] using projected, by simpa [matchCall] using evaluated⟩
+      next => contradiction
+    next => contradiction
+
+private theorem advance_sound {file : File} {plan : Plan} {type : String}
+    {picker : FnDecl} {selected : Name} {arm : MatchArm Value} {env : Env}
+    {old choice result : Result} {rows tail : List Result}
+    (checked : advanced file plan type picker selected arm = true)
+    (rankRoot : plan.rank.root = plan.state.text)
+    (rankBound : env.lookup plan.state.text = some old)
+    (queue : old.project plan.rank.names = some (.list rows))
+    (choiceBound : env.lookup selected.text = some choice)
+    (selectionRun : SourceEvaluatesBody file true (bindParams picker.params (.list rows :: tail))
+      picker.steps picker.returnValue picker.result.text choice)
+    (run : SourceEvaluatesBody file true env (arm.steps.getD []) arm.result type result) :
+    ∃ kept, result.project plan.rank.names = some (.list kept) ∧ kept.length < rows.length ∧
+      result.project [plan.phase] = some (.tag plan.active.text []) := by
+  simp only [advanced, Bool.and_eq_true] at checked
+  obtain ⟨⟨preserve, phase⟩, erase⟩ := checked
+  obtain ⟨erasure, found, checked⟩ := (Option.any_eq_true ..).mp erase
+  obtain ⟨eraser, named, valid⟩ := (Option.any_eq_true ..).mp checked
+  obtain ⟨extended, sameEnv, output⟩ := preservedRoots_sound preserve run
+  obtain ⟨queueRoot, choiceRoot, kept, _, root, fields, choiceName, read, invoked⟩ :=
+    erasureAt_sound found output
+  have queueRead : old.project erasure.queuePath = some (.list rows) := by
+    exact (projectNames (by simp [Path.names, Function.comp_def, fields])).trans queue
+  have stateBound : extended.lookup queueRoot.text = some old := by
+    rw [root, rankRoot, sameEnv _ (by simp), rankBound]
+  have selectedBound : extended.lookup choiceRoot.text = some choice := by
+    rw [choiceName, sameEnv _ (by simp), choiceBound]
+  obtain ⟨updated, rfl, less⟩ := eraseBySelector named valid stateBound queueRead
+    selectedBound selectionRun invoked
+  exact ⟨updated, read, less, tagSite_sound phase output⟩
+
+private theorem callReads {file : File} {env : Env} {fn : FnDecl} {callee : Name} {args : List Value}
+    {type : String} {paths : List Path} {result : Result}
+    (named : file.fnNamed? callee.text = some fn)
+    (checked : readArgs file (fn.params.map (·.type.text)) args paths = true)
+    (locals : ∀ path ∈ paths, (env.lookup path.root).isSome = true)
+    (run : SourceEvaluates file true env (.call callee args) type result) :
+    ∃ values, reads paths env = some values ∧
+      SourceEvaluatesBody file true (bindParams fn.params values) fn.steps fn.returnValue fn.result.text result := by
+  cases run with
+  | call found actual body =>
+    rw [named] at found
+    cases found
+    exact ⟨_, readArgs_sound checked locals actual, body⟩
+
+private theorem rankRead {plan : Plan} {env : Env} {old : Result} {rows : List Result}
+    (root : plan.rank.root = plan.state.text)
+    (bound : env.lookup plan.state.text = some old)
+    (queue : old.project plan.rank.names = some (.list rows)) : plan.rank.read env = some (.list rows) := by
+  simp [Path.read, root, bound, queue]
+
+private theorem activeArm_sound {file : File} {plan : Plan} {type : String}
+    {arm : MatchArm Value} {env actual : Env} {old result : Result} {rows : List Result}
+    (nsd : NoStoredDefinedOps file)
+    (checked : activeArm file plan type arm = true)
+    (rankRoot : plan.rank.root = plan.state.text)
+    (first : ∃ rest, plan.arguments = plan.rank :: rest)
+    (distinct : plan.active.text ≠ plan.finished.text)
+    (queue : old.project plan.rank.names = some (.list rows))
+    (transport : ∀ path ∈ plan.arguments, actual.lookup path.root = ((plan.state.text, old) :: env).lookup path.root)
+    (locals : ∀ path ∈ plan.arguments, ((((plan.state.text, old) :: env).lookup path.root).isSome = true))
+    (run : SourceEvaluatesBody file true actual (arm.steps.getD []) arm.result type result) :
+    Good file plan env result ∧
+      (Stops file plan ((plan.state.text, result) :: env) ∨
+        (¬ Stops file plan ((plan.state.text, old) :: env) ∧ work plan result < rows.length)) := by
+  have bound : (((plan.state.text, old) :: env).lookup plan.state.text) = some old := by simp
+  unfold activeArm at checked
+  split at checked
+  next selected selectType select args subject missing hit pos steps value =>
+    simp only [Bool.and_eq_true, and_assoc, beq_iff_eq, bne_iff_ne, List.isEmpty_iff, Bool.not_eq_true'] at checked
+    obtain ⟨selectorName, subjectName, apart, fresh, missTag, hitTag, missSteps, keep, halt, chosen⟩ := checked
+    obtain ⟨picker, found, bothChecked⟩ := (Option.any_eq_true ..).mp chosen
+    obtain ⟨checkedArgs, advancing⟩ := Bool.and_eq_true_iff.mp bothChecked
+    rw [steps, value] at run
+    cases run with
+    | bind invoked dispatch =>
+      have localActual (path : Path) (member : path ∈ plan.arguments) :
+          (actual.lookup path.root).isSome = true := by rw [transport path member]; exact locals path member
+      obtain ⟨values, actualReads, chosenRun⟩ := callReads found checkedArgs localActual invoked
+      have original : reads plan.arguments ((plan.state.text, old) :: env) = some values :=
+        (reads_congr transport).symm.trans actualReads
+      obtain ⟨rest, argsShape⟩ := first
+      have queueRead := rankRead rankRoot bound queue
+      have actualArgs := original
+      rw [argsShape] at actualArgs
+      obtain ⟨tail, rfl⟩ := readFirst actualArgs queueRead
+      have foundSelector : file.fnNamed? plan.selector.text = some picker := selectorName ▸ found
+      cases dispatch with
+      | ret evaluated =>
+        cases evaluated with
+        | matchGlobal _ absent _ _ _ _ => simp [subjectName] at absent
+        | matchLocal _ known matched branch =>
+          simp [subjectName] at known
+          subst_vars
+          rename_i selectedTag selectedFields selectedArm enabled
+          by_cases stopped : (missing.tag.text == selectedTag) = true
+          · simp [stopped] at matched
+            subst selectedArm
+            rw [missSteps] at branch
+            cases branch with
+            | ret returned =>
+              have shadowFree (path : Path) (mem : path ∈ plan.arguments) : path.root ≠ selected.text := by
+                intro same
+                rw [List.any_eq_true.mpr ⟨path, mem, by simp [same]⟩] at fresh
+                contradiction
+              have same (path : Path) (mem : path ∈ plan.arguments) :
+                  ((selected.text, .tag selectedTag selectedFields) :: actual).lookup path.root =
+                  ((plan.state.text, old) :: env).lookup path.root := (putLookup (shadowFree path mem)).trans (transport path mem)
+              have copied := sameCopies_reads bound same keep returned
+              have exchange : reads plan.arguments ((plan.state.text, result) :: (plan.state.text, old) :: env) =
+                  reads plan.arguments ((plan.state.text, result) :: env) := by
+                apply reads_congr
+                intro path _
+                by_cases eq : path.root = plan.state.text
+                · simp [eq]
+                · simp [List.lookup_cons, beq_eq_false_iff_ne.mpr eq]
+              have finished : Stops file plan ((plan.state.text, result) :: env) := by
+                intro fn args choice named read interpreted
+                rw [← exchange, copied, original, Option.some.injEq] at read
+                rw [foundSelector] at named
+                cases named
+                rw [← read] at interpreted
+                have sameResult := body_deterministic nsd interpreted chosenRun
+                exact ⟨selectedFields, sameResult.trans (by rw [← beq_iff_eq.mp stopped, missTag])⟩
+              have newArgs := exchange.symm.trans (copied.trans original)
+              rw [argsShape] at newArgs
+              simp only [reads] at newArgs
+              obtain ⟨rankValue, rankFound, restFound⟩ := Option.bind_eq_some_iff.mp newArgs
+              obtain ⟨values, _, valueEq⟩ := Option.map_eq_some_iff.mp restFound
+              have sameRank := (List.cons.inj valueEq).1
+              have projected : result.project plan.rank.names = some (.list rows) := by
+                simpa [Path.read, rankRoot, sameRank] using rankFound
+              exact ⟨⟨rows, projected, fun _ _ => finished⟩, Or.inl finished⟩
+          · simp only [List.find?_cons, stopped, List.find?_nil] at matched
+            split at matched
+            next isHit =>
+              cases matched
+              have stateActual : actual.lookup plan.state.text = some old := by
+                have mem : plan.rank ∈ plan.arguments := by simp [argsShape]
+                have preserved := transport plan.rank mem
+                simpa [rankRoot] using preserved
+              obtain ⟨kept, projected, less, phase⟩ := advance_sound advancing rankRoot
+                (by simp [List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm apart), stateActual])
+                queue (by simp) chosenRun branch
+              refine ⟨⟨kept, projected, fun fields claimed => ?_⟩, Or.inr ⟨?_, ?_⟩⟩
+              · rw [phase] at claimed
+                exact (distinct (Result.tag.inj (Option.some.inj claimed)).1).elim
+              · intro done
+                obtain ⟨fields, same⟩ := done picker _ _ foundSelector original chosenRun
+                exact hitTag ((beq_iff_eq.mp isHit).trans (Result.tag.inj same).1)
+              · simpa [work, projected] using less
+            next => contradiction
+  next => contradiction
+
+private theorem fieldRead {file : File} {type : String} {env : Env} {root field : Name}
+    {record result : Result} (bound : env.lookup root.text = some record)
+    (run : SourceEvaluates file true env (.path root [field]) type result) :
+    record.project [field] = some result := by
+  cases run with
+  | param _ lookup projected _ => rw [bound] at lookup; cases lookup; exact projected
+  | value _ missing _ _ _ _ => rw [bound] at missing; contradiction
+
+private theorem checkTurn_sound {file : File} {plan : Plan} {type : String}
+    {steps : List Step} {value : Value} {env : Env} {old result : Result}
+    (nsd : NoStoredDefinedOps file)
+    (checked : checkTurn file plan type steps value = true)
+    (rankRoot : plan.rank.root = plan.state.text)
+    (first : ∃ rest, plan.arguments = plan.rank :: rest)
+    (distinct : plan.active.text ≠ plan.finished.text)
+    (locals : ∀ path ∈ plan.arguments, ((((plan.state.text, old) :: env).lookup path.root).isSome = true))
+    (good : Good file plan env old)
+    (run : SourceEvaluatesBody file true ((plan.state.text, old) :: env) steps value type result) :
+    Good file plan env result ∧
+      (Stops file plan ((plan.state.text, result) :: env) ∨
+        (¬ Stops file plan ((plan.state.text, old) :: env) ∧ work plan result < work plan old)) := by
+  obtain ⟨rows, queue, valid⟩ := good
+  unfold checkTurn at checked
+  split at checked
+  next phase phaseType state phaseField subject idle go pos =>
+    simp only [Bool.and_eq_true, and_assoc, beq_iff_eq, bne_iff_ne, List.isEmpty_iff,
+      Option.isNone_iff_eq_none, Bool.not_eq_true'] at checked
+    obtain ⟨stateName, phaseName, subjectName, phaseApart, phaseFresh,
+      idleTag, goTag, idleSteps, idleValue, plain, active⟩ := checked
+    cases run with
+    | bind phaseRun dispatch =>
+      have prior := fieldRead (record := old) (by simp [stateName]) phaseRun
+      rw [projectNames (b := [plan.phase]) (by simp [phaseName])] at prior
+      cases dispatch with
+      | ret evaluated =>
+        cases evaluated with
+        | matchGlobal _ missing _ _ _ _ => simp [subjectName] at missing
+        | matchLocal _ known chosen branch =>
+          simp [subjectName] at known
+          subst_vars
+          rename_i phaseTag fields actualArm enabled
+          by_cases stops : (idle.tag.text == phaseTag) = true
+          · simp [stops] at chosen
+            subst actualArm
+            simp [samePath] at idleValue
+            cases valueEq : idle.result <;> simp [valueEq, pathOf] at idleValue
+            case path kept fields =>
+              obtain ⟨keptName, empty⟩ := idleValue
+              cases empty
+              rw [idleSteps, valueEq] at branch
+              cases branch with
+              | ret evaluated =>
+                have actual := read_bound_path (head := kept) (ty := type) (base := old)
+                  (by simpa [keptName] using plain)
+                  (by simp [List.lookup_cons, keptName, beq_eq_false_iff_ne.mpr (Ne.symm phaseApart)]) evaluated
+                simp only [Result.project, Option.some.injEq] at actual
+                cases actual
+                exact ⟨⟨rows, queue, valid⟩, Or.inl (valid fields (by
+                  rw [← beq_iff_eq.mp stops, idleTag] at prior
+                  exact prior))⟩
+          · simp only [List.find?_cons, stops, List.find?_nil] at chosen
+            split at chosen
+            next isActive =>
+              cases chosen
+              have transport (path : Path) (member : path ∈ plan.arguments) :
+                  (((phase.text, .tag phaseTag fields) :: (plan.state.text, old) :: env).lookup path.root) =
+                    (((plan.state.text, old) :: env).lookup path.root) := by
+                apply putLookup
+                intro same
+                rw [List.any_eq_true.mpr ⟨path, member, by simp [same]⟩] at phaseFresh
+                contradiction
+              have outcome := activeArm_sound nsd active rankRoot first distinct queue transport locals branch
+              simpa [work, queue] using outcome
+            next => contradiction
+  next => contradiction
+
+private def postPaths (plan : Plan) : List Path :=
+  plan.arguments.map fun path =>
+    if path.root == plan.state.text then ⟨"result", path.parts⟩ else path
+
+private def inferPlan (file : File) (fn : FnDecl) (claim : Claim) : Option Plan := do
+  let .compare (.call selector actual) .eq (.path missed []) := claim.holds | none
+  let arguments ← actual.mapM pathOf
+  let first :: _ := arguments | none
+  let .forValue _ _ _ _ _ body _ := fn.returnValue | none
+  let .call turn _ := body.result | none
+  let callee ← file.fnNamed? turn.text
+  let [state, _] := callee.params | none
+  let [.bind _ _ (.path _ [phase])] := callee.steps | none
+  let .matchValue _ [] [idle, go] _ := callee.returnValue | none
+  let rank := Path.mk state.name.text first.parts
+  let inputs := arguments.map fun arg => if arg.root == "result" then ⟨state.name.text, arg.parts⟩ else arg
+  some ⟨state.name, selector, inputs, rank, phase, go.tag, idle.tag, missed⟩
+
+private def pickerMissing (file : File) (plan : Plan) (rawArgs : List Value) (collectionType : String) : Bool :=
+  (file.fnNamed? plan.selector.text).any fun fn =>
+    match fn.params with
+    | first :: _ => first.type.text == collectionType &&
+      ChoiceKeyOrigin.startsMissing file fn first.name plan.missed &&
+      readArgs file (fn.params.map (·.type.text)) rawArgs (postPaths plan)
+    | _ => false
+
+private def loopChecks (file : File) (fn : FnDecl) (plan : Plan) : Bool :=
+  match fn.params, fn.steps, fn.returnValue with
+  | [input, context], [], .forValue item (.path collection path) collectionType accumulator seed body _ =>
+    match body.steps.getD [], body.result with
+    | [], .call turn [.path passed [], .path contextPassed []] =>
+      collection.text == input.name.text &&
+      followParts file input.type.text path == some collectionType &&
+      (file.listItem? collectionType).isSome &&
+      (choiceOf? file collectionType collection.text).isNone &&
+      decide (copiedPath file fn.result.text seed plan.rank.names = some ⟨collection.text, path.map Name.text⟩) &&
+      tagSite file fn.result.text seed plan.phase plan.active &&
+      item.text != accumulator.text && item.text != context.name.text && accumulator.text != context.name.text &&
+      passed.text == accumulator.text && contextPassed.text == context.name.text &&
+      plan.phase.text != "" && plan.active.text != plan.finished.text &&
+      plan.rank.root == plan.state.text &&
+      (match plan.arguments with
+        | first :: _ => decide (first = plan.rank)
+        | [] => false) &&
+      plan.arguments.all (fun arg => arg.root == plan.state.text || arg.root == context.name.text) &&
+      plan.state.text != context.name.text && context.name.text != "result" &&
+      input.name.text != context.name.text &&
+      input.name.text != plan.missed.text && context.name.text != plan.missed.text && plan.missed.text != "result" &&
+      (file.fnNamed? turn.text).any (fun turnFn =>
+        match turnFn.params with
+        | [batchArg, contextArg] =>
+          batchArg.name.text == plan.state.text && batchArg.type.text == fn.result.text &&
+          contextArg.name.text == context.name.text && contextArg.type.text == context.type.text &&
+          turnFn.result.text == fn.result.text &&
+          (choiceOf? file batchArg.type.text passed.text).isNone &&
+          (choiceOf? file contextArg.type.text contextPassed.text).isNone &&
+          checkTurn file plan turnFn.result.text turnFn.steps turnFn.returnValue
+        | _ => false)
+    | _, _ => false
+  | _, _, _ => false
+
+private def checks (file : File) (fn : FnDecl) (claim : Claim) (plan : Plan) : Bool :=
+  match claim.given, claim.each, claim.holds, fn.returnValue with
+  | none, none, .compare (.call selector args) .eq (.path missed []), .forValue _ _ ty _ _ _ _ =>
+    selector.text == plan.selector.text && missed.text == plan.missed.text &&
+    pickerMissing file plan args ty && loopChecks file fn plan
+  | _, _, _, _ => false
+
+def proves (file : File) (fn : FnDecl) (claim : Claim) : Bool :=
+  (inferPlan file fn claim).any (checks file fn claim)
+
+def Answers (file : File) (fn : FnDecl) (claim : Claim) (args : List Result) (result : Result) : Prop :=
+  proves file fn claim = true →
+    (conditionValue file (("result", result) :: bindParams fn.params args) claim.holds).isSome = true
+
+private theorem emptyStops {file : File} {plan : Plan} {env : Env} {type : String}
+    {rawArgs : List Value} (checked : pickerMissing file plan rawArgs type = true)
+    (first : ∃ rest, plan.arguments = plan.rank :: rest)
+    (empty : plan.rank.read env = some (.list [])) : Stops file plan env := by
+  intro actual args choice found read ran
+  obtain ⟨picker, named, spec⟩ := (Option.any_eq_true ..).mp checked
+  cases signature : picker.params with
+  | nil => simp [signature] at spec
+  | cons param rest =>
+    simp only [signature, Bool.and_eq_true, and_assoc] at spec
+    obtain ⟨_, starts, _⟩ := spec
+    rw [named] at found
+    cases found
+    obtain ⟨_, shape⟩ := first
+    rw [shape] at read
+    obtain ⟨tail, rfl⟩ := readFirst read empty
+    exact ⟨[], ChoiceKeyOrigin.startsMissing_sound starts (leadingRead ⟨rest, signature⟩) ran⟩
+
+private theorem listShape_of_list {file : File} {type element : String} {r : Result}
+    (listed : file.listItem? type = some element) (shape : HasShape file r type) :
+    ∃ xs, r = .list xs := by
+  obtain ⟨decl, item, nonEmpty, named, body, same⟩ := File.listItem_some listed
+  cases shape with
+  | list => exact ⟨_, rfl⟩
+  | range found _ _ _ => cases decl; simp_all [File.rangeItem?]
+  | number found declared _ | decimal found declared _ | text found declared _ | parts found declared _ | tag found declared _ _ =>
+    rw [named] at found
+    cases found
+    simp [body] at declared
+
+private theorem twoShapes {file : File} {args : List Result} {first second : ParamDecl}
+    (shape : ShapeArgs file args [first, second]) :
+    ∃ a b, args = [a, b] ∧ HasShape file a first.type.text ∧ HasShape file b second.type.text := by
+  cases shape with
+  | cons one rest =>
+    cases rest with
+    | cons two rest => cases rest; exact ⟨_, _, rfl, one, two⟩
+
+private theorem twoArguments {file : File} {env : Env} {types : List String}
+    {first second : Name} {a b : Result} {args : List Result}
+    (one : env.lookup first.text = some a) (two : env.lookup second.text = some b)
+    (plain : ∃ t u, types = [t, u] ∧ choiceOf? file t first.text = none ∧ choiceOf? file u second.text = none)
+    (run : SourceEvaluatesArgs file true env [.path first [], .path second []] types args) :
+    args = [a, b] := by
+  obtain ⟨_, _, rfl, noOne, noTwo⟩ := plain
+  cases run with
+  | cons first rest =>
+    cases rest with
+    | cons second rest =>
+      cases rest
+      have read₁ := read_bound_path noOne one first
+      have read₂ := read_bound_path noTwo two second
+      simp only [Result.project, Option.some.injEq] at read₁ read₂
+      simp [read₁, read₂]
+
+private theorem bridges {plan : Plan} {input context : ParamDecl} {a b state : Result}
+    (roots : plan.arguments.all (fun arg => arg.root == plan.state.text || arg.root == context.name.text) = true)
+    (separate : plan.state.text ≠ context.name.text) (contextApart : context.name.text ≠ "result")
+    (inputApart : input.name.text ≠ context.name.text) :
+    let env := ("result", state) :: bindParams [input, context] [a, b]
+    (∀ path ∈ postPaths plan, (env.lookup path.root).isSome = true) ∧
+      reads (postPaths plan) env = reads plan.arguments [(plan.state.text, state), (context.name.text, b)] := by
+  intro env
+  have one : ∀ path ∈ plan.arguments,
+      let translated : Path :=
+        if path.root == plan.state.text then ⟨"result", path.parts⟩ else path
+      (env.lookup translated.root).isSome = true ∧
+        translated.read env = path.read [(plan.state.text, state), (context.name.text, b)] := by
+    intro path member
+    have root := List.all_eq_true.mp roots path member
+    simp only [Bool.or_eq_true, beq_iff_eq] at root
+    rcases root with root | root
+    · simp [root, env, Path.read, Path.names]
+    · simp [root, env, Path.read, bindParams, List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm separate),
+        beq_eq_false_iff_ne.mpr contextApart, beq_eq_false_iff_ne.mpr (Ne.symm inputApart)]
+  constructor
+  · intro path member
+    obtain ⟨original, mem, rfl⟩ := List.mem_map.mp member
+    exact (one original mem).1
+  · have go : ∀ list, (∀ path ∈ list, path ∈ plan.arguments) →
+        reads (list.map (fun path => if path.root == plan.state.text then ⟨"result", path.parts⟩ else path)) env =
+        reads list [(plan.state.text, state), (context.name.text, b)] := by
+      intro list
+      induction list with
+      | nil => simp [reads]
+      | cons head tail ih =>
+        intro subset
+        have read := (one head (subset head (by simp))).2
+        rw [List.map_cons, reads, reads, read, ih (fun p m => subset p (List.mem_cons_of_mem _ m))]
+    exact go _ (fun _ m => m)
+
+private theorem loopSound {file : File} {fn : FnDecl} {plan : Plan} {rawArgs : List Value}
+    {args : List Result} {result : Result} {collectionType : String}
+    (listOK : ListOK file) (nsd : NoStoredDefinedOps file)
+    (shapes : ShapeArgs file args fn.params)
+    (checked : loopChecks file fn plan = true)
+    (picker : pickerMissing file plan rawArgs collectionType = true)
+    (run : SourceEvaluatesBody file true (bindParams fn.params args) fn.steps fn.returnValue fn.result.text result) :
+    (bindParams fn.params args).lookup plan.missed.text = none ∧ plan.missed.text ≠ "result" ∧
+    let env := ("result", result) :: bindParams fn.params args
+    (∀ path ∈ postPaths plan, (env.lookup path.root).isSome = true) ∧ Stops file { plan with arguments := postPaths plan } env := by
+  unfold loopChecks at checked
+  split at checked
+  next input context item collection path ty accumulator seed body pos signature steps returned =>
+    split at checked
+    next turn passed contextPassed bodySteps bodyValue =>
+      simp only [Bool.and_eq_true, and_assoc, beq_iff_eq, bne_iff_ne, decide_eq_true_eq,
+        Option.isSome_iff_exists, Option.isNone_iff_eq_none] at checked
+      obtain ⟨collectionName, collectionTyping, ⟨element, listed⟩, collectionPlain, seedRead, initialPhase,
+        _tickState, tickContext, stateContext, passedName, passedContext, _, phases, rankRoot, first,
+        roots, distinct, contextApart, inputApart, inputTag, contextTag, resultTag, target⟩ := checked
+      have rankFirst : ∃ tail, plan.arguments = plan.rank :: tail := by
+        split at first
+        next first more eq =>
+          have same := of_decide_eq_true first
+          exact ⟨more, by rw [eq, same]⟩
+        next => contradiction
+      obtain ⟨turnFn, turnNamed, turnOK⟩ := (Option.any_eq_true ..).mp target
+      split at turnOK
+      next batchArg contextArg turnParams =>
+        simp only [Bool.and_eq_true, and_assoc, beq_iff_eq, Option.isNone_iff_eq_none] at turnOK
+        obtain ⟨stateName, batchType, contextName, contextType, resultType, plainState, plainContext, turnChecked⟩ := turnOK
+        rw [signature] at shapes
+        obtain ⟨a, b, rfl, aType, _⟩ := twoShapes shapes
+        have collectionBound : (bindParams fn.params [a, b]).lookup collection.text = some a := by
+          simp [signature, bindParams, collectionName]
+        obtain ⟨listValue, aRead, listShape⟩ := project_shape file listOK path a input.type.text ty aType collectionTyping
+        obtain ⟨rows, rfl⟩ := listShape_of_list listed listShape
+        have missedAbsent : (bindParams fn.params [a, b]).lookup plan.missed.text = none := by
+          simp [signature, bindParams, List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm inputTag),
+            beq_eq_false_iff_ne.mpr (Ne.symm contextTag)]
+        obtain ⟨boundPost, postRead⟩ := bridges (a := a) (b := b) (state := result)
+          roots distinct contextApart inputApart
+        refine ⟨missedAbsent, resultTag, by simpa [signature] using boundPost, ?_⟩
+        have exhaustion : Stops file plan [(plan.state.text, result), (context.name.text, b)] := by
+          rw [steps, returned] at run
+          cases run with
+          | ret value =>
+            cases value with
+            | forValue _ collect cursor initial folded =>
+              have read := read_bound_path collectionPlain collectionBound collect
+              rw [aRead, Option.some.injEq] at read
+              subst_vars
+              simp only [ForCursor.ofResult, Option.some.injEq] at cursor
+              subst_vars
+              rename_i initialValue
+              have copied := ProjectedValue.copiedPath_sound seedRead (by simp [collectionBound]) initial
+              simp only [Path.read, collectionBound, Option.bind_some] at copied
+              have names : (Path.mk collection.text (path.map Name.text)).names.map Name.text = path.map Name.text := by
+                simp [Path.names, Function.comp_def]
+              rw [projectNames (b := path) names, aRead] at copied
+              have phase := tagSite_sound initialPhase initial
+              let ambient : Env := [(context.name.text, b)]
+              refine folded.exhaustsKeeping (work plan) (Good file plan ambient)
+                (fun state => Stops file plan ((plan.state.text, state) :: ambient)) ?_ ?_
+                ⟨rows, copied, fun fields exhausted => ?_⟩ (Or.inr ?_)
+              · intro state valid empty
+                obtain ⟨tasks, queue, _⟩ := valid
+                have zero : tasks = [] := by simpa [work, queue] using empty
+                subst tasks
+                exact emptyStops picker rankFirst (rankRead rankRoot (by simp) queue)
+              · intro current state next valid one
+                rw [bodySteps, bodyValue] at one
+                cases one with
+                | ret invoked =>
+                  cases invoked with
+                  | call named evaluated execution =>
+                    rw [turnNamed] at named
+                    cases named
+                    have stateValue : (((accumulator.text, state) :: (item.text, current) ::
+                        bindParams fn.params [a, b]).lookup passed.text) = some state := by simp [passedName]
+                    have contextValue : (((accumulator.text, state) :: (item.text, current) ::
+                        bindParams fn.params [a, b]).lookup contextPassed.text) = some b := by
+                      simp [passedContext, signature, bindParams, List.lookup_cons,
+                        beq_eq_false_iff_ne.mpr (Ne.symm stateContext),
+                        beq_eq_false_iff_ne.mpr (Ne.symm tickContext), beq_eq_false_iff_ne.mpr (Ne.symm inputApart)]
+                    have actual := twoArguments stateValue contextValue
+                      ⟨batchArg.type.text, contextArg.type.text, by simp [turnParams], plainState, plainContext⟩ evaluated
+                    rw [actual, turnParams] at execution
+                    simp only [bindParams, stateName, contextName] at execution
+                    have localBound (p : Path) (member : p ∈ plan.arguments) :
+                        ((((plan.state.text, state) :: ambient).lookup p.root).isSome = true) := by
+                      have root := List.all_eq_true.mp roots p member
+                      simp only [Bool.or_eq_true, beq_iff_eq] at root
+                      rcases root with root | root
+                      · simp [root]
+                      · simp [ambient, root, List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm distinct)]
+                    exact checkTurn_sound nsd turnChecked rankRoot rankFirst phases localBound valid
+                      (resultType.symm ▸ execution)
+              · rw [phase] at exhausted
+                exact (phases (Result.tag.inj (Option.some.inj exhausted)).1).elim
+              · simp [work, copied, ForCursor.remaining]
+        intro callee values returned found actual evaluated
+        have sameRead : reads (postPaths plan) (("result", result) :: bindParams fn.params [a, b]) =
+            reads plan.arguments [(plan.state.text, result), (context.name.text, b)] := by
+          simpa [signature] using postRead
+        rw [sameRead] at actual
+        exact exhaustion callee values returned found actual evaluated
+      next => contradiction
+    next => contradiction
+  next => contradiction
+
+/-- The postcondition holds when the selector evaluation has an answer. -/
+theorem proves_sound {file : File} {fn : FnDecl} {claim : Claim} {args : List Result} {result : Result}
+    (listOK : ListOK file) (nsd : NoStoredDefinedOps file) (shapes : ShapeArgs file args fn.params)
+    (checked : proves file fn claim = true) (answered : Answers file fn claim args result)
+    (run : SourceEvaluatesBody file true (bindParams fn.params args) fn.steps fn.returnValue fn.result.text result) :
+    claim.each = none ∧ expressionTrue file (("result", result) :: bindParams fn.params args) claim = true := by
+  have known := answered checked
+  obtain ⟨plan, _, valid⟩ := (Option.any_eq_true ..).mp checked
+  unfold checks at valid
+  split at valid
+  next selector actual missed item collection ty accumulator seed body pos given each holds returned =>
+    simp only [Bool.and_eq_true, and_assoc, beq_iff_eq] at valid
+    obtain ⟨selectorName, missedName, picker, loop⟩ := valid
+    obtain ⟨missing, apart, bound, stops⟩ := loopSound listOK nsd shapes loop picker run
+    let env := ("result", result) :: bindParams fn.params args
+    have unbound : env.lookup missed.text = none := by
+      simp [env, missedName, List.lookup_cons, beq_eq_false_iff_ne.mpr apart, missing]
+    change (conditionValue file env claim.holds).isSome = true at known
+    rw [holds] at known
+    refine ⟨each, ?_⟩
+    change expressionTrue file env claim = true
+    cases found : evalSourceValue file true claimFuel env (.call selector actual) "" with
+    | none => simp [conditionValue, claimValue, found] at known
+    | some choice =>
+      have evaluated := evalSourceValue_sound file true claimFuel env _ _ _ found
+      cases evaluated with
+      | call named evalArgs executed =>
+        rename_i invoked inputValues
+        obtain ⟨callee, selected, details⟩ := (Option.any_eq_true ..).mp picker
+        rw [← selectorName, named] at selected
+        cases selected
+        cases params : invoked.params with
+        | nil => simp [params] at details
+        | cons first rest =>
+          simp only [params, Bool.and_eq_true, and_assoc] at details
+          have argSpec : readArgs file (invoked.params.map (·.type.text)) actual (postPaths plan) = true := by
+            simpa only [params] using details.2.2
+          have read := readArgs_sound argSpec bound evalArgs
+          have selected : file.fnNamed? plan.selector.text = some invoked := selectorName ▸ named
+          obtain ⟨fields, same⟩ := stops invoked _ choice selected read executed
+          have value : claimValue file env (.call selector actual) =
+              some (ClaimValue.ofResult (.tag missed.text fields)) := by
+            simp [claimValue, found, same, missedName]
+          simp [expressionTrue, given, holds, conditionValue, value, claimValue, unbound,
+            ClaimValue.ofResult, compareClaim]
+  next => contradiction
+
+end Buttermilk.Verification.RankedRecordDrain
