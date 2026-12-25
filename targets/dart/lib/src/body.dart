@@ -118,7 +118,7 @@ class Body {
       if (_parts[of.local]?[part] case final constant?) return Code(constant);
       final base = value(of).wrapped;
       if (cx.types[of.type]?.list != null) {
-        return Code(part == 'count' ? '${type(e.type)}($base.items.length)' : '$base.items[0]');
+        return Code('$base.items[0]');
       }
       return Code('$base.${cx.part(of.type, part)}');
     }

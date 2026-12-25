@@ -456,9 +456,7 @@ final class Generator {
     if (e.part() != null) {
       TypeDecl of = types.get(e.of().type());
       if (of != null && of.list() != null) {
-        return e.part().equals("count")
-            ? "new " + pkg + "Count(" + expr(e.of(), place) + ".value().size())"
-            : expr(e.of(), place) + ".value().get(0)";
+        return expr(e.of(), place) + ".value().get(0)";
       }
       return expr(e.of(), place) + "." + name(e.part()) + "()";
     }

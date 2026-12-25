@@ -1,9 +1,14 @@
-type Count: int
+import std.lists { count }
 
-entry fn counted(count: Count): Count {
-  return count
+type Item: string
+type Items: list<Item>
+type ItemCount: int
+
+entry fn counted(item: Item): ItemCount {
+  let items: Items = [item]
+  return count<ItemCount>(items)
 }
 
 test counts {
-  counted(3)
+  counted("example")
 }

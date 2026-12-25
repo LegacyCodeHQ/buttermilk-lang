@@ -116,8 +116,7 @@ def Result.project : Result → List Name → Option Result
     | some r => r.project rest
     | none => none
   | .list items, part :: rest =>
-    if part.text == "count" then (Result.number items.length).project rest
-    else if part.text == "first" then
+    if part.text == "first" then
       match items.head? with
       | some r => r.project rest
       | none => none
@@ -1251,13 +1250,10 @@ theorem lookup_eq_none_iff_not_mem (env : List (String × String)) (n : String) 
   · intro h p hp heq; have := h p hp; simp_all
   · intro h p hp; have := h p hp; simp only [bne_iff_ne, ne_eq]; intro heq; exact this heq.symm
 
-/-- What a valid file's lists need: `Count` is stored as a primitive, and only a
-one-or-more list declares `first`. -/
+/-- Only a one-or-more list declares `first`. -/
 def ListOK (file : File) : Prop :=
-  ((∃ type, (type, Op.count) ∈ file.declaredOps) → ∃ t r, file.typeNamed? "Count" = some t ∧ t.body = .stored r ∧
-    r.text = "int" ∧ t.limits = none) ∧
-    ∀ type t item nonEmpty, file.typeNamed? type = some t → t.body = .list item nonEmpty →
-      (type, Op.first) ∈ file.declaredOps → nonEmpty = true
+  ∀ type t item nonEmpty, file.typeNamed? type = some t → t.body = .list item nonEmpty →
+    (type, Op.first) ∈ file.declaredOps → nonEmpty = true
 
 /-- Following parts of a result with a type's shape reaches a result with the shape
 of the type the parts lead to. -/
@@ -1329,30 +1325,19 @@ theorem project_shape (file : File) (hl : ListOK file) : ∀ (parts : List Name)
         | range found _ _ _ => simp [File.rangeItem?, ht] at found
         | @list items _ _ _ _ ht' hb hne hsi =>
           rw [ht] at ht'; cases ht'; cases hb
-          by_cases hc : part.text = "count"
-          · simp only [hc, beq_self_eq_true, Bool.true_and] at hf
+          by_cases hfst : part.text = "first"
+          · simp only [hfst, beq_self_eq_true, Bool.true_and] at hf
             split at hf
-            · rename_i hd
-              obtain ⟨ct, cr, hct, hcb, hrep, hlim⟩ := hl.1 ⟨_, by simpa using hd⟩
-              obtain ⟨r', hr', hs'⟩ := project_shape file hl parts (.number items.length) "Count" target
-                (.number hct hcb (by simp [storedNumberAdmitted, TypeDecl.admits, hlim, hrep])) hf
-              exact ⟨r', by simp [Result.project, hc, hr'], hs'⟩
+            · rename_i hdecl
+              have hne' := hl type _ item _ ht rfl (by simpa using hdecl)
+              cases hsi with
+              | nil => exact absurd rfl (hne hne')
+              | @cons r0 rs _ hr0 _ =>
+                obtain ⟨r', hr', hs'⟩ := project_shape file hl parts r0 item.text target hr0 hf
+                exact ⟨r', by simp [Result.project, hfst, hr'], hs'⟩
             · cases hf
-          · have hcb : (part.text == "count") = false := by simpa using hc
-            simp only [hcb, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hf
-            by_cases hfst : part.text = "first"
-            · simp only [hfst, beq_self_eq_true, Bool.true_and] at hf
-              split at hf
-              · rename_i hdecl
-                have hne' := hl.2 type _ item _ ht rfl (by simpa using hdecl)
-                cases hsi with
-                | nil => exact absurd rfl (hne hne')
-                | @cons r0 rs _ hr0 _ =>
-                  obtain ⟨r', hr', hs'⟩ := project_shape file hl parts r0 item.text target hr0 hf
-                  exact ⟨r', by simp [Result.project, hcb, hfst, hr'], hs'⟩
-              · cases hf
-            · have hfb : (part.text == "first") = false := by simpa using hfst
-              simp [hfb] at hf
+          · have hfb : (part.text == "first") = false := by simpa using hfst
+            simp [hfb] at hf
 where
   /-- Parts with their declared shapes have the result the declared part's type
   says, under the part's name. -/
@@ -1502,9 +1487,7 @@ theorem declares_form (file : File) (hv : Valid file) (type : String) (op : Op)
 
 /-- A valid file's lists are as `ListOK` says. -/
 theorem valid_listOK (file : File) (hv : Valid file) : ListOK file := by
-  refine ⟨fun ⟨ty, hmem⟩ => ?_, fun type t item ne ht hb hdecl => ?_⟩
-  · obtain ⟨t, r, ht, hb, hrep, hlim⟩ := hv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ty hmem
-    exact ⟨t, r, ht, hb, hrep, hlim⟩
+  intro type t item ne ht hb hdecl
   simp only [File.declaredOps, List.mem_flatMap, List.mem_map] at hdecl
   obtain ⟨d, hdm, o, ho, heq⟩ := hdecl
   simp only [Prod.mk.injEq] at heq

@@ -613,9 +613,6 @@ inductive EvalIR (p : Program) : List (String × Result) → Expr → Result →
       {fields : List (String × Result)} {r : Result} :
       EvalIR p env base (.tag tag fields) → fields.lookup name = some r →
       EvalIR p env (.part base name type) r
-  | count {env : List (String × Result)} {base : Expr} {name type : String} {rs : List Result} :
-      (name == "count") = true → EvalIR p env base (.list rs) →
-      EvalIR p env (.part base name type) (.number rs.length)
   | first {env : List (String × Result)} {base : Expr} {name type : String} {r : Result}
       {rs : List Result} :
       (name == "first") = true → EvalIR p env base (.list (r :: rs)) → EvalIR p env (.part base name type) r
@@ -801,8 +798,7 @@ def evalExpr (p : Program) : Nat → List (String × Result) → Expr → Option
     | some (.parts fields) => fields.lookup name
     | some (.tag _ fields) => fields.lookup name
     | some (.list rs) =>
-      if name = "count" then some (.number rs.length)
-      else if name = "first" then rs.head?
+      if name = "first" then rs.head?
       else none
     | _ => none
   | fuel + 1, env, .call type op .primitive left right => do
@@ -1023,14 +1019,12 @@ theorem evalExpr_sound (p : Program) : ∀ (fuel : Nat) (env : List (String × R
     · rename_i tag fields hb; exact .choicePart (evalExpr_sound p fuel env base _ hb) h
     · rename_i rs hb
       have hb' := evalExpr_sound p fuel env base _ hb
-      by_cases hc : name = "count"
-      · simp only [hc, ↓reduceIte, Option.some.injEq] at h; subst h; exact .count (by simp [hc]) hb'
-      · by_cases hf : name = "first"
-        · subst hf
-          cases rs with
-          | nil => simp at h
-          | cons r0 rs => simp at h; subst h; exact .first (by simp) hb'
-        · simp [hc, hf] at h
+      by_cases hf : name = "first"
+      · subst hf
+        cases rs with
+        | nil => simp at h
+        | cons r0 rs => simp at h; subst h; exact .first (by simp) hb'
+      · simp [hf] at h
     · cases h
   | fuel + 1, env, .list _ items, r, h => by
     simp only [evalExpr, Option.map_eq_some_iff] at h
@@ -1456,30 +1450,20 @@ theorem lowerParts_eval (file : File) (p : Program) (env : List (String × Resul
       · cases hp
     | list rs =>
       simp only [Result.project] at hp
-      by_cases hc : part.text = "count"
-      · simp only [hc, beq_self_eq_true, ↓reduceIte] at hp
-        have hpe : lowerParts file e type (part :: parts) =
-            lowerParts file (.part e "count" ((followParts file type [part]).getD ""))
-              ((followParts file type [part]).getD "") parts := by
-          simp [lowerParts, hc]
-        rw [hpe]
-        exact lowerParts_eval file p env parts _ _ _ r (.count (by simp [hc]) he) hp
-      · have hcb : (part.text == "count") = false := by simpa using hc
-        simp only [hcb, Bool.false_eq_true, ↓reduceIte] at hp
-        by_cases hf : part.text = "first"
-        · simp only [hf, beq_self_eq_true, ↓reduceIte] at hp
-          cases rs with
-          | nil => cases hp
-          | cons r0 rs =>
-            simp only [List.head?_cons] at hp
-            have hpe : lowerParts file e type (part :: parts) =
-                lowerParts file (.part e "first" ((followParts file type [part]).getD ""))
-                  ((followParts file type [part]).getD "") parts := by
-              simp [lowerParts, hf]
-            rw [hpe]
-            exact lowerParts_eval file p env parts _ _ r0 r (.first (by simp [hf]) he) hp
-        · have hfb : (part.text == "first") = false := by simpa using hf
-          simp [hfb] at hp
+      by_cases hf : part.text = "first"
+      · simp only [hf, beq_self_eq_true, ↓reduceIte] at hp
+        cases rs with
+        | nil => cases hp
+        | cons r0 rs =>
+          simp only [List.head?_cons] at hp
+          have hpe : lowerParts file e type (part :: parts) =
+              lowerParts file (.part e "first" ((followParts file type [part]).getD ""))
+                ((followParts file type [part]).getD "") parts := by
+            simp [lowerParts, hf]
+          rw [hpe]
+          exact lowerParts_eval file p env parts _ _ r0 r (.first (by simp [hf]) he) hp
+      · have hfb : (part.text == "first") = false := by simpa using hf
+        simp [hfb] at hp
 
 /-- A call's values give one result for each parameter's type. -/
 theorem evaluatesArgs_length {file : File} :
@@ -1840,18 +1824,11 @@ theorem evalIR_det {p : Program} :
     have := evalIR_det hb hb'; cases this; rw [hl] at hl'; cases hl'; rfl
   | _, _, _, _, .part hb _, .choicePart hb' _ => by have := evalIR_det hb hb'; cases this
   | _, _, _, _, .choicePart hb _, .part hb' _ => by have := evalIR_det hb hb'; cases this
-  | _, _, _, _, .choicePart hb _, .count _ hb' => by have := evalIR_det hb hb'; cases this
-  | _, _, _, _, .count _ hb, .choicePart hb' _ => by have := evalIR_det hb hb'; cases this
   | _, _, _, _, .choicePart hb _, .first _ hb' => by have := evalIR_det hb hb'; cases this
   | _, _, _, _, .first _ hb, .choicePart hb' _ => by have := evalIR_det hb hb'; cases this
-  | _, _, _, _, .part hb _, .count _ hb' => by have := evalIR_det hb hb'; cases this
-  | _, _, _, _, .count _ hb, .part hb' _ => by have := evalIR_det hb hb'; cases this
   | _, _, _, _, .part hb _, .first _ hb' => by have := evalIR_det hb hb'; cases this
   | _, _, _, _, .first _ hb, .part hb' _ => by have := evalIR_det hb hb'; cases this
-  | _, _, _, _, .count _ hb, .count _ hb' => by have := evalIR_det hb hb'; cases this; rfl
   | _, _, _, _, .first _ hb, .first _ hb' => by have := evalIR_det hb hb'; cases this; rfl
-  | _, _, _, _, .count h1 _, .first h2 _ => by simp only [beq_iff_eq] at h1 h2; rw [h1] at h2; exact absurd h2 (by decide)
-  | _, _, _, _, .first h1 _, .count h2 _ => by simp only [beq_iff_eq] at h1 h2; rw [h1] at h2; exact absurd h2 (by decide)
   | _, _, _, _, .list h, .list h' => by rw [evalArgsIR_det h h']
   | _, _, _, _, .primitive ha hb _, .primitive ha' hb' _ => by
     have h1 := evalIR_det ha ha'; have h2 := evalIR_det hb hb'

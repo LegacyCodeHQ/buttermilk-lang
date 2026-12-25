@@ -30,7 +30,7 @@
 (list_type item: (name) @type)
 (range_type "range" @type)
 (range_type item: (name) @type)
-(op_decl ["first" "count" "append"] @function.method)
+(op_decl ["first" "append"] @function.method)
 (fn_decl result: (name) @type)
 (let_step type: (name) @type)
 (ask_step type: (name) @type)

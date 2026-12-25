@@ -292,8 +292,6 @@ inductive ErrorId where
   | U13
   /-- A file uses every name it imports. -/
   | U14
-  /-- What a list's `count` gives, `Count`, is a type stored as `int`. -/
-  | L5
   /-- A typed count has a declared integer result that holds the known length. -/
   | L6
   /-- An import names a file that exists. -/
@@ -505,7 +503,6 @@ def ErrorId.code : ErrorId → String
   | .U12 => "U12"
   | .U13 => "U13"
   | .U14 => "U14"
-  | .L5 => "L5"
   | .L6 => "L6"
   | .I1 => "I1"
   | .I2 => "I2"

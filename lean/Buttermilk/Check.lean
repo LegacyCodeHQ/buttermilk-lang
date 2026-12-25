@@ -278,15 +278,7 @@ def followErrors (file : File) (head : Name) (whole : List Name) (expected : Str
         id := .O7, position := part.position, found := .text part.text,
         message := s!"`{type}` has no part `{part.text}`", fix := "start or end" }]
     | some { body := .list item _, .. } =>
-      if part.text == "count" then
-        if file.declaredOps.contains (type, .count) then followErrors file head whole expected "Count" parts
-        else [{
-          id := .O4
-          message := s!"`{type}` does not declare `count`"
-          position := part.position
-          found := .text part.text
-          fix := s!"add `op {type}: count`" }]
-      else if part.text == "first" then
+      if part.text == "first" then
         if file.declaredOps.contains (type, .first) then followErrors file head whole expected item.text parts
         else [{
           id := .O4
@@ -299,7 +291,8 @@ def followErrors (file : File) (head : Name) (whole : List Name) (expected : Str
         message := s!"`{type}` is a list, so it has no part `{part.text}`"
         position := part.position
         found := .text part.text
-        fix := "`count`, or `first`, granted on its `op` line" }]
+        fix := if part.text == "count" then "import `count` from `std.lists` and use `count<Result>(items)`"
+          else "`first`, granted on its `op` line for a nonempty list" }]
     | _ => [{
         id := .O7
         message := s!"`{type}` has no parts, so it has no part `{part.text}`"
@@ -424,15 +417,7 @@ def followAnyErrors (file : File) (head : Name) (whole : List Name) :
         id := .O7, position := part.position, found := .text part.text,
         message := s!"`{type}` has no part `{part.text}`", fix := "start or end" }]
     | some { body := .list item _, .. } =>
-      if part.text == "count" then
-        if file.declaredOps.contains (type, .count) then followAnyErrors file head whole "Count" parts
-        else [{
-          id := .O4
-          message := s!"`{type}` does not declare `count`"
-          position := part.position
-          found := .text part.text
-          fix := s!"add `op {type}: count`" }]
-      else if part.text == "first" then
+      if part.text == "first" then
         if file.declaredOps.contains (type, .first) then followAnyErrors file head whole item.text parts
         else [{
           id := .O4
@@ -445,7 +430,8 @@ def followAnyErrors (file : File) (head : Name) (whole : List Name) :
         message := s!"`{type}` is a list, so it has no part `{part.text}`"
         position := part.position
         found := .text part.text
-        fix := "`count`, or `first`, granted on its `op` line" }]
+        fix := if part.text == "count" then "import `count` from `std.lists` and use `count<Result>(items)`"
+          else "`first`, granted on its `op` line for a nonempty list" }]
     | _ => [{
         id := .O7
         message := s!"`{type}` has no parts, so it has no part `{part.text}`"
@@ -1295,11 +1281,11 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
       (ops.filter (!·.op.grantedOnList)).map (fun o => {
           id := .O2
           message := if o.op == .append then "append is defined as a list method"
-            else s!"`{d.type.text}` is a list, so its `op` grants are `count` and `first`"
+            else s!"`{d.type.text}` is a list, so its only `op` grant is `first`"
           position := o.position
           found := .text o.op.symbol
           fix := if o.op == .append then "import std.lists { appendItem } and call it from a method"
-            else "count or first" }) ++
+            else "grant `first` on a nonempty list" }) ++
       (if nonEmpty then [] else (ops.filter (·.op == .first)).map fun o => {
           id := .L4
           message := s!"`{d.type.text}` may be empty, so it has no `first`"
@@ -1314,7 +1300,7 @@ def opErrors (file : File) (d : OpDecl) : List Error :=
         message := s!"`{d.type.text}` is a list, so it takes the short form"
         position := d.type.position
         found := .text d.type.text
-        fix := s!"op {d.type.text}: count" }]
+        fix := s!"op {d.type.text}: first" }]
     | .choices _, .short ops =>
       (ops.filter (!·.op.isEquality)).map fun o => {
           id := .O2
@@ -1543,31 +1529,6 @@ theorem exitCodeType_iff (file : File) (name : String) :
   | some t =>
     obtain ⟨tn, body⟩ := t
     cases body <;> simp
-
-/-- Whether `Count` is a type stored as `int` without a range. -/
-def countOK (file : File) : Bool :=
-  match file.typeNamed? "Count" with
-  | some { body := .stored r, limits, .. } => r.text == "int" && limits.isNone
-  | _ => false
-
-theorem countOK_iff (file : File) : countOK file = true ↔ CountOK file := by
-  unfold countOK CountOK
-  cases h : file.typeNamed? "Count" with
-  | none => simp
-  | some t =>
-    obtain ⟨tn, body, limits⟩ := t
-    cases body <;> simp [Option.isNone_iff_eq_none]
-
-/-- L5: each `count` an `op` line grants needs a `Count` stored as `int`. -/
-def countErrors (file : File) : List Error :=
-  file.ops.flatMap fun d => d.symbols.filterMap fun o =>
-    if o.op == .count && !countOK file then some {
-      id := .L5
-      message := "`count` gives a `Count`, a type stored as `int` without a range, which this program does not have"
-      position := o.position
-      found := .text "count"
-      fix := "import it: `import std.lists { Count }`" }
-    else none
 
 /-- The errors in a function's name: a value's (V1); for a type's function, also its
 type the program's own (F8), no entry point (F9), and no part's name (F10). -/
@@ -2138,7 +2099,7 @@ then each operation a type declares twice (O3), then each loop (O8), then a seco
 where a declared type belongs is B3 or B4. None means it is accepted. -/
 def check (file : File) (matchFunctions : Bool := true) : List Error :=
   (checkDecls file (writable file) [] [] [] [] file.decls matchFunctions ++ opRepeats [] file.opSyms ++
-    loopErrors file ++ mainRepeats file ++ testsErrors file ++ countErrors file ++ unusedErrors file).map boundary ++
+    loopErrors file ++ mainRepeats file ++ testsErrors file ++ unusedErrors file).map boundary ++
   (if matchFunctions then (conversionCheckErrors file).map boundary else [])
 -- #endregion check
 
@@ -2497,24 +2458,14 @@ theorem followErrors_eq_nil_iff (file : File) (head : Name) (whole : List Name)
         · simp
       | list item _ =>
         simp only
-        by_cases hc : part.text = "count"
-        · by_cases hd : file.declaredOps.contains (type, .count) = true
-          · simp only [hc, hd, beq_self_eq_true, Bool.and_self, ↓reduceIte]
-            exact followErrors_eq_nil_iff file head whole expected "Count" parts
-          · have hd' : (type, Op.count) ∉ file.declaredOps := by simpa using hd
-            simp [hc, hd']
-        · by_cases hf : part.text = "first"
-          · by_cases hd : file.declaredOps.contains (type, .first) = true
-            · have hcb : (part.text == "count") = false := by simpa using hc
-              simp only [hcb, hf, hd, beq_self_eq_true, Bool.and_self, Bool.false_and, ↓reduceIte,
-                Bool.false_eq_true]
-              exact followErrors_eq_nil_iff file head whole expected item.text parts
-            · have hcb : (part.text == "count") = false := by simpa using hc
-              have hd' : (type, Op.first) ∉ file.declaredOps := by simpa using hd
-              simp [hcb, hf, hd']
-          · have hcb : (part.text == "count") = false := by simpa using hc
-            have hfb : (part.text == "first") = false := by simpa using hf
-            simp [hcb, hfb]
+        by_cases hf : part.text = "first"
+        · by_cases hd : file.declaredOps.contains (type, .first) = true
+          · simp only [hf, hd, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+            exact followErrors_eq_nil_iff file head whole expected item.text parts
+          · have hd' : (type, Op.first) ∉ file.declaredOps := by simpa using hd
+            simp [hf, hd']
+        · have hfb : (part.text == "first") = false := by simpa using hf
+          simp [hfb]
 
 /-- The scoped lookup and diagnostics agree about the type of a path. -/
 theorem followScopedErrors_eq_nil_iff (file : File) (scope : ValueScope) (head : Name)
@@ -3359,22 +3310,14 @@ theorem followAnyErrors_eq_nil_iff (file : File) (head : Name) (whole : List Nam
         · simp
       | list item _ =>
         simp only
-        by_cases hc : part.text = "count"
-        · by_cases hd : file.declaredOps.contains (type, .count) = true
-          · simp only [hc, hd, beq_self_eq_true, Bool.and_self, ↓reduceIte]
-            exact followAnyErrors_eq_nil_iff file head whole "Count" parts
-          · have hd' : (type, Op.count) ∉ file.declaredOps := by simpa using hd
-            simp [hc, hd']
-        · have hcb : (part.text == "count") = false := by simpa using hc
-          by_cases hf : part.text = "first"
-          · by_cases hd : file.declaredOps.contains (type, .first) = true
-            · simp only [hcb, hf, hd, beq_self_eq_true, Bool.and_self, Bool.false_and, ↓reduceIte,
-                Bool.false_eq_true]
-              exact followAnyErrors_eq_nil_iff file head whole item.text parts
-            · have hd' : (type, Op.first) ∉ file.declaredOps := by simpa using hd
-              simp [hcb, hf, hd']
-          · have hfb : (part.text == "first") = false := by simpa using hf
-            simp [hcb, hfb]
+        by_cases hf : part.text = "first"
+        · by_cases hd : file.declaredOps.contains (type, .first) = true
+          · simp only [hf, hd, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+            exact followAnyErrors_eq_nil_iff file head whole item.text parts
+          · have hd' : (type, Op.first) ∉ file.declaredOps := by simpa using hd
+            simp [hf, hd']
+        · have hfb : (part.text == "first") = false := by simpa using hf
+          simp [hfb]
 
 /-- The checker agrees with the platform argument rule in a refined scope. -/
 theorem scopedArgErrors_eq_nil_iff (file : File) (scope : ValueScope) (type : String)
@@ -3961,34 +3904,6 @@ theorem unusedErrors_eq_nil_iff (file : File) : unusedErrors file = [] ↔ AllUs
   apply and_congr Iff.rfl
   split <;> simp_all [List.any_eq_true]
 
-/-- The checker finds no L5 error exactly when every `count` gives a `Count` stored
-as `int`. -/
-theorem countErrors_eq_nil_iff (file : File) :
-    countErrors file = [] ↔ ∀ type, (type, Op.count) ∈ file.declaredOps → CountOK file := by
-  rw [← countOK_iff]
-  unfold countErrors
-  constructor
-  · intro h type hmem
-    simp only [File.declaredOps, List.mem_flatMap, List.mem_map] at hmem
-    obtain ⟨d, hd, o, ho, heq⟩ := hmem
-    simp only [Prod.mk.injEq] at heq
-    have h2 := List.filterMap_eq_nil_iff.mp (List.flatMap_eq_nil_iff.mp h d hd) o ho
-    cases hc : countOK file
-    · simp [heq.2, hc] at h2
-    · rfl
-  · intro h
-    apply List.flatMap_eq_nil_iff.mpr
-    intro d hd
-    apply List.filterMap_eq_nil_iff.mpr
-    intro o ho
-    by_cases hop : o.op = Op.count
-    · have := h d.type.text (by
-        simp only [File.declaredOps, List.mem_flatMap, List.mem_map]
-        exact ⟨d, hd, o, ho, by simp [hop]⟩)
-      simp [hop, this]
-    · have : (o.op == Op.count) = false := by simpa using hop
-      simp [this]
-
 -- #region check-eq-nil-iff
 /-- The checker accepts a file exactly when it is valid: it reports no error for a
 valid file, and at least one for every file that is not. -/
@@ -3996,12 +3911,12 @@ theorem check_eq_nil_iff (file : File) : check file false = [] ↔ Valid file :=
   unfold check Valid
   simp only [Bool.false_eq_true, ↓reduceIte, List.append_nil]
   rw [List.map_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff,
-    List.append_eq_nil_iff, List.append_eq_nil_iff, List.append_eq_nil_iff,
+    List.append_eq_nil_iff, List.append_eq_nil_iff,
     checkDeclsInMode_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff, walk_eq_nil_iff,
     testsErrors, walk_eq_nil_iff,
     opRepeats_eq_nil_iff,
     opSyms_map,
-    loopErrors_eq_nil_iff, mainRepeats_eq_nil_iff, countErrors_eq_nil_iff, unusedErrors_eq_nil_iff]
+    loopErrors_eq_nil_iff, mainRepeats_eq_nil_iff, unusedErrors_eq_nil_iff]
   simp only [File.types, File.values, File.ops, File.fns, File.contracts, typeErrors_eq_nil_iff,
     valueErrors_eq_nil_iff, opErrors_eq_nil_iff, fnErrorsInMode, Bool.false_eq_true, ↓reduceIte, fnErrors_eq_nil_iff, contractErrors_eq_nil_iff,
     File.platforms, platformEmptyErrors_eq_nil_iff,

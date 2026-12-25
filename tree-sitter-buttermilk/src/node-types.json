@@ -2584,10 +2584,6 @@
             "named": true
           },
           {
-            "type": "count",
-            "named": false
-          },
-          {
             "type": "first",
             "named": false
           }

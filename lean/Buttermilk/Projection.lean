@@ -16,8 +16,6 @@ theorem lowerParts_reflects {file : File} {p : Program} {env : List (String × R
     cases next with
     | part base found | choicePart base found =>
       exact ⟨_, base, by simpa [Result.project, found] using tail⟩
-    | count name base =>
-      exact ⟨_, base, by simpa [Result.project, name] using tail⟩
     | first name base =>
       have same := beq_iff_eq.mp name
       exact ⟨_, base, by simpa [Result.project, same] using tail⟩

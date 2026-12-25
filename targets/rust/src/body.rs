@@ -165,10 +165,6 @@ impl<'c, 'p> Body<'c, 'p> {
                     Some(p) => p.text,
                     None => self.value(of).wrapped(),
                 };
-                if part == "count" {
-                    let width = if self.cx.stored(&e.ty) == Some("long") { "i64" } else { "i32" };
-                    return Code::atom(format!("{}({base}.0.len() as {width})", self.ty(&e.ty)));
-                }
                 return Code::atom(format!("{base}.0[0].clone()"));
             }
             let base = self.value(of).wrapped();

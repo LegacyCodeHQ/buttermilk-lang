@@ -36,8 +36,6 @@ inductive Op where
   | lessEqual
   | greater
   | greaterEqual
-  /-- `count`: how many items a list holds (notebook: reference/lists). -/
-  | count
   /-- `first`: a one-or-more list's first item. -/
   | first
   /-- `append`: add an item at the end of a list. -/
@@ -56,18 +54,17 @@ def Op.symbol : Op → String
   | .lessEqual => "<="
   | .greater => ">"
   | .greaterEqual => ">="
-  | .count => "count"
   | .first => "first"
   | .append => "append"
 
-/-- Whether an operation is a list's: `count` or `first`. -/
+/-- Whether an operation is specific to lists. -/
 def Op.onList : Op → Bool
-  | .count | .first | .append => true
+  | .first | .append => true
   | _ => false
 
 /-- The list operations still made available through an `op` declaration. -/
 def Op.grantedOnList : Op → Bool
-  | .count | .first => true
+  | .first => true
   | _ => false
 
 /-- Text comparisons use exact equality. -/

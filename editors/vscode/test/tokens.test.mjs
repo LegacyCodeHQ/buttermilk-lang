@@ -92,7 +92,7 @@ test("a list type: list and its item are types", () => {
 });
 
 test("an import: its path and the names it brings", () => {
-  assert.deepEqual(shown("import std.lists { Count }"), [
+  assert.deepEqual(shown("import std.lists { count }"), [
     "import keyword",
     "std namespace",
     "lists namespace",

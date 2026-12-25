@@ -280,7 +280,6 @@ function expr(e: Expr, matched: ReadonlyMap<string, string> = new Map()): string
   if ("ref" in e) return matched.get(`${e.kind}:${e.ref}`) ??
     (e.kind === "value" ? `${qual}${tsName(e.ref)}` : tsName(e.ref));
   if ("part" in e) {
-    if (lists.has(e.of.type) && e.part === "count") return `(${render(e.of)}.length as ${qual}Count)`;
     if (lists.has(e.of.type) && e.part === "first") return `${render(e.of)}[0]!`;
     return `${render(e.of)}.${e.part}`;
   }

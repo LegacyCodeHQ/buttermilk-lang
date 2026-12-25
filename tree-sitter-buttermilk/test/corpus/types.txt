@@ -351,7 +351,7 @@ List types, zero or more and one or more, and the operations granted to them
 
 type Names: list<Name>
 type Arguments: list<Text>+
-op Arguments: first, count, +
+op Arguments: first, +
 
 --------------------------------------------------------------------------------
 

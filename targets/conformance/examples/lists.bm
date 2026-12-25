@@ -1,4 +1,4 @@
-import std.lists { Count }
+import std.lists { count }
 
 platform Console {
   fn print(value: any): unit
@@ -7,7 +7,9 @@ platform Console {
 type Name: string
 type Names: list<Name>
 type Words: list<Name>+
-op Words: first, count
+op Words: first
+
+type WordCount: int
 
 platform Process {
   in type Arguments: list<Name>
@@ -20,7 +22,7 @@ let none: Names = []
 
 entry fn main(arguments: Arguments): ExitCode needs { Console } {
   let words: Words = ["build"]
-  let n: Count = words.count
+  let n: WordCount = count<WordCount>(words)
   let f: Name = words.first
   Console.print(names)
   Console.print(none)

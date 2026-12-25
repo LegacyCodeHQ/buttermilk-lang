@@ -605,7 +605,7 @@ Imports, before every declaration
 ================================================================================
 
 import shapes { Circle, area }
-import std.lists { Count }
+import std.lists { count }
 
 type A: int
 

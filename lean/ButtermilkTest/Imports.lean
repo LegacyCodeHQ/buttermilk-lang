@@ -113,9 +113,9 @@ private def importsIncrease := "import quantity { Quantity, increase }\n"
   "entry fn pay(): Meters {\n  return box.perimeter()\n}\ntest runs {\n  pay()\n}\n") lib == [(.U14, 1, 33)]
 -- A program has an entry point of its own (U13): the library's do not count.
 #guard (ids "import shapes { Square }\nlet box: Square = (side = 3)\n" lib).contains .U13
--- The standard library is imported as any file is.
+-- The old list count result type is no longer exported.
 #guard ids "import std.lists { Count }\nentry fn f(c: Count): Count {\n  return c\n}\n"
-  [("std.lists", "type Count2: int\n")] == [.I2]
+  [("std.lists", include_str "../../std/lists.bm")] == [.I2]
 
 -- P32: imports come first.
 #guard (match parse "type A: int\nimport a { B }" with
@@ -126,7 +126,7 @@ private def importsIncrease := "import quantity { Quantity, increase }\n"
 #guard (match parse "import a { }" with | .error e => some e.id | .ok _ => none) == some .P33
 
 -- The layout: one import a line, `{ … }` with spaces inside, a blank line after.
-#guard formatsAs "import  std . lists{Count,Name}\nimport a{B}\ntype A: int"
-  "import std.lists { Count, Name }\nimport a { B }\n\ntype A: int\n"
+#guard formatsAs "import  std . lists{appendItem,count}\nimport a{B}\ntype A: int"
+  "import std.lists { appendItem, count }\nimport a { B }\n\ntype A: int\n"
 
 end ButtermilkTest.Imports

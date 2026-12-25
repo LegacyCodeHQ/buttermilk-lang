@@ -828,9 +828,6 @@ func (w writer) expr(e expr) string {
 		return w.pkg + w.exportName(*e.Apply) + "(" + strings.Join(args, ", ") + ")"
 	case e.Part != nil:
 		if t, ok := w.types[e.Of.Type]; ok && t.List != nil {
-			if *e.Part == "count" {
-				return w.pkg + "Count(len(" + w.expr(*e.Of) + "))"
-			}
 			return w.expr(*e.Of) + "[0]"
 		}
 		return w.expr(*e.Of) + "." + fieldName(*e.Part)

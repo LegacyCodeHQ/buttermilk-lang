@@ -30,13 +30,12 @@ def withAppendHelpers (file : Buttermilk.File) (program : Program) : Program :=
 /-- A source position. -/
 def atJson (a : At) : Json := Json.mkObj [("line", a.line), ("column", a.column)]
 
-/-- `+`, `-`, `count` or `first`. -/
+/-- An operation as written. -/
 def opJson : Op → Json
   | .plus => "+"
   | .minus => "-"
   | .divide => "/"
   | .times => "*"
-  | .count => "count"
   | .first => "first"
   | .append => "append"
   | .equal => "=="

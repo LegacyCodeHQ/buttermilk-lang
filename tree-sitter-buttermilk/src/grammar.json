@@ -2378,10 +2378,6 @@
         },
         {
           "type": "STRING",
-          "value": "count"
-        },
-        {
-          "type": "STRING",
           "value": "append"
         },
         {

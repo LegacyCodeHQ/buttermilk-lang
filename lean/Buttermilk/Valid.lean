@@ -170,9 +170,7 @@ def followParts (file : File) : String → List Name → Option String
     | some { body := .range item, .. } =>
       if part.text == "start" || part.text == "end" then followParts file item.text parts else none
     | some { body := .list item _, .. } =>
-      if part.text == "count" && file.declaredOps.contains (type, .count) then
-        followParts file "Count" parts
-      else if part.text == "first" && file.declaredOps.contains (type, .first) then
+      if part.text == "first" && file.declaredOps.contains (type, .first) then
         followParts file item.text parts
       else none
     | _ => none
@@ -717,7 +715,7 @@ def FnDecl.short (f : FnDecl) : String :=
   else f.name.text
 
 /-- What a value of a type is followed by with a dot, as a part: its parts, and the
-list operations granted it, `count` and `first`. -/
+list operations granted it. -/
 def File.memberNames (file : File) (type : String) : List String :=
   (match file.typeNamed? type with
     | some { body := .parts ps, .. } => ps.map (·.name.text)
@@ -739,12 +737,6 @@ def ValidMethod (file : File) (f : FnDecl) : Prop :=
 says. -/
 def FnNameOK (file : File) (f : FnDecl) : Prop :=
   (f.method = true → ValidMethod file f) ∧ (f.method = false → ValidLowerName f.name.text)
-
-/-- What a list's `count` gives, `Count`, is a type stored as `int` without a range,
-as a list can be any length (L5): the standard library's, `import std.lists { Count }`
-(notebook: reference/lists). -/
-def CountOK (file : File) : Prop :=
-  ∃ t r, file.typeNamed? "Count" = some t ∧ t.body = .stored r ∧ r.text = "int" ∧ t.limits = none
 
 /-- Comparisons apply to any named integer without requiring an operation. -/
 def intBacked (file : File) (type : String) : Bool :=
@@ -994,8 +986,7 @@ def partReads (file : File) : String → List Name → List Use
       | some p => .part type none part.text :: partReads file p.type.text rest
       | none => []
     | some { body := .list item _, .. } =>
-      if part.text == "count" then .op type .count :: partReads file "Count" rest
-      else if part.text == "first" then .op type .first :: partReads file item.text rest
+      if part.text == "first" then .op type .first :: partReads file item.text rest
       else []
     | _ => []
 
@@ -1413,7 +1404,6 @@ def Valid (file : File) : Prop :=
     (∀ p ∈ file.platforms, p.items ≠ []) ∧
     (∀ t ∈ file.tests, ValidTest file t) ∧
     (file.tests.map (·.name.text)).Nodup ∧
-    (∀ type, (type, Op.count) ∈ file.declaredOps → CountOK file) ∧
     AllUsed file
 -- #endregion valid
 

@@ -342,16 +342,13 @@ private theorem part_eval (evaluation : EvalIR p env expr value)
   | list items =>
     simp only [Result.project] at partValue
     split at partValue
+    · cases items with
+      | nil => simp at partValue
+      | cons first rest =>
+        simp at partValue
+        subst result
+        exact .first (by assumption) evaluation
     · cases partValue
-      exact .count (by assumption) evaluation
-    · split at partValue
-      · cases items with
-        | nil => simp at partValue
-        | cons first rest =>
-          simp at partValue
-          subst result
-          exact .first (by assumption) evaluation
-      · cases partValue
 
 private theorem scopedName_project (file : File) (kind : String → RefKind) (scope : ValueScope)
     (head : Name) (parts : List Name) (evaluation : EvalIR p env (lowerName file kind scope.values head []) value)
@@ -1676,7 +1673,7 @@ private theorem checked_inputs (ok : check file = []) :
     LoweringInputs file ∧ ∀ t ∈ file.tests, ValidTest file t := by
   unfold check at ok
   simp only [List.map_eq_nil_iff, List.append_eq_nil_iff] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨decls, _⟩, _⟩, _⟩, tests⟩, _⟩, _⟩, _⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨decls, _⟩, _⟩, _⟩, tests⟩, _⟩, _⟩ := ok
   have parts := (checkDeclsInMode_eq_nil_iff file (writable file) true [] [] [] [] file.decls).mp decls
   have values := (walk_eq_nil_iff (·.name) (valueErrors file) .V2 "declaration" [] file.values).mp parts.2.1
   unfold testsErrors at tests

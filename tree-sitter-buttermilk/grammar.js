@@ -50,7 +50,7 @@ export default grammar({
     file: ($) => seq(repeat($.import_decl), repeat($._decl)),
 
     // import = "import" name { "." name } "{" name { "," name } "}"
-    //   -- import shapes { Circle, area }, import std.lists { Count }
+    //   -- import shapes { Circle, area }, import std.lists { count }
     import_decl: ($) =>
       seq(
         "import",
@@ -119,7 +119,7 @@ export default grammar({
       seq("let", field("name", $.name), ":", field("type", $.name), "=", field("value", $._value)),
 
     // decl = "op" name ":" granted { "," granted }                 -- short form
-    //   granted = opSym | "first" | "count"
+    //   granted = opSym | "first"
     //      | "op" name ":" opSym "(" name "," name ")" "=" value   -- defined form
     op_decl: ($) =>
       seq(
@@ -299,9 +299,9 @@ export default grammar({
     // opSym = "+" | "-"
     _op_sym: () => choice("+", "-"),
 
-    // What a short op line grants: a symbol, or a list's `first` or `count`.
+    // What a short op line grants: a symbol, or a list's `first` or `append`.
     // A short op line can grant predicate operators.
-    _granted: ($) => choice($._op_sym, "/", "*", "first", "count", "append", alias($._predicate_op, $.comparison)),
+    _granted: ($) => choice($._op_sym, "/", "*", "first", "append", alias($._predicate_op, $.comparison)),
 
     // A comparison uses one or two punctuation tokens.
     _predicate_op: () => choice(seq(choice("=", "!"), "="), seq(choice("<", ">"), optional("="))),

@@ -1,4 +1,4 @@
-import std.lists { Count }
+import std.lists { count }
 
 type Meters: u8
 type Point: (x: Meters, y: Meters)
@@ -25,7 +25,7 @@ test hello {
 }
 
 type Names: list<Body>+
-op Names: first, count
+op Names: first
 
 let names: Names = ["Ada", "Bo"]
 

@@ -257,12 +257,11 @@ def opSymAt (i : Nat) : Except Error (OpSym × Nat) :=
   | some (.minus, _) => .ok ({ op := .minus, position := indexPos i }, i + 1)
   | some (.slash, _) => .ok ({ op := .divide, position := indexPos i }, i + 1)
   | some (.star, _) => .ok ({ op := .times, position := indexPos i }, i + 1)
-  | some (.word, "count") => .ok ({ op := .count, position := indexPos i }, i + 1)
   | some (.word, "first") => .ok ({ op := .first, position := indexPos i }, i + 1)
   | some (.word, "append") => .ok ({ op := .append, position := indexPos i }, i + 1)
   | _ => match comparisonAt? ts i with
     | some (op, next) => .ok ({ op := op, position := indexPos i }, next)
-    | none => .error (errorAt ts .P12 "expected an operation: `+`, `-`, `*`, `/`, a comparison such as `<` or `==`, `count`, `first` or `append`" "+" i)
+    | none => .error (errorAt ts .P12 "expected an operation: `+`, `-`, `*`, `/`, a comparison such as `<` or `==`, `first` or `append`" "+" i)
 
 /-- More operations, each after `,`. -/
 def moreOpsAt : Nat → Nat → List OpSym → Except Error (List OpSym × Nat)
@@ -1284,11 +1283,11 @@ def modulePathAt : Nat → Nat → List Name → Except Error (List Name × Nat)
   | 0, i, acc => .ok (acc.reverse, i)
   | fuel + 1, i, acc =>
     if isAt ts .dot i then do
-      let (part, i) ← nameAt ts .P33 "expected a name after `.`" "import std.lists { Count }" (i + 1)
+      let (part, i) ← nameAt ts .P33 "expected a name after `.`" "import std.lists { count }" (i + 1)
       modulePathAt fuel i (part :: acc)
     else .ok (acc.reverse, i)
 
-/-- One import, from `import`: `import std.lists { Count }`. -/
+/-- One import, from `import`: `import std.lists { count }`. -/
 def importAt (i : Nat) : Except Error (Import × Nat) := do
   let (first, i) ← nameAt ts .P33 "expected a file's name after `import`" "import shapes { Circle }" (i + 1)
   let (rest, i) ← modulePathAt ts ts.size i []

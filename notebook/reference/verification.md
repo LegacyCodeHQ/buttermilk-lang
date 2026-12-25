@@ -251,7 +251,6 @@ A verified guarantee holds for every argument in its parameter's range
 (`InTypeRange`), which is every argument a program can pass. A guarantee
 forwarded through a direct return needs the argument's known range to lie
 within the callee parameter's type range.
-A `Count` has no range, as a list can be of any length (L5).
 
 ### Several parameters
 
