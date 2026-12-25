@@ -298,6 +298,8 @@ inductive ErrorId where
   | L7
   /-- Appending to a bounded list requires a proof of room. -/
   | L8
+  /-- A bounded append with evidence needs the function body checker. -/
+  | L9
   /-- An import names a file that exists. -/
   | I1
   /-- An import takes names the file declares and gives. -/
@@ -510,6 +512,7 @@ def ErrorId.code : ErrorId → String
   | .L6 => "L6"
   | .L7 => "L7"
   | .L8 => "L8"
+  | .L9 => "L9"
   | .I1 => "I1"
   | .I2 => "I2"
   | .I3 => "I3"

@@ -343,6 +343,7 @@ inductive SourceEvaluates (file : File) (withMatch : Bool) : List (String × Res
       file.listItem? receiver = some itemType →
       SourceEvaluates file withMatch env target receiver (.list items) →
       SourceEvaluates file withMatch env item itemType last →
+      file.appendLengthAdmitted receiver items.length = true →
       SourceEvaluates file withMatch env (.listAppend target item name receiver) type (.list (appendItem items last))
   | method {env : List (String × Result)} {target : Value} {fn : Name} {arguments : List Value}
       {receiver type : String} {f : FnDecl} {a : Result} {rs : List Result} {r : Result} :
@@ -563,7 +564,7 @@ def evalSourceValue (file : File) (withMatch : Bool) : Nat → List (String × R
     let itemType ← file.listItem? receiver
     let .list items ← evalSourceValue file withMatch fuel env target receiver | none
     let last ← evalSourceValue file withMatch fuel env item itemType
-    some (.list (appendItem items last))
+    if file.appendLengthAdmitted receiver items.length then some (.list (appendItem items last)) else none
   | fuel + 1, env, .method target fn arguments receiver, _ =>
     match file.fnNamed? (methodKey receiver fn.text) with
     | some f =>
@@ -857,9 +858,13 @@ theorem evalSourceValue_sound (file : File) (withMatch : Bool) : ∀ (fuel : Nat
         cases values <;> try (simp [evalSourceValue, endpoint, targetEv] at h; done)
         simp only [evalSourceValue, endpoint, targetEv, Option.bind_some, Option.bind_eq_bind,
           Option.bind_eq_some_iff, Option.some.injEq] at h
-        obtain ⟨last, lastEv, rfl⟩ := h
-        exact .listAppend endpoint (evalSourceValue_sound file withMatch fuel env target receiver _ targetEv)
-          (evalSourceValue_sound file withMatch fuel env item itemType last lastEv)
+        obtain ⟨last, lastEv, result⟩ := h
+        split at result
+        · rename_i admitted
+          cases result
+          exact .listAppend endpoint (evalSourceValue_sound file withMatch fuel env target receiver _ targetEv)
+            (evalSourceValue_sound file withMatch fuel env item itemType last lastEv) admitted
+        · cases result
   | fuel + 1, env, .method target fn arguments receiver, type, r, h => by
     simp only [evalSourceValue] at h
     split at h
@@ -1720,7 +1725,12 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
     obtain ⟨last, rightEv, rightShape⟩ :=
       fits_evaluates file hv env envR he rhs (fun d h => hdeps d (Or.inr h))
     obtain ⟨items, rfl, shaped⟩ := append_preserves_shape endpoint unbounded leftShape rightShape
-    exact ⟨_, .listAppend endpoint leftEv rightEv, shaped⟩
+    have admitted : file.appendLengthAdmitted type items.length = true := by
+      obtain ⟨decl, _, _, named, _, _⟩ := File.listItem_some endpoint
+      have unbounded : decl.limits = none := by
+        simpa [File.unboundedLength, named] using unbounded
+      simp [File.appendLengthAdmitted, named, TypeDecl.admits, unbounded]
+    exact ⟨_, .listAppend endpoint leftEv rightEv admitted, shaped⟩
   | .method target fn arguments receiver, type,
       .method (f := f) (recv := recv) (params := params) _ hf _ hent hr hp hrt hft hargs, hdeps => by
     have htypes : file.paramTypes (methodKey receiver fn.text) = recv.type.text :: params.map (·.type.text) := by

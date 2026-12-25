@@ -421,7 +421,7 @@ test("a list length is checked inside a host choice before a typed count runs", 
     types: [
       { name: "Answer", builtin: false, at, stored: "string" },
       { name: "Answers", builtin: false, at, list: "Answer", nonEmpty: false, limits: { from: "0", until: "8" } },
-      { name: "Draft", builtin: false, at, choices: [{ tag: "answering", parts: [{ name: "responses", type: "Answers" }] }] },
+      { name: "Draft", builtin: false, at, choices: [{ tag: "answering", parts: [{ name: "answers", type: "Answers" }] }] },
       { name: "AnswerCount", builtin: false, at, stored: "long", limits: { from: "0", until: "8" } },
     ],
     functions: [{
@@ -429,16 +429,16 @@ test("a list length is checked inside a host choice before a typed count runs", 
       needs: [], steps: [],
       returnValue: {
         part: "#list length", type: "AnswerCount",
-        of: { part: "responses", type: "Answers", of: ref("draft", "param", "Draft") },
+        of: { part: "answers", type: "Answers", of: ref("draft", "param", "Draft") },
       },
     }],
   }));
   const generated = await import(`data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(out))}`);
-  const draft = (length: number) => ({ $tag: "answering", responses: Array.from({ length }, () => "a") });
+  const draft = (length: number) => ({ $tag: "answering", answers: Array.from({ length }, () => "a") });
   assert.equal(generated.countAnswers(draft(0)), 0n);
   assert.equal(generated.countAnswers(draft(7)), 7n);
   assert.throws(() => generated.countAnswers(draft(8)), {
-    name: "BoundaryError", message: "countAnswers: draft.responses: length 8 is outside Answers's range 0..<8",
+    name: "BoundaryError", message: "countAnswers: draft.answers: length 8 is outside Answers's range 0..<8",
   });
 });
 

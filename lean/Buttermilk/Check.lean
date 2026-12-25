@@ -396,7 +396,7 @@ private def matchUnavailable (position : Position) : Error :=
     found := .text "match", fix := "put the match in a function body" }
 
 local instance : Coe (List (String × String)) ValueScope where
-  coe values := ⟨values, []⟩
+  coe values := { values }
 
 /-- Following parts from a type, to any type (O7). -/
 def followAnyErrors (file : File) (head : Name) (whole : List Name) :
@@ -860,10 +860,15 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
         id := .O2, position := methodName.position, found := .text methodName.text,
         message := "append needs a named list", fix := "pass a named list as the first argument" }]
       | some itemType =>
-        (if file.unboundedLength receiver then [] else [{
-          id := .L8, position := methodName.position, found := .text methodName.text,
-          message := s!"append cannot establish room in the bounded list `{receiver}`",
-          fix := "construct a bounded list with an established length" }]) ++
+        (if file.unboundedLength receiver then []
+         else if env.hasAppendRoom file receiver target then [{
+           id := .L9, position := methodName.position, found := .text methodName.text,
+           message := "a guarded append belongs in a function body",
+           fix := "guard the append in the body of a function" }]
+         else [{
+           id := .L8, position := methodName.position, found := .text methodName.text,
+           message := s!"append cannot establish room in the bounded list `{receiver}`",
+           fix := "compare the count of this list with its capacity before appending" }]) ++
         madeInErrors file test name methodName.position methodName.text ++
           fitErrors file test env needs target receiver ++ fitErrors file test env needs item itemType
   | .method target fn arguments receiver, name =>
@@ -938,8 +943,8 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
       (if (comparedChoice? file operandType left).isSome then [] else fitErrors file test env needs left operandType) ++
         (if (comparedChoice? file operandType right).isSome then [] else fitErrors file test env needs right operandType)
      else predicateErrors) ++
-    conditionalBranchErrors file test env needs yes type ++
-    conditionalBranchErrors file test env needs no type ++
+    conditionalBranchErrors file test (env.assumeListLength op.op left right true) needs yes type ++
+    conditionalBranchErrors file test (env.assumeListLength op.op left right false) needs no type ++
     [{ id := .IF0, message := "if expressions are only supported in function bodies", position,
        found := .text "if", fix := "move the conditional into a function body" }]
   | .matchCall fn _ _ position, _ =>
@@ -1205,7 +1210,7 @@ def valueErrors (file : File) (v : ValueDecl) : List Error :=
       position := v.type.position
       found := .text v.type.text
       fix := s!"declare it, `type {v.type.text}: int`, or use a declared type" }]
-    else fitErrors file false ⟨[], []⟩ [] v.value v.type.text) ++
+    else fitErrors file false { values := [] } [] v.value v.type.text) ++
   (lowerNameError? .V1 "a value name" v.name.text v.name.position).toList
 -- #endregion values
 
@@ -1999,7 +2004,7 @@ def typeErrors (file : File) (writableNames : List String) (t : TypeDecl) : List
 
 /-- Function bodies accept match and if expressions. Other expression sites retain their original checks. -/
 def fnErrorsInMode (file : File) (f : FnDecl) (matchFunctions : Bool) : List Error :=
-  if matchFunctions then (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0 && e.id != .FO0 && e.id != .O10 && e.id != .W5) else fnErrors file f
+  if matchFunctions then (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0 && e.id != .FO0 && e.id != .O10 && e.id != .W5 && e.id != .L9) else fnErrors file f
 
 /-- The errors in declarations, given the type, value, function and contract names
 declared before them. The match lowering pass covers function bodies. -/
@@ -2823,9 +2828,10 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
               rw [endpoint] at found; cases found
               exact ⟨⟨made, lhs⟩, rhs⟩
         · have denied : file.unboundedLength receiver = false := Bool.eq_false_iff.mpr capacity
-          simp [fitErrors, endpoint, denied]
-          intro fitted
-          cases fitted with
+          simp only [fitErrors, endpoint, denied, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+          split <;> simp
+          all_goals intro fitted
+          all_goals cases fitted with
           | listAppend _ allowed _ _ _ => simp [denied] at allowed
     · have different : (receiver != name) = true := by simpa using diff
       simp [fitErrors, different]

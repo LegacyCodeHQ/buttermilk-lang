@@ -107,9 +107,9 @@ theorem evaluates_deterministic {file : File} {withMatch : Bool} (nsd : NoStored
       have ha := args_deterministic nsd a₁ a₂
       subst ha
       exact body_deterministic nsd b₁ b₂
-  | _, _, _, _, _, .listAppend i₁ t₁ x₁, h₂ => by
+  | _, _, _, _, _, .listAppend i₁ t₁ x₁ _, h₂ => by
     cases h₂ with
-    | listAppend i₂ t₂ x₂ =>
+    | listAppend i₂ t₂ x₂ _ =>
       rw [i₁] at i₂; cases i₂
       have ht := evaluates_deterministic nsd t₁ t₂
       have hx := evaluates_deterministic nsd x₁ x₂

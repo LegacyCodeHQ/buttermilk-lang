@@ -133,7 +133,7 @@ end
 
 /-- What a function's steps and its returned value do with unwrapped types. -/
 def FnDecl.unwrappings (file : File) (f : FnDecl) : List Unwrapping :=
-  let (found, out) := stepsUnwrappings file ⟨f.scope, []⟩ f.steps
+  let (found, out) := stepsUnwrappings file { values := f.scope } f.steps
   found ++ Value.unwrappings file out f.returnValue f.result.text
 
 /-- Whether a type can be unwrapped: it is declared and stored as `int` or `long`. -/

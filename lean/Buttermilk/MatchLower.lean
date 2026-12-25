@@ -1665,8 +1665,8 @@ private theorem checked_parameter_names (passed : fnErrorsInMode file f true = [
     have reported : error ∈ fnErrors file f := by
       unfold fnErrors
       simp only [List.mem_append, walked, true_or, or_true]
-    have survives : (error.id != .MA0 && error.id != .IF0 && error.id != .R0 && error.id != .FO0 && error.id != .O10 && error.id != .W5) = true := by simp [errorId]
-    have kept : error ∈ (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0 && e.id != .FO0 && e.id != .O10 && e.id != .W5) :=
+    have survives : (error.id != .MA0 && error.id != .IF0 && error.id != .R0 && error.id != .FO0 && error.id != .O10 && error.id != .W5 && error.id != .L9) = true := by simp [errorId]
+    have kept : error ∈ (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0 && e.id != .FO0 && e.id != .O10 && e.id != .W5 && e.id != .L9) :=
       List.mem_filter.mpr ⟨reported, survives⟩
     simp only [fnErrorsInMode, ↓reduceIte] at passed
     rw [passed] at kept

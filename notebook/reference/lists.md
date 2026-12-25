@@ -61,8 +61,11 @@ A literal must fit the range of its list type. Values received at a platform
 boundary must meet the same range before the program uses them. This also
 applies to a bounded list carried by a record or a choice.
 
-The checker rejects `appendItem` on a bounded list until it can establish room
-for the new item.
+An append to a bounded list must establish that adding one item still fits its
+length range. A comparison between a typed count and an integer literal can
+establish this inside the corresponding branch. The count and the append must
+read the same immutable list path. A bound for another list, or a bound for a
+previous binding of the same name, gives no evidence about this one.
 
 ## Counting into a named type
 
@@ -125,6 +128,28 @@ list remains available. The named method declares which operation the domain
 offers. A method that only forwards its receiver and item to the primitive,
 without steps or contracts, has the primitive's append behavior in the verifier.
 The former `op Commits: append` grant is rejected.
+
+A bounded list uses the same call inside a branch with room. The domain function
+chooses what to return when the list is full.
+
+```bm
+import std.lists { appendItem, count }
+
+type Answer: string
+type AnxietyAnswers: list<Answer> in 0..<8
+type AnswerCount: int in 0..<8
+op AnswerCount: <
+
+type AnswerOutcome: answerRecorded(answers: AnxietyAnswers) | allQuestionsAnswered
+
+entry fn recordAnswer(answers: AnxietyAnswers, answer: Answer): AnswerOutcome {
+  return if count<AnswerCount>(answers) < 7 {
+    answerRecorded(answers = appendItem(answers, answer))
+  } else {
+    allQuestionsAnswered
+  }
+}
+```
 
 ## Removing items by a predicate
 
@@ -203,7 +228,7 @@ its arguments models them as its own type, usually a list, and takes it.
 | L4 | `first` is granted only to a one-or-more list |
 | L6 | `count<Result>(items)` requires a declared integer type that holds the established list length |
 | L7 | A list literal must fit the declared length range |
-| L8 | The checker requires evidence of room to append to a bounded list |
+| L8 | An append to a bounded list requires evidence of room for one more item |
 | P29 | `,` or `]` after a list's item |
 | P30 | A list type is written `list<Name>`, or `list<Name>+` |
 

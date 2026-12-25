@@ -46,4 +46,26 @@ entry fn extend(answers: AnxietyAnswers, answer: Answer): AnxietyAnswers {
       [some "  returns 0", some "  returns 7"]
   | .error _ => false
 
+private def guarded := include_str "../../targets/conformance/examples/guarded_list_append.bm"
+
+#guard (checked guarded).exit == 0
+#guard (checked ((guarded.replace "op AnswerCount: <" "op AnswerCount: <=").replace
+  "< 7 {" "<= 7 {")).stderr.startsWith "error[L8]"
+#guard (checked ((guarded.replace
+  "entry fn recordAnswer(answers: AnxietyAnswers, answer: Answer)"
+  "entry fn recordAnswer(checked: AnxietyAnswers, answers: AnxietyAnswers, answer: Answer)").replace
+  "count<AnswerCount>(answers)" "count<AnswerCount>(checked)")).stderr.startsWith "error[L8]"
+#guard (checked (((guarded.replace "op AnswerCount: <" "op AnswerCount: >=").replace
+  "return if count<AnswerCount>(answers) < 7 {"
+  "return if count<AnswerCount>(answers) >= 7 {").replace
+  "answerRecorded(answers = appendItem(answers, answer))\n  } else {\n    allQuestionsAnswered"
+  "allQuestionsAnswered\n  } else {\n    answerRecorded(answers = appendItem(answers, answer))")).exit == 0
+
+#guard match parseProgram guarded with
+  | .ok file =>
+    (IR.runTestsIR (IR.lowerSource "guarded_list_append.bm" file)).map (fun (_, trace) => trace.bind List.getLast?) ==
+      [some "  returns answerRecorded(answers = [\"a\", \"b\", \"c\", \"d\", \"e\", \"f\", \"g\"])",
+       some "  returns allQuestionsAnswered"]
+  | .error _ => false
+
 end ButtermilkTest.ListCount

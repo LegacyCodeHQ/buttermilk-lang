@@ -1,0 +1,24 @@
+import std.lists { appendItem, count }
+
+type Answer: string
+type AnxietyAnswers: list<Answer> in 0..<8
+type AnswerCount: int in 0..<8
+op AnswerCount: <
+
+type AnswerOutcome: answerRecorded(answers: AnxietyAnswers) | allQuestionsAnswered
+
+entry fn recordAnswer(answers: AnxietyAnswers, answer: Answer): AnswerOutcome {
+  return if count<AnswerCount>(answers) < 7 {
+    answerRecorded(answers = appendItem(answers, answer))
+  } else {
+    allQuestionsAnswered
+  }
+}
+
+test seventhAnswer {
+  recordAnswer(["a", "b", "c", "d", "e", "f"], "g")
+}
+
+test eighthAnswer {
+  recordAnswer(["a", "b", "c", "d", "e", "f", "g"], "h")
+}

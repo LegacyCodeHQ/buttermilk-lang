@@ -217,10 +217,63 @@ def choiceOf? (file : File) (type tag : String) : Option ChoiceDecl :=
 structure ValueScope where
   values : List (String × String)
   choices : List (String × ChoiceDecl) := []
+  /-- Exclusive length bounds established for individual immutable paths. -/
+  listUpperBounds : List (List String × Int) := []
 
 /-- A new binding hides an earlier binding and its choice. -/
 def ValueScope.bind (scope : ValueScope) (name type : String) : ValueScope :=
-  { values := (name, type) :: scope.values, choices := scope.choices.filter (·.1 != name) }
+  { values := (name, type) :: scope.values, choices := scope.choices.filter (·.1 != name),
+    listUpperBounds := scope.listUpperBounds.filter (·.1.head? != some name) }
+
+/-- Read the exact immutable list path from a compiler-generated count projection. -/
+private def countedPath? : Value → Option (List String)
+  | .path head parts => do
+    let last ← parts.getLast?
+    if isCountPart last.text then some (head.text :: parts.dropLast.map (·.text)) else none
+  | _ => none
+
+/-- An exclusive upper bound when the count is the left operand. -/
+private def countUpperBound? (op : Op) (holds : Bool) (limit : Int) : Option Int :=
+  match op, holds with
+  | .less, true | .greaterEqual, false => some limit
+  | .lessEqual, true | .greater, false | .equal, true | .notEqual, false => some (limit + 1)
+  | _, _ => none
+
+private def reverseOrdering : Op → Op
+  | .less => .greater
+  | .lessEqual => .greaterEqual
+  | .greater => .less
+  | .greaterEqual => .lessEqual
+  | op => op
+
+/-- Only a comparison of a counted path with a literal gives a length fact. -/
+def ValueScope.assumeListLength (scope : ValueScope) (op : Op) (left right : Value)
+    (holds : Bool) : ValueScope :=
+  let fact : Option (List String × Int) :=
+    match left, right with
+    | count, .number digits _ => do
+      let path ← countedPath? count
+      let upper ← countUpperBound? op holds digits.toInt!
+      some (path, upper)
+    | .number digits _, count => do
+      let path ← countedPath? count
+      let upper ← countUpperBound? (reverseOrdering op) holds digits.toInt!
+      some (path, upper)
+    | _, _ => none
+  match fact with
+  | some checked => { scope with listUpperBounds := checked :: scope.listUpperBounds }
+  | none => scope
+
+/-- The original length is strictly below the exclusive limit minus one. -/
+def ValueScope.hasAppendRoom (scope : ValueScope) (file : File) (type : String) (target : Value) : Bool :=
+  match target, (file.typeNamed? type).bind TypeDecl.lengthBounds? with
+  | .path head parts, some (_, upper) =>
+    scope.listUpperBounds.any fun (path, bound) => path == (head.text :: parts.map (·.text)) && decide (bound < upper)
+  | _, _ => false
+
+/-- Ordinary append expressions are checked against their result list's declared length. -/
+def File.appendLengthAdmitted (file : File) (type : String) (length : Nat) : Bool :=
+  (file.typeNamed? type).any fun t => t.admits (length + 1)
 
 /-- An arm makes one choice known for its subject. -/
 def ValueScope.select (scope : ValueScope) (file : File) (subject tag : Name) : ValueScope :=
@@ -238,7 +291,7 @@ def ValueScope.follow (scope : ValueScope) (file : File) (head : Name) (parts : 
   | _, _ => (nameType file scope.values head.text).bind (followParts file · parts)
 
 theorem ValueScope.follow_empty (file : File) (env : List (String × String)) (head : Name)
-    (parts : List Name) : (ValueScope.mk env []).follow file head parts =
+    (parts : List Name) : (ValueScope.mk env [] []).follow file head parts =
       (nameType file env head.text).bind (followParts file · parts) := by
   cases parts <;> rfl
 
@@ -278,7 +331,7 @@ def ValueScope.typeOf? (scope : ValueScope) (file : File) : Value → Option Str
   | value => Value.typeOf? file scope.values value
 
 theorem ValueScope.typeOf_empty (file : File) (env : List (String × String)) (value : Value) :
-    (ValueScope.mk env []).typeOf? file value = Value.typeOf? file env value := by
+    (ValueScope.mk env [] []).typeOf? file value = Value.typeOf? file env value := by
   cases value with
   | path head parts => cases parts <;> rfl
   | _ => rfl
@@ -1192,7 +1245,7 @@ end
 /-- What a function's steps and return value use. -/
 def stepUses (file : File) (result : String) (returnValue : Value)
     (scope : List (String × String)) (steps : List Step) : List Use :=
-  let (uses, out) := stepsUses file ⟨scope, []⟩ steps
+  let (uses, out) := stepsUses file { values := scope } steps
   uses ++ Value.uses file out returnValue result
 
 /-- A type's parts, each with the tag of its choice, if it is in one. -/
@@ -1227,7 +1280,7 @@ def OpDecl.params (d : OpDecl) : List Name :=
 def OpDecl.bodyUses (file : File) (d : OpDecl) : List Use :=
   match d.form with
   | .defined _ left right body =>
-    Value.uses file ⟨[(left.text, d.type.text), (right.text, d.type.text)], []⟩ body d.type.text
+    Value.uses file { values := [(left.text, d.type.text), (right.text, d.type.text)] } body d.type.text
   | .short _ => []
 
 /-- The values a function declares. -/
@@ -1274,18 +1327,18 @@ def TestDecl.locals (t : TestDecl) : List Name :=
 def testUses (file : File) : List (String × String) → List TestLine → List Use
   | _, [] => []
   | scope, .bind name type value :: lines =>
-    Value.uses file ⟨scope, []⟩ value type.text ++ testUses file ((name.text, type.text) :: scope) lines
+    Value.uses file { values := scope } value type.text ++ testUses file ((name.text, type.text) :: scope) lines
   | scope, .run fn arguments :: lines =>
     (match file.fnNamed? fn.text with
-      | some f => (arguments.zip f.params).flatMap fun (a, p) => Value.uses file ⟨scope, []⟩ a p.type.text
+      | some f => (arguments.zip f.params).flatMap fun (a, p) => Value.uses file { values := scope } a p.type.text
       | none => []) ++ testUses file scope lines
   | scope, .answer contract operation arguments value :: lines =>
     (match file.contractNamed? contract.text with
       | some c =>
         match c.opNamed? operation.text with
         | some o =>
-          ((arguments.zip o.params).flatMap fun (a, p) => Value.uses file ⟨scope, []⟩ a p.type.text) ++
-            Value.uses file ⟨scope, []⟩ value o.result.text
+          ((arguments.zip o.params).flatMap fun (a, p) => Value.uses file { values := scope } a p.type.text) ++
+            Value.uses file { values := scope } value o.result.text
         | none => []
       | none => []) ++ testUses file scope lines
 
@@ -1328,7 +1381,7 @@ def Decl.uses (file : File) : Decl → List Use
     p.types.flatMap (fun (_, t) => t.typeUses) ++
     p.ops.flatMap (fun o => o.params.map fun q => Use.type q.type.text) ++
     p.promiseUses file
-  | .value v => .type v.type.text :: Value.uses file ⟨[], []⟩ v.value v.type.text
+  | .value v => .type v.type.text :: Value.uses file { values := [] } v.value v.type.text
   | .op d => .type d.type.text :: d.bodyUses file
   | .fn f =>
     .type f.result.text :: f.params.map (fun p => Use.type p.type.text) ++

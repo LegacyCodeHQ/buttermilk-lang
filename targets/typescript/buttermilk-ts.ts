@@ -224,10 +224,10 @@ function checkDecl(t: TypeDecl): string {
     body = [`if (v < ${lit(t.limits.from)} || v >= ${lit(t.limits.until)}) ` +
       `throw new BoundaryError(\`\${where}: \${v} is outside ${t.name}'s range ${t.limits.from}..<${t.limits.until}\`);`];
   } else if ("parts" in t) {
-    body = t.parts.flatMap((q) => sub(q.type, `v.${tsName(q.name)}`, `\`\${where}.${q.name}\``));
+    body = t.parts.flatMap((q) => sub(q.type, `v.${q.name}`, `\`\${where}.${q.name}\``));
   } else if ("choices" in t) {
     const arms = t.choices.flatMap((c) => {
-      const checks = c.parts.flatMap((q) => sub(q.type, `v.${tsName(q.name)}`, `\`\${where}.${q.name}\``));
+      const checks = c.parts.flatMap((q) => sub(q.type, `v.${q.name}`, `\`\${where}.${q.name}\``));
       return checks.length === 0 ? [] : [`  case ${JSON.stringify(c.tag)}: {`, ...checks.map((l) => `    ${l}`), "    break;", "  }"];
     });
     body = arms.length === 0 ? [] : ["switch (v.$tag) {", ...arms, "}"];

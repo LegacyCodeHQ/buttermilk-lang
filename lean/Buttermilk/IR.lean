@@ -1562,7 +1562,7 @@ theorem evaluates_lower (file : File) (hv : Valid file) :
       rw [hw, Option.map_some] at hfind
       have hinner := evaluates_lower file hv hev allLocal [] (fun _ => by simp [allLocal]) (fun n => by simp)
       exact lowerParts_eval file _ env parts _ _ _ r (.value hfind hinner) hp
-  | _, .listAppend target item name receiver, type, _, .listAppend endpoint first last, kind, names, hk, hs => by
+  | _, .listAppend target item name receiver, type, _, .listAppend endpoint first last _, kind, names, hk, hs => by
     simp only [lowerValue, endpoint, Option.getD_some]
     exact .listAppend (evaluates_lower file hv first kind names hk hs)
       (evaluates_lower file hv last kind names hk hs)

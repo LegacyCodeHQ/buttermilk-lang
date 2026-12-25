@@ -239,10 +239,16 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
         | return invalidCount position s!"cannot establish the length of the list counted as `{result.text}`"
       if !declaration.countFits lower upper then
         return invalidCount position s!"list lengths in {lower}..<{upper} do not fit `{result.text}`"
+    let part := Name.mk (countPartPrefix ++ result.text) position
+    -- A pure path can be read in place. Keeping it visible lets a subsequent
+    -- comparison refine that exact list rather than an unrelated value.
+    if let .path head parts := argument then
+      if (file.countPartResult? list part.text).isSome then
+        return .path head (parts ++ [part])
     let counted ← saveAt ⟨"countedList", ⟨0, 0⟩⟩ argument listType
     let value := match exactLength with
       | some length => Value.number (toString length) position
-      | none => .path counted [⟨countPartPrefix ++ result.text, position⟩]
+      | none => .path counted [part]
     let bound ← saveAt ⟨"listCount", position⟩ value result.text
     return .path bound []
   | .call ⟨"#predicate", at_⟩ [.path parameter [], .path item [], condition] => do
@@ -467,16 +473,16 @@ end
 
 /-- A value no function runs, with these names in scope: it can bind nothing before it. -/
 private def Value.resolveAlone (file : File) (env : List (String × String)) (type : String) (value : Value) : Value :=
-  ((value.resolve file { scope := ⟨env, []⟩ } type).run { taken := [] }).1
+  ((value.resolve file { scope := { values := env } } type).run { taken := [] }).1
 
 private def Value.resolveArgsAlone (file : File) (env : List (String × String)) (values : List Value)
     (types : List String) : List Value :=
-  ((Value.resolveArgs file { scope := ⟨env, []⟩ } values types).run { taken := [] }).1
+  ((Value.resolveArgs file { scope := { values := env } } values types).run { taken := [] }).1
 
 /-- A function's steps and result resolved. -/
 private def FnDecl.resolveBody (file : File) (f : FnDecl) : Resolving (List Step × Value) := do
   let receiver := if f.method then f.params.head? else none
-  let (steps, env) ← resolveSteps file { scope := ⟨f.scope, []⟩, runs := true, receiver } f.steps
+  let (steps, env) ← resolveSteps file { scope := { values := f.scope }, runs := true, receiver } f.steps
   let (own, result) ← apart (f.returnValue.resolve file env f.result.text)
   return (steps ++ own.steps, result)
 
