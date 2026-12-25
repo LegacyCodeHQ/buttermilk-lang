@@ -2709,6 +2709,51 @@
         {
           "type": "SYMBOL",
           "name": "removal_value"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "typed_count"
+        }
+      ]
+    },
+    "typed_count": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "count"
+        },
+        {
+          "type": "STRING",
+          "value": "<"
+        },
+        {
+          "type": "FIELD",
+          "name": "type",
+          "content": {
+            "type": "SYMBOL",
+            "name": "name"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ">"
+        },
+        {
+          "type": "STRING",
+          "value": "("
+        },
+        {
+          "type": "FIELD",
+          "name": "list",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_value"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ")"
         }
       ]
     },
@@ -3680,6 +3725,10 @@
         {
           "type": "SYMBOL",
           "name": "removal_value"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "typed_count"
         }
       ]
     },
@@ -3796,6 +3845,15 @@
           "content": {
             "type": "SYMBOL",
             "name": "_upper_name"
+          },
+          "named": true,
+          "value": "name"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "STRING",
+            "value": "count"
           },
           "named": true,
           "value": "name"
@@ -4385,6 +4443,10 @@
     [
       "_compared",
       "removal_value"
+    ],
+    [
+      "typed_count",
+      "_word"
     ],
     [
       "_term",

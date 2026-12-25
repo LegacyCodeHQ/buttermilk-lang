@@ -34,7 +34,7 @@ export default grammar({
     [$._lead_method_call, $._path_prefix], [$.method_call, $._path_prefix],
     // A dot can extend a path or method call, or start a range.
     [$._term, $.method_call], [$._lead_term, $._lead_method_call],
-    [$._term, $.removal_value], [$._compared, $.removal_value],
+    [$._term, $.removal_value], [$._compared, $.removal_value], [$.typed_count, $._word],
     [$._term, $.method_call, $._path_prefix],
     [$.method_call, $.path, $._path_prefix], [$._lead_method_call, $.path, $._path_prefix],
     [$._lead_term, $._path_prefix],
@@ -334,8 +334,11 @@ export default grammar({
     _term: ($) =>
       choice(
         $.number, $.decimal, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.copy_value, $.group, $.list_value,
-        $.method_call, $.match_value, $.if_value, $.for_value, $.predicate_lambda, $.removal_value,
+        $.method_call, $.match_value, $.if_value, $.for_value, $.predicate_lambda, $.removal_value, $.typed_count,
       ),
+
+    typed_count: ($) =>
+      seq("count", "<", field("type", $.name), ">", "(", field("list", $._value), ")"),
 
     removal_value: ($) =>
       seq($.call, "{", choice(
@@ -440,7 +443,7 @@ export default grammar({
     _lead_term: ($) =>
       choice(
         $.number, $.decimal, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.copy_value, $.group, $.list_value,
-        alias($._lead_method_call, $.method_call), $.match_value, $.if_value, $.for_value, $.predicate_lambda, $.removal_value,
+        alias($._lead_method_call, $.method_call), $.match_value, $.if_value, $.for_value, $.predicate_lambda, $.removal_value, $.typed_count,
       ),
 
     _lead_method_call: ($) =>
@@ -454,7 +457,7 @@ export default grammar({
       ),
 
     // A word: a name, or one that starts with a capital, where Lean asks which.
-    _word: ($) => choice($.name, alias($._upper_name, $.name)),
+    _word: ($) => choice($.name, alias($._upper_name, $.name), alias("count", $.name)),
 
     // A word that starts with an ASCII capital. Only where a capital matters, the
     // start of a `let` step's value and of a test line, is it told from a name.

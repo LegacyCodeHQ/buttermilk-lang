@@ -1,4 +1,5 @@
 import Buttermilk.ListRemoval
+import Buttermilk.ListCount
 
 /-! Append adds exactly one item to the end of an immutable list.
 The receiver and result have the same named list type. -/
@@ -11,7 +12,11 @@ def appendName : String := "appendItem"
 def importsAppend (imports : List Import) : Bool :=
   imports.any fun i => i.module == appendModule && i.names.any (·.text == appendName)
 
-def isListExport (name : String) : Bool := name == appendName || isRemovalName name
+def isListExport (name : String) : Bool :=
+  name == appendName || name == countName || isRemovalName name
+
+def importsCount (imports : List Import) : Bool :=
+  imports.any fun i => i.module == appendModule && i.names.any (·.text == countName)
 
 def importsRemoval (imports : List Import) (name : String) : Bool :=
   isRemovalName name && imports.any fun i => i.module == appendModule && i.names.any (·.text == name)

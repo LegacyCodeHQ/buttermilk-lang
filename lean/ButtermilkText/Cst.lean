@@ -109,6 +109,7 @@ inductive NodeKind where
   /-- A match expression, its subject, and arms. -/
   | matchValue
   | predicateType
+  | typedCount
   | removalValue
   | predicateLambda
   | forValue

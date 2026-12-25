@@ -39,6 +39,8 @@ structure FmtCtx where
   sign : Bool := false
   /-- Whether the last token is the final character of a range operator. -/
   rangeRight : Bool := false
+  /-- Remaining gaps inside a typed count's `<Type>(` prefix. -/
+  countType : Nat := 0
   /-- In a platform, the kind of the member being written: `fn`, `in`, `out`,
   `in out` or `type`; empty before the first. -/
   member : String := ""
@@ -104,11 +106,24 @@ def FmtCtx.track (c : FmtCtx) (prev next : Tok) : FmtCtx :=
   else if c.depth == 1 && next == (.word, "promises") then { c with promises := true }
   else c
 
+/-- The opening angle bracket of `count<Type>(…)`. -/
+def startsCountType (prev next : Tok) : List Tok → Bool
+  | (.word, _) :: (.greater, _) :: (.openParen, _) :: _ =>
+    prev == (.word, "count") && next.1 == .less
+  | _ => false
+
+/-- The compact gaps in a typed count's prefix. -/
+def countTypeGap (c : FmtCtx) (prev next : Tok) (rest : List Tok) : Bool :=
+  startsCountType prev next rest ||
+    (c.countType > 0 && ((prev.1 == .less && next.1 == .word) ||
+      (prev.1 == .word && next.1 == .greater) || (prev.1 == .greater && next.1 == .openParen)))
+
 /-- Where the layout is after `next`, which follows `prev`. -/
-def FmtCtx.step (c : FmtCtx) (prev next : Tok) : FmtCtx :=
+def FmtCtx.step (c : FmtCtx) (prev next : Tok) (rest : List Tok) : FmtCtx :=
   { (c.place prev next).track prev next with
     sign := next.1 == .minus && signAfter prev
-    rangeRight := prev.1 == .dot && next.1 == .less }
+    rangeRight := prev.1 == .dot && next.1 == .less
+    countType := if startsCountType prev next rest then 3 else c.countType - 1 }
 
 /-- The clauses of the platform function whose name and signature `rest` starts
 with: whether it assumes, and whether it promises, up to the next member or the
@@ -202,7 +217,8 @@ def ordinaryGap (c : FmtCtx) (prev next : Tok) (rest : List Tok) : Gap :=
 /-- The whitespace the layout puts between two significant tokens; `rest` are
 the tokens after `next`. -/
 def gapKind (c : FmtCtx) (prev next : Tok) (rest : List Tok) : Gap :=
-  if next.1 == .word && (next.2 == "requires" || next.2 == "ensures" || next.2 == "unwraps") then .line 1
+  if countTypeGap c prev next rest then .none
+  else if next.1 == .word && (next.2 == "requires" || next.2 == "ensures" || next.2 == "unwraps") then .line 1
   else if next.1 == .word && (next.2 == "promises" || next.2 == "assumes") then .line (c.depth + 1)
   else if c.clause && next.1 == .openBrace then .line 0
   else if c.clause && (next.1 == .greater || next.1 == .less) then .space
@@ -216,7 +232,7 @@ def gap (c : FmtCtx) (prev next : Tok) (rest : List Tok) : String :=
 /-- Tokens after `prev`, each preceded by its gap, then the final newline. -/
 def printAfter : FmtCtx → Tok → List Tok → String
   | _, _, [] => "\n"
-  | c, prev, next :: rest => gap c prev next rest ++ next.2 ++ printAfter (c.step prev next) next rest
+  | c, prev, next :: rest => gap c prev next rest ++ next.2 ++ printAfter (c.step prev next rest) next rest
 
 /-- Where the layout is after the first token, which starts the first declaration. -/
 def FmtCtx.first (t : Tok) : FmtCtx :=

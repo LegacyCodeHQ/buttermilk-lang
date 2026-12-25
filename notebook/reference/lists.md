@@ -57,6 +57,35 @@ list. Buttermilk follows Dafny: a sequence, which every target has as an array.
   `import std.lists { Count }` (L5).
   It has no operations of its own: `op Count: +` grants one.
 
+## Counting into a named type
+
+Import `count` from `std.lists` and give the call a declared result type.
+The argument supplies the named list type and its element type. The result type
+must be stored as `int` or `long`, and the checker must establish that it
+admits the number of items. This applies both to the integer storage limits
+and to a range written on the result type.
+
+The checker can establish the length of a written list, an immutable local
+bound to a list of known length, and an append to a list of known length.
+An arbitrary list parameter gives no upper bound. A named list may carry
+either the possibly empty or the nonempty restriction.
+
+```bm
+import std.lists { count }
+
+type Coupon: string
+type Coupons: list<Coupon>
+type CouponCount: int in 0..<4
+
+entry fn example(coupon: Coupon): CouponCount {
+  let coupons: Coupons = [coupon]
+  return count<CouponCount>(coupons)
+}
+```
+
+The call evaluates its list expression once. It returns the number that the
+checker has established in the declared result type.
+
 ## Adding one item
 
 Import `appendItem` from `std.lists` to append one item to a named list.
@@ -137,7 +166,7 @@ the lambda with `let` preserves those captures.
 ## The standard library
 
 `Count` is in the standard library, `std/lists.bm`, an ordinary declaration a
-program imports. `appendItem`, `removeOne`, and `removeAll` are exported by the compiler through
+program imports. `appendItem`, `removeOne`, `removeAll`, and `count` are exported by the compiler through
 the same module.
 
 - **Shown as written**, by the reference and by each target's own `show`, never a
@@ -164,7 +193,8 @@ its arguments models them as its own type, usually a list, and takes it.
 | L2 | A one-or-more list, `list<Name>+`, is never empty |
 | L3 | Only a list is written in brackets |
 | L4 | `first` is granted only to a one-or-more list |
-| L5 | `count` gives a `Count`, a type stored as `int`: `import std.lists { Count }` |
+| L5 | The `count` member gives a `Count`, a type stored as `int`: `import std.lists { Count }` |
+| L6 | `count<Result>(items)` requires a declared integer type that holds the established list length |
 | P29 | `,` or `]` after a list's item |
 | P30 | A list type is written `list<Name>`, or `list<Name>+` |
 

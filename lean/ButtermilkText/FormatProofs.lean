@@ -389,7 +389,7 @@ def gapRuns (g : String) : List (LexKind × List Char) :=
 def afterRuns : FmtCtx → Tok → List Tok → List (LexKind × List Char)
   | _, _, [] => [(.whitespace, ['\n'])]
   | c, prev, next :: rest =>
-    gapRuns (gap c prev next rest) ++ tokRun next :: afterRuns (c.step prev next) next rest
+    gapRuns (gap c prev next rest) ++ tokRun next :: afterRuns (c.step prev next rest) next rest
 
 /-- The runs of tokens in the layout. -/
 def printRuns : List Tok → List (LexKind × List Char)
@@ -502,8 +502,8 @@ theorem gap_empty_kind (c : FmtCtx) (prev next : Tok) (f : List Tok) (hp : prev.
     (h : gap c prev next f = "") :
     next.1 ≠ .word := by
   intro hn
-  unfold gap gapKind ordinaryGap at h
-  simp [hp, hn] at h
+  unfold gap gapKind ordinaryGap countTypeGap at h
+  simp [hp, hn, startsCountType] at h
   repeat' split at h
   all_goals simp_all [Gap.text, lineBreak]
 
@@ -517,7 +517,7 @@ theorem good_afterRuns : ∀ (c : FmtCtx) (prev : Tok) (ts : List Tok), TokGood 
     exact fun h => hp.1 (by simpa [tokRun] using h.symm)
   | c, prev, next :: rest, hp, hts => by
     have hn : TokGood next := hts next (by simp)
-    have ih := good_afterRuns (c.step prev next) next rest hn (fun t ht => hts t (by simp [ht]))
+    have ih := good_afterRuns (c.step prev next rest) next rest hn (fun t ht => hts t (by simp [ht]))
     simp only [afterRuns]
     unfold gapRuns
     split

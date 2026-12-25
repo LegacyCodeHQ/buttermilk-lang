@@ -3,6 +3,7 @@ import ButtermilkText.Lex
 import Buttermilk.File
 import Buttermilk.PredicateLambda
 import Buttermilk.ListRemoval
+import Buttermilk.ListCount
 import Buttermilk.Error
 
 /-!
@@ -440,6 +441,12 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
     | some (.word, text) =>
       if isKeyword text then .error (errorAt ts .P6 "expected a value" "25" i)
       else if isNumber text then numericAt ts i (i + 1) text
+      else if text == countName && isAt ts .less (i + 1) &&
+          isAt ts .greater (i + 3) && isAt ts .openParen (i + 4) then do
+        let (resultType, j) ← nameAt ts .P6 "expected a declared count result type" "DownloadCount" (i + 2)
+        let (argument, j) ← valueAt depth (j + 2)
+        let j ← expectAt ts .closeParen .P6 "expected `)` after the list to count" ")" j
+        methodsAt depth ts.size (typedCount resultType argument (indexPos i)) j
       else if isAt ts .openParen (i + 1) && text.front.isUpper &&
           !(isAt ts .word (i + 2) && isAt ts .equals (i + 3)) && !isAt ts .closeParen (i + 2) then do
         -- A type's name and one value in parentheses is a conversion, `Minute(…)`.

@@ -1,0 +1,23 @@
+==============================================================================
+Count names its result type alongside the list argument
+==============================================================================
+
+entry fn total(coupons: Coupons): CouponCount {
+  return count<CouponCount>(coupons)
+}
+
+---
+
+(file
+  (fn_decl
+    (name)
+    (params
+      (param
+        (name)
+        (name)))
+    (name)
+    (body
+      (return_step
+        (typed_count
+          (name)
+          (name))))))

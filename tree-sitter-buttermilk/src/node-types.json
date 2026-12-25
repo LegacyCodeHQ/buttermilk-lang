@@ -86,6 +86,10 @@
           {
             "type": "text",
             "named": true
+          },
+          {
+            "type": "typed_count",
+            "named": true
           }
         ]
       },
@@ -192,6 +196,10 @@
           {
             "type": "text",
             "named": true
+          },
+          {
+            "type": "typed_count",
+            "named": true
           }
         ]
       }
@@ -283,6 +291,10 @@
           },
           {
             "type": "text",
+            "named": true
+          },
+          {
+            "type": "typed_count",
             "named": true
           }
         ]
@@ -428,6 +440,10 @@
           {
             "type": "text",
             "named": true
+          },
+          {
+            "type": "typed_count",
+            "named": true
           }
         ]
       },
@@ -531,6 +547,10 @@
           },
           {
             "type": "text",
+            "named": true
+          },
+          {
+            "type": "typed_count",
             "named": true
           }
         ]
@@ -659,6 +679,10 @@
           {
             "type": "text",
             "named": true
+          },
+          {
+            "type": "typed_count",
+            "named": true
           }
         ]
       },
@@ -760,6 +784,10 @@
           },
           {
             "type": "text",
+            "named": true
+          },
+          {
+            "type": "typed_count",
             "named": true
           }
         ]
@@ -914,6 +942,10 @@
           {
             "type": "text",
             "named": true
+          },
+          {
+            "type": "typed_count",
+            "named": true
           }
         ]
       },
@@ -999,6 +1031,10 @@
           },
           {
             "type": "text",
+            "named": true
+          },
+          {
+            "type": "typed_count",
             "named": true
           }
         ]
@@ -1146,6 +1182,10 @@
           },
           {
             "type": "text",
+            "named": true
+          },
+          {
+            "type": "typed_count",
             "named": true
           }
         ]
@@ -1414,6 +1454,10 @@
           {
             "type": "text",
             "named": true
+          },
+          {
+            "type": "typed_count",
+            "named": true
           }
         ]
       },
@@ -1499,6 +1543,10 @@
           },
           {
             "type": "text",
+            "named": true
+          },
+          {
+            "type": "typed_count",
             "named": true
           }
         ]
@@ -1730,6 +1778,10 @@
           {
             "type": "text",
             "named": true
+          },
+          {
+            "type": "typed_count",
+            "named": true
           }
         ]
       }
@@ -1882,6 +1934,10 @@
           {
             "type": "text",
             "named": true
+          },
+          {
+            "type": "typed_count",
+            "named": true
           }
         ]
       }
@@ -1988,6 +2044,10 @@
           {
             "type": "text",
             "named": true
+          },
+          {
+            "type": "typed_count",
+            "named": true
           }
         ]
       }
@@ -2079,6 +2139,10 @@
         {
           "type": "text",
           "named": true
+        },
+        {
+          "type": "typed_count",
+          "named": true
         }
       ]
     }
@@ -2169,6 +2233,10 @@
           },
           {
             "type": "text",
+            "named": true
+          },
+          {
+            "type": "typed_count",
             "named": true
           }
         ]
@@ -2313,6 +2381,10 @@
           },
           {
             "type": "text",
+            "named": true
+          },
+          {
+            "type": "typed_count",
             "named": true
           }
         ]
@@ -2475,6 +2547,10 @@
           },
           {
             "type": "text",
+            "named": true
+          },
+          {
+            "type": "typed_count",
             "named": true
           }
         ]
@@ -2986,6 +3062,10 @@
           {
             "type": "text",
             "named": true
+          },
+          {
+            "type": "typed_count",
+            "named": true
           }
         ]
       },
@@ -3077,6 +3157,10 @@
           },
           {
             "type": "text",
+            "named": true
+          },
+          {
+            "type": "typed_count",
             "named": true
           }
         ]
@@ -3366,6 +3450,10 @@
           {
             "type": "text",
             "named": true
+          },
+          {
+            "type": "typed_count",
+            "named": true
           }
         ]
       },
@@ -3447,6 +3535,10 @@
           },
           {
             "type": "text",
+            "named": true
+          },
+          {
+            "type": "typed_count",
             "named": true
           }
         ]
@@ -3552,6 +3644,10 @@
           {
             "type": "text",
             "named": true
+          },
+          {
+            "type": "typed_count",
+            "named": true
           }
         ]
       },
@@ -3633,6 +3729,10 @@
           },
           {
             "type": "text",
+            "named": true
+          },
+          {
+            "type": "typed_count",
             "named": true
           }
         ]
@@ -3760,6 +3860,10 @@
           {
             "type": "text",
             "named": true
+          },
+          {
+            "type": "typed_count",
+            "named": true
           }
         ]
       }
@@ -3851,6 +3955,10 @@
           },
           {
             "type": "text",
+            "named": true
+          },
+          {
+            "type": "typed_count",
             "named": true
           }
         ]
@@ -3991,6 +4099,112 @@
     }
   },
   {
+    "type": "typed_count",
+    "named": true,
+    "fields": {
+      "list": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "binary",
+            "named": true
+          },
+          {
+            "type": "call",
+            "named": true
+          },
+          {
+            "type": "copy_value",
+            "named": true
+          },
+          {
+            "type": "decimal",
+            "named": true
+          },
+          {
+            "type": "fields",
+            "named": true
+          },
+          {
+            "type": "for_value",
+            "named": true
+          },
+          {
+            "type": "group",
+            "named": true
+          },
+          {
+            "type": "if_value",
+            "named": true
+          },
+          {
+            "type": "list_value",
+            "named": true
+          },
+          {
+            "type": "match_value",
+            "named": true
+          },
+          {
+            "type": "method_call",
+            "named": true
+          },
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "negative",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "path",
+            "named": true
+          },
+          {
+            "type": "predicate_lambda",
+            "named": true
+          },
+          {
+            "type": "range_value",
+            "named": true
+          },
+          {
+            "type": "removal_value",
+            "named": true
+          },
+          {
+            "type": "tag_value",
+            "named": true
+          },
+          {
+            "type": "text",
+            "named": true
+          },
+          {
+            "type": "typed_count",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "unwraps",
     "named": true,
     "fields": {
@@ -4112,6 +4326,10 @@
           },
           {
             "type": "text",
+            "named": true
+          },
+          {
+            "type": "typed_count",
             "named": true
           }
         ]

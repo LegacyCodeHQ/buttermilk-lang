@@ -66,6 +66,8 @@ def valueShape : Value → Shape
   | .binary op left right =>
     let operation := Shape.node .binary [valueShape left, .token, valueShape right]
     if op.grouped then .node .group [.token, operation, .token] else operation
+  | .call ⟨"#typed count", _⟩ [.path _ [], argument] =>
+    .node .typedCount [.token, .token, .token, .token, .token, valueShape argument, .token]
   | .call name [param, type, condition] =>
     if name.text == predicateLambdaName then
       .node .predicateLambda ([.token, .token, valueShape param, .token, valueShape type, .token, .token] ++

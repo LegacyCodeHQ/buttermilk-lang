@@ -1,0 +1,53 @@
+import std.lists { appendItem, count }
+
+type Coupon: string
+type Coupons: list<Coupon>
+type NonEmptyCoupons: list<Coupon>+
+type CouponCount: int in 0..<4
+type TotalCount: long
+
+op CouponCount: ==
+
+type Comparison: equal | different
+
+entry fn countCoupons(coupon: Coupon): CouponCount {
+  let selected: Coupons = [coupon, "welcome"]
+  let all: Coupons = appendItem(selected, "summer")
+  return count<CouponCount>(all)
+}
+
+entry fn emptyCount(): CouponCount {
+  let coupons: Coupons = []
+  return count<CouponCount>(coupons)
+}
+
+entry fn oneCount(): TotalCount {
+  let coupons: NonEmptyCoupons = ["welcome"]
+  return count<TotalCount>(coupons)
+}
+
+entry fn compareCount(): Comparison {
+  let one: Coupons = ["welcome"]
+  let another: Coupons = ["summer"]
+  return if count<CouponCount>(one) == count<CouponCount>(another) {
+    equal
+  } else {
+    different
+  }
+}
+
+test atQuota {
+  countCoupons("member")
+}
+
+test noCoupons {
+  emptyCount()
+}
+
+test oneCoupon {
+  oneCount()
+}
+
+test equalCounts {
+  compareCount()
+}

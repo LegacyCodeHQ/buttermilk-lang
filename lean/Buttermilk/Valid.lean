@@ -1046,6 +1046,8 @@ def Value.uses (file : File) (scope : ValueScope) : Value → String → List Us
       (if (scope.values.lookup head.text).isSome then .inScope head.text else .value head.text) :: reads
   | .binary sym left right, type =>
     .op type sym.op :: (Value.uses file scope left type ++ Value.uses file scope right type)
+  | .call ⟨"#typed count", _⟩ [.path type [], argument], _ =>
+    .fn countName :: .type type.text :: Value.uses file scope argument ""
   | .call fn arguments, _ =>
     .fn fn.text :: Value.argUses file scope arguments (file.paramTypes fn.text)
   | .range left right _, type =>

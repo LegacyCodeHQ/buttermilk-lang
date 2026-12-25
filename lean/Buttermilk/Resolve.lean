@@ -47,10 +47,14 @@ private structure Around where
   /-- Whether a function runs the value, so that it can bind one before it. -/
   runs : Bool := false
   receiver : Option ParamDecl := none
+  listLengths : List (String × Nat) := []
 
 /-- A new binding hides what was matched through an earlier one. -/
 private def Around.bind (env : Around) (name type : String) : Around :=
-  { env with scope := env.scope.bind name type, matched := env.matched.filter (·.1.head? != some name) }
+  { env with
+    scope := env.scope.bind name type
+    matched := env.matched.filter (·.1.head? != some name)
+    listLengths := env.listLengths.filter (·.1 != name) }
 
 private def Around.select (env : Around) (file : File) (subject tag : Name) : Around :=
   { env with scope := env.scope.select file subject tag }
@@ -78,6 +82,7 @@ private structure Pending where
   closures : Option PredicateClosures := none
   cases : List PredicateCase := []
   removals : List (String × Name) := []
+  generatedTypes : List (String × String) := []
 
 private abbrev Resolving := StateM Pending
 
@@ -121,8 +126,18 @@ private def saveAt (base : Name) (value : Value) (type : String) : Resolving Nam
   let name := matchedName (← get).taken base []
   modify fun s => { s with
     taken := name.text :: s.taken
+    generatedTypes := (name.text, type) :: s.generatedTypes
     prelude := s.prelude.append ⟨[.bind name ⟨type, ⟨0, 0⟩⟩ value], true⟩ }
   return name
+
+/-- A fresh value's type is available before its binding joins the surrounding block. -/
+private def resolvedType? (file : File) (env : Around) (value : Value) : Resolving (Option String) := do
+  let found := env.scope.typeOf? file value
+  match value with
+  | .path name [] =>
+    let generated := (← get).generatedTypes
+    return found.orElse fun _ => generated.lookup name.text
+  | _ => return found
 
 /-- Simple readings stay in place in the final expression. Save a compound value
 when its evaluation would otherwise move past another expression. -/
@@ -201,6 +216,28 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     let left ← left.resolve file env type
     let (later, right) ← apart (right.resolve file env type)
     return .binary op (← before left type later) right
+  | .call ⟨"#typed count", position⟩ [.path result [], argument] => do
+    if !importsCount file.imports then
+      return invalidCount position "import `count` from `std.lists` to use a typed count"
+    if !env.runs then return invalidCount position "a typed count belongs in a function body"
+    let some { body := .stored storage, .. } := file.typeNamed? result.text
+      | return invalidCount position s!"`{result.text}` must be a declared integer type"
+    if storage.text != "int" && storage.text != "long" then
+      return invalidCount position s!"`{result.text}` must be stored as `int` or `long`"
+    let argument ← argument.resolve file env ""
+    let some listType ← resolvedType? file env argument
+      | return invalidCount position "the count argument must have a named list type"
+    if (file.listItem? listType).isNone then
+      return invalidCount position s!"`{listType}` is not a list type"
+    let some length := argument.knownListLength (fun name => env.listLengths.lookup name)
+      | return invalidCount position s!"cannot establish the length of the list counted as `{result.text}`"
+    let some declaration := file.typeNamed? result.text
+      | return invalidCount position s!"`{result.text}` must be a declared integer type"
+    if !declaration.admits length || integerMax storage.text < (length : Int) then
+      return invalidCount position s!"a count of {length} does not fit `{result.text}`"
+    let _ ← saveAt ⟨"countedList", ⟨0, 0⟩⟩ argument listType
+    let value ← saveAt ⟨"listCount", position⟩ (.number (toString length) position) result.text
+    return .path value []
   | .call ⟨"#predicate", at_⟩ [.path parameter [], .path item [], condition] => do
     let unchanged := Value.call ⟨predicateLambdaName, at_⟩ [.path parameter [], .path item [], condition]
     let some plan := (← get).closures | return unchanged
@@ -224,7 +261,7 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
   | .call fn [target, item] => do
     if fn.text == appendName && importsAppend file.imports then
       let target ← target.resolve file env type
-      let receiver := (env.scope.typeOf? file target).getD type
+      let receiver := (← resolvedType? file env target).getD type
       let itemType := (file.listItem? receiver).getD ""
       let (later, item) ← apart (item.resolve file env itemType)
       return .listAppend (← before target receiver later) item fn receiver
@@ -262,7 +299,7 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
       else .method (.path head path) fn [argument] receiver
   | .method target fn arguments _ => do
     let target ← target.resolve file env ""
-    let receiver := (env.scope.typeOf? file target).getD ""
+    let receiver := (← resolvedType? file env target).getD ""
     let key := methodKey receiver fn.text
     let appends := file.isAppendMethod key
     let params := (file.paramTypes key).drop 1
@@ -337,7 +374,9 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
         (← resolveBranch file env type yes) (← resolveBranch file env type no) position
     let left ← left.resolve file env ""
     let (later, right) ← apart (right.resolve file env "")
-    let operandType := ((env.scope.typeOf? file left).orElse fun _ => env.scope.typeOf? file right).getD ""
+    let leftType ← resolvedType? file env left
+    let rightType ← resolvedType? file env right
+    let operandType := (leftType.orElse fun _ => rightType).getD ""
     let left ← before left operandType later
     return .ifValue op left right operandType (← resolveBranch file env type yes)
       (← resolveBranch file env type no) position
@@ -403,7 +442,11 @@ private def resolveSteps (file : File) : Around → List Step → Resolving (Lis
   | env, [] => return ([], env)
   | env, .bind name type value :: steps => do
     let (own, value) ← apart (value.resolve file env type.text)
-    let (rest, out) ← resolveSteps file (env.bind name.text type.text) steps
+    let bound := env.bind name.text type.text
+    let bound := match value.knownListLength (fun name => env.listLengths.lookup name) with
+      | some length => { bound with listLengths := (name.text, length) :: bound.listLengths }
+      | none => bound
+    let (rest, out) ← resolveSteps file bound steps
     return (own.steps ++ .bind name type value :: rest, out)
   | env, .call contract operation arguments :: steps => do
     let (own, arguments) ← apart (Value.resolveArgs file env arguments [])
