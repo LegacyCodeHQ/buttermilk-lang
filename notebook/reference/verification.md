@@ -2734,3 +2734,20 @@ exactly the rows matching the key it read. A checked conditional append
 either preserves the original list or appends the entire row it received.
 Keep these exact list effects available to proofs that need to establish
 preservation of a row's fields and position.
+
+Rows retained by every turn of a fold are retained by the whole fold.
+For an append-only list field, the original rows are a prefix of the
+final list. Follow that field through copied records, immutable
+bindings, and helpers that preserve the prefix.
+
+A function can filter a list by one input key and then pass the result
+to a fold that retains its input as a prefix. For each original row
+whose key differs from the filter key, the exact filter keeps that row
+and the fold retains it. A lookup on the final list can therefore find
+that row's key.
+
+The ranked drain also records the exact sequence of keyed filters on
+its queue. A turn that copies its queue contributes no filter. A
+successful turn contributes the filter whose key comes from its
+selector. Applying that sequence to the original queue gives the
+final queue, preserving the fields and order of every surviving row.

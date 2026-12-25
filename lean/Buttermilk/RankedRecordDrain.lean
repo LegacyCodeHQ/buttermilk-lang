@@ -250,7 +250,9 @@ private theorem eraseBySelector {file : File} {plan : Plan} {picker erase : FnDe
     (chosen : SourceEvaluatesBody file true (bindParams picker.params (.list rows :: tail))
       picker.steps picker.returnValue picker.result.text selection)
     (run : SourceEvaluates file true env (.call callee [.path queueRoot queuePath, .path keyRoot keyParts]) type next) :
-    ∃ kept, next = .list kept ∧ kept.length < rows.length := by
+    ∃ kept, next = .list kept ∧ kept.length < rows.length ∧
+      ∃ (keyField : Name) (key : Int), kept = rows.filter
+        (fun row => !KeyedErasure.keyMatches keyField (.number key) row) := by
   unfold erasureChecks at checked
   split at checked
   next input inputs queue needle rowField pickerParams eraseParams readField =>
@@ -273,9 +275,15 @@ private theorem eraseBySelector {file : File} {plan : Plan} {picker erase : FnDe
           obtain ⟨row, present, sameKey⟩ := ChoiceKeyOrigin.checks_sound origin
             (leadingRead ⟨inputs, pickerParams⟩) chosen keyRead
           subst_vars
-          exact KeyedErasure.checks_shortens_int erased (by simp [eraseParams, bindParams])
-            (by simp [eraseParams, bindParams, List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm apart)])
+          have queueFound : (bindParams erase.params [.list rows, .number n]).lookup queue.name.text =
+              some (.list rows) := by simp [eraseParams, bindParams]
+          have keyFound : (bindParams erase.params [.list rows, .number n]).lookup needle.name.text =
+              some (.number n) := by
+            simp [eraseParams, bindParams, List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm apart)]
+          obtain ⟨kept, same, less⟩ := KeyedErasure.checks_shortens_int erased queueFound keyFound
             present sameKey evaluated
+          have exactEdit := KeyedErasure.checks_sound erased queueFound keyFound evaluated
+          exact ⟨kept, same, less, rowField, n, Result.list.inj (same.symm.trans exactEdit)⟩
   next => contradiction
 
 private def Good (file : File) (plan : Plan) (env : Env) (state : Result) : Prop :=
@@ -396,7 +404,9 @@ private theorem advance_sound {file : File} {plan : Plan} {type : String}
       picker.steps picker.returnValue picker.result.text choice)
     (run : SourceEvaluatesBody file true env (arm.steps.getD []) arm.result type result) :
     ∃ kept, result.project plan.rank.names = some (.list kept) ∧ kept.length < rows.length ∧
-      result.project [plan.phase] = some (.tag plan.active.text []) := by
+      result.project [plan.phase] = some (.tag plan.active.text []) ∧
+      ∃ (field : Name) (key : Int), kept = rows.filter
+        (fun row => !KeyedErasure.keyMatches field (.number key) row) := by
   simp only [advanced, Bool.and_eq_true] at checked
   obtain ⟨⟨preserve, phase⟩, erase⟩ := checked
   obtain ⟨erasure, found, checked⟩ := (Option.any_eq_true ..).mp erase
@@ -417,9 +427,9 @@ private theorem advance_sound {file : File} {plan : Plan} {type : String}
       simp only [Path.read, selectedName, choiceBound, Option.bind_some]
       apply projectNames
       simp [Path.names, fields]
-    obtain ⟨updated, rfl, less⟩ := eraseBySelector named valid stateBound queueRead
+    obtain ⟨updated, rfl, less, exactEdit⟩ := eraseBySelector named valid stateBound queueRead
       keyBound (keyRead.trans copied) selectionRun invoked
-    exact ⟨updated, read, less, tagSite_sound phase output⟩
+    exact ⟨updated, read, less, tagSite_sound phase output, exactEdit⟩
   next => contradiction
 
 private theorem callReads {file : File} {env : Env} {fn : FnDecl} {callee : Name} {args : List Value}
@@ -442,6 +452,30 @@ private theorem rankRead {plan : Plan} {env : Env} {old : Result} {rows : List R
     (queue : old.project plan.rank.names = some (.list rows)) : plan.rank.read env = some (.list rows) := by
   simp [Path.read, root, bound, queue]
 
+/-- An exact queue update witnessed by one checked turn. -/
+def QueueStep (plan : Plan) (old result : Result) : Prop :=
+  old.project plan.rank.names = result.project plan.rank.names ∨
+    ∃ (rows : List Result) (field : Name) (key : Int),
+      old.project plan.rank.names = some (.list rows) ∧
+      result.project plan.rank.names = some (.list (rows.filter
+        fun row => !KeyedErasure.keyMatches field (.number key) row))
+
+def applyRemovals (rows : List Result) (removals : List (Name × Int)) : List Result :=
+  removals.foldl (fun remaining (field, key) =>
+    remaining.filter (fun row => !KeyedErasure.keyMatches field (.number key) row)) rows
+
+def QueueFrame (plan : Plan) (original : List Result) (result : Result) : Prop :=
+  ∃ removals, result.project plan.rank.names = some (.list (applyRemovals original removals))
+
+theorem QueueFrame.step {plan : Plan} {original : List Result} {old result : Result}
+    (frame : QueueFrame plan original old) (transition : QueueStep plan old result) :
+    QueueFrame plan original result := by
+  obtain ⟨removals, current⟩ := frame
+  rcases transition with unchanged | ⟨rows, field, key, read, updated⟩
+  · exact ⟨removals, unchanged ▸ current⟩
+  · have same := Result.list.inj (Option.some.inj (read.symm.trans current))
+    exact ⟨removals ++ [(field, key)], by rw [same] at updated; simpa [applyRemovals, List.foldl_append] using updated⟩
+
 private theorem activeArm_sound {file : File} {plan : Plan} {type : String}
     {arm : MatchArm Value} {env actual : Env} {old result : Result} {rows : List Result}
     (nsd : NoStoredDefinedOps file)
@@ -453,7 +487,7 @@ private theorem activeArm_sound {file : File} {plan : Plan} {type : String}
     (transport : ∀ path ∈ plan.arguments, actual.lookup path.root = ((plan.state.text, old) :: env).lookup path.root)
     (locals : ∀ path ∈ plan.arguments, ((((plan.state.text, old) :: env).lookup path.root).isSome = true))
     (run : SourceEvaluatesBody file true actual (arm.steps.getD []) arm.result type result) :
-    Good file plan env result ∧
+    QueueStep plan old result ∧ Good file plan env result ∧
       (Stops file plan ((plan.state.text, result) :: env) ∨
         (¬ Stops file plan ((plan.state.text, old) :: env) ∧ work plan result < rows.length)) := by
   have bound : (((plan.state.text, old) :: env).lookup plan.state.text) = some old := by simp
@@ -523,7 +557,8 @@ private theorem activeArm_sound {file : File} {plan : Plan} {type : String}
               have sameRank := (List.cons.inj valueEq).1
               have projected : result.project plan.rank.names = some (.list rows) := by
                 simpa [Path.read, rankRoot, sameRank] using rankFound
-              exact ⟨⟨rows, projected, fun _ _ => finished⟩, Or.inl finished⟩
+              exact ⟨Or.inl (queue.trans projected.symm), ⟨rows, projected, fun _ _ => finished⟩,
+                Or.inl finished⟩
           · simp only [List.find?_cons, stopped, List.find?_nil] at matched
             split at matched
             next isHit =>
@@ -532,10 +567,11 @@ private theorem activeArm_sound {file : File} {plan : Plan} {type : String}
                 have mem : plan.rank ∈ plan.arguments := by simp [argsShape]
                 have preserved := transport plan.rank mem
                 simpa [rankRoot] using preserved
-              obtain ⟨kept, projected, less, phase⟩ := advance_sound advancing rankRoot
+              obtain ⟨kept, projected, less, phase, field, key, filter⟩ := advance_sound advancing rankRoot
                 (by simp [List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm apart), stateActual])
                 queue (by simp) chosenRun branch
-              refine ⟨⟨kept, projected, fun fields claimed => ?_⟩, Or.inr ⟨?_, ?_⟩⟩
+              refine ⟨Or.inr ⟨rows, field, key, queue, filter ▸ projected⟩,
+                ⟨kept, projected, fun fields claimed => ?_⟩, Or.inr ⟨?_, ?_⟩⟩
               · rw [phase] at claimed
                 exact (distinct (Result.tag.inj (Option.some.inj claimed)).1).elim
               · intro done
@@ -563,7 +599,7 @@ private theorem checkTurn_sound {file : File} {plan : Plan} {type : String}
     (locals : ∀ path ∈ plan.arguments, ((((plan.state.text, old) :: env).lookup path.root).isSome = true))
     (good : Good file plan env old)
     (run : SourceEvaluatesBody file true ((plan.state.text, old) :: env) steps value type result) :
-    Good file plan env result ∧
+    QueueStep plan old result ∧ Good file plan env result ∧
       (Stops file plan ((plan.state.text, result) :: env) ∨
         (¬ Stops file plan ((plan.state.text, old) :: env) ∧ work plan result < work plan old)) := by
   obtain ⟨rows, queue, valid⟩ := good
@@ -602,7 +638,7 @@ private theorem checkTurn_sound {file : File} {plan : Plan} {type : String}
                   (by simp [List.lookup_cons, keptName, beq_eq_false_iff_ne.mpr (Ne.symm phaseApart)]) evaluated
                 simp only [Result.project, Option.some.injEq] at actual
                 cases actual
-                exact ⟨⟨rows, queue, valid⟩, Or.inl (valid fields (by
+                exact ⟨Or.inl rfl, ⟨rows, queue, valid⟩, Or.inl (valid fields (by
                   rw [← beq_iff_eq.mp stops, idleTag] at prior
                   exact prior))⟩
           · simp only [List.find?_cons, stops, List.find?_nil] at chosen
@@ -796,7 +832,12 @@ private theorem loopSound {file : File} {fn : FnDecl} {plan : Plan} {rawArgs : L
     (run : SourceEvaluatesBody file true (bindParams fn.params args) fn.steps fn.returnValue fn.result.text result) :
     (bindParams fn.params args).lookup plan.missed.text = none ∧ plan.missed.text ≠ "result" ∧
     let env := ("result", result) :: bindParams fn.params args
-    (∀ path ∈ postPaths plan, (env.lookup path.root).isSome = true) ∧ Stops file { plan with arguments := postPaths plan } env := by
+    (∀ path ∈ postPaths plan, (env.lookup path.root).isSome = true) ∧
+      Stops file { plan with arguments := postPaths plan } env ∧
+      ∃ (inputValue : Name) (base : Result) (collectionPath : List Name) (original : List Result),
+        (bindParams fn.params args).lookup inputValue.text = some base ∧
+        base.project collectionPath = some (.list original) ∧
+        QueueFrame plan original result := by
   unfold loopChecks at checked
   split at checked
   next input context item collection path ty accumulator seed body pos signature steps returned =>
@@ -830,7 +871,8 @@ private theorem loopSound {file : File} {fn : FnDecl} {plan : Plan} {rawArgs : L
         obtain ⟨boundPost, postRead⟩ := bridges (a := a) (b := b) (state := result)
           roots distinct contextApart inputApart
         refine ⟨missedAbsent, resultTag, by simpa [signature] using boundPost, ?_⟩
-        have exhaustion : Stops file plan [(plan.state.text, result), (context.name.text, b)] := by
+        have traced : QueueFrame plan rows result ∧
+            Stops file plan [(plan.state.text, result), (context.name.text, b)] := by
           rw [steps, returned] at run
           cases run with
           | ret value =>
@@ -849,51 +891,65 @@ private theorem loopSound {file : File} {fn : FnDecl} {plan : Plan} {rawArgs : L
               rw [projectNames (b := path) names, aRead] at copied
               have phase := tagSite_sound initialPhase initial
               let ambient : Env := [(context.name.text, b)]
-              refine folded.exhaustsKeeping (work plan) (Good file plan ambient)
-                (fun state => Stops file plan ((plan.state.text, state) :: ambient)) ?_ ?_
-                ⟨rows, copied, fun fields exhausted => ?_⟩ (Or.inr ?_)
+              let invariant := fun state => Good file plan ambient state ∧ QueueFrame plan rows state
+              have starting : invariant _ :=
+                ⟨⟨rows, copied, fun fields exhausted => by
+                    rw [phase] at exhausted
+                    exact (phases (Result.tag.inj (Option.some.inj exhausted)).1).elim⟩,
+                  ⟨[], copied⟩⟩
+              have turnSound : ∀ current state next, invariant state →
+                  SourceEvaluatesBody file true ((accumulator.text, state) :: (item.text, current) ::
+                    bindParams fn.params [a, b]) (body.steps.getD []) body.result fn.result.text next →
+                  invariant next ∧
+                    (Stops file plan ((plan.state.text, next) :: ambient) ∨
+                     (¬ Stops file plan ((plan.state.text, state) :: ambient) ∧ work plan next < work plan state)) := by
+                · intro current state next valid one
+                  rw [bodySteps, bodyValue] at one
+                  cases one with
+                  | ret invoked =>
+                    cases invoked with
+                    | call named evaluated execution =>
+                      rw [turnNamed] at named
+                      cases named
+                      have stateValue : (((accumulator.text, state) :: (item.text, current) ::
+                          bindParams fn.params [a, b]).lookup passed.text) = some state := by simp [passedName]
+                      have contextValue : (((accumulator.text, state) :: (item.text, current) ::
+                          bindParams fn.params [a, b]).lookup contextPassed.text) = some b := by
+                        simp [passedContext, signature, bindParams, List.lookup_cons,
+                          beq_eq_false_iff_ne.mpr (Ne.symm stateContext),
+                          beq_eq_false_iff_ne.mpr (Ne.symm tickContext), beq_eq_false_iff_ne.mpr (Ne.symm inputApart)]
+                      have actual := twoArguments stateValue contextValue
+                        ⟨batchArg.type.text, contextArg.type.text, by simp [turnParams], plainState, plainContext⟩ evaluated
+                      rw [actual, turnParams] at execution
+                      simp only [bindParams, stateName, contextName] at execution
+                      have localBound (p : Path) (member : p ∈ plan.arguments) :
+                          ((((plan.state.text, state) :: ambient).lookup p.root).isSome = true) := by
+                        have root := List.all_eq_true.mp roots p member
+                        simp only [Bool.or_eq_true, beq_iff_eq] at root
+                        rcases root with root | root
+                        · simp [root]
+                        · simp [ambient, root, List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm distinct)]
+                      obtain ⟨transition, nextGood, stopsOrShrinks⟩ :=
+                        checkTurn_sound nsd turnChecked rankRoot rankFirst phases localBound valid.1
+                          execution
+                      exact ⟨⟨nextGood, valid.2.step transition⟩, stopsOrShrinks⟩
+              have frame := folded.keeps (fun held one => (turnSound _ _ _ held one).1) starting
+              refine ⟨frame.2, folded.exhaustsKeeping (work plan) invariant
+                (fun state => Stops file plan ((plan.state.text, state) :: ambient)) ?_ (fun valid one => turnSound _ _ _ valid one)
+                starting (Or.inr ?_)⟩
               · intro state valid empty
-                obtain ⟨tasks, queue, _⟩ := valid
+                obtain ⟨tasks, queue, _⟩ := valid.1
                 have zero : tasks = [] := by simpa [work, queue] using empty
                 subst tasks
                 exact emptyStops picker rankFirst (rankRead rankRoot (by simp) queue)
-              · intro current state next valid one
-                rw [bodySteps, bodyValue] at one
-                cases one with
-                | ret invoked =>
-                  cases invoked with
-                  | call named evaluated execution =>
-                    rw [turnNamed] at named
-                    cases named
-                    have stateValue : (((accumulator.text, state) :: (item.text, current) ::
-                        bindParams fn.params [a, b]).lookup passed.text) = some state := by simp [passedName]
-                    have contextValue : (((accumulator.text, state) :: (item.text, current) ::
-                        bindParams fn.params [a, b]).lookup contextPassed.text) = some b := by
-                      simp [passedContext, signature, bindParams, List.lookup_cons,
-                        beq_eq_false_iff_ne.mpr (Ne.symm stateContext),
-                        beq_eq_false_iff_ne.mpr (Ne.symm tickContext), beq_eq_false_iff_ne.mpr (Ne.symm inputApart)]
-                    have actual := twoArguments stateValue contextValue
-                      ⟨batchArg.type.text, contextArg.type.text, by simp [turnParams], plainState, plainContext⟩ evaluated
-                    rw [actual, turnParams] at execution
-                    simp only [bindParams, stateName, contextName] at execution
-                    have localBound (p : Path) (member : p ∈ plan.arguments) :
-                        ((((plan.state.text, state) :: ambient).lookup p.root).isSome = true) := by
-                      have root := List.all_eq_true.mp roots p member
-                      simp only [Bool.or_eq_true, beq_iff_eq] at root
-                      rcases root with root | root
-                      · simp [root]
-                      · simp [ambient, root, List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm distinct)]
-                    exact checkTurn_sound nsd turnChecked rankRoot rankFirst phases localBound valid
-                      (resultType.symm ▸ execution)
-              · rw [phase] at exhausted
-                exact (phases (Result.tag.inj (Option.some.inj exhausted)).1).elim
               · simp [work, copied, ForCursor.remaining]
+        refine ⟨?_, ⟨collection, a, path, rows, collectionBound, aRead, traced.1⟩⟩
         intro callee values returned found actual evaluated
         have sameRead : reads (postPaths plan) (("result", result) :: bindParams fn.params [a, b]) =
             reads plan.arguments [(plan.state.text, result), (context.name.text, b)] := by
           simpa [signature] using postRead
         rw [sameRead] at actual
-        exact exhaustion callee values returned found actual evaluated
+        exact traced.2 callee values returned found actual evaluated
       next => contradiction
     next => contradiction
   next => contradiction
@@ -911,7 +967,7 @@ theorem proves_sound {file : File} {fn : FnDecl} {claim : Claim} {args : List Re
   next selector actual missed item collection ty accumulator seed body pos given each holds returned =>
     simp only [Bool.and_eq_true, and_assoc, beq_iff_eq] at valid
     obtain ⟨selectorName, missedName, picker, loop⟩ := valid
-    obtain ⟨missing, apart, bound, stops⟩ := loopSound listOK nsd shapes loop picker run
+    obtain ⟨missing, apart, bound, stops, _⟩ := loopSound listOK nsd shapes loop picker run
     let env := ("result", result) :: bindParams fn.params args
     have unbound : env.lookup missed.text = none := by
       simp [env, missedName, List.lookup_cons, beq_eq_false_iff_ne.mpr apart, missing]
@@ -943,6 +999,27 @@ theorem proves_sound {file : File} {fn : FnDecl} {claim : Claim} {args : List Re
             simp [claimValue, found, same, missedName]
           simp [expressionTrue, given, holds, conditionValue, value, claimValue, unbound,
             ClaimValue.ofResult, compareClaim]
+  next => contradiction
+
+/-- The same accepted drain has a source-level trace of its exact keyed
+removals. Untouched rows survive the trace in their original order. -/
+theorem proves_queue_frame {file : File} {fn : FnDecl} {claim : Claim} {args : List Result} {result : Result}
+    (listOK : ListOK file) (nsd : NoStoredDefinedOps file) (shapes : ShapeArgs file args fn.params)
+    (checked : proves file fn claim = true)
+    (run : SourceEvaluatesBody file true (bindParams fn.params args) fn.steps fn.returnValue fn.result.text result) :
+    ∃ (plan : Plan) (inputValue : Name) (base : Result) (path : List Name) (original : List Result),
+      inferPlan file fn claim = some plan ∧
+      (bindParams fn.params args).lookup inputValue.text = some base ∧
+      base.project path = some (.list original) ∧ QueueFrame plan original result := by
+  obtain ⟨plan, inferred, valid⟩ := (Option.any_eq_true ..).mp checked
+  unfold checks at valid
+  split at valid
+  next selector actual missed item collection ty accumulator seed body pos given each holds returned =>
+    simp only [Bool.and_eq_true, and_assoc] at valid
+    obtain ⟨_, _, picker, loop⟩ := valid
+    obtain ⟨_, _, _, _, inputValue, base, path, original, bound, earlier, framed⟩ :=
+      loopSound listOK nsd shapes loop picker run
+    exact ⟨plan, inputValue, base, path, original, inferred, bound, earlier, framed⟩
   next => contradiction
 
 end Buttermilk.Verification.RankedRecordDrain
