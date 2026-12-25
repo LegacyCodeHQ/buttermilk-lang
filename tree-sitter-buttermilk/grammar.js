@@ -448,7 +448,7 @@ export default grammar({
 
     _lead_method_call: ($) =>
       seq(
-        field("target", choice($.name, alias($._path_prefix, $.path), $.call, alias($._lead_method_call, $.method_call))),
+        field("target", choice($.name, alias("count", $.name), alias($._path_prefix, $.path), $.call, alias($._lead_method_call, $.method_call))),
         ".",
         field("name", $.name),
         "(",

@@ -21,3 +21,29 @@ entry fn total(coupons: Coupons): CouponCount {
         (typed_count
           (name)
           (name))))))
+
+==============================================================================
+Count can still name a method receiver in a local binding
+==============================================================================
+
+fn sample(): Size {
+  let size: Size = count.u8()
+  return size
+}
+
+---
+
+(file
+  (fn_decl
+    (name)
+    (params)
+    (name)
+    (body
+      (let_step
+        (name)
+        (name)
+        (method_call
+          (name)
+          (name)))
+      (return_step
+        (name)))))

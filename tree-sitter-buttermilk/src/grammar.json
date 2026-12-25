@@ -3748,6 +3748,15 @@
               {
                 "type": "ALIAS",
                 "content": {
+                  "type": "STRING",
+                  "value": "count"
+                },
+                "named": true,
+                "value": "name"
+              },
+              {
+                "type": "ALIAS",
+                "content": {
                   "type": "SYMBOL",
                   "name": "_path_prefix"
                 },
