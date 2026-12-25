@@ -100,6 +100,7 @@ import ButtermilkTest.PartBounds
 import ButtermilkTest.EveryItem
 import ButtermilkTest.ChoiceClaim
 import ButtermilkTest.ChoiceOrderFold
+import ButtermilkTest.ChoiceKeyOrigin
 import ButtermilkTest.KeyedUniqueness
 import ButtermilkTest.KeyedDisjointness
 import ButtermilkTest.KeyedErasure

@@ -2653,3 +2653,28 @@ the helper's checked guarantee must be the fields that already satisfy
 the audit. The verifier follows the corresponding output fields through
 local names and returned records. A turn may also return the incoming
 fields unchanged. Both sides of a branch must preserve the audit.
+
+### Proving progress through a fold
+
+For a fold that repeats work until a state is finished, a proof can measure
+the amount of work left by a natural number. The initial measure must
+fit the number of iterations. Each turn must finish the work or strictly
+decrease that measure. Once finished, all later turns must keep it finished.
+A state with zero work left must be finished. With these facts, Lean proves
+that the final state is finished.
+
+A recognized integer-key filter strictly shortens its input when an input
+row has the compared key. If the key is absent, the same filter can leave
+the input unchanged. For a promotion batch, the selected key must therefore
+come from the current queue before its removal can justify progress.
+These are facts about source evaluation. An exhaustion postcondition also
+needs a proof that the batch enters its finished state only when no work
+remains.
+
+A choice fold can establish where its selected key came from. Start with
+a tag that carries no key. On each turn, copy the key from that turn's
+input row, keep the accumulator, or copy the key already held by the
+accumulator. Check every return branch. If the final choice has a key
+field, some row from the input list had that key, even if several rows
+share it. This fact does not require any assumption about which row the
+selection conditions prefer.

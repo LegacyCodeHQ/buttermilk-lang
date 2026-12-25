@@ -181,6 +181,22 @@ theorem checks_excludes_int {file : File} {f : FnDecl} {plan : Plan} {env : List
   have condition := (List.mem_filter.mp member).2
   simp [keyMatches, same, Op.test] at condition
 
+/-- A recognized erasure uses up at least one row when its integer key is
+present. Other occurrences of the key may be removed in the same turn. -/
+theorem checks_shortens_int {file : File} {f : FnDecl} {plan : Plan} {env : List (String × Result)}
+    {rows : List Result} {needle : Int} {selected r : Result}
+    (checked : checks file f plan = true)
+    (input : env.lookup plan.input.text = some (.list rows))
+    (key : env.lookup plan.needle.text = some (.number needle))
+    (present : selected ∈ rows) (matching : selected.project [plan.field] = some (.number needle))
+    (run : SourceEvaluatesBody file true env f.steps f.returnValue f.result.text r) :
+    ∃ kept, r = .list kept ∧ kept.length < rows.length := by
+  obtain ⟨kept, result, sublist, absent⟩ := checks_excludes_int checked input key run
+  refine ⟨kept, result, Nat.lt_of_le_of_ne sublist.length_le ?_⟩
+  intro lengths
+  have unchanged := sublist.length_eq.mp lengths
+  exact absent selected (unchanged.symm ▸ present) matching
+
 /-- A checked source filter supplies an erase step for cross-list proof
 tracking. Only the key whose value was compared at runtime may be erased. -/
 theorem checks_covers_int [DecidableEq KeyName] {file : File} {f : FnDecl}

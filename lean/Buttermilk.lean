@@ -64,6 +64,7 @@ import Buttermilk.EachCondition
 import Buttermilk.EveryItem
 import Buttermilk.ChoiceClaim
 import Buttermilk.ChoiceOrderFold
+import Buttermilk.ChoiceKeyOrigin
 import Buttermilk.KeyedUniqueness
 import Buttermilk.KeyedDisjointness
 import Buttermilk.KeyedErasure
@@ -75,6 +76,7 @@ import Buttermilk.KeyedDisjointClaim
 import Buttermilk.PairwisePreservation
 import Buttermilk.CompatibilityScan
 import Buttermilk.InvariantFold
+import Buttermilk.FoldExhaustion
 import Buttermilk.PairwiseClaim
 import Buttermilk.KeyedUniquenessClaim
 import Buttermilk.ReturnedItems
