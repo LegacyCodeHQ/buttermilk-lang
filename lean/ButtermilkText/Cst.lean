@@ -111,6 +111,7 @@ inductive NodeKind where
   | predicateType
   | typedCount
   | removalValue
+  | insertionValue
   | predicateLambda
   | forValue
   | ifValue

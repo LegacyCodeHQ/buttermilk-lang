@@ -325,10 +325,10 @@ def bindingAt (i : Nat) : Except Error (Name × Name × Nat) := do
   .ok (name, type, i)
 
 /-- The first arm distinguishes a removal block from a surrounding loop body. -/
-private def removalBlockAt (i : Nat) : Bool :=
+private def updateBlockAt (i : Nat) (binder unchanged : String) : Bool :=
   isAt ts .openBrace i &&
-    ((ts[i + 1]? == some (.word, "noMatch") && isAt ts .equals (i + 2)) ||
-      (ts[i + 1]? == some (.word, "matched") && isAt ts .openParen (i + 2) &&
+    ((ts[i + 1]? == some (.word, unchanged) && isAt ts .equals (i + 2)) ||
+      (ts[i + 1]? == some (.word, binder) && isAt ts .openParen (i + 2) &&
         isAt ts .closeParen (i + 4) && isAt ts .equals (i + 5)))
 
 mutual
@@ -471,8 +471,10 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
         else do
           let (arguments, j) ← callArgsAt depth ts.size (i + 2) []
           let call := Value.call ⟨text, indexPos i⟩ arguments
-          if isRemovalName text && removalBlockAt ts j then
+          if isRemovalName text && updateBlockAt ts j "matched" "noMatch" then
             removalArmsAt depth call (indexPos i) (j + 1)
+          else if text == insertSetItemName && updateBlockAt ts j "inserted" "alreadyPresent" then
+            removalArmsAt depth call (indexPos i) (j + 1) true
           else methodsAt depth ts.size call j
       else do
         let (parts, j) ← pathAt ts ts.size (i + 1) []
@@ -581,34 +583,38 @@ def conditionalAt : Nat → Nat → Except Error (Value × Nat)
       .ok (condition.choose ⟨some yesSteps, yesValue⟩ ⟨some noSteps, noValue⟩ (indexPos i), next)
 termination_by depth _ => (8 * depth + 5, 0)
 
-/-- Both removal outcomes, with the binding in the matched arm. -/
-def removalArmsAt (depth : Nat) (call : Value) (position : Position) (i : Nat) :
-    Except Error (Value × Nat) := do
-  let (first, firstBody, j) ← removalArmAt depth i
-  let (second, secondBody, j) ← removalArmAt depth j
-  let j ← expectAt ts .closeBrace .P34 "expected `}` after the removal outcomes" "}" j
+/-- Both collection update outcomes, with a binding in the changed arm. -/
+def removalArmsAt (depth : Nat) (call : Value) (position : Position) (i : Nat)
+    (inserting : Bool := false) : Except Error (Value × Nat) := do
+  let bound := if inserting then "inserted" else "matched"
+  let unbound := if inserting then "alreadyPresent" else "noMatch"
+  let marker := if inserting then insertionMarker else removalMarker
+  let (first, firstBody, j) ← removalArmAt depth i bound unbound
+  let (second, secondBody, j) ← removalArmAt depth j bound unbound
+  let j ← expectAt ts .closeBrace .P34 "expected `}` after the update outcomes" "}" j
   match first, second with
   | some remaining, none =>
     return (.ifValue ⟨.greater, position, true⟩ call (.path remaining [])
-      removalMarker firstBody secondBody position, j)
+      marker firstBody secondBody position, j)
   | none, some remaining =>
     return (.ifValue ⟨.greater, position, false⟩ call (.path remaining [])
-      removalMarker secondBody firstBody position, j)
-  | _, _ => throw (errorAt ts .P34 "removal requires one `noMatch` arm and one `matched` arm"
-      "noMatch => … matched(remaining) => …" i)
+      marker secondBody firstBody position, j)
+  | _, _ => throw (errorAt ts .P34 s!"expected one `{unbound}` arm and one `{bound}` arm"
+      s!"{unbound} => … {bound}(items) => …" i)
 termination_by (8 * depth + 5, 1)
 
-def removalArmAt (depth i : Nat) : Except Error (Option Name × ConditionalBranch Value × Nat) := do
+def removalArmAt (depth i : Nat) (bound unbound : String) :
+    Except Error (Option Name × ConditionalBranch Value × Nat) := do
   let (binder, j) ←
-    if ts[i]? == some (.word, "noMatch") then pure (none, i + 1)
-    else if ts[i]? == some (.word, "matched") then do
-      let j ← expectAt ts .openParen .P34 "expected `(` after `matched`" "(" (i + 1)
-      let (name, j) ← nameAt ts .P34 "expected a name for the remaining list" "remaining" j
-      let j ← expectAt ts .closeParen .P34 "expected `)` after the remaining list's name" ")" j
+    if ts[i]? == some (.word, unbound) then pure (none, i + 1)
+    else if ts[i]? == some (.word, bound) then do
+      let j ← expectAt ts .openParen .P34 s!"expected `(` after `{bound}`" "(" (i + 1)
+      let (name, j) ← nameAt ts .P34 "expected a name for the updated collection" "items" j
+      let j ← expectAt ts .closeParen .P34 "expected `)` after the collection name" ")" j
       pure (some name, j)
-    else throw (errorAt ts .P34 "expected a removal outcome" "noMatch or matched(remaining)" i)
-  let j ← expectAt ts .equals .P34 "expected `=>` after the removal outcome" "=>" j
-  let j ← expectAt ts .greater .P34 "expected `=>` after the removal outcome" "=>" j
+    else throw (errorAt ts .P34 "expected an update outcome" s!"{unbound} or {bound}(items)" i)
+  let j ← expectAt ts .equals .P34 "expected `=>` after the update outcome" "=>" j
+  let j ← expectAt ts .greater .P34 "expected `=>` after the update outcome" "=>" j
   if isAt ts .openBrace j then
     let (steps, result, next) ← armBlockAt depth ts.size (j + 1) []
     return (binder, ⟨some steps, result⟩, next)

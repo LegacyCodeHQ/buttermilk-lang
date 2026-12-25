@@ -20,4 +20,22 @@ private def checked (text : String) := checkCommand "driver_set.bm" text
        some "  returns lastEligibleDriverWithdrawn"]
   | .error _ => false
 
+private def insertion := include_str "../../targets/conformance/examples/set_insertion.bm"
+
+#guard (checked insertion).exit == 0
+#guard (checked ((insertion.replace "set<DriverId>" "set<DriverId>+").replace
+  "add([], \"maya\")" "add([\"noor\"], \"maya\")")).exit == 0
+
+#guard (checked (insertion.replace "set<DriverId>" "list<DriverId>")).stderr.startsWith "error[F5]"
+#guard (checked (insertion.replace "set<DriverId>" "set<DriverId> in 0..<3")).stderr.startsWith "error[F5]"
+#guard (checked (insertion.replace "op DriverId: ==" "")).stderr.startsWith "error[O4]"
+#guard (checked (insertion.replace "insertItem(eligible, driver)" "insertItem([], driver)")).stderr.startsWith "error[F5]"
+
+#guard match parseProgram insertion with
+  | .ok file =>
+    (IR.runTestsIR (IR.lowerSource "set_insertion.bm" file)).map (fun (_, trace) => trace.bind List.getLast?) ==
+      [some "  returns driverAdded(ids = [\"maya\"])", some "  returns driverAdded(ids = [\"lin\", \"maya\"])",
+       some "  returns alreadyEligible"]
+  | .error _ => false
+
 end ButtermilkTest.Sets

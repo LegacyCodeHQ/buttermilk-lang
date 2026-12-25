@@ -25,7 +25,7 @@ def importsRemoval (imports : List Import) (name : String) : Bool :=
 /-- A primitive-only import takes no source declarations from the module. -/
 def Import.takesSource (i : Import) : Bool :=
   if i.module == appendModule then i.names.any fun n => !isListExport n.text
-  else i.module != setModule || i.names.any fun n => n.text != removeSetItemName
+  else i.module != setModule || i.names.any fun n => !isSetExport n.text
 
 /-- A list type's item type. -/
 def File.listItem? (file : File) (type : String) : Option String :=

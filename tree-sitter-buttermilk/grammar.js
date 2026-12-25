@@ -34,7 +34,10 @@ export default grammar({
     [$._lead_method_call, $._path_prefix], [$.method_call, $._path_prefix],
     // A dot can extend a path or method call, or start a range.
     [$._term, $.method_call], [$._lead_term, $._lead_method_call],
-    [$._term, $.removal_value], [$._compared, $.removal_value], [$.typed_count, $._word],
+    [$._term, $.removal_value], [$._compared, $.removal_value],
+    [$._term, $.insertion_value], [$._compared, $.insertion_value],
+    [$._compared, $.removal_value, $.insertion_value],
+    [$._term, $.removal_value, $.insertion_value], [$.typed_count, $._word],
     [$._term, $.method_call, $._path_prefix],
     [$.method_call, $.path, $._path_prefix], [$._lead_method_call, $.path, $._path_prefix],
     [$._lead_term, $._path_prefix],
@@ -334,7 +337,7 @@ export default grammar({
     _term: ($) =>
       choice(
         $.number, $.decimal, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.copy_value, $.group, $.list_value,
-        $.method_call, $.match_value, $.if_value, $.for_value, $.predicate_lambda, $.removal_value, $.typed_count,
+        $.method_call, $.match_value, $.if_value, $.for_value, $.predicate_lambda, $.removal_value, $.insertion_value, $.typed_count,
       ),
 
     typed_count: ($) =>
@@ -345,6 +348,16 @@ export default grammar({
         seq(alias($._no_match_arm, $.match_arm), alias($._matched_arm, $.match_arm)),
         seq(alias($._matched_arm, $.match_arm), alias($._no_match_arm, $.match_arm)),
       ), "}"),
+
+    insertion_value: ($) =>
+      seq($.call, "{", choice(
+        seq(alias($._already_present_arm, $.match_arm), alias($._inserted_arm, $.match_arm)),
+        seq(alias($._inserted_arm, $.match_arm), alias($._already_present_arm, $.match_arm)),
+      ), "}"),
+
+    _already_present_arm: ($) => seq("alreadyPresent", "=", ">", choice($._value, $.match_block)),
+    _inserted_arm: ($) =>
+      seq("inserted", "(", $.name, ")", "=", ">", choice($._value, $.match_block)),
 
     _set_removal_call: ($) =>
       seq("removeItem", "<", $.name, ">", "(", commaSep1($._value), ")"),
@@ -446,7 +459,7 @@ export default grammar({
     _lead_term: ($) =>
       choice(
         $.number, $.decimal, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.copy_value, $.group, $.list_value,
-        alias($._lead_method_call, $.method_call), $.match_value, $.if_value, $.for_value, $.predicate_lambda, $.removal_value, $.typed_count,
+        alias($._lead_method_call, $.method_call), $.match_value, $.if_value, $.for_value, $.predicate_lambda, $.removal_value, $.insertion_value, $.typed_count,
       ),
 
     _lead_method_call: ($) =>

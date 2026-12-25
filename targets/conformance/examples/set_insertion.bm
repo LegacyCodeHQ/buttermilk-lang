@@ -1,0 +1,30 @@
+import std.sets { insertItem }
+
+type DriverId: string
+op DriverId: ==
+
+type EligibleDrivers: set<DriverId>
+type Addition: alreadyEligible | driverAdded(ids: EligibleDrivers)
+
+fn (eligible: EligibleDrivers) addDriver(driver: DriverId): Addition {
+  return insertItem(eligible, driver) {
+    alreadyPresent => alreadyEligible
+    inserted(updated) => driverAdded(ids = updated)
+  }
+}
+
+entry fn add(eligible: EligibleDrivers, driver: DriverId): Addition {
+  return eligible.addDriver(driver)
+}
+
+test firstDriver {
+  add([], "maya")
+}
+
+test anotherDriver {
+  add(["lin"], "maya")
+}
+
+test alreadyPresent {
+  add(["maya", "lin"], "maya")
+}

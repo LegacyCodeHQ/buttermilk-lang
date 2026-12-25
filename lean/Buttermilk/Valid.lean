@@ -1183,6 +1183,13 @@ def Value.uses (file : File) (scope : ValueScope) : Value → String → List Us
     let itemType := (file.iterationItem? collectionType).getD ""
     Value.uses file scope collection collectionType ++ Value.uses file scope initial type ++
       Value.branchUses file ((scope.bind item.text itemType).bind accumulator.text type) body type
+  | .ifValue _ (.call fn [receiver, requested]) (.path updated []) "#set insertion" inserted present _, type =>
+    let receiverType := (scope.typeOf? file receiver).getD ""
+    let itemType := (file.listItem? receiverType).getD ""
+    [Use.fn fn.text, Use.op itemType .equal] ++
+      Value.uses file scope receiver receiverType ++ Value.uses file scope requested itemType ++
+      Value.branchUses file (scope.bind updated.text receiverType) inserted type ++
+      Value.branchUses file scope present type
   | .ifValue _ (.call fn [.path destination [], receiver, requested]) (.path remaining []) "#list removal" yes no _, type =>
     let receiverType := (scope.typeOf? file receiver).getD ""
     let itemType := (file.listItem? receiverType).getD ""

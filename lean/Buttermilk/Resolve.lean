@@ -281,10 +281,14 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
       let itemType := (file.listItem? receiver).getD ""
       let (later, item) ← apart (item.resolve file env itemType)
       return .listAppend (← before target receiver later) item fn receiver
-    if importsRemoval file.imports fn.text then return .call (blockedRemovalName fn) []
+    if importsRemoval file.imports fn.text ||
+        (fn.text == insertSetItemName && importsSetInsertion file.imports) then
+      return .call (blockedRemovalName fn) []
     return .call fn (← Value.resolveArgs file env [target, item] (file.paramTypes fn.text))
   | .call fn arguments => do
-    if importsRemoval file.imports fn.text then return .call (blockedRemovalName fn) []
+    if importsRemoval file.imports fn.text ||
+        (fn.text == insertSetItemName && importsSetInsertion file.imports) then
+      return .call (blockedRemovalName fn) []
     return .call fn (← Value.resolveArgs file env arguments (file.paramTypes fn.text))
   | .range left right position => do
     let item := (file.rangeItem? type).getD ""
@@ -336,6 +340,28 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     let subject ← saveAt ⟨fn.text ++ "Result", position⟩ (.call fn args) called.result.text
     let armEnv := env.bind subject.text called.result.text
     return .matchValue subject [] (← Value.resolveArms file armEnv subject type arms) position
+  | .ifValue _ (.call fn [.path receiver [], requested]) (.path updated []) "#set insertion" inserted present position => do
+    let blocked := Value.call (blockedRemovalName fn) []
+    let some parameter := env.receiver | return blocked
+    if fn.text != insertSetItemName || !importsSetInsertion file.imports || receiver.text != parameter.name.text then
+      return blocked
+    let some { body := .list item _, limits := none, isSet := true, .. } := file.typeNamed? parameter.type.text
+      | return blocked
+    let requested ← requested.resolve file env item.text
+    let key ← saveAt ⟨"setInsertionKey", ⟨0, 0⟩⟩ requested item.text
+    let member ← freshLocal ⟨"setMember", position⟩
+    let found ← freshLocal ⟨"setMemberFound", position⟩
+    let zero := Value.number "0" position
+    let test := Value.ifValue ⟨.equal, position, false⟩ (.path member []) (.path key []) item.text
+      ⟨none, .number "1" position⟩ ⟨none, .path found []⟩ position
+    let collection := Value.path receiver []
+    let seen := Value.forValue member collection parameter.type.text found zero ⟨none, test⟩ position
+    let (presentPrelude, present) ← apart (resolveBranch file env type present)
+    let (insertedPrelude, inserted) ← apart (resolveBranch file (env.bind updated.text parameter.type.text) type inserted)
+    let added := Value.listAppend collection (.path key []) fn parameter.type.text
+    let inserted := inserted.after (.bind updated parameter.type added :: insertedPrelude.steps)
+    return .ifValue ⟨.greater, position, false⟩ seen zero joinedType (present.after presentPrelude.steps) inserted position
+  | .ifValue _ (.call fn _) _ "#set insertion" _ _ _ => return .call (blockedRemovalName fn) []
   | .ifValue _ (.call fn [.path destination [], .path receiver [], requested]) (.path remaining []) "#list removal" yes no position => do
     let blocked := Value.call (blockedRemovalName fn) []
     let some parameter := env.receiver | return blocked

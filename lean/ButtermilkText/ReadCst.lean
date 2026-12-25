@@ -55,10 +55,10 @@ def limitsShape : Option (Name × Name) → List Shape
     let endpoint := fun (n : Name) => if n.text.startsWith "-" then Shape.node .negative [.token, .token] else .token
     [.node .limits [.token, endpoint lo, .token, .token, .token, endpoint hi]]
 
-private def removalShape (matchedFirst : Bool) (call yes no : Shape) : Shape :=
+private def updateShape (kind : NodeKind) (boundFirst : Bool) (call yes no : Shape) : Shape :=
   let miss := Shape.node .matchArm [.token, .token, .token, no]
   let matched := Shape.node .matchArm [.token, .token, .token, .token, .token, .token, yes]
-  .node .removalValue ([call, .token] ++ (if matchedFirst then [matched, miss] else [miss, matched]) ++ [.token])
+  .node kind ([call, .token] ++ (if boundFirst then [matched, miss] else [miss, matched]) ++ [.token])
 
 mutual
 /-- A value's shape. -/
@@ -100,12 +100,16 @@ def valueShape : Value → Shape
   | .forValue _ collection _ _ initial body _ =>
     .node .forValue [.token, .token, .token, valueShape collection, .token, .token, .token,
       valueShape initial, branchShape body]
+  | .ifValue op (.call _ arguments) (.path _ []) "#set insertion" inserted present _ =>
+    updateShape .insertionValue op.grouped
+      (.node .call ([.token, .token] ++ sepBy (argShapes arguments) ++ [.token]))
+      (branchShape inserted) (branchShape present)
   | .ifValue op (.call ⟨"removeItem", _⟩ (_ :: arguments)) (.path _ []) "#list removal" yes no _ =>
-    removalShape op.grouped
+    updateShape .removalValue op.grouped
       (.node .call ([.token, .token, .token, .token, .token] ++ sepBy (argShapes arguments) ++ [.token]))
       (branchShape yes) (branchShape no)
   | .ifValue op (.call _ arguments) (.path _ []) "#list removal" yes no _ =>
-    removalShape op.grouped
+    updateShape .removalValue op.grouped
       (.node .call ([.token, .token] ++ sepBy (argShapes arguments) ++ [.token]))
       (branchShape yes) (branchShape no)
   | .ifValue _ (.call ⟨"#predicateTest", _⟩ [application]) _ _ yes no _ =>
