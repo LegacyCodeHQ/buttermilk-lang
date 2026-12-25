@@ -13,7 +13,7 @@ namespace ButtermilkText
 
 open Lean (Json)
 open Buttermilk.IR
-open Buttermilk (Op)
+open Buttermilk (Op isCountPart)
 
 /-- Append expressions use target helpers that are independent of source grants. -/
 def withAppendHelpers (file : Buttermilk.File) (program : Program) : Program :=
@@ -66,7 +66,8 @@ def exprJson (wide : String → Bool) : Expr → Json
   | .parts type fields => Json.mkObj [("parts", fieldsJson wide fields), ("type", type)]
   | .tag type tag fields => Json.mkObj [("tag", tag), ("parts", fieldsJson wide fields), ("type", type)]
   | .ref kind name type => Json.mkObj [("ref", name), ("kind", refKindJson kind), ("type", type)]
-  | .part base name type => Json.mkObj [("part", name), ("of", exprJson wide base), ("type", type)]
+  | .part base name type =>
+    Json.mkObj [("part", if isCountPart name then "#list length" else name), ("of", exprJson wide base), ("type", type)]
   | .call type op kind left right =>
     Json.mkObj [("call", opJson op),
       ("kind", match kind with | .primitive => "primitive" | .defined => "defined"),

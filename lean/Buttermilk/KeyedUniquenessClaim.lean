@@ -747,7 +747,7 @@ private theorem listShape {file : File} {type elem : String} {r : Result}
     ∃ rows, r = .list rows ∧ ShapeItems file rows elem := by
   obtain ⟨decl, item, nonEmpty, named, body, same⟩ := File.listItem_some listed
   cases shape with
-  | list named' body' _ items =>
+  | list named' body' _ _ items =>
     rw [named] at named'
     cases named'
     rw [body] at body'

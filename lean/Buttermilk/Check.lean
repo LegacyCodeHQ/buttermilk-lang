@@ -277,7 +277,7 @@ def followErrors (file : File) (head : Name) (whole : List Name) (expected : Str
       else [{
         id := .O7, position := part.position, found := .text part.text,
         message := s!"`{type}` has no part `{part.text}`", fix := "start or end" }]
-    | some { body := .list item _, .. } =>
+    | some (t@{ body := .list item _, .. }) =>
       if part.text == "first" then
         if file.declaredOps.contains (type, .first) then followErrors file head whole expected item.text parts
         else [{
@@ -286,7 +286,9 @@ def followErrors (file : File) (head : Name) (whole : List Name) (expected : Str
           position := part.position
           found := .text part.text
           fix := s!"add `op {type}: first`" }]
-      else [{
+      else match file.countPartResult? t part.text with
+      | some countType => followErrors file head whole expected countType parts
+      | none => [{
         id := .O7
         message := s!"`{type}` is a list, so it has no part `{part.text}`"
         position := part.position
@@ -416,7 +418,7 @@ def followAnyErrors (file : File) (head : Name) (whole : List Name) :
       else [{
         id := .O7, position := part.position, found := .text part.text,
         message := s!"`{type}` has no part `{part.text}`", fix := "start or end" }]
-    | some { body := .list item _, .. } =>
+    | some (t@{ body := .list item _, .. }) =>
       if part.text == "first" then
         if file.declaredOps.contains (type, .first) then followAnyErrors file head whole item.text parts
         else [{
@@ -425,7 +427,9 @@ def followAnyErrors (file : File) (head : Name) (whole : List Name) :
           position := part.position
           found := .text part.text
           fix := s!"add `op {type}: first`" }]
-      else [{
+      else match file.countPartResult? t part.text with
+      | some countType => followAnyErrors file head whole countType parts
+      | none => [{
         id := .O7
         message := s!"`{type}` is a list, so it has no part `{part.text}`"
         position := part.position
@@ -856,6 +860,10 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
         id := .O2, position := methodName.position, found := .text methodName.text,
         message := "append needs a named list", fix := "pass a named list as the first argument" }]
       | some itemType =>
+        (if file.unboundedLength receiver then [] else [{
+          id := .L8, position := methodName.position, found := .text methodName.text,
+          message := s!"append cannot establish room in the bounded list `{receiver}`",
+          fix := "construct a bounded list with an established length" }]) ++
         madeInErrors file test name methodName.position methodName.text ++
           fitErrors file test env needs target receiver ++ fitErrors file test env needs item itemType
   | .method target fn arguments receiver, name =>
@@ -969,13 +977,18 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
   | .list items position, name =>
     madeInErrors file test name position "[" ++
     match file.typeNamed? name with
-    | some { body := .list item nonEmpty, .. } =>
+    | some (t@{ body := .list item nonEmpty, .. }) =>
       (if nonEmpty && items.isEmpty then [{
         id := .L2
         message := s!"`{name}` holds one or more items, so it cannot be empty"
         position
         found := .text "["
-        fix := "give it at least one item" }] else []) ++ itemsErrors file test env needs items item.text
+        fix := "give it at least one item" }] else []) ++
+      (if t.admits items.length then [] else [{
+        id := .L7, position, found := .text "[",
+        message := s!"{items.length} items are outside `{name}`'s length range",
+        fix := "give the list a length within its declared range" }]) ++
+      itemsErrors file test env needs items item.text
     | _ => [{
         id := .L3
         message := s!"`{name}` is not a list, so it is not written in brackets"
@@ -1941,8 +1954,12 @@ def limitErrors (t : TypeDecl) : List Error :=
   if limitsOK t then [] else
     let at_ := (t.limits.map (·.1)).getD t.name
     [{ id := .T12, position := at_.position, found := .text at_.text,
-       message := s!"`{t.name.text}`'s range must be on a type stored as `int` or `long`, ascending, and fit its storage",
-       fix := s!"type {t.name.text}: int in 0..<60" }]
+       message := match t.body with
+         | .list .. => s!"`{t.name.text}` needs a nonempty range of nonnegative list lengths that fit `long`"
+         | _ => s!"`{t.name.text}`'s range must be on a type stored as `int` or `long`, ascending, and fit its storage",
+       fix := match t.body with
+         | .list item _ => s!"type {t.name.text}: list<{item.text}> in 0..<8"
+         | _ => s!"type {t.name.text}: int in 0..<60" }]
 
 /-- Each `+` or `-` declared for a type with a range (O2). -/
 def rangedOpErrors (file : File) (t : TypeDecl) : List Error :=
@@ -2463,9 +2480,13 @@ theorem followErrors_eq_nil_iff (file : File) (head : Name) (whole : List Name)
           · simp only [hf, hd, beq_self_eq_true, Bool.and_self, ↓reduceIte]
             exact followErrors_eq_nil_iff file head whole expected item.text parts
           · have hd' : (type, Op.first) ∉ file.declaredOps := by simpa using hd
-            simp [hf, hd']
+            simp [hf, hd', File.countPartResult?]
         · have hfb : (part.text == "first") = false := by simpa using hf
-          simp [hfb]
+          simp only [hfb, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+          split <;> rename_i selected
+          · simp only [selected]
+            exact followErrors_eq_nil_iff file head whole expected _ parts
+          · simp [selected]
 
 /-- The scoped lookup and diagnostics agree about the type of a path. -/
 theorem followScopedErrors_eq_nil_iff (file : File) (scope : ValueScope) (head : Name)
@@ -2787,19 +2808,25 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
         simp [fitErrors, endpoint]
         intro fitted
         cases fitted with
-        | listAppend found _ _ _ => rw [endpoint] at found; contradiction
+        | listAppend found _ _ _ _ => rw [endpoint] at found; contradiction
       | some itemType =>
-        simp only [fitErrors, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
-          endpoint, List.append_eq_nil_iff, madeInErrors_eq_nil_iff]
-        rw [fitErrors_eq_nil_iff file test env target receiver, fitErrors_eq_nil_iff file test env item itemType]
-        constructor
-        · rintro ⟨⟨made, lhs⟩, rhs⟩
-          exact .listAppend endpoint lhs rhs made
-        · intro fitted
+        by_cases capacity : file.unboundedLength receiver = true
+        · simp only [fitErrors, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
+            endpoint, capacity, List.nil_append, List.append_eq_nil_iff, madeInErrors_eq_nil_iff]
+          rw [fitErrors_eq_nil_iff file test env target receiver, fitErrors_eq_nil_iff file test env item itemType]
+          constructor
+          · rintro ⟨⟨made, lhs⟩, rhs⟩
+            exact .listAppend endpoint capacity lhs rhs made
+          · intro fitted
+            cases fitted with
+            | listAppend found _ lhs rhs made =>
+              rw [endpoint] at found; cases found
+              exact ⟨⟨made, lhs⟩, rhs⟩
+        · have denied : file.unboundedLength receiver = false := Bool.eq_false_iff.mpr capacity
+          simp [fitErrors, endpoint, denied]
+          intro fitted
           cases fitted with
-          | listAppend found lhs rhs made =>
-            rw [endpoint] at found; cases found
-            exact ⟨⟨made, lhs⟩, rhs⟩
+          | listAppend _ allowed _ _ _ => simp [denied] at allowed
     · have different : (receiver != name) = true := by simpa using diff
       simp [fitErrors, different]
       intro fitted
@@ -2928,19 +2955,21 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
       simp only [reduceCtorEq, and_false, false_iff]
       intro hf; cases hf; simp_all
     | some t =>
-      obtain ⟨tn, body⟩ := t
+      obtain ⟨tn, body, bounds⟩ := t
       cases body with
       | list item ne =>
         simp only [List.append_eq_nil_iff, itemsErrors_eq_nil_iff file test env items item.text]
         constructor
-        · rintro ⟨hd, hne, hi⟩
-          refine .list hn rfl (fun h he => ?_) hi hd
+        · rintro ⟨hd, ⟨hne, length⟩, hi⟩
+          have allowed : (TypeDecl.mk tn (.list item ne) bounds).admits items.length = true := by
+            split at length <;> simp_all
+          refine .list hn rfl (fun h he => ?_) allowed hi hd
           subst he; simp [h] at hne
         · intro hf
           cases hf with
-          | list hn' hb hne hi hd =>
+          | list hn' hb hne length hi hd =>
             rw [hn] at hn'; cases hn'; cases hb
-            refine ⟨hd, ?_, hi⟩
+            refine ⟨hd, ⟨?_, by simp [length]⟩, hi⟩
             cases ne
             · simp
             · cases items with
@@ -3315,9 +3344,13 @@ theorem followAnyErrors_eq_nil_iff (file : File) (head : Name) (whole : List Nam
           · simp only [hf, hd, beq_self_eq_true, Bool.and_self, ↓reduceIte]
             exact followAnyErrors_eq_nil_iff file head whole item.text parts
           · have hd' : (type, Op.first) ∉ file.declaredOps := by simpa using hd
-            simp [hf, hd']
+            simp [hf, hd', File.countPartResult?]
         · have hfb : (part.text == "first") = false := by simpa using hf
-          simp [hfb]
+          simp only [hfb, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+          split <;> rename_i selected
+          · simp only [selected]
+            exact followAnyErrors_eq_nil_iff file head whole _ parts
+          · simp [selected]
 
 /-- The checker agrees with the platform argument rule in a refined scope. -/
 theorem scopedArgErrors_eq_nil_iff (file : File) (scope : ValueScope) (type : String)

@@ -1,12 +1,22 @@
 import Buttermilk.Value
 
 /-! A typed count gives the length of a named list the integer type chosen by
-the caller. Lower it to a literal only when the source establishes the exact
-length, keeping the evaluation of the list in its original place. -/
+the caller. An exact length can lower to a literal. A length established by a
+bounded list type is read at runtime. -/
 
 namespace Buttermilk
 
 def countName : String := "count"
+
+/-- This projection is only written by the resolver. A source name cannot contain spaces. -/
+def countPartPrefix : String := "#typed count "
+
+def countPartType? (part : String) : Option String :=
+  if part.startsWith countPartPrefix then some (part.drop countPartPrefix.length).toString else none
+
+@[simp] theorem countPartType_first : countPartType? "first" = none := by decide
+
+def isCountPart (part : String) : Bool := (countPartType? part).isSome
 
 /-- The reader's encoding of the result type and argument of a typed count. -/
 def typedCount (resultType : Name) (argument : Value) (position : Position) : Value :=

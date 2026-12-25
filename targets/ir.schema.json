@@ -262,7 +262,7 @@
         },
         "range": { "$ref": "#/$defs/name" },
         "limits": {
-          "description": "For a type with a range, its first value and the value just after its last, as decimal text.",
+          "description": "A type's half-open range, as decimal text. For a list it restricts the number of items.",
           "type": "object",
           "required": ["from", "until"],
           "additionalProperties": false,
@@ -683,6 +683,7 @@
           "additionalProperties": false,
           "properties": {
             "part": {
+              "description": "A field, or #list length for the compiler-generated length of a list.",
               "$ref": "#/$defs/name"
             },
             "of": {

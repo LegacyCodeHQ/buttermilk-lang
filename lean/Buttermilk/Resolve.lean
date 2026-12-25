@@ -220,24 +220,31 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     if !importsCount file.imports then
       return invalidCount position "import `count` from `std.lists` to use a typed count"
     if !env.runs then return invalidCount position "a typed count belongs in a function body"
-    let some { body := .stored storage, .. } := file.typeNamed? result.text
+    let some (declaration@{ body := .stored storage, .. }) := file.typeNamed? result.text
       | return invalidCount position s!"`{result.text}` must be a declared integer type"
     if storage.text != "int" && storage.text != "long" then
       return invalidCount position s!"`{result.text}` must be stored as `int` or `long`"
     let argument ← argument.resolve file env ""
     let some listType ← resolvedType? file env argument
       | return invalidCount position "the count argument must have a named list type"
-    if (file.listItem? listType).isNone then
-      return invalidCount position s!"`{listType}` is not a list type"
-    let some length := argument.knownListLength (fun name => env.listLengths.lookup name)
-      | return invalidCount position s!"cannot establish the length of the list counted as `{result.text}`"
-    let some declaration := file.typeNamed? result.text
-      | return invalidCount position s!"`{result.text}` must be a declared integer type"
-    if !declaration.admits length || integerMax storage.text < (length : Int) then
-      return invalidCount position s!"a count of {length} does not fit `{result.text}`"
-    let _ ← saveAt ⟨"countedList", ⟨0, 0⟩⟩ argument listType
-    let value ← saveAt ⟨"listCount", position⟩ (.number (toString length) position) result.text
-    return .path value []
+    let some (list@{ body := .list .., .. }) := file.typeNamed? listType
+      | return invalidCount position s!"`{listType}` is not a list type"
+    let exactLength := argument.knownListLength (fun name => env.listLengths.lookup name)
+    match exactLength with
+    | some length =>
+      if !declaration.admits length || integerMax storage.text < (length : Int) then
+        return invalidCount position s!"a count of {length} does not fit `{result.text}`"
+    | none =>
+      let some (lower, upper) := list.lengthBounds?
+        | return invalidCount position s!"cannot establish the length of the list counted as `{result.text}`"
+      if !declaration.countFits lower upper then
+        return invalidCount position s!"list lengths in {lower}..<{upper} do not fit `{result.text}`"
+    let counted ← saveAt ⟨"countedList", ⟨0, 0⟩⟩ argument listType
+    let value := match exactLength with
+      | some length => Value.number (toString length) position
+      | none => .path counted [⟨countPartPrefix ++ result.text, position⟩]
+    let bound ← saveAt ⟨"listCount", position⟩ value result.text
+    return .path bound []
   | .call ⟨"#predicate", at_⟩ [.path parameter [], .path item [], condition] => do
     let unchanged := Value.call ⟨predicateLambdaName, at_⟩ [.path parameter [], .path item [], condition]
     let some plan := (← get).closures | return unchanged

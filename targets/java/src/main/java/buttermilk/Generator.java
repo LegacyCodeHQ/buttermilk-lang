@@ -236,9 +236,32 @@ final class Generator {
         }
       }
     } else if (t.list() != null) {
-      body.add("for (int i = 0; i < v.value().size(); i++) {");
-      body.add("  " + check(t.list(), "v.value().get(i)", "where + \"[\" + i + \"]\""));
-      body.add("}");
+      if (t.limits() != null) {
+        List<String> outside = new ArrayList<>();
+        java.math.BigInteger from = new java.math.BigInteger(t.limits().from());
+        java.math.BigInteger until = new java.math.BigInteger(t.limits().until());
+        java.math.BigInteger largestList = java.math.BigInteger.valueOf(Integer.MAX_VALUE);
+        if (from.compareTo(largestList) > 0) {
+          outside.add("true");
+        } else if (from.signum() > 0) {
+          outside.add("length < " + from);
+        }
+        if (until.compareTo(largestList) <= 0) {
+          outside.add("length >= " + until);
+        }
+        if (!outside.isEmpty()) {
+          body.add("int length = v.value().size();");
+          body.add("if (" + String.join(" || ", outside) + ") {");
+          body.add("  throw new BoundaryError(where + \": length \" + length + \" is outside "
+              + t.name() + "'s range " + from + "..<" + until + "\");");
+          body.add("}");
+        }
+      }
+      if (guarded.contains(t.list())) {
+        body.add("for (int i = 0; i < v.value().size(); i++) {");
+        body.add("  " + check(t.list(), "v.value().get(i)", "where + \"[\" + i + \"]\""));
+        body.add("}");
+      }
     } else if (t.range() != null) {
       body.add(check(t.range(), "v.start()", "where + \".start\""));
       body.add(check(t.range(), "v.end()", "where + \".end\""));
@@ -454,6 +477,9 @@ final class Generator {
           + name(e.apply()) + "(" + String.join(", ", args) + ")";
     }
     if (e.part() != null) {
+      if (e.part().equals("#list length")) {
+        return "new " + pkg + typeName(e.type()) + "(" + expr(e.of(), place) + ".value().size())";
+      }
       TypeDecl of = types.get(e.of().type());
       if (of != null && of.list() != null) {
         return expr(e.of(), place) + ".value().get(0)";

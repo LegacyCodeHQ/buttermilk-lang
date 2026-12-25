@@ -946,7 +946,7 @@ def typeDeclAt (i : Nat) : Except Error (TypeDecl × Nat) := do
      | some (.word, w) => !w.isEmpty && w.toList.all (fun c => '0' ≤ c && c ≤ '9')
      | _ => false)
   match body with
-  | .stored _ =>
+  | .stored _ | .list .. =>
     if ts[i]? == some (.word, "in") && startsNumber then do
       let (lo, j) ← numberAt (i + 1)
       if !(isAt ts .dot j && isAt ts .dot (j + 1) && isAt ts .less (j + 2)) then

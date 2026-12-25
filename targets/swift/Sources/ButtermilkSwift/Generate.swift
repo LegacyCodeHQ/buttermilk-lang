@@ -153,7 +153,7 @@ private func checkDecl(_ cx: Context, _ t: TypeDecl) -> [String] {
         cx.guarded.contains(type) ? ["\(cx.check(type))(\(value), at: \"\\(at)\(path)\")"] : []
     }
     var body: [String] = []
-    if let limits = t.limits {
+    if let limits = t.limits, t.stored != nil {
         // A comparison that can never fail is left out: its limit may not fit the type.
         let lowest = t.stored == "long" ? String(Int64.min) : String(Int32.min)
         let fits = t.stored == "long" ? Int64(limits.until) != nil : Int32(limits.until) != nil
@@ -179,7 +179,17 @@ private func checkDecl(_ cx: Context, _ t: TypeDecl) -> [String] {
         }
         body += (checked < choices.count ? ["default:", "    break"] : []) + ["}"]
     } else if let item = t.list {
-        body = ["for (i, item) in checked.items.enumerated() {"] + indented(sub(item, "item", "[\\(i)]")) + ["}"]
+        if let limits = t.limits {
+            body += [
+                "let length = UInt64(checked.items.count)",
+                "if !(\(limits.from)..<\(limits.until)).contains(length) {",
+                "    boundaryError(\"\\(at): length \\(length) is outside \(t.name)'s range \(limits.from)..<\(limits.until)\")",
+                "}",
+            ]
+        }
+        if cx.guarded.contains(item) {
+            body += ["for (i, item) in checked.items.enumerated() {"] + indented(sub(item, "item", "[\\(i)]")) + ["}"]
+        }
     } else if let item = t.range {
         body = sub(item, "checked.start", ".start") + sub(item, "checked.end", ".end")
     }

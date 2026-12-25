@@ -1,3 +1,4 @@
+import Buttermilk.ListCount
 import Buttermilk.PredicateLambda
 import Buttermilk.Double
 import Buttermilk.ListAppend
@@ -126,7 +127,36 @@ def limitsOK (t : TypeDecl) : Bool :=
     (r.text == "int" || r.text == "long") && signedDigits lo.text && signedDigits hi.text &&
       decide (integerMin r.text ≤ lo.text.toInt!) && decide (lo.text.toInt! < hi.text.toInt!) &&
       decide (hi.text.toInt! ≤ integerMax r.text + 1)
+  | some (lo, hi), .list _ nonEmpty =>
+    signedDigits lo.text && signedDigits hi.text && decide (0 ≤ lo.text.toInt!) &&
+      decide (max lo.text.toInt! (if nonEmpty then 1 else 0) < hi.text.toInt!) &&
+      decide (hi.text.toInt! ≤ longMax + 1)
   | some _, _ => false
+
+/-- A bounded list's effective lower bound includes its explicit nonempty restriction. -/
+def TypeDecl.lengthBounds? (t : TypeDecl) : Option (Int × Int) :=
+  match t.body, t.limits with
+  | .list _ nonEmpty, some (lo, hi) => some (max lo.text.toInt! (if nonEmpty then 1 else 0), hi.text.toInt!)
+  | _, _ => none
+
+/-- Every length in this interval must fit the result's storage and its declared range. -/
+def TypeDecl.countFits (result : TypeDecl) (lower upper : Int) : Bool :=
+  match result.body with
+  | .stored rep => (rep.text == "int" || rep.text == "long") &&
+      decide (integerMin rep.text ≤ lower) && decide (upper ≤ integerMax rep.text + 1) &&
+      result.admits lower && result.admits (upper - 1)
+  | _ => false
+
+/-- The private projection must both name a result type and fit that type for every possible length. -/
+def File.countPartResult? (file : File) (list : TypeDecl) (part : String) : Option String := do
+  let result ← countPartType? part
+  let declaration ← file.typeNamed? result
+  let (lower, upper) ← list.lengthBounds?
+  if declaration.countFits lower upper then some result else none
+
+/-- Append can preserve an unrestricted list's type without proving room for an extra item. -/
+def File.unboundedLength (file : File) (type : String) : Bool :=
+  (file.typeNamed? type).any fun t => t.limits.isNone
 
 /-- An operation that can leave a range: `+` or `-`. -/
 def leavesRange (o : OpSym) : Bool := o.op == .plus || o.op == .minus || o.op == .divide || o.op == .times
@@ -169,10 +199,12 @@ def followParts (file : File) : String → List Name → Option String
       | none => none
     | some { body := .range item, .. } =>
       if part.text == "start" || part.text == "end" then followParts file item.text parts else none
-    | some { body := .list item _, .. } =>
+    | some (t@{ body := .list item _, .. }) =>
       if part.text == "first" && file.declaredOps.contains (type, .first) then
         followParts file item.text parts
-      else none
+      else match file.countPartResult? t part.text with
+      | some countType => followParts file countType parts
+      | none => none
     | _ => none
 
 /-- The choice of this tag, when the type of this name has choices. -/
@@ -320,11 +352,11 @@ inductive Fits (file : File) (test : Bool) (env : List (String × String)) : Val
   | list {items : List Value} {position : Position} {name : String} {t : TypeDecl} {item : Name}
       {nonEmpty : Bool} :
       file.typeNamed? name = some t → t.body = .list item nonEmpty →
-      (nonEmpty = true → items ≠ []) → FitsItems file test env items item.text →
+      (nonEmpty = true → items ≠ []) → t.admits items.length = true → FitsItems file test env items item.text →
       (test = false → file.platformDir? name ≠ some .in) →
       Fits file test env (.list items position) name
   | listAppend {target item : Value} {name : Name} {type itemType : String} :
-      file.listItem? type = some itemType →
+      file.listItem? type = some itemType → file.unboundedLength type = true →
       Fits file test env target type → Fits file test env item itemType →
       (test = false → file.platformDir? type ≠ some .in) →
       Fits file test env (.listAppend target item name type) type

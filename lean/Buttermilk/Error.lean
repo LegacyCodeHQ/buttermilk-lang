@@ -294,6 +294,10 @@ inductive ErrorId where
   | U14
   /-- A typed count has a declared integer result that holds the known length. -/
   | L6
+  /-- A list literal must fit the declared length range. -/
+  | L7
+  /-- Appending to a bounded list requires a proof of room. -/
+  | L8
   /-- An import names a file that exists. -/
   | I1
   /-- An import takes names the file declares and gives. -/
@@ -504,6 +508,8 @@ def ErrorId.code : ErrorId → String
   | .U13 => "U13"
   | .U14 => "U14"
   | .L6 => "L6"
+  | .L7 => "L7"
+  | .L8 => "L8"
   | .I1 => "I1"
   | .I2 => "I2"
   | .I3 => "I3"

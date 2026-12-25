@@ -222,7 +222,7 @@ List<String> _check(Context cx, TypeDecl t) {
     if (cx.guarded.contains(type)) "${cx.check(type)}($value, '\$at$path');",
   ];
   final body = <String>[];
-  if (t.limits case final l?) {
+  if (t.limits case final l? when t.stored != null) {
     // A comparison that can never fail is left out: its limit may not fit an `int`.
     final lowest = t.stored == 'long' ? '-9223372036854775808' : '-2147483648';
     final outside = [
@@ -237,7 +237,17 @@ List<String> _check(Context cx, TypeDecl t) {
       ]);
     }
   } else if (t.list case final item?) {
-    body.addAll(['for (final (i, item) in checked.items.indexed) {', ...indented(sub(item, 'item', r'[$i]')), '}']);
+    if (t.limits case final l?) {
+      body.addAll([
+        'final length = BigInt.from(checked.items.length);',
+        "if (length < BigInt.parse('${l.from}') || length >= BigInt.parse('${l.until}')) {",
+        "  throw BoundaryError('\$at: length \$length is outside ${t.name}\\'s range ${l.from}..<${l.until}');",
+        '}',
+      ]);
+    }
+    if (cx.guarded.contains(item)) {
+      body.addAll(['for (final (i, item) in checked.items.indexed) {', ...indented(sub(item, 'item', r'[$i]')), '}']);
+    }
   } else if (t.range case final item?) {
     body.addAll([...sub(item, 'checked.start', '.start'), ...sub(item, 'checked.end', '.end')]);
   } else if (t.choices case final choices?) {

@@ -112,6 +112,10 @@ struct Body {
             if let name = of.local, let constant = parts[name]?[part] { return Code(text: constant) }
             let base = value(of).wrapped
             if cx.types[of.type]?.list != nil {
+                if part == "#list length" {
+                    let width = cx.types[e.type]?.stored == "long" ? "Int64" : "Int32"
+                    return Code(text: "\(type(e.type))(\(width)(\(base).items.count))")
+                }
                 return Code(text: "\(base).items[0]")
             }
             return Code(text: "\(base).\(cx.part(of.type, part))")

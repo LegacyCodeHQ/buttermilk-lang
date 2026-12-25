@@ -876,7 +876,7 @@ theorem inputItems {file : File} {f : FnDecl} {root : Name} {parts : List Name} 
       obtain ⟨value, projected, listShape⟩ := project_shape file listOK parts r _ _ shaped input
       have isList : ∃ items, value = .list items ∧ ShapeItems file items itemName.text := by
         cases listShape with
-        | list named' body' _ items => rw [named] at named'; cases named'; simp at body'; exact ⟨_, rfl, body'.1 ▸ items⟩
+        | list named' body' _ _ items => rw [named] at named'; cases named'; simp at body'; exact ⟨_, rfl, body'.1 ▸ items⟩
         | range item _ _ _ => simp [File.rangeItem?, named] at item
         | number named' body' _ | decimal named' body' _ | text named' body' _ | parts named' body' _ | tag named' body' _ _ =>
           rw [named] at named'; cases named'; simp at body'

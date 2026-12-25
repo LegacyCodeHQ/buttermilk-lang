@@ -116,7 +116,8 @@ def Result.project : Result → List Name → Option Result
     | some r => r.project rest
     | none => none
   | .list items, part :: rest =>
-    if part.text == "first" then
+    if isCountPart part.text then (Result.number items.length).project rest
+    else if part.text == "first" then
       match items.head? with
       | some r => r.project rest
       | none => none
@@ -146,10 +147,26 @@ private theorem literal_storedNumberAdmitted {t : TypeDecl} {rep : Name} {n : In
   · have narrow := numeric.resolve_right wide
     simp [storedNumberAdmitted, declared, narrow]
 
+/-- If the result accepts both ends of the list's possible lengths, it accepts each length between them. -/
+private theorem countFits_admitted {result : TypeDecl} {lower upper n : Int}
+    (fits : result.countFits lower upper = true) (lo : lower ≤ n) (hi : n < upper) :
+    ∃ rep, result.body = .stored rep ∧ storedNumberAdmitted result rep n = true := by
+  cases body : result.body <;> simp [TypeDecl.countFits, body] at fits
+  rename_i rep
+  obtain ⟨⟨⟨⟨numeric, low⟩, high⟩, left⟩, right⟩ := fits
+  refine ⟨rep, rfl, literal_storedNumberAdmitted (by omega) (by omega) ?_ numeric⟩
+  cases bounds : result.limits with
+  | none => simp [TypeDecl.admits, bounds]
+  | some ends =>
+    obtain ⟨first, last⟩ := ends
+    simp only [TypeDecl.admits, bounds, Bool.and_eq_true, decide_eq_true_eq] at left right ⊢
+    omega
+
 mutual
 /-- A result has a type's shape: a number for an integer-backed type; the
 type's parts, in order, for a type with parts; one of its tags, with that choice's
-parts, for a type with choices. A stored long also fits its signed word. -/
+parts, for a type with choices. A stored long also fits its signed word. A list
+has the declared item shapes and meets its length restrictions. -/
 inductive HasShape (file : File) : Result → String → Prop where
   | number {n : Int} {name : String} {t : TypeDecl} {representation : Name} :
       file.typeNamed? name = some t → t.body = .stored representation → storedNumberAdmitted t representation n = true →
@@ -174,7 +191,7 @@ inductive HasShape (file : File) : Result → String → Prop where
       HasShape file (.number b) item → HasShape file (rangeResult a b) name
   | list {items : List Result} {name : String} {t : TypeDecl} {item : Name} {nonEmpty : Bool} :
       file.typeNamed? name = some t → t.body = .list item nonEmpty →
-      (nonEmpty = true → items ≠ []) → ShapeItems file items item.text →
+      (nonEmpty = true → items ≠ []) → t.admits items.length = true → ShapeItems file items item.text →
       HasShape file (.list items) name
 
 /-- A list's items, each with the item type's shape. -/
@@ -199,7 +216,8 @@ theorem ShapeItems.appendItem {file : File} {type : String} {last : Result}
   | _, .cons first rest => .cons first (appendItem lastShape rest)
 
 private theorem append_preserves_shape {file : File} {type itemType : String} {r last : Result}
-    (endpoint : file.listItem? type = some itemType) (target : HasShape file r type)
+    (endpoint : file.listItem? type = some itemType) (unbounded : file.unboundedLength type = true)
+    (target : HasShape file r type)
     (item : HasShape file last itemType) :
     ∃ items, r = .list items ∧ HasShape file (.list (appendItem items last)) type := by
   obtain ⟨⟨name, body, constraint⟩, declared, nonEmpty, named, declaredBody, same⟩ := File.listItem_some endpoint
@@ -212,11 +230,14 @@ private theorem append_preserves_shape {file : File} {type itemType : String} {r
   | parts found body _ => rw [named] at found; cases found; cases body
   | tag found body _ _ => rw [named] at found; cases found; cases body
   | range found _ _ _ => simp [File.rangeItem?, named] at found
-  | list found body _ shapes =>
+  | list found body _ _ shapes =>
     rw [named] at found
     cases found
     cases body
-    exact ⟨_, rfl, .list named rfl (fun _ => appendItem_nonempty _ _) (shapes.appendItem (same ▸ item))⟩
+    have limits : constraint = none := by
+      simpa [File.unboundedLength, named] using unbounded
+    exact ⟨_, rfl, .list named rfl (fun _ => appendItem_nonempty _ _)
+      (by simp [TypeDecl.admits, limits]) (shapes.appendItem (same ▸ item))⟩
 
 -- #endregion shape
 
@@ -1255,6 +1276,44 @@ def ListOK (file : File) : Prop :=
   ∀ type t item nonEmpty, file.typeNamed? type = some t → t.body = .list item nonEmpty →
     (type, Op.first) ∈ file.declaredOps → nonEmpty = true
 
+private theorem evaluatedItems_length {file : File} {env : List (String × Result)} {type : String} :
+    ∀ {values results}, EvaluatesItems file env values type results → results.length = values.length
+  | _, _, .nil => rfl
+  | _, _, .cons _ rest => by simp [evaluatedItems_length rest]
+
+private theorem countPart_shape {file : File} {list : TypeDecl} {item : Name} {nonEmpty : Bool}
+    {part result : String} {items : List Result}
+    (body : list.body = .list item nonEmpty) (nonzero : nonEmpty = true → items ≠ [])
+    (length : list.admits items.length = true) (found : file.countPartResult? list part = some result) :
+    isCountPart part = true ∧ HasShape file (.number items.length) result := by
+  unfold File.countPartResult? at found
+  cases selected : countPartType? part with
+  | none => simp [selected] at found
+  | some name =>
+    cases declared : file.typeNamed? name with
+    | none => simp [selected, declared] at found
+    | some t =>
+      cases bounds : list.limits with
+      | none => simp [selected, declared, TypeDecl.lengthBounds?, body, bounds] at found
+      | some ends =>
+        obtain ⟨lo, hi⟩ := ends
+        have interval : list.lengthBounds? = some (max lo.text.toInt! (if nonEmpty then 1 else 0), hi.text.toInt!) := by
+          simp [TypeDecl.lengthBounds?, body, bounds]
+        by_cases fits : t.countFits (max lo.text.toInt! (if nonEmpty then 1 else 0)) hi.text.toInt! = true
+        · have same : name = result := by simpa [selected, declared, interval, fits] using found
+          subst result
+          simp only [TypeDecl.admits, bounds, Bool.and_eq_true, decide_eq_true_eq] at length
+          have lower : (if nonEmpty then 1 else 0) ≤ (items.length : Int) := by
+            cases nonEmpty with
+            | false => simp
+            | true =>
+              cases items with
+              | nil => exact absurd rfl (nonzero rfl)
+              | cons _ _ => simp; omega
+          obtain ⟨rep, hrep, admitted⟩ := countFits_admitted fits (by omega) length.2
+          exact ⟨by simp [isCountPart, selected], .number declared hrep admitted⟩
+        · simp [selected, declared, interval, fits] at found
+
 /-- Following parts of a result with a type's shape reaches a result with the shape
 of the type the parts lead to. -/
 theorem project_shape (file : File) (hl : ListOK file) : ∀ (parts : List Name) (r : Result) (type target : String),
@@ -1290,7 +1349,7 @@ theorem project_shape (file : File) (hl : ListOK file) : ∀ (parts : List Name)
             obtain ⟨r', hr', hs'⟩ := project_shape file hl parts f pd.type.text target hfs hf
             exact ⟨r', by simp [Result.project, hf', hr'], hs'⟩
           | range found _ _ _ => simp [File.rangeItem?, ht] at found
-          | list ht' hb _ _ => rw [ht] at ht'; cases ht'; cases hb
+          | list ht' hb _ _ _ => rw [ht] at ht'; cases ht'; cases hb
       | range item =>
         have endpoint : file.rangeItem? type = some item.text := by simp [File.rangeItem?, ht]
         cases hs with
@@ -1312,7 +1371,7 @@ theorem project_shape (file : File) (hl : ListOK file) : ∀ (parts : List Name)
         | text seen body _ => rw [ht] at seen; cases seen; cases body
         | parts seen body _ => rw [ht] at seen; cases seen; cases body
         | tag seen body _ _ => rw [ht] at seen; cases seen; cases body
-        | list seen body _ _ => rw [ht] at seen; cases seen; cases body
+        | list seen body _ _ _ => rw [ht] at seen; cases seen; cases body
       | list item ne =>
         rw [ht] at hf
         simp only at hf
@@ -1323,21 +1382,24 @@ theorem project_shape (file : File) (hl : ListOK file) : ∀ (parts : List Name)
         | parts ht' hb _ => rw [ht] at ht'; cases ht'; cases hb
         | tag ht' hb _ _ => rw [ht] at ht'; cases ht'; cases hb
         | range found _ _ _ => simp [File.rangeItem?, ht] at found
-        | @list items _ _ _ _ ht' hb hne hsi =>
+        | @list items _ _ _ _ ht' hb hne lengthOK hsi =>
           rw [ht] at ht'; cases ht'; cases hb
-          by_cases hfst : part.text = "first"
-          · simp only [hfst, beq_self_eq_true, Bool.true_and] at hf
-            split at hf
-            · rename_i hdecl
-              have hne' := hl type _ item _ ht rfl (by simpa using hdecl)
-              cases hsi with
-              | nil => exact absurd rfl (hne hne')
-              | @cons r0 rs _ hr0 _ =>
-                obtain ⟨r', hr', hs'⟩ := project_shape file hl parts r0 item.text target hr0 hf
-                exact ⟨r', by simp [Result.project, hfst, hr'], hs'⟩
+          split at hf
+          · rename_i granted
+            have hfst := (Bool.and_eq_true_iff.mp granted).1
+            have first := beq_iff_eq.mp hfst
+            have hne' := hl type _ item _ ht rfl (by simpa using (Bool.and_eq_true_iff.mp granted).2)
+            cases hsi with
+            | nil => exact absurd rfl (hne hne')
+            | @cons r0 rs _ hr0 _ =>
+              obtain ⟨r', hr', hs'⟩ := project_shape file hl parts r0 item.text target hr0 hf
+              exact ⟨r', by simp [Result.project, first, isCountPart, hr'], hs'⟩
+          · split at hf
+            · rename_i countType found
+              obtain ⟨count, shape⟩ := countPart_shape rfl hne lengthOK found
+              obtain ⟨r', hr', hs'⟩ := project_shape file hl parts (.number items.length) countType target shape hf
+              exact ⟨r', by simp [Result.project, count, hr'], hs'⟩
             · cases hf
-          · have hfb : (part.text == "first") = false := by simpa using hfst
-            simp [hfb] at hf
 where
   /-- Parts with their declared shapes have the result the declared part's type
   says, under the part's name. -/
@@ -1373,7 +1435,7 @@ theorem shape_admits {file : File} {r : Result} {type : String} :
     have inner := shapeParts_admits hs
     simp [admitsResult, hn, hb, inner]
   | .tag hn hb _ _ => by simp [admitsResult, hn, hb]
-  | .list hn hb _ _ => by simp [admitsResult, hn, hb]
+  | .list hn hb _ _ _ => by simp [admitsResult, hn, hb]
   | .range hr _ _ _ => by
     unfold admitsResult
     cases ht : file.typeNamed? type with
@@ -1410,19 +1472,15 @@ theorem arithmetic_unranged (file : File) (hv : Valid file) {type : String} {op 
     obtain ⟨t', ht', hform, _⟩ := hv.2.2.2.2.2.1 d hdm
     rw [hdt, ht] at ht'
     cases ht'
-    have hstored : ∃ r, t.body = .stored r := by
-      unfold limitsOK at hlimits
-      rw [hl] at hlimits
-      cases hb : t.body <;> simp [hb] at hlimits
-      exact ⟨_, rfl⟩
-    obtain ⟨r, hb⟩ := hstored
     unfold rangedOpsOK at hranged
     simp only [hl, Option.isNone_some, Bool.false_or, List.all_eq_true] at hranged
     have hd' := hranged d hdm
     rw [hdt, ← hname] at hd'
     simp only [bne_self_eq_false, Bool.false_or] at hd'
     cases hf : d.form with
-    | defined o _ _ _ => rw [hf, hb] at hform; exact hform
+    | defined o _ _ _ =>
+      rw [hf] at hform
+      cases hb : t.body <;> simp [hb, limitsOK, hl, FormFits] at hlimits hform
     | short ops =>
       rw [hf] at hd'
       simp only [OpDecl.symbols, hf, List.mem_map] at hop
@@ -1615,7 +1673,7 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
         rcases this with h | h <;> rw [h] at hs' <;> contradiction
       | parts hn' hb' _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
       | tag hn' hb' _ _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
-      | list hn' hb' _ _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
+      | list hn' hb' _ _ _ => rw [hn] at hn'; cases hn'; rw [hbody] at hb'; cases hb'
       | range found _ _ _ =>
         obtain ⟨tn, body⟩ := t
         simp only at hbody
@@ -1630,7 +1688,7 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
         cases body <;> simp [File.rangeItem?, named] at found
         exfalso
         cases hdform : d.form <;> rw [hdform] at form <;> exact form
-    | @list _ _ t item ne hn hbody _ _ =>
+    | @list _ _ t item ne hn hbody _ _ _ =>
       have := (declares_form file hv type op.op hd (Bool.or_eq_false_iff.mp hno).2 t hn).2.2.2 item ne hbody
       have notList := (Bool.or_eq_false_iff.mp hno).1
       rw [this] at notList; cases notList
@@ -1655,13 +1713,13 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
     obtain ⟨rs, hev, hs⟩ := fitsArgs_evaluates file hv env envR he ha (fun d h => hdeps d (Or.inr h))
     obtain ⟨r, hb, hsr⟩ := hdeps (.fn fn.text) (Or.inl rfl) f hf hent rs hs
     exact ⟨r, .call hf hev hb, hr ▸ hsr⟩
-  | .listAppend target item methodName type, _, .listAppend endpoint lhs rhs _, hdeps => by
+  | .listAppend target item methodName type, _, .listAppend endpoint unbounded lhs rhs _, hdeps => by
     simp only [Value.deps, endpoint, Option.getD_some, List.mem_append] at hdeps
     obtain ⟨value, leftEv, leftShape⟩ :=
       fits_evaluates file hv env envR he lhs (fun d h => hdeps d (Or.inl h))
     obtain ⟨last, rightEv, rightShape⟩ :=
       fits_evaluates file hv env envR he rhs (fun d h => hdeps d (Or.inr h))
-    obtain ⟨items, rfl, shaped⟩ := append_preserves_shape endpoint leftShape rightShape
+    obtain ⟨items, rfl, shaped⟩ := append_preserves_shape endpoint unbounded leftShape rightShape
     exact ⟨_, .listAppend endpoint leftEv rightEv, shaped⟩
   | .method target fn arguments receiver, type,
       .method (f := f) (recv := recv) (params := params) _ hf _ hent hr hp hrt hft hargs, hdeps => by
@@ -1685,12 +1743,13 @@ theorem fits_evaluates (file : File) (hv : Valid file) (env : List (String × St
         exact ⟨_, .range item ordered .number .number, .range item ordered
           (.number ha ba (literal_storedNumberAdmitted alo ahi aa an))
           (.number hb bb (literal_storedNumberAdmitted blo bhi ab bn))⟩
-  | .list items _, type, .list (t := t) (item := item) hn hb hne hfi _, hdeps => by
+  | .list items _, type, .list (t := t) (item := item) hn hb hne lengthOK hfi _, hdeps => by
     have hitem : file.listItem? type = some item.text := by
       obtain ⟨tn, tb⟩ := t; simp only at hb; subst hb; simp [File.listItem?, hn]
     simp only [Value.deps, hitem, Option.getD_some] at hdeps
     obtain ⟨rs, hev, hs⟩ := fitsItems_evaluates file hv env envR he hfi hdeps
-    refine ⟨_, .list (by rw [hitem]; exact hev), .list hn hb (fun h hrs => ?_) hs⟩
+    have sameLength := evaluatedItems_length hev
+    refine ⟨_, .list (by rw [hitem]; exact hev), .list hn hb (fun h hrs => ?_) (by rwa [sameLength]) hs⟩
     subst hrs
     cases hev
     exact hne h rfl

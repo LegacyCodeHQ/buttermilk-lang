@@ -50,6 +50,20 @@ list. Buttermilk follows Dafny: a sequence, which every target has as an array.
   op Arguments: first
   ```
 
+## Length ranges
+
+A list declaration can give its length a half-open range. For example,
+`type AnxietyAnswers: list<Answer> in 0..<8` admits zero through seven items.
+The endpoints are nonnegative integers. An explicit `+` also requires at least
+one item. The two restrictions must admit at least one common length.
+
+A literal must fit the range of its list type. Values received at a platform
+boundary must meet the same range before the program uses them. This also
+applies to a bounded list carried by a record or a choice.
+
+The checker rejects `appendItem` on a bounded list until it can establish room
+for the new item.
+
 ## Counting into a named type
 
 Import `count` from `std.lists` and give the call a declared result type.
@@ -61,8 +75,9 @@ and to a range written on the result type.
 
 The checker can establish the length of a written list, an immutable local
 bound to a list of known length, and an append to a list of known length.
-An arbitrary list parameter gives no upper bound. A named list may carry
-either the possibly empty or the nonempty restriction.
+A bounded list parameter supplies the full interval of possible lengths. The
+result type must hold every length in that interval. A list parameter without
+an upper bound still needs separate evidence about its length.
 
 ```bm
 import std.lists { count }
@@ -77,8 +92,8 @@ entry fn example(coupon: Coupon): CouponCount {
 }
 ```
 
-The call evaluates its list expression once. It returns the number that the
-checker has established in the declared result type.
+The call evaluates its list expression once. It returns the actual number of
+items in the declared result type.
 
 ## Adding one item
 
@@ -187,6 +202,8 @@ its arguments models them as its own type, usually a list, and takes it.
 | L3 | Only a list is written in brackets |
 | L4 | `first` is granted only to a one-or-more list |
 | L6 | `count<Result>(items)` requires a declared integer type that holds the established list length |
+| L7 | A list literal must fit the declared length range |
+| L8 | The checker requires evidence of room to append to a bounded list |
 | P29 | `,` or `]` after a list's item |
 | P30 | A list type is written `list<Name>`, or `list<Name>+` |
 

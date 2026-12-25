@@ -68,7 +68,7 @@ export default grammar({
     type_decl: ($) => seq("type", field("name", $.name), ":", field("body", $._body),
       optional(field("limits", $.limits))),
 
-    // limits = "in" number "..<" number   -- after a primitive: the values the type holds
+    // limits = "in" number "..<" number   -- after an integer or list: the values or lengths it holds
     limits: ($) => seq("in", field("from", choice($.number, $.negative)), ".", ".", "<",
       field("until", choice($.number, $.negative))),
 

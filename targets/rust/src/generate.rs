@@ -313,9 +313,20 @@ fn check_decl(cx: &Context, t: &TypeDecl) -> String {
             body.push("}".to_string());
         }
     } else if let Some(item) = &t.list {
-        body.push("for (i, item) in v.0.iter().enumerate() {".to_string());
-        body.push(format!("    {}(item, &format!(\"{{at}}[{{i}}]\"));", cx.check(item)));
-        body.push("}".to_string());
+        if let Some(limits) = &t.limits {
+            body.push("let length = v.0.len() as u128;".to_string());
+            body.push(format!("if !({}u128..{}u128).contains(&length) {{", limits.from, limits.until));
+            body.push(format!(
+                "    std::panic::panic_any(BoundaryError {{ message: format!(\"{{at}}: length {{length}} is outside {}'s range {}..<{}\") }});",
+                t.name, limits.from, limits.until
+            ));
+            body.push("}".to_string());
+        }
+        if cx.guarded.contains(item) {
+            body.push("for (i, item) in v.0.iter().enumerate() {".to_string());
+            body.push(format!("    {}(item, &format!(\"{{at}}[{{i}}]\"));", cx.check(item)));
+            body.push("}".to_string());
+        }
     } else if let Some(item) = &t.range {
         body.extend(sub(item, "&v.start", "&format!(\"{at}.start\")"));
         body.extend(sub(item, "&v.end", "&format!(\"{at}.end\")"));

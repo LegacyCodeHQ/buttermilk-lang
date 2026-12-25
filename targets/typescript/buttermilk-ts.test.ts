@@ -415,6 +415,33 @@ test("an IR version it does not know is refused", () => {
 });
 
 
+test("a list length is checked inside a host choice before a typed count runs", async () => {
+  const out = typescript(program({
+    operations: [],
+    types: [
+      { name: "Answer", builtin: false, at, stored: "string" },
+      { name: "Answers", builtin: false, at, list: "Answer", nonEmpty: false, limits: { from: "0", until: "8" } },
+      { name: "Draft", builtin: false, at, choices: [{ tag: "answering", parts: [{ name: "responses", type: "Answers" }] }] },
+      { name: "AnswerCount", builtin: false, at, stored: "long", limits: { from: "0", until: "8" } },
+    ],
+    functions: [{
+      name: "countAnswers", entry: true, at, params: [{ name: "draft", type: "Draft" }], result: "AnswerCount",
+      needs: [], steps: [],
+      returnValue: {
+        part: "#list length", type: "AnswerCount",
+        of: { part: "responses", type: "Answers", of: ref("draft", "param", "Draft") },
+      },
+    }],
+  }));
+  const generated = await import(`data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(out))}`);
+  const draft = (length: number) => ({ $tag: "answering", responses: Array.from({ length }, () => "a") });
+  assert.equal(generated.countAnswers(draft(0)), 0n);
+  assert.equal(generated.countAnswers(draft(7)), 7n);
+  assert.throws(() => generated.countAnswers(draft(8)), {
+    name: "BoundaryError", message: "countAnswers: draft.responses: length 8 is outside Answers's range 0..<8",
+  });
+});
+
 test("a value the platform hands in is checked against its type's range where it comes in", async () => {
   const out = typescript(program({
     types: [

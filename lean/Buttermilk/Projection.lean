@@ -16,9 +16,10 @@ theorem lowerParts_reflects {file : File} {p : Program} {env : List (String × R
     cases next with
     | part base found | choicePart base found =>
       exact ⟨_, base, by simpa [Result.project, found] using tail⟩
+    | count counted base => exact ⟨_, base, by simpa [Result.project, counted] using tail⟩
     | first name base =>
       have same := beq_iff_eq.mp name
-      exact ⟨_, base, by simpa [Result.project, same] using tail⟩
+      exact ⟨_, base, by simpa [Result.project, same, isCountPart] using tail⟩
 
 /-- Once the base evaluates, lowering neither loses nor invents a field value. -/
 theorem lowerParts_iff (file : File) (parts : List Name) (ty : String)

@@ -232,7 +232,15 @@ function checkDecl(t: TypeDecl): string {
     });
     body = arms.length === 0 ? [] : ["switch (v.$tag) {", ...arms, "}"];
   } else if ("list" in t) {
-    body = [`v.forEach((item, i) => ${checkName(t.list)}(item, \`\${where}[\${i}]\`));`];
+    body = [];
+    if (t.limits !== undefined) {
+      const { from, until } = t.limits;
+      body.push(`if (BigInt(v.length) < ${from}n || BigInt(v.length) >= ${until}n) ` +
+        `throw new BoundaryError(\`\${where}: length \${v.length} is outside ${t.name}'s range ${from}..<${until}\`);`);
+    }
+    if (guardedTypes.has(t.list)) {
+      body.push(`v.forEach((item, i) => ${checkName(t.list)}(item, \`\${where}[\${i}]\`));`);
+    }
   } else if ("range" in t) {
     body = [...sub(t.range, "v.start", `\`\${where}.start\``), ...sub(t.range, "v.end", `\`\${where}.end\``)];
   } else body = [];
@@ -280,6 +288,10 @@ function expr(e: Expr, matched: ReadonlyMap<string, string> = new Map()): string
   if ("ref" in e) return matched.get(`${e.kind}:${e.ref}`) ??
     (e.kind === "value" ? `${qual}${tsName(e.ref)}` : tsName(e.ref));
   if ("part" in e) {
+    if (e.part === "#list length") {
+      const length = `${render(e.of)}.length`;
+      return `(${longTypes.has(e.type) ? `BigInt(${length})` : length} as ${qual}${ty(e.type)})`;
+    }
     if (lists.has(e.of.type) && e.part === "first") return `${render(e.of)}[0]!`;
     return `${render(e.of)}.${e.part}`;
   }

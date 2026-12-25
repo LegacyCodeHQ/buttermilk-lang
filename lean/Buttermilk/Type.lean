@@ -69,9 +69,8 @@ def Direction.name : Direction → String
   | .out => "out"
   | .inOut => "in out"
 
-/-- A type declaration, `type Name: body`, as written. A type stored as an integer
-may limit its values to a half-open range, `type Minute: int in 0..<60`: the first
-endpoint and the last, as written (notebook: reference/types). -/
+/-- A type declaration, `type Name: body`, as written. A half-open range restricts an integer type’s value or a list type’s length.
+Its endpoints are stored as written (notebook: reference/types). -/
 structure TypeDecl where
   name : Name
   body : TypeBody

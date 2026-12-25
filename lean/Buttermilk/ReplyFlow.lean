@@ -12,7 +12,9 @@ abbrev Tags := List (Path × String)
 def part (value : Result) (key : String) : Option Result :=
   match value with
   | .parts fields | .tag _ fields => fields.lookup key
-  | .list items => if key == "first" then items.head? else none
+  | .list items =>
+    if isCountPart key then some (.number items.length)
+    else if key == "first" then items.head? else none
   | _ => none
 
 def project (value : Result) : Path → Option Result
@@ -255,11 +257,14 @@ theorem expr_sound (fuel : Nat) {p tags reply scope env e r}
     | part base found | choicePart base found =>
       simp only [expr]
       exact field_sound (expr_sound fuel fits scopeModel base) found
+    | count counted base =>
+      simp only [expr]
+      exact field_sound (expr_sound fuel fits scopeModel base) (by simp [part, counted])
     | first named base =>
       simp only [expr]
       have name := beq_iff_eq.mp named
       cases name
-      exact field_sound (expr_sound fuel fits scopeModel base) rfl
+      exact field_sound (expr_sound fuel fits scopeModel base) (by simp [part, isCountPart])
     | parts fields =>
       simp only [expr]
       exact .record (abstractFields (fun _ _ ev => expr_sound fuel fits scopeModel ev) fields)

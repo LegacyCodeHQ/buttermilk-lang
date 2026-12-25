@@ -1,0 +1,17 @@
+import std.lists { count }
+
+type Answer: string
+type AnxietyAnswers: list<Answer> in 0..<8
+type AnxietyAnswerCount: int in 0..<8
+
+entry fn countAnswers(answers: AnxietyAnswers): AnxietyAnswerCount {
+  return count<AnxietyAnswerCount>(answers)
+}
+
+test noAnswers {
+  countAnswers([])
+}
+
+test offeredSeven {
+  countAnswers(["a", "b", "c", "d", "e", "f", "g"])
+}

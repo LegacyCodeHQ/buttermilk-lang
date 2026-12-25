@@ -827,6 +827,9 @@ func (w writer) expr(e expr) string {
 		}
 		return w.pkg + w.exportName(*e.Apply) + "(" + strings.Join(args, ", ") + ")"
 	case e.Part != nil:
+		if *e.Part == "#list length" {
+			return w.pkg + w.typ(e.Type) + "(len(" + w.expr(*e.Of) + "))"
+		}
 		if t, ok := w.types[e.Of.Type]; ok && t.List != nil {
 			return w.expr(*e.Of) + "[0]"
 		}
@@ -1219,8 +1222,15 @@ func (w writer) checkDecl(t typeDecl) string {
 			body = append([]string{"switch c := v.(type) {"}, append(arms, "}")...)
 		}
 	case t.List != nil:
-		body = []string{"for i, item := range v {",
-			"\t" + checkName(*t.List) + "(item, fmt.Sprintf(\"%s[%d]\", where, i))", "}"}
+		if t.Limits != nil {
+			body = append(body, "length := uint64(len(v))",
+				"if length < uint64("+t.Limits.From+") || length >= uint64("+t.Limits.Until+") {",
+				"\tpanic(BoundaryError{fmt.Sprintf(\"%s: length %d is outside "+t.Name+"'s range "+t.Limits.From+"..<"+t.Limits.Until+"\", where, length)})", "}")
+		}
+		if w.guarded[*t.List] {
+			body = append(body, "for i, item := range v {",
+				"\t"+checkName(*t.List)+"(item, fmt.Sprintf(\"%s[%d]\", where, i))", "}")
+		}
 	case t.Range != nil:
 		body = append(sub(*t.Range, "v.Start", "where+\".start\""), sub(*t.Range, "v.End", "where+\".end\"")...)
 	}

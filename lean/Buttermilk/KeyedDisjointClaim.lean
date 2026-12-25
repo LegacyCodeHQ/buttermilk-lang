@@ -51,7 +51,7 @@ private theorem listShape {file : File} {type : String} {r : Result}
   obtain ⟨element, listed⟩ := Option.isSome_iff_exists.mp listed
   obtain ⟨decl, item, nonEmpty, named, body, elementEq⟩ := File.listItem_some listed
   cases shape with
-  | list named' body' _ shapes =>
+  | list named' body' _ _ shapes =>
     rw [named] at named'
     cases named'
     rw [body] at body'

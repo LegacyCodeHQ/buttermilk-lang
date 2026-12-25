@@ -746,7 +746,7 @@ private theorem returnedItems {file : File} {type itemType : String} {r : Result
     (shape : HasShape file r type) : ∃ items, r = .list items ∧ ∀ v ∈ items, HasShape file v itemType := by
   obtain ⟨decl, item, nonEmpty, named, body, rfl⟩ := File.listItem_some element
   cases shape with
-  | list named' body' _ items =>
+  | list named' body' _ _ items =>
     rw [named] at named'
     cases named'
     rw [body] at body'
