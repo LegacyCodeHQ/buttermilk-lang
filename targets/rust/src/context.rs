@@ -302,7 +302,7 @@ fn find_boxed(program: &Program, types: &HashMap<String, &TypeDecl>) -> HashSet<
 
 /// The types whose values hold, at any depth, a value of a type with a range.
 pub fn find_guarded(types: &[TypeDecl]) -> HashSet<String> {
-    containing(types, |t| t.limits.is_some())
+    containing(types, |t| t.limits.is_some() || t.set)
 }
 
 fn containing(types: &[TypeDecl], seed: impl Fn(&TypeDecl) -> bool) -> HashSet<String> {

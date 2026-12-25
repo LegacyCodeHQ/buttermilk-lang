@@ -28,6 +28,7 @@ import Buttermilk.Copy
 import Buttermilk.MatchPart
 import Buttermilk.Range
 import Buttermilk.ListAppend
+import Buttermilk.Sets
 import Buttermilk.ListRemoval
 import Buttermilk.ListCount
 import Buttermilk.PredicateLambda

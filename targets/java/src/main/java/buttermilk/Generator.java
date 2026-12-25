@@ -144,7 +144,7 @@ final class Generator {
 
   private void findGuarded() {
     for (TypeDecl t : program.types()) {
-      if (t.limits() != null) {
+      if (t.limits() != null || Boolean.TRUE.equals(t.set())) {
         guarded.add(t.name());
       }
     }
@@ -236,6 +236,13 @@ final class Generator {
         }
       }
     } else if (t.list() != null) {
+      if (Boolean.TRUE.equals(t.set())) {
+        if (Boolean.TRUE.equals(t.nonEmpty())) {
+          body.add("if (v.value().isEmpty()) throw new BoundaryError(where + \": expected a nonempty set\");");
+        }
+        body.add("if (new java.util.HashSet<>(v.value()).size() != v.value().size()) "
+            + "throw new BoundaryError(where + \": duplicate set member\");");
+      }
       if (t.limits() != null) {
         List<String> outside = new ArrayList<>();
         java.math.BigInteger from = new java.math.BigInteger(t.limits().from());

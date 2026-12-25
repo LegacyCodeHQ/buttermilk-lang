@@ -298,7 +298,7 @@ def isListEmptyTest (op : Op) (left right : Value) : Bool :=
 /-- Once zero is excluded, the original length interval must fit the destination. -/
 def TypeDecl.narrowsNonempty (source target : TypeDecl) : Bool :=
   match source.body, target.body with
-  | .list item _, .list targetItem true => item.text == targetItem.text &&
+  | .list item _, .list targetItem true => source.isSet == target.isSet && item.text == targetItem.text &&
     match target.lengthBounds? with
     | none => true
     | some (targetLower, targetUpper) =>
@@ -437,7 +437,7 @@ inductive Fits (file : File) (test : Bool) (env : List (String × String)) : Val
   | list {items : List Value} {position : Position} {name : String} {t : TypeDecl} {item : Name}
       {nonEmpty : Bool} :
       file.typeNamed? name = some t → t.body = .list item nonEmpty →
-      (nonEmpty = true → items ≠ []) → t.admits items.length = true → FitsItems file test env items item.text →
+      (nonEmpty = true → items ≠ []) → t.admits items.length = true → t.collectionLiteralOK items = true → FitsItems file test env items item.text →
       (test = false → file.platformDir? name ≠ some .in) →
       Fits file test env (.list items position) name
   | listAppend {target item : Value} {name : Name} {type itemType : String} :
@@ -1183,6 +1183,12 @@ def Value.uses (file : File) (scope : ValueScope) : Value → String → List Us
     let itemType := (file.iterationItem? collectionType).getD ""
     Value.uses file scope collection collectionType ++ Value.uses file scope initial type ++
       Value.branchUses file ((scope.bind item.text itemType).bind accumulator.text type) body type
+  | .ifValue _ (.call fn [.path destination [], receiver, requested]) (.path remaining []) "#list removal" yes no _, type =>
+    let receiverType := (scope.typeOf? file receiver).getD ""
+    let itemType := (file.listItem? receiverType).getD ""
+    [Use.fn fn.text, Use.type destination.text, Use.op itemType .equal] ++
+      Value.uses file scope receiver receiverType ++ Value.uses file scope requested itemType ++
+      Value.branchUses file (scope.bind remaining.text destination.text) yes type ++ Value.branchUses file scope no type
   | .ifValue _ (.call fn [receiver, predicate]) (.path remaining []) "#list removal" yes no _, type =>
     let receiverType := (scope.typeOf? file receiver).getD ""
     .fn fn.text :: (Value.uses file scope receiver receiverType ++ Value.uses file scope predicate "" ++

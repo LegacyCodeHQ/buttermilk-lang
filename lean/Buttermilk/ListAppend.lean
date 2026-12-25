@@ -1,5 +1,6 @@
 import Buttermilk.ListRemoval
 import Buttermilk.ListCount
+import Buttermilk.Sets
 
 /-! Append adds exactly one item to the end of an immutable list.
 The receiver and result have the same named list type. -/
@@ -23,7 +24,8 @@ def importsRemoval (imports : List Import) (name : String) : Bool :=
 
 /-- A primitive-only import takes no source declarations from the module. -/
 def Import.takesSource (i : Import) : Bool :=
-  i.module != appendModule || i.names.any fun n => !isListExport n.text
+  if i.module == appendModule then i.names.any fun n => !isListExport n.text
+  else i.module != setModule || i.names.any fun n => n.text != removeSetItemName
 
 /-- A list type's item type. -/
 def File.listItem? (file : File) (type : String) : Option String :=
@@ -38,7 +40,7 @@ theorem File.listItem_some {file : File} {type itemType : String}
   cases named : file.typeNamed? type with
   | none => simp [File.listItem?, named] at h
   | some declaration =>
-    obtain ⟨name, body, constraint⟩ := declaration
+    obtain ⟨name, body, constraint, unordered⟩ := declaration
     cases body <;> simp [File.listItem?, named] at h
     rename_i item nonEmpty
     exact ⟨_, item, nonEmpty, rfl, rfl, h⟩

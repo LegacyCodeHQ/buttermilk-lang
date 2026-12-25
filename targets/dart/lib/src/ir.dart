@@ -41,6 +41,7 @@ class TypeDecl {
 
   /// A range type's item type, and a list type's.
   final String? range, list;
+  final bool isSet, nonEmpty;
 
   /// The primitive it is stored as: int, long or string.
   final String? stored;
@@ -55,6 +56,8 @@ class TypeDecl {
       platform = j['platform'] as String?,
       range = j['range'] as String?,
       list = j['list'] as String?,
+      isSet = j['set'] == true,
+      nonEmpty = j['nonEmpty'] == true,
       stored = j['stored'] as String?,
       parts = j.optList('parts', PartType.new),
       choices = j.optList('choices', Choice.new),

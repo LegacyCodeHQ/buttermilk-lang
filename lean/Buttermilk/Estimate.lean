@@ -121,7 +121,7 @@ theorem typeRange_sound {file : File} {ty : String} {b : Bounds} {withMatch : Bo
           | tagAlone hc =>
             unfold choiceOf? at hc
             rw [ht] at hc
-            obtain ⟨tn, tbody, tl⟩ := t
+            obtain ⟨tn, tbody, tl, unordered⟩ := t
             simp only at hb
             subst hb
             simp at hc

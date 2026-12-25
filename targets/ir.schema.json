@@ -318,6 +318,10 @@
           "description": "A list's item type (notebook: reference/lists).",
           "$ref": "#/$defs/name"
         },
+        "set": {
+          "const": true,
+          "description": "The collection has distinct members and no observable order."
+        },
         "nonEmpty": {
           "description": "Whether the list holds one or more items.",
           "type": "boolean"

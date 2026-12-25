@@ -101,6 +101,7 @@ final class Ir {
       String platform,
       String list,
       Boolean nonEmpty,
+      Boolean set,
       String file,
       Limits limits) {}
 

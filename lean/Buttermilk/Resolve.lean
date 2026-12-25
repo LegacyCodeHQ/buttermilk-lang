@@ -163,7 +163,7 @@ private def File.forwardsAppend (file : File) (f : FnDecl) (receiverName next : 
     f.method && f.short != appendName && !f.entry && f.needs.isEmpty && f.steps.isEmpty &&
     f.unwraps.isEmpty && f.pre.isEmpty && f.post.isEmpty && f.claims.isEmpty && f.relations.isEmpty &&
     receiverName.text == receiver.name.text && next.text == item.name.text && receiver.name.text != item.name.text &&
-    f.result.text == receiver.type.text && file.listItem? receiver.type.text == some item.type.text
+    f.result.text == receiver.type.text && !file.isSetType receiver.type.text && file.listItem? receiver.type.text == some item.type.text
   | _ => false
 
 private def File.markAppend (file : File) (imports : List Import) : Decl → Decl
@@ -193,11 +193,11 @@ private def removalStateType (list : Name) : Resolving Name := do
   return name
 
 private def removal (fn item : Name) (shape : RemovalShape) (target condition : Value)
-    (steps : List Step) : Resolving Value := do
+    (steps : List Step) (collectionType : String := shape.listType) : Resolving Value := do
   let state ← freshLocal ⟨"removalState", fn.position⟩
   let skipped ← freshLocal ⟨"removedItem", fn.position⟩
   let skipState ← freshLocal ⟨"alreadyRemoved", fn.position⟩
-  return removalFold fn item state skipped skipState shape target condition steps
+  return removalFold fn item state skipped skipState shape target condition steps collectionType
 
 private def PredicateClosures.alias? (plan : PredicateClosures) (type : String) : Option PredicateAlias :=
   plan.aliases.find? (·.name.text == type)
@@ -229,6 +229,7 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
       | return invalidCount position "the count argument must have a named list type"
     let some (list@{ body := .list .., .. }) := file.typeNamed? listType
       | return invalidCount position s!"`{listType}` is not a list type"
+    if list.isSet then return invalidCount position "list count does not apply to sets"
     let exactLength := argument.knownListLength (fun name => env.listLengths.lookup name)
     match exactLength with
     | some length =>
@@ -275,6 +276,8 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     if fn.text == appendName && importsAppend file.imports then
       let target ← target.resolve file env type
       let receiver := (← resolvedType? file env target).getD type
+      if file.isSetType receiver then
+        return .call { fn with text := "#sets do not support appendItem" } []
       let itemType := (file.listItem? receiver).getD ""
       let (later, item) ← apart (item.resolve file env itemType)
       return .listAppend (← before target receiver later) item fn receiver
@@ -333,11 +336,36 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     let subject ← saveAt ⟨fn.text ++ "Result", position⟩ (.call fn args) called.result.text
     let armEnv := env.bind subject.text called.result.text
     return .matchValue subject [] (← Value.resolveArms file armEnv subject type arms) position
+  | .ifValue _ (.call fn [.path destination [], .path receiver [], requested]) (.path remaining []) "#list removal" yes no position => do
+    let blocked := Value.call (blockedRemovalName fn) []
+    let some parameter := env.receiver | return blocked
+    if fn.text != removeSetItemName || !importsSetRemoval file.imports || receiver.text != parameter.name.text then
+      return blocked
+    let some { body := .list item true, isSet := true, .. } := file.typeNamed? parameter.type.text | return blocked
+    let some { body := .list outItem false, limits := none, isSet := true, .. } := file.typeNamed? destination.text | return blocked
+    if item.text != outItem.text then return blocked
+    let requested ← requested.resolve file env item.text
+    let key ← saveAt ⟨"setRemovalKey", ⟨0, 0⟩⟩ requested item.text
+    let member ← freshLocal ⟨"setMember", position⟩
+    let condition := Value.ifValue ⟨.equal, position, false⟩ (.path member []) (.path key []) item.text
+      ⟨none, .number "1" position⟩ ⟨none, .number "0" position⟩ position
+    let shape := removalShape destination
+    let stateType ← removalStateType destination
+    let partition ← removal fn member shape (.path receiver []) condition [] parameter.type.text
+    let result ← saveAt ⟨"setRemoval", position⟩ partition stateType.text
+    let skipped ← freshLocal ⟨"removedMember", position⟩
+    let accumulator ← freshLocal ⟨"foundMember", position⟩
+    let (selectedPrelude, selected) ← apart (resolveBranch file (env.bind remaining.text shape.listType) type yes)
+    let selected := selected.after
+      (.bind remaining destination (.path result [shape.remaining]) :: selectedPrelude.steps)
+    let (missedPrelude, missed) ← apart (resolveBranch file env type no)
+    return .ifValue ⟨.greater, position, false⟩ (removedAny shape result skipped accumulator position)
+      (.number "0" position) joinedType selected (missed.after missedPrelude.steps) position
   | .ifValue _ (.call fn [.path receiver [], predicate]) (.path remaining []) "#list removal" yes no position => do
     let blocked := Value.call (blockedRemovalName fn) []
     let some parameter := env.receiver | return blocked
     if parameter.name.text != receiver.text || !importsRemoval file.imports fn.text then return blocked
-    let some { body := .list expected false, .. } := file.typeNamed? parameter.type.text
+    let some { body := .list expected false, isSet := false, .. } := file.typeNamed? parameter.type.text
       | return blocked
     let shape := removalShape parameter.type
     let resolvePredicate : Resolving (Option (Name × Value × List Step)) := match predicate with
@@ -396,6 +424,8 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
   | .forValue item collection _ accumulator initial ⟨steps, result⟩ position => do
     let collection ← collection.resolve file env ""
     let collectionType := (env.scope.typeOf? file collection).getD ""
+    if file.isSetType collectionType then
+      return .call ⟨"#sets do not support ordered for", position⟩ []
     let itemType := (file.iterationItem? collectionType).getD ""
     let bodyEnv := (env.bind item.text itemType).bind accumulator.text type
     let (later, initial) ← apart (initial.resolve file env type)

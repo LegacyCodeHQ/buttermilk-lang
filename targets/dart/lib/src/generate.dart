@@ -237,6 +237,10 @@ List<String> _check(Context cx, TypeDecl t) {
       ]);
     }
   } else if (t.list case final item?) {
+    if (t.isSet) {
+      if (t.nonEmpty) body.add(r'if (checked.items.isEmpty) throw BoundaryError("$at: expected a nonempty set");');
+      body.add(r'if (checked.items.map((item) => item.value).toSet().length != checked.items.length) throw BoundaryError("$at: duplicate set member");');
+    }
     if (t.limits case final l?) {
       body.addAll([
         'final length = BigInt.from(checked.items.length);',

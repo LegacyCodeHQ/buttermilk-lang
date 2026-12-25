@@ -1,3 +1,4 @@
+import Buttermilk.Sets
 import ButtermilkText.ReadCst
 import ButtermilkText.PlatformOrder
 
@@ -109,7 +110,7 @@ def FmtCtx.track (c : FmtCtx) (prev next : Tok) : FmtCtx :=
 /-- The opening angle bracket of `count<Type>(…)`. -/
 def startsCountType (prev next : Tok) : List Tok → Bool
   | (.word, _) :: (.greater, _) :: (.openParen, _) :: _ =>
-    prev == (.word, "count") && next.1 == .less
+    (prev == (.word, "count") || prev == (.word, removeSetItemName)) && next.1 == .less
   | _ => false
 
 /-- The compact gaps in a typed count's prefix. -/

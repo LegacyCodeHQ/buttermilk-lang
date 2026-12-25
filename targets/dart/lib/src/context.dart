@@ -119,7 +119,7 @@ class Context {
   Set<String> _findGuarded() {
     final guarded = {
       for (final t in program.types)
-        if (t.limits != null) t.name,
+        if (t.limits != null || t.isSet) t.name,
     };
     for (var changed = true; changed;) {
       changed = false;

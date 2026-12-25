@@ -192,7 +192,7 @@ theorem read_bound_number {file : File} {env : Env} {head : Name} {parts : List 
     | param _ _ _ admitted =>
       unfold intBacked at numeric
       split at numeric <;> try contradiction
-      rename_i label rep limits declared
+      rename_i label rep limits unordered declared
       have storage : rep.text = "int" ∨ rep.text = "long" := by simpa using numeric
       cases r <;> simp_all [admitsResult]
   obtain ⟨x, rfl⟩ := number

@@ -313,6 +313,13 @@ fn check_decl(cx: &Context, t: &TypeDecl) -> String {
             body.push("}".to_string());
         }
     } else if let Some(item) = &t.list {
+        if t.set {
+            if t.non_empty {
+                body.push(r#"if v.0.is_empty() { std::panic::panic_any(BoundaryError { message: format!("{at}: expected a nonempty set") }); }"#.into());
+            }
+            body.push(r#"let mut seen = std::collections::HashSet::with_capacity(v.0.len());"#.into());
+            body.push(r#"if v.0.iter().any(|item| !seen.insert(&item.0)) { std::panic::panic_any(BoundaryError { message: format!("{at}: duplicate set member") }); }"#.into());
+        }
         if let Some(limits) = &t.limits {
             body.push("let length = v.0.len() as u128;".to_string());
             body.push(format!("if !({}u128..{}u128).contains(&length) {{", limits.from, limits.until));

@@ -1340,7 +1340,7 @@ private theorem fitsContainsNoMatch {file : File} {test : Bool} {env : List (Str
   | _, _, .parts _ _ _ h | _, _, .tag _ _ _ _ h => fieldsFitContainNoMatch h
   | _, _, .binary _ _ left right _ | _, _, .range _ _ left right _ | _, _, .listAppend _ _ left right _ =>
     by simp [containsControl, fitsContainsNoMatch left, fitsContainsNoMatch right]
-  | _, _, .list _ _ _ _ h _ => itemsFitContainNoMatch h
+  | _, _, .list _ _ _ _ _ h _ => itemsFitContainNoMatch h
   | _, _, .call _ _ _ h => argsFitContainNoMatch h
   | _, _, .method _ _ _ _ _ _ _ recv args =>
     by simp [containsControl, fitsContainsNoMatch recv, argsFitContainNoMatch args]

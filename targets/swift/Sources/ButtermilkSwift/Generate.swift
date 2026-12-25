@@ -179,6 +179,12 @@ private func checkDecl(_ cx: Context, _ t: TypeDecl) -> [String] {
         }
         body += (checked < choices.count ? ["default:", "    break"] : []) + ["}"]
     } else if let item = t.list {
+        if t.set == true {
+            if t.nonEmpty == true {
+                body.append(#"if checked.items.isEmpty { boundaryError("\(at): expected a nonempty set") }"#)
+            }
+            body.append(#"if Swift.Set(checked.items.map(\.value)).count != checked.items.count { boundaryError("\(at): duplicate set member") }"#)
+        }
         if let limits = t.limits {
             body += [
                 "let length = UInt64(checked.items.count)",

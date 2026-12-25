@@ -36,7 +36,7 @@ def removalShape (list : Name) : RemovalShape :=
   ⟨list.text, removed, remaining, [⟨removed, list⟩, ⟨remaining, list⟩]⟩
 
 def RemovalShape.declaration (shape : RemovalShape) (name : Name) : Decl :=
-  .type ⟨name, .parts shape.parts, none⟩
+  .type ⟨name, .parts shape.parts, none, false⟩
 
 /-- The flag is one exactly when a copy went into the removed list. -/
 def removedAny (shape : RemovalShape) (state skipped accumulator : Name) (position : Position) : Value :=
@@ -44,7 +44,7 @@ def removedAny (shape : RemovalShape) (state skipped accumulator : Name) (positi
     ⟨none, .number "1" position⟩ position
 
 def removalFold (operation item state skipped skipState : Name) (shape : RemovalShape)
-    (items condition : Value) (steps : List Step) : Value :=
+    (items condition : Value) (steps : List Step) (collectionType : String := shape.listType) : Value :=
   let ⟨receiver, removed, remaining, parts⟩ := shape
   let pos := operation.position
   let get := fun field => Value.path state [field]
@@ -60,6 +60,6 @@ def removalFold (operation item state skipped skipState : Name) (shape : Removal
     -- further items without applying the predicate again.
     branch (removedAny shape state skipped skipState pos) keep ⟨some steps, decide⟩
   else decide
-  .forValue item items receiver state (record fun _ => .list [] pos) ⟨if operation.text == removeOneName then none else some steps, body⟩ pos
+  .forValue item items collectionType state (record fun _ => .list [] pos) ⟨if operation.text == removeOneName then none else some steps, body⟩ pos
 
 end Buttermilk

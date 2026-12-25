@@ -833,7 +833,9 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
       [{
         id := if countError.isSome then .L6 else .F5
         message := countError.getD (removal.map (fun op =>
-          s!"`{op}` needs outcome arms on the receiver of a list's function")
+          if op == removeSetItemName then
+            "removeItem needs a nonempty set receiver, a compatible remainder set, and outcome arms"
+          else s!"`{op}` needs outcome arms on the receiver of a list's function")
           |>.getD s!"`{fn.text}` is not a declared function")
         position := fn.position
         found := .text (if countError.isSome then countName else removal.getD fn.text)
@@ -1005,6 +1007,10 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
         id := .L7, position, found := .text "[",
         message := s!"{items.length} items are outside `{name}`'s length range",
         fix := "give the list a length within its declared range" }]) ++
+      (if t.collectionLiteralOK items then [] else [{
+        id := .L11, position, found := .text "[",
+        message := "a set initializer needs distinct scalar literals",
+        fix := "write each set member once as a literal" }]) ++
       itemsErrors file test env needs items item.text
     | _ => [{
         id := .L3
@@ -2031,7 +2037,20 @@ def typeErrors (file : File) (writableNames : List String) (t : TypeDecl) : List
 def fnErrorsInMode (file : File) (f : FnDecl) (matchFunctions : Bool) : List Error :=
   if matchFunctions then (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0 && e.id != .FO0 && e.id != .O10 && e.id != .W5 && e.id != .L9) else fnErrors file f
 
-/-- The errors in declarations, given the type, value, function and contract names
+private def setTypeErrors (file : File) (t : TypeDecl) : List Error :=
+  if !t.isSet then [] else
+    let itemOK := match t.body with
+      | .list item _ => file.setItemOK item.text
+      | _ => false
+    (if itemOK then [] else [{
+      id := .L11, position := t.name.position, found := .text t.name.text,
+      message := "a set needs a named string or integer item type",
+      fix := "use an item type stored as string, int, or long" }]) ++
+    (if (file.declaredOps.contains (t.name.text, .first)) then [{
+      id := .L11, position := t.name.position, found := .text "first",
+      message := "a set has no first member", fix := "remove the first operator grant" }] else [])
+
+ /-- The errors in declarations, given the type, value, function and contract names
 declared before them. The match lowering pass covers function bodies. -/
 def checkDecls (file : File) (writableNames : List String) :
     List (String × Position) → List (String × Position) → List (String × Position) →
@@ -2147,7 +2166,7 @@ where a declared type belongs is B3 or B4. None means it is accepted. -/
 def check (file : File) (matchFunctions : Bool := true) : List Error :=
   (checkDecls file (writable file) [] [] [] [] file.decls matchFunctions ++ opRepeats [] file.opSyms ++
     loopErrors file ++ mainRepeats file ++ testsErrors file ++ unusedErrors file).map boundary ++
-  (if matchFunctions then (conversionCheckErrors file).map boundary else [])
+  (if matchFunctions then (file.types.flatMap (setTypeErrors file) ++ conversionCheckErrors file).map boundary else [])
 -- #endregion check
 
 -- #region check-correct
@@ -2555,7 +2574,7 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
       simp only [reduceCtorEq, and_false, false_iff]
       intro hf; cases hf; simp_all
     | some t =>
-      obtain ⟨tn, body, limits⟩ := t
+      obtain ⟨tn, body, limits, unordered⟩ := t
       cases body with
       | stored r =>
         simp only
@@ -2986,21 +3005,21 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
       simp only [reduceCtorEq, and_false, false_iff]
       intro hf; cases hf; simp_all
     | some t =>
-      obtain ⟨tn, body, bounds⟩ := t
+      obtain ⟨tn, body, bounds, unordered⟩ := t
       cases body with
       | list item ne =>
         simp only [List.append_eq_nil_iff, itemsErrors_eq_nil_iff file test env items item.text]
         constructor
-        · rintro ⟨hd, ⟨hne, length⟩, hi⟩
-          have allowed : (TypeDecl.mk tn (.list item ne) bounds).admits items.length = true := by
+        · rintro ⟨hd, ⟨⟨hne, length⟩, distinct⟩, hi⟩
+          have allowed : (TypeDecl.mk tn (.list item ne) bounds unordered).admits items.length = true := by
             split at length <;> simp_all
-          refine .list hn rfl (fun h he => ?_) allowed hi hd
+          refine .list hn rfl (fun h he => ?_) allowed (by split at distinct <;> simp_all) hi hd
           subst he; simp [h] at hne
         · intro hf
           cases hf with
-          | list hn' hb hne length hi hd =>
+          | list hn' hb hne length distinct hi hd =>
             rw [hn] at hn'; cases hn'; cases hb
-            refine ⟨hd, ⟨?_, by simp [length]⟩, hi⟩
+            refine ⟨hd, ⟨⟨?_, by simp [length]⟩, by simp [distinct]⟩, hi⟩
             cases ne
             · simp
             · cases items with

@@ -1,3 +1,4 @@
+import Buttermilk.Sets
 import Buttermilk.Double
 import ButtermilkText.Lex
 import Buttermilk.File
@@ -180,7 +181,7 @@ def bodyAt (i : Nat) : Except Error (TypeBody × Nat) :=
         let (item, j) ← nameAt ts .P35 "expected the endpoint type after `range<`" "range<Name>" (i + 2)
         let j ← expectAt ts .greater .P35 "expected `>` after the endpoint type" ">" j
         .ok (.range item, j)
-      else if text == "list" && isAt ts .less (i + 1) then do
+      else if (text == "list" || text == "set") && isAt ts .less (i + 1) then do
         let (item, j) ← nameAt ts .P30 "expected the items' type after `list<`" "list<Name>" (i + 2)
         let j ← expectAt ts .greater .P30 s!"expected `>` after `list<{item.text}`" s!"list<{item.text}>" j
         if isAt ts .plus j then .ok (.list item true, j + 1) else .ok (.list item false, j)
@@ -440,6 +441,13 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
     | some (.word, text) =>
       if isKeyword text then .error (errorAt ts .P6 "expected a value" "25" i)
       else if isNumber text then numericAt ts i (i + 1) text
+      else if text == removeSetItemName && isAt ts .less (i + 1) &&
+          isAt ts .greater (i + 3) && isAt ts .openParen (i + 4) then do
+        let (remainingType, afterType) ← nameAt ts .P6 "expected a declared remainder set type" "EligibleDriverIds" (i + 2)
+        let (arguments, j) ← callArgsAt depth ts.size (afterType + 2) []
+        let j ← expectAt ts .openBrace .P34 "expected removal outcomes" "{" j
+        let call := Value.call ⟨text, indexPos i⟩ (.path remainingType [] :: arguments)
+        removalArmsAt depth call (indexPos i) j
       else if text == countName && isAt ts .less (i + 1) &&
           isAt ts .greater (i + 3) && isAt ts .openParen (i + 4) then do
         let (resultType, j) ← nameAt ts .P6 "expected a declared count result type" "DownloadCount" (i + 2)
@@ -930,6 +938,7 @@ def typeDeclAt (i : Nat) : Except Error (TypeDecl × Nat) := do
   let (name, i) ← nameAt ts .P2 "expected the type's name after `type`" "type Celsius: int" (i + 1)
   let i ← expectAt ts .colon .P3 "expected `:` after the type's name"
     s!"type {name.text}: {match ts[i]? with | some (.word, w) => w | _ => "int"}" i
+  let isSet := ts[i]? == some (.word, "set") && isAt ts .less (i + 1)
   let (body, i) ← bodyAt ts i
   -- `in` and a number start a range; `in type` starts a platform's next type.
   let numberAt (j : Nat) : Except Error (Name × Nat) := do
@@ -952,9 +961,9 @@ def typeDeclAt (i : Nat) : Except Error (TypeDecl × Nat) := do
       if !(isAt ts .dot j && isAt ts .dot (j + 1) && isAt ts .less (j + 2)) then
         throw (errorAt ts .P36 "expected `..<` between the endpoints" s!"type {name.text}: int in 0..<60" j)
       let (hi, k) ← numberAt (j + 3)
-      .ok ({ name, body, limits := some (lo, hi) }, k)
-    else .ok ({ name, body }, i)
-  | _ => .ok ({ name, body }, i)
+      .ok ({ name, body, limits := some (lo, hi), isSet }, k)
+    else .ok ({ name, body, isSet }, i)
+  | _ => .ok ({ name, body, isSet }, i)
 
 /-- A platform's items, up to `}`: each `in`, `out` or `in out` type, and each
 operation, `fn`. `fuel` bounds them. -/

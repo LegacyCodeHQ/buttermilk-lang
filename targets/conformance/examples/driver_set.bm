@@ -1,0 +1,37 @@
+import std.sets { removeItem }
+
+type DriverId: string
+op DriverId: ==
+
+type EligibleDrivers: set<DriverId>
+op EligibleDrivers: ==
+
+type NonEmptyEligibleDrivers: set<DriverId>+
+type Withdrawal: driverNotEligible | driverWithdrawn(remaining: NonEmptyEligibleDrivers) | lastEligibleDriverWithdrawn
+
+fn (eligible: NonEmptyEligibleDrivers) withdrawDriver(driver: DriverId): Withdrawal {
+  return removeItem<EligibleDrivers>(eligible, driver) {
+    noMatch => driverNotEligible
+    matched(remaining) => if remaining == [] {
+      lastEligibleDriverWithdrawn
+    } else {
+      driverWithdrawn(remaining = NonEmptyEligibleDrivers(remaining))
+    }
+  }
+}
+
+entry fn withdraw(eligible: NonEmptyEligibleDrivers, driver: DriverId): Withdrawal {
+  return eligible.withdrawDriver(driver)
+}
+
+test miss {
+  withdraw(["lin"], "noor")
+}
+
+test remains {
+  withdraw(["lin", "noor"], "lin")
+}
+
+test last {
+  withdraw(["lin"], "lin")
+}

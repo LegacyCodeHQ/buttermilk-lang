@@ -75,6 +75,8 @@ structure TypeDecl where
   name : Name
   body : TypeBody
   limits : Option (Name × Name) := none
+  /-- An unordered set, stored using the collection body. -/
+  isSet : Bool := false
   deriving DecidableEq, Repr
 
 /-- Whether a type's declared range admits a number; a type without one admits any. -/

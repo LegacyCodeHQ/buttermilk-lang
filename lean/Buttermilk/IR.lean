@@ -95,6 +95,7 @@ structure TypeDecl where
   platform : Option String := none
   /-- For a type with a range, its first value and the value just after its last. -/
   limits : Option (Int × Int) := none
+  isSet : Bool := false
   deriving Repr
 
 /-- The internal choice that the conditional lowering passes to an IR selection.
@@ -434,6 +435,7 @@ def lowerType (builtin : Bool) (t : Buttermilk.TypeDecl) : TypeDecl :=
       | .choices cs => .choices (cs.map fun c => (c.tag.text, parts c.parts))
       | .range item => .range item.text
       | .list item nonEmpty => .list item.text nonEmpty,
+    isSet := t.isSet
     limits := match t.body with
       | .list .. => t.lengthBounds?
       | _ => t.limits.map fun (lo, hi) => (lo.text.toInt!, hi.text.toInt!) }

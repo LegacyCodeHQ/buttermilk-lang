@@ -29,6 +29,8 @@ struct TypeDecl: Decodable {
     var choices: [Choice]?
     /// A list type's item type.
     var list: String?
+    var set: Bool?
+    var nonEmpty: Bool?
     var limits: Limits?
 }
 

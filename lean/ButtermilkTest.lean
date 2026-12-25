@@ -77,6 +77,7 @@ import ButtermilkTest.Lists
 import ButtermilkTest.ListAppend
 import ButtermilkTest.ListRemoval
 import ButtermilkTest.ListCount
+import ButtermilkTest.Sets
 import ButtermilkTest.PredicateParameters
 import ButtermilkTest.TypeFunctions
 import ButtermilkTest.Imports

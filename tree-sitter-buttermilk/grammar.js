@@ -96,11 +96,11 @@ export default grammar({
     _body: ($) => choice($._body_word, $.list_type, $.range_type, $.predicate_type, $.parts, $.choices),
 
     // `list` is no keyword: where a body starts, it is the word `list` unless `<` follows.
-    _body_word: ($) => choice($.name, alias("list", $.name), alias("range", $.name), alias("predicate", $.name)),
+    _body_word: ($) => choice($.name, alias("list", $.name), alias("set", $.name), alias("range", $.name), alias("predicate", $.name)),
 
     // body = "list" "<" name ">" [ "+" ]   -- a list: zero or more, or with + one or more
     list_type: ($) =>
-      seq("list", "<", field("item", $.name), ">", optional(field("one_or_more", "+"))),
+      seq(choice("list", "set"), "<", field("item", $.name), ">", optional(field("one_or_more", "+"))),
 
     range_type: ($) => seq("range", "<", field("item", $.name), ">"),
 
@@ -341,10 +341,13 @@ export default grammar({
       seq("count", "<", field("type", $.name), ">", "(", field("list", $._value), ")"),
 
     removal_value: ($) =>
-      seq($.call, "{", choice(
+      seq(choice($.call, alias($._set_removal_call, $.call)), "{", choice(
         seq(alias($._no_match_arm, $.match_arm), alias($._matched_arm, $.match_arm)),
         seq(alias($._matched_arm, $.match_arm), alias($._no_match_arm, $.match_arm)),
       ), "}"),
+
+    _set_removal_call: ($) =>
+      seq("removeItem", "<", $.name, ">", "(", commaSep1($._value), ")"),
 
     _no_match_arm: ($) => seq("noMatch", "=", ">", choice($._value, $.match_block)),
     _matched_arm: ($) =>

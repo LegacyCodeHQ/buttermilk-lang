@@ -407,6 +407,15 @@
           "type": "ALIAS",
           "content": {
             "type": "STRING",
+            "value": "set"
+          },
+          "named": true,
+          "value": "name"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "STRING",
             "value": "range"
           },
           "named": true,
@@ -427,8 +436,17 @@
       "type": "SEQ",
       "members": [
         {
-          "type": "STRING",
-          "value": "list"
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "list"
+            },
+            {
+              "type": "STRING",
+              "value": "set"
+            }
+          ]
         },
         {
           "type": "STRING",
@@ -2757,8 +2775,22 @@
       "type": "SEQ",
       "members": [
         {
-          "type": "SYMBOL",
-          "name": "call"
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "call"
+            },
+            {
+              "type": "ALIAS",
+              "content": {
+                "type": "SYMBOL",
+                "name": "_set_removal_call"
+              },
+              "named": true,
+              "value": "call"
+            }
+          ]
         },
         {
           "type": "STRING",
@@ -2818,6 +2850,60 @@
         {
           "type": "STRING",
           "value": "}"
+        }
+      ]
+    },
+    "_set_removal_call": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "removeItem"
+        },
+        {
+          "type": "STRING",
+          "value": "<"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "name"
+        },
+        {
+          "type": "STRING",
+          "value": ">"
+        },
+        {
+          "type": "STRING",
+          "value": "("
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_value"
+            },
+            {
+              "type": "REPEAT",
+              "content": {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "STRING",
+                    "value": ","
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "_value"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "type": "STRING",
+          "value": ")"
         }
       ]
     },

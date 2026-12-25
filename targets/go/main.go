@@ -50,7 +50,9 @@ type typeDecl struct {
 	Parts    []partType `json:"parts"`
 	Choices  []choice   `json:"choices"`
 	// List is a list type's item type (notebook: reference/lists).
-	List *string `json:"list"`
+	List     *string `json:"list"`
+	Set      bool    `json:"set"`
+	NonEmpty bool    `json:"nonEmpty"`
 	// Limits is a type's range: its first value and the value after its last.
 	Limits *limits `json:"limits"`
 }
@@ -1122,7 +1124,7 @@ func findGuarded(types []typeDecl) map[string]bool {
 	declared := map[string]bool{}
 	for _, t := range types {
 		declared[t.Name] = true
-		if t.Limits != nil {
+		if t.Limits != nil || t.Set {
 			guarded[t.Name] = true
 		}
 	}
@@ -1228,6 +1230,13 @@ func (w writer) checkDecl(t typeDecl) string {
 			body = append([]string{"switch c := v.(type) {"}, append(arms, "}")...)
 		}
 	case t.List != nil:
+		if t.Set {
+			if t.NonEmpty {
+				body = append(body, `if len(v) == 0 { panic(BoundaryError{where + ": expected a nonempty set"}) }`)
+			}
+			body = append(body, "seen := make(map["+w.typ(*t.List)+"]bool, len(v))", "for _, item := range v {",
+				`if seen[item] { panic(BoundaryError{where + ": duplicate set member"}) }`, "seen[item] = true", "}")
+		}
 		if t.Limits != nil {
 			body = append(body, "length := uint64(len(v))",
 				"if length < uint64("+t.Limits.From+") || length >= uint64("+t.Limits.Until+") {",

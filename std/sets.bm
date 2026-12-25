@@ -1,0 +1,6 @@
+type Member: string
+type Members: set<Member>
+
+entry fn empty(): Members {
+  return []
+}
