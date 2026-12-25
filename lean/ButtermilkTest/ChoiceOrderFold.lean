@@ -26,4 +26,12 @@ private def ticketFold (order fallback : String) : String :=
 #guard ids ((ticketFold "current.id < candidate.id" "current").replace
   "result.id <= t.id" "result.id >= t.id") == []
 
+private def ticketWithPayload (order : String) : String :=
+  (ticketFold order "current")
+    |>.replace "select(id: TicketId)" "select(eligible: Eligibility, id: TicketId)"
+    |>.replace "select(id = candidate.id)" "select(eligible = candidate.eligible, id = candidate.id)"
+
+#guard ids (ticketWithPayload "candidate.id < current.id") == []
+#guard ids (ticketWithPayload "current.id < candidate.id") == ["K5"]
+
 end ButtermilkTest.Verification

@@ -2264,7 +2264,10 @@ A different result choice has no such part to read.
 For an item meeting the condition, the turn must establish the selected
 choice and the comparison for that item. Once a turn has established them,
 each later turn must still return that choice and must preserve or improve
-the bound. The verifier uses the same list induction as a numeric fold.
+the bound. The verifier uses the same list induction as a numeric fold. The
+selected choice may carry other payload fields. The proof reads the
+declared field named by the guarantee and follows the value written for
+that field, regardless of its position within the payload.
 The initial accumulator may be another choice. This rule checks the direct
 fold itself, with a single numeric field on the selected choice and an item part,
 and reports K5 if establishment or preservation cannot be checked.

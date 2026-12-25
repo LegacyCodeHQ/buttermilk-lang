@@ -1,4 +1,5 @@
 import Buttermilk.ChoiceClaim
+import Buttermilk.PairwiseClaim
 
 /-! A matching list item establishes a numeric bound inside a selected choice.
 Each later turn must still return that choice and respect the bound. -/
@@ -66,9 +67,6 @@ private def Guard.covers (g : Guard) (r : Result) (bound : Int) : Prop :=
   ∃ fields n, r = .tag g.tag.text fields ∧ r.project [g.field] = some (.number n) ∧
     Relations.compare g.order n bound = true
 
-private def Guard.armType (file : File) (ty : String) (g : Guard) : Bool :=
-  file.choicePartTypes ty g.tag.text == [g.payloadType]
-
 /-- Check a turn against either the current item or the previous accumulator.
 Being in the selected arm of a match is also evidence for the accumulator's tag. -/
 private def turn (file : File) (facts : BindingFacts) (g : Guard) (cond : Cond)
@@ -78,9 +76,10 @@ private def turn (file : File) (facts : BindingFacts) (g : Guard) (cond : Cond)
   | fuel + 1, ctx, known, tagged, value =>
     known.refute cond ||
     match value with
-    | .tag tag [(field, payload)] =>
-      tag.text == g.tag.text && field.text == g.field.text &&
-        provesBody file facts bound g.payloadType ctx payload []
+    | .tag tag fields =>
+      tag.text == g.tag.text &&
+        (PairwiseClaim.fieldSite g.field fields (file.choicePartTypes ty tag.text)).any fun (payload, type) =>
+          type == g.payloadType && provesBody file facts bound g.payloadType ctx payload []
     | .path name [] =>
       name.text == acc.text && tagged && (choiceOf? file ty name.text).isNone &&
         RelationalReturns.provesPath file bound g.payloadType ctx name [g.field]
@@ -106,7 +105,7 @@ private def fold (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (q :
     let fuel := bodyDepth [] body.result
     root.text == q.root.text && EveryItem.sameParts parts q.parts &&
       (choiceOf? file collectionType root.text).isNone && item.text != acc.text &&
-      q.guard.armType file f.result.text && (body.steps.getD []).isEmpty &&
+      (body.steps.getD []).isEmpty &&
       turn file facts q.guard q.given acc f.result.text (q.guard.relation item q.guard.itemParts)
         names fuel ctx [[]] false body.result &&
       turn file facts q.guard .always acc f.result.text (q.guard.relation acc [q.guard.field])
@@ -128,7 +127,7 @@ private theorem readPart {env : Env} {name : Name} {parts : List Name} {r v : Re
 private theorem turn_sound {file : File} {facts : BindingFacts} {g : Guard} {cond : Cond}
     {acc : Name} {ty : String} {bound : RelationalReturns.Goal} {names : Names}
     {inputs : Env} {v : Result} {limit : Int}
-    (helpers : BindingModels file facts) (armType : g.armType file ty = true)
+    (helpers : BindingModels file facts)
     (whole : bound.selected = []) (noOffset : bound.offset = .none) (sameOrder : bound.comparison = g.order)
     (owed : cond.value file inputs v = true) :
     ∀ fuel {ctx : Context} {env : Env} {known : Ways} {tagged : Bool} {value : Value} {r : Result},
@@ -138,29 +137,29 @@ private theorem turn_sound {file : File} {facts : BindingFacts} {g : Guard} {con
       SourceEvaluates file true env value ty r → g.covers r limit
   | 0, _, _, _, _, _, _, _, _, _, _, _, _, h, _ => by simp [turn] at h
   | fuel + 1, ctx, env, known, tagged, value, r, models, held, said, accBound, tagFact, right, h, run => by
-    have again := @turn_sound file facts g cond acc ty bound names inputs v limit helpers armType whole noOffset sameOrder owed fuel
+    have again := @turn_sound file facts g cond acc ty bound names inputs v limit helpers whole noOffset sameOrder owed fuel
     simp only [turn, Bool.or_eq_true] at h
     rcases h with refuted | h
     · rw [Ways.refute_sound refuted said] at owed
       contradiction
     · split at h <;> try contradiction
-      · rename_i tag field payload
-        simp only [Bool.and_eq_true, beq_iff_eq] at h
-        obtain ⟨⟨tagName, fieldName⟩, ordered⟩ := h
+      · rename_i tag written
+        obtain ⟨tagName, payloadSite⟩ := Bool.and_eq_true_iff.mp h
+        obtain ⟨⟨payload, type⟩, found, checked⟩ := (Option.any_eq_true ..).mp payloadSite
+        obtain ⟨sameType, ordered⟩ := Bool.and_eq_true_iff.mp checked
+        have tagName := beq_iff_eq.mp tagName
+        have sameType := beq_iff_eq.mp sameType
+        change type = g.payloadType at sameType
+        subst type
         cases run with
         | tag fields =>
-          have partTypes : file.choicePartTypes ty tag.text = [g.payloadType] := by
-            simpa [Guard.armType, tagName, beq_iff_eq] using armType
-          rw [partTypes] at fields
-          cases fields with
-          | cons one rest =>
-            cases rest
-            obtain ⟨n, shift, number, shiftRead, comparison⟩ := provesBody_sound helpers models right ordered (.ret one)
-            simp [noOffset, RelationalOffsets.Offset.read] at shiftRead
-            simp only [whole, Result.project, Option.some.injEq] at number
-            refine ⟨[(field.text, .number n)], n, by rw [tagName, number], ?_, ?_⟩
-            · simp [Result.project, fieldName, number] <;> rfl
-            · simpa [← shiftRead, sameOrder] using comparison
+          obtain ⟨_, read, evaluated⟩ := PairwiseClaim.fieldSite_sound fields found
+          obtain ⟨n, shift, number, shiftRead, comparison⟩ := provesBody_sound helpers models right ordered (.ret evaluated)
+          simp [noOffset, RelationalOffsets.Offset.read] at shiftRead
+          simp only [whole, Result.project, Option.some.injEq] at number
+          refine ⟨_, n, by rw [tagName], ?_, ?_⟩
+          · simp [Result.project, read, number]
+          · simpa [← shiftRead, sameOrder] using comparison
       · rename_i name
         simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at h
         obtain ⟨⟨⟨isAcc, tagged⟩, localName⟩, compared⟩ := h
@@ -241,7 +240,7 @@ private theorem fold_sound {file : File} {claims : Relations.ClaimCheck} {f : Fn
   rename_i item root parts collectionType acc initial body pos steps returned
   rw [steps, returned] at run
   simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, Option.isNone_iff_eq_none] at checked
-  obtain ⟨⟨⟨⟨⟨⟨⟨sameRoot, partsAgree⟩, noChoice⟩, different⟩, armType⟩, empty⟩, gains⟩, keeps⟩ := checked
+  obtain ⟨⟨⟨⟨⟨⟨sameRoot, partsAgree⟩, noChoice⟩, different⟩, empty⟩, gains⟩, keeps⟩ := checked
   cases run with
   | ret evaluated =>
     cases evaluated with
@@ -279,12 +278,12 @@ private theorem fold_sound {file : File} {claims : Relations.ClaimCheck} {f : Fn
           obtain ⟨z, projected⟩ := number value member
           have own : (((acc.text, state) :: (item.text, value) :: bindParams f.params args : Env).lookup item.text) = some value := by
             simp [List.lookup_cons, beq_eq_false_iff_ne.mpr different]
-          exact ⟨z, projected, turn_sound (bound := q.guard.relation item q.guard.itemParts) helpers armType rfl rfl rfl owed _
+          exact ⟨z, projected, turn_sound (bound := q.guard.relation item q.guard.itemParts) helpers rfl rfl rfl owed _
             context held ⟨[], by simp, by simp⟩ (by simp [here]) (by simp)
             ((readPart own).mpr projected) gains one⟩
         · intro prior _ known owed
           obtain ⟨z, projected, fields, old, tagged, part, compared⟩ := known owed
-          have previous := turn_sound (bound := q.guard.relation acc [q.guard.field]) helpers armType rfl rfl rfl (rfl : Cond.value file _ value .always = true) _
+          have previous := turn_sound (bound := q.guard.relation acc [q.guard.field]) helpers rfl rfl rfl (rfl : Cond.value file _ value .always = true) _
             context held ⟨[], by simp, by simp⟩ (by simp [here]) (fun _ => ⟨fields, by rw [here, tagged]⟩)
             ((readPart here).mpr part) keeps one
           obtain ⟨newFields, amount, chosen, value, preserved⟩ := previous
