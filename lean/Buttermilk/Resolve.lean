@@ -2,6 +2,7 @@ import Buttermilk.Valid
 import Buttermilk.Claims
 import Buttermilk.MatchPart
 import Buttermilk.Copy
+import Buttermilk.PredicateLambda
 
 /-!
 # Resolving calls of a type's functions
@@ -105,6 +106,11 @@ private def bindMatched (file : File) (env : Around) (head : Name) (parts : List
     scope := env.scope.bind name.text type
     matched := (head.text :: parts.map (·.text), name) :: env.matched })
 
+private def freshLocal (base : Name) : Resolving Name := do
+  let name := matchedName (← get).taken base []
+  modify fun s => { s with taken := name.text :: s.taken }
+  return name
+
 /-- Give an expression a fresh local name at its own evaluation point. -/
 private def saveAt (base : Name) (value : Value) (type : String) : Resolving Name := do
   let name := matchedName (← get).taken base []
@@ -173,6 +179,17 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     let left ← left.resolve file env type
     let (later, right) ← apart (right.resolve file env type)
     return .binary op (← before left type later) right
+  | .call fn [target, .call ⟨"#predicate", at_⟩ [.path item [], .path itemType [], condition]] => do
+    let unchanged := Value.call fn [target, .call ⟨predicateLambdaName, at_⟩
+      [.path item [], .path itemType [], condition]]
+    if !env.runs || !importsRemoval file.imports fn.text then return unchanged
+    let some shape := file.removalShape? type itemType.text | return unchanged
+    let target ← target.resolve file env shape.listType
+    let state ← freshLocal ⟨"removalState", fn.position⟩
+    let skipped ← freshLocal ⟨"removedItem", fn.position⟩
+    let skipState ← freshLocal ⟨"alreadyRemoved", fn.position⟩
+    let (own, condition) ← apart (condition.resolve file (env.bind item.text itemType.text) joinedType)
+    return (removalFold fn item state skipped skipState shape target condition own.steps)
   | .call fn [target, item] => do
     if fn.text == appendName && importsAppend file.imports then
       let target ← target.resolve file env type

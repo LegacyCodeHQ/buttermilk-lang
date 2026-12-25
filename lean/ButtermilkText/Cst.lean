@@ -108,6 +108,7 @@ inductive NodeKind where
   | listValue
   /-- A match expression, its subject, and arms. -/
   | matchValue
+  | predicateLambda
   | forValue
   | ifValue
   | comparison

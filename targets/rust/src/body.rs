@@ -1,6 +1,6 @@
 //! Values and steps as Rust: what a function, an operation, a top-level value or a
-//! test computes. Every value is owned: a name is read with `.clone()`, so the
-//! generated code never shares a value it could change, as Buttermilk never does.
+//! test computes. Values are owned. Reading a name copies a primitive or clones
+//! a declared type to preserve the original binding.
 
 use std::collections::HashMap;
 
@@ -115,10 +115,11 @@ impl<'c, 'p> Body<'c, 'p> {
     /// A value, owned.
     pub fn value(&mut self, e: &Expr) -> Code {
         if let Some(place) = self.place(e) {
-            return if place.deref {
-                Code::atom(format!("{}::clone(&{})", self.ty(&e.ty), place.text))
-            } else {
-                Code::atom(format!("{}.clone()", place.text))
+            return match (is_primitive(&e.ty), place.deref) {
+                (true, false) => Code::atom(place.text),
+                (true, true) => Code::compound(format!("*{}", place.text)),
+                (false, true) => Code::atom(format!("{}::clone(&{})", self.ty(&e.ty), place.text)),
+                (false, false) => Code::atom(format!("{}.clone()", place.text)),
             };
         }
         if let Some(bits) = e.double {

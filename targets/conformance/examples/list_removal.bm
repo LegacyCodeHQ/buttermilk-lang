@@ -1,0 +1,47 @@
+import std.lists { removeOne, removeAll }
+
+type Deck: string
+op Deck: ==
+
+type Decks: list<Deck>
+type DeckRemoval: (removed: Decks, remaining: Decks)
+type Deletion: deckNotFound | deckRemoved(removed: Deck, remaining: Decks)
+
+fn (decks: Decks) removeOne(requested: Deck): Deletion {
+  let deletion: DeckRemoval = removeOne(decks, fn (deck: Deck) {
+    deck == requested
+  })
+  return for deck in deletion.removed with outcome = deckNotFound {
+    deckRemoved(removed = deck, remaining = deletion.remaining)
+  }
+}
+
+fn (decks: Decks) removeAll(requested: Deck): DeckRemoval {
+  return removeAll(decks, fn (deck: Deck) {
+    deck == requested
+  })
+}
+
+entry fn deleteOne(decks: Decks, requested: Deck): Deletion {
+  return decks.removeOne(requested)
+}
+
+entry fn deleteAll(decks: Decks, requested: Deck): DeckRemoval {
+  return decks.removeAll(requested)
+}
+
+test removesFirst {
+  deleteOne(["focus", "rest", "focus"], "focus")
+}
+
+test removesEveryMatch {
+  deleteAll(["focus", "rest", "focus"], "focus")
+}
+
+test keepsUnmatched {
+  deleteAll(["rest", "sleep"], "focus")
+}
+
+test namesAbsentDeck {
+  deleteOne([], "focus")
+}

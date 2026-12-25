@@ -64,6 +64,11 @@ def valueShape : Value → Shape
   | .binary op left right =>
     let operation := Shape.node .binary [valueShape left, .token, valueShape right]
     if op.grouped then .node .group [.token, operation, .token] else operation
+  | .call name [param, type, condition] =>
+    if name.text == predicateLambdaName then
+      .node .predicateLambda ([.token, .token, valueShape param, .token, valueShape type, .token, .token] ++
+        joinedShapes condition ++ [.token])
+    else .node .call ([.token, .token] ++ sepBy (argShapes [param, type, condition]) ++ [.token])
   | .call _ arguments => .node .call ([.token, .token] ++ sepBy (argShapes arguments) ++ [.token])
   | .convert _ value => .node .call [.token, .token, valueShape value, .token]
   | .range left right _ => .node .rangeValue [valueShape left, .token, .token, .token, valueShape right]

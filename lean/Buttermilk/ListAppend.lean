@@ -1,4 +1,4 @@
-import Buttermilk.File
+import Buttermilk.ListRemoval
 
 /-! Append adds exactly one item to the end of an immutable list.
 The receiver and result have the same named list type. -/
@@ -11,9 +11,14 @@ def appendName : String := "appendItem"
 def importsAppend (imports : List Import) : Bool :=
   imports.any fun i => i.module == appendModule && i.names.any (·.text == appendName)
 
+def isListExport (name : String) : Bool := name == appendName || isRemovalName name
+
+def importsRemoval (imports : List Import) (name : String) : Bool :=
+  isRemovalName name && imports.any fun i => i.module == appendModule && i.names.any (·.text == name)
+
 /-- A primitive-only import takes no source declarations from the module. -/
 def Import.takesSource (i : Import) : Bool :=
-  i.module != appendModule || i.names.any (·.text != appendName)
+  i.module != appendModule || i.names.any fun n => !isListExport n.text
 
 /-- A list type's item type. -/
 def File.listItem? (file : File) (type : String) : Option String :=

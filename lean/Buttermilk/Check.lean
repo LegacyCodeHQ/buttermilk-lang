@@ -689,6 +689,11 @@ private theorem divisionErrors_eq_nil (file : File) (type : String) (op : OpSym)
   split <;> simp
 
 mutual
+/-- The removal fold's empty-case flag uses the same internal numbers as joined conditions. -/
+private def internalFoldSeed (type : String) : Value → Bool
+  | .number "0" _ => type == joinedType
+  | _ => false
+
 /-- The errors in a value given the type of this name and the parameters in scope
 (V3, V5, O4, O6, O7, O9). -/
 def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List String) : Value → String → List Error
@@ -910,7 +915,9 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
     dupErrors env.values item ++ dupErrors env.values accumulator ++
     (match file.iterationItem? collectionType with
     | some itemType =>
-      fitErrors file test env needs collection collectionType ++ fitErrors file test env needs initial type ++
+      fitErrors file test env needs collection collectionType ++
+        (if internalFoldSeed type initial then []
+         else fitErrors file test env needs initial type) ++
         conditionalBranchErrors file test ((env.bind item.text itemType).bind accumulator.text type) needs body type
     | none => [invalid]) ++ (if item.text == accumulator.text then [duplicate] else []) ++ [unavailable]
   | .ifValue op left right operandType yes no position, type =>

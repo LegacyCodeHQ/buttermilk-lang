@@ -331,7 +331,7 @@ export default grammar({
     _term: ($) =>
       choice(
         $.number, $.decimal, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.copy_value, $.group, $.list_value,
-        $.method_call, $.match_value, $.if_value, $.for_value,
+        $.method_call, $.match_value, $.if_value, $.for_value, $.predicate_lambda,
       ),
 
     for_value: ($) =>
@@ -346,6 +346,9 @@ export default grammar({
         field("initial", $._value),
         field("body", $.match_block),
       ),
+
+    predicate_lambda: ($) =>
+      seq("fn", "(", field("parameter", $.name), ":", field("type", $.name), ")", "{", $._joined, "}"),
 
     // Comparisons joined by `and` and `or`; Lean reads `and` as binding tighter.
     // Parentheses hold at least two: (a < b or b < c) and c < d

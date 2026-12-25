@@ -1,6 +1,7 @@
 import Buttermilk.Double
 import ButtermilkText.Lex
 import Buttermilk.File
+import Buttermilk.PredicateLambda
 import Buttermilk.Error
 
 /-!
@@ -409,6 +410,7 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
         else .error (errorAt ts .P6 "expected a number after `-`" "-1" (i + 1))
       | _ => .error (errorAt ts .P6 "expected a number after `-`" "-1" (i + 1))
     | some (.word, "if") => conditionalAt depth i
+    | some (.word, "fn") => predicateLambdaAt depth i
     | some (.word, "for") => forAt depth i
     | some (.word, "match") => do
       let (subject, j) ← nameAt ts .P34 "expected a name after `match`" "match value { … }" (i + 1)
@@ -513,6 +515,22 @@ def ifDisjunctionAt (depth : Nat) : Nat → Nat → Except Error (IfCondition ×
       .ok (.either left right (indexPos j), next)
     else .ok (left, j)
 termination_by count _ => (8 * depth + 3, count)
+
+/-- An inline predicate, consisting of one typed parameter and a condition. -/
+def predicateLambdaAt : Nat → Nat → Except Error (Value × Nat)
+  | 0, i => .error (errorAt ts .P6 "expected a predicate lambda" "fn (item: Item) { item == selected }" i)
+  | depth + 1, i => do
+    let j ← expectAt ts .openParen .P6 "expected `(` after `fn`" "(" (i + 1)
+    let (param, j) ← partAt ts j
+    let j ← expectAt ts .closeParen .P6 "expected `)` after the predicate parameter" ")" j
+    let j ← expectAt ts .openBrace .P6 "expected `{` before the predicate condition" "{" j
+    let (condition, j) ← ifDisjunctionAt depth ts.size j
+    let j ← expectAt ts .closeBrace .P6 "expected `}` after the predicate condition" "}" j
+    let lambda := predicateLambda param.name param.type condition (indexPos i)
+    if !lambda.platformFree then
+      throw (errorAt ts .P6 "a predicate cannot call a platform" "read a value already in scope" i)
+    return (lambda, j)
+termination_by depth _ => (8 * depth + 5, 0)
 
 /-- A condition followed by a braced branch and its mandatory alternative. -/
 def conditionalAt : Nat → Nat → Except Error (Value × Nat)

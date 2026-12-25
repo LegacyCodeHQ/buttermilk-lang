@@ -88,10 +88,49 @@ offers. A method that only forwards its receiver and item to the primitive,
 without steps or contracts, has the primitive's append behavior in the verifier.
 The former `op Commits: append` grant is rejected.
 
+## Removing items by a predicate
+
+A domain can expose removal as a named function on its list type. It imports
+`removeOne`, `removeAll`, or both from `std.lists` to implement that function.
+Each operation takes the list and a pure condition with one typed parameter.
+The parameter's type is the list's item type. The condition can read values
+already in scope where the lambda is written.
+
+```bm
+import std.lists { removeOne, removeAll }
+
+type Deck: string
+type Decks: list<Deck>
+type DeckRemoval: (removed: Decks, remaining: Decks)
+
+op Deck: == fn (decks: Decks) removeOne(requested: Deck): DeckRemoval {
+  return removeOne(decks, fn (deck: Deck) {
+    deck == requested
+  })
+}
+
+fn (decks: Decks) removeAll(requested: Deck): DeckRemoval {
+  return removeAll(decks, fn (deck: Deck) {
+    deck == requested
+  })
+}
+```
+
+`removeOne` selects the first matching item. `removeAll` selects every matching
+item. Each output keeps the input order. An empty input yields two empty lists.
+When no item matches, the removed list is empty and the remaining list has the
+original contents. The original list is available after either call. The domain
+can give an empty result a name in its own sum type.
+
+A removal call's result is a declared record with `removed` and `remaining`
+fields of the input's named, possibly empty list type. A domain offering removal
+from a nonempty list must specify what happens when its last item is removed.
+
 ## The standard library
 
 `Count` is in the standard library, `std/lists.bm`, an ordinary declaration a
-program imports. `appendItem` is exported by the compiler through the same module.
+program imports. `appendItem`, `removeOne`, and `removeAll` are exported by the compiler through
+the same module.
 
 - **Shown as written**, by the reference and by each target's own `show`, never a
   language's printing: `Console.print(["Ada", "Bo"])`, `Console.print([])`.

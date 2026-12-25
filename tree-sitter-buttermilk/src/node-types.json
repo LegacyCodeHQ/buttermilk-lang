@@ -68,6 +68,10 @@
             "named": true
           },
           {
+            "type": "predicate_lambda",
+            "named": true
+          },
+          {
             "type": "range_value",
             "named": true
           },
@@ -166,6 +170,10 @@
             "named": true
           },
           {
+            "type": "predicate_lambda",
+            "named": true
+          },
+          {
             "type": "range_value",
             "named": true
           },
@@ -247,6 +255,10 @@
           },
           {
             "type": "path",
+            "named": true
+          },
+          {
+            "type": "predicate_lambda",
             "named": true
           },
           {
@@ -390,6 +402,10 @@
             "named": true
           },
           {
+            "type": "predicate_lambda",
+            "named": true
+          },
+          {
             "type": "tag_value",
             "named": true
           },
@@ -483,6 +499,10 @@
           },
           {
             "type": "path",
+            "named": true
+          },
+          {
+            "type": "predicate_lambda",
             "named": true
           },
           {
@@ -601,6 +621,10 @@
             "named": true
           },
           {
+            "type": "predicate_lambda",
+            "named": true
+          },
+          {
             "type": "range_value",
             "named": true
           },
@@ -692,6 +716,10 @@
           },
           {
             "type": "path",
+            "named": true
+          },
+          {
+            "type": "predicate_lambda",
             "named": true
           },
           {
@@ -840,6 +868,10 @@
             "named": true
           },
           {
+            "type": "predicate_lambda",
+            "named": true
+          },
+          {
             "type": "range_value",
             "named": true
           },
@@ -915,6 +947,10 @@
           },
           {
             "type": "path",
+            "named": true
+          },
+          {
+            "type": "predicate_lambda",
             "named": true
           },
           {
@@ -1054,6 +1090,10 @@
           },
           {
             "type": "path",
+            "named": true
+          },
+          {
+            "type": "predicate_lambda",
             "named": true
           },
           {
@@ -1316,6 +1356,10 @@
             "named": true
           },
           {
+            "type": "predicate_lambda",
+            "named": true
+          },
+          {
             "type": "range_value",
             "named": true
           },
@@ -1391,6 +1435,10 @@
           },
           {
             "type": "path",
+            "named": true
+          },
+          {
+            "type": "predicate_lambda",
             "named": true
           },
           {
@@ -1752,6 +1800,10 @@
             "named": true
           },
           {
+            "type": "predicate_lambda",
+            "named": true
+          },
+          {
             "type": "range_value",
             "named": true
           },
@@ -1847,6 +1899,10 @@
           },
           {
             "type": "path",
+            "named": true
+          },
+          {
+            "type": "predicate_lambda",
             "named": true
           },
           {
@@ -2070,6 +2126,10 @@
             "named": true
           },
           {
+            "type": "predicate_lambda",
+            "named": true
+          },
+          {
             "type": "range_value",
             "named": true
           },
@@ -2221,6 +2281,10 @@
           },
           {
             "type": "path",
+            "named": true
+          },
+          {
+            "type": "predicate_lambda",
             "named": true
           },
           {
@@ -2726,6 +2790,10 @@
             "named": true
           },
           {
+            "type": "predicate_lambda",
+            "named": true
+          },
+          {
             "type": "tag_value",
             "named": true
           },
@@ -2807,6 +2875,10 @@
           },
           {
             "type": "path",
+            "named": true
+          },
+          {
+            "type": "predicate_lambda",
             "named": true
           },
           {
@@ -2962,6 +3034,46 @@
     }
   },
   {
+    "type": "predicate_lambda",
+    "named": true,
+    "fields": {
+      "condition": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "comparison",
+            "named": true
+          },
+          {
+            "type": "group",
+            "named": true
+          }
+        ]
+      },
+      "parameter": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "promise",
     "named": true,
     "fields": {
@@ -3027,6 +3139,10 @@
           },
           {
             "type": "path",
+            "named": true
+          },
+          {
+            "type": "predicate_lambda",
             "named": true
           },
           {
@@ -3101,6 +3217,10 @@
           },
           {
             "type": "path",
+            "named": true
+          },
+          {
+            "type": "predicate_lambda",
             "named": true
           },
           {
@@ -3200,6 +3320,10 @@
             "named": true
           },
           {
+            "type": "predicate_lambda",
+            "named": true
+          },
+          {
             "type": "tag_value",
             "named": true
           },
@@ -3271,6 +3395,10 @@
           },
           {
             "type": "path",
+            "named": true
+          },
+          {
+            "type": "predicate_lambda",
             "named": true
           },
           {
@@ -3369,6 +3497,10 @@
             "named": true
           },
           {
+            "type": "predicate_lambda",
+            "named": true
+          },
+          {
             "type": "range_value",
             "named": true
           },
@@ -3450,6 +3582,10 @@
           },
           {
             "type": "path",
+            "named": true
+          },
+          {
+            "type": "predicate_lambda",
             "named": true
           },
           {
@@ -3699,6 +3835,10 @@
           },
           {
             "type": "path",
+            "named": true
+          },
+          {
+            "type": "predicate_lambda",
             "named": true
           },
           {

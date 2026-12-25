@@ -75,6 +75,7 @@ import ButtermilkTest.Tests
 import ButtermilkTest.Answers
 import ButtermilkTest.Lists
 import ButtermilkTest.ListAppend
+import ButtermilkTest.ListRemoval
 import ButtermilkTest.TypeFunctions
 import ButtermilkTest.Imports
 

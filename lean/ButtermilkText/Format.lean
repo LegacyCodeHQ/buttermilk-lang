@@ -180,6 +180,8 @@ def ordinaryGap (c : FmtCtx) (prev next : Tok) (rest : List Tok) : Gap :=
   else if c.depth > 0 && next.1 == .openParen &&
       (prev.1 == .closeParen || prev.1 == .closeBrace || prev.1 == .closeBracket || prev.1 == .text ||
         (prev.1 == .word && isNumber prev.2)) then .line c.depth
+  else if next == (.word, "fn") && rest.head?.any (·.1 == .openParen) &&
+      (prev.1 == .comma || prev.1 == .openParen || prev.1 == .equals) then if prev.1 == .openParen then .none else .space
   else if next.1 == .word && isKeyword next.2 && !inlineKeyword next.2 && !leadsKeyword prev then
     if c.startsMember prev next && c.blankBeforeMember next rest then .blankIn c.depth
     else if c.depth > 0 then .line c.depth else if c.blankBefore next following then .blankLine else .line 0
