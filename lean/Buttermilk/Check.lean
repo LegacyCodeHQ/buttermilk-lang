@@ -829,12 +829,18 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
 
   | .call fn arguments, name =>
     match file.fnNamed? fn.text with
-    | none => [{
+    | none =>
+      let removal := blockedRemovalOperation? fn.text
+      [{
         id := .F5
-        message := s!"`{fn.text}` is not a declared function"
+        message := removal.map (fun op =>
+          s!"`{op}` needs outcome arms on the receiver of a list's function")
+          |>.getD s!"`{fn.text}` is not a declared function"
         position := fn.position
-        found := .text fn.text
-        fix := s!"declare it, `fn {fn.text}(…): {name} \{ … }`, or call a declared function" }]
+        found := .text (removal.getD fn.text)
+        fix := if removal.isSome then
+          "use the receiver and its item predicate, with `noMatch` and `matched(remaining)` arms"
+        else s!"declare it, `fn {fn.text}(…): {name} \{ … }`, or call a declared function" }]
     | some f =>
       if f.entry then [{
         id := .F5

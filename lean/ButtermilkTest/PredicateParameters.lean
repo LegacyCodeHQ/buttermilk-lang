@@ -10,7 +10,7 @@ private def checked (text : String) : Outcome := checkCommand "decks.bm" text
 
 #guard (checked source).exit == 0
 #guard (checked (source.replace "fn (deck: Deck)" "fn (deck: DeckId)")).exit != 0
-#guard (checked (source.replace "return decks.removeOne(matches)" "return decks.removeOne(requestedId)")).exit != 0
+#guard (checked (source.replace "return decks.removeMatchingDeck(matches)" "return decks.removeMatchingDeck(requestedId)")).exit != 0
 
 #guard (checked (source.replace "type DeckPredicate: predicate<Deck>"
   "type DeckPredicate: predicate<Deck>\ntype OtherPredicate: predicate<Deck>"
@@ -24,7 +24,7 @@ import deck_library { DeckId, Deck, Decks, DeckPredicate, Deletion }
 
 entry fn deleteSaved(decks: Decks, requestedId: DeckId): Deletion {
   let matches: DeckPredicate = fn (deck: Deck) { deck.id == requestedId }
-  return decks.removeOne(matches)
+  return decks.removeMatchingDeck(matches)
 }
 
 test removesSaved {
@@ -38,11 +38,11 @@ test removesSaved {
   | .ok file =>
     let traces := IR.runTestsIR (IR.lowerSource "decks.bm" file)
     traces.map (fun (_, trace) => trace.bind List.getLast?) ==
-      [some "  returns deckRemoved(removed = (id = \"focus\"), remaining = [(id = \"rest\"), (id = \"focus\")])",
-       some "  returns deckRemoved(removed = (id = \"extra\"), remaining = [(id = \"rest\"), (id = \"focus\")])",
+      [some "  returns deckRemoved(remaining = [(id = \"rest\"), (id = \"focus\")])",
+       some "  returns deckRemoved(remaining = [(id = \"rest\"), (id = \"focus\")])",
        some "  returns deckNotFound",
-       some "  returns deckRemoved(removed = (id = \"focus\"), remaining = [(id = \"rest\")])",
-       some "  returns deckRemoved(removed = (id = \"focus\"), remaining = [])"]
+       some "  returns deckRemoved(remaining = [(id = \"rest\")])",
+       some r#"  returns deckRemoved(remaining = [(id = "focus")])"#]
   | .error _ => false
 
 end ButtermilkTest.PredicateParameters

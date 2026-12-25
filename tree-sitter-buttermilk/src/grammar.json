@@ -2705,6 +2705,150 @@
         {
           "type": "SYMBOL",
           "name": "predicate_lambda"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "removal_value"
+        }
+      ]
+    },
+    "removal_value": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "call"
+        },
+        {
+          "type": "STRING",
+          "value": "{"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_no_match_arm"
+                  },
+                  "named": true,
+                  "value": "match_arm"
+                },
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_matched_arm"
+                  },
+                  "named": true,
+                  "value": "match_arm"
+                }
+              ]
+            },
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_matched_arm"
+                  },
+                  "named": true,
+                  "value": "match_arm"
+                },
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_no_match_arm"
+                  },
+                  "named": true,
+                  "value": "match_arm"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "STRING",
+          "value": "}"
+        }
+      ]
+    },
+    "_no_match_arm": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "noMatch"
+        },
+        {
+          "type": "STRING",
+          "value": "="
+        },
+        {
+          "type": "STRING",
+          "value": ">"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_value"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "match_block"
+            }
+          ]
+        }
+      ]
+    },
+    "_matched_arm": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "matched"
+        },
+        {
+          "type": "STRING",
+          "value": "("
+        },
+        {
+          "type": "SYMBOL",
+          "name": "name"
+        },
+        {
+          "type": "STRING",
+          "value": ")"
+        },
+        {
+          "type": "STRING",
+          "value": "="
+        },
+        {
+          "type": "STRING",
+          "value": ">"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_value"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "match_block"
+            }
+          ]
         }
       ]
     },
@@ -3532,6 +3676,10 @@
         {
           "type": "SYMBOL",
           "name": "predicate_lambda"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "removal_value"
         }
       ]
     },
@@ -4229,6 +4377,14 @@
     [
       "_lead_term",
       "_lead_method_call"
+    ],
+    [
+      "_term",
+      "removal_value"
+    ],
+    [
+      "_compared",
+      "removal_value"
     ],
     [
       "_term",

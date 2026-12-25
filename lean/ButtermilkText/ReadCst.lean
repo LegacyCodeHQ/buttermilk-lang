@@ -92,6 +92,11 @@ def valueShape : Value → Shape
   | .forValue _ collection _ _ initial body _ =>
     .node .forValue [.token, .token, .token, valueShape collection, .token, .token, .token,
       valueShape initial, branchShape body]
+  | .ifValue op (.call _ arguments) (.path _ []) "#list removal" yes no _ =>
+    let call := Shape.node .call ([.token, .token] ++ sepBy (argShapes arguments) ++ [.token])
+    let miss := Shape.node .matchArm [.token, .token, .token, branchShape no]
+    let matched := Shape.node .matchArm [.token, .token, .token, .token, .token, .token, branchShape yes]
+    .node .removalValue ([call, .token] ++ (if op.grouped then [matched, miss] else [miss, matched]) ++ [.token])
   | .ifValue _ (.call ⟨"#predicateTest", _⟩ [application]) _ _ yes no _ =>
     .node .ifValue [.token, valueShape application, branchShape yes, .token, branchShape no]
   | .ifValue op left right operandType yes no _ =>

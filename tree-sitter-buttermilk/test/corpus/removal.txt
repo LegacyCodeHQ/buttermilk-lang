@@ -1,0 +1,50 @@
+==============================================================================
+List removal maps both outcomes in a type function
+==============================================================================
+
+fn (decks: Decks) removeCopy(requested: Deck): Deletion {
+  return removeOne(decks, fn (deck: Deck) { deck == requested }) {
+    noMatch => deckNotFound
+    matched(remaining) => {
+      deckRemoved(remaining = remaining)
+    }
+  }
+}
+
+---
+
+(file
+  (fn_decl
+    (receiver
+      (param
+        (name)
+        (name)))
+    (name)
+    (params
+      (param
+        (name)
+        (name)))
+    (name)
+    (body
+      (return_step
+        (removal_value
+          (call
+            (name)
+            (name)
+            (predicate_lambda
+              (name)
+              (name)
+              (comparison
+                (name)
+                (name))))
+          (match_arm
+            (name))
+          (match_arm
+            (name)
+            (match_block
+              (tag_value
+                (name)
+                (fields
+                  (field
+                    (name)
+                    (name)))))))))))

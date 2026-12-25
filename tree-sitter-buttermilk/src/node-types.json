@@ -76,6 +76,10 @@
             "named": true
           },
           {
+            "type": "removal_value",
+            "named": true
+          },
+          {
             "type": "tag_value",
             "named": true
           },
@@ -178,6 +182,10 @@
             "named": true
           },
           {
+            "type": "removal_value",
+            "named": true
+          },
+          {
             "type": "tag_value",
             "named": true
           },
@@ -263,6 +271,10 @@
           },
           {
             "type": "range_value",
+            "named": true
+          },
+          {
+            "type": "removal_value",
             "named": true
           },
           {
@@ -406,6 +418,10 @@
             "named": true
           },
           {
+            "type": "removal_value",
+            "named": true
+          },
+          {
             "type": "tag_value",
             "named": true
           },
@@ -503,6 +519,10 @@
           },
           {
             "type": "predicate_lambda",
+            "named": true
+          },
+          {
+            "type": "removal_value",
             "named": true
           },
           {
@@ -629,6 +649,10 @@
             "named": true
           },
           {
+            "type": "removal_value",
+            "named": true
+          },
+          {
             "type": "tag_value",
             "named": true
           },
@@ -724,6 +748,10 @@
           },
           {
             "type": "range_value",
+            "named": true
+          },
+          {
+            "type": "removal_value",
             "named": true
           },
           {
@@ -876,6 +904,10 @@
             "named": true
           },
           {
+            "type": "removal_value",
+            "named": true
+          },
+          {
             "type": "tag_value",
             "named": true
           },
@@ -955,6 +987,10 @@
           },
           {
             "type": "range_value",
+            "named": true
+          },
+          {
+            "type": "removal_value",
             "named": true
           },
           {
@@ -1098,6 +1134,10 @@
           },
           {
             "type": "range_value",
+            "named": true
+          },
+          {
+            "type": "removal_value",
             "named": true
           },
           {
@@ -1364,6 +1404,10 @@
             "named": true
           },
           {
+            "type": "removal_value",
+            "named": true
+          },
+          {
             "type": "tag_value",
             "named": true
           },
@@ -1443,6 +1487,10 @@
           },
           {
             "type": "range_value",
+            "named": true
+          },
+          {
+            "type": "removal_value",
             "named": true
           },
           {
@@ -1672,6 +1720,10 @@
             "named": true
           },
           {
+            "type": "removal_value",
+            "named": true
+          },
+          {
             "type": "tag_value",
             "named": true
           },
@@ -1820,6 +1872,10 @@
             "named": true
           },
           {
+            "type": "removal_value",
+            "named": true
+          },
+          {
             "type": "tag_value",
             "named": true
           },
@@ -1837,7 +1893,7 @@
     "fields": {
       "tag": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "name",
@@ -1847,7 +1903,7 @@
       },
       "value": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "binary",
@@ -1922,6 +1978,10 @@
             "named": true
           },
           {
+            "type": "removal_value",
+            "named": true
+          },
+          {
             "type": "tag_value",
             "named": true
           },
@@ -1931,6 +1991,96 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "binary",
+          "named": true
+        },
+        {
+          "type": "call",
+          "named": true
+        },
+        {
+          "type": "copy_value",
+          "named": true
+        },
+        {
+          "type": "decimal",
+          "named": true
+        },
+        {
+          "type": "fields",
+          "named": true
+        },
+        {
+          "type": "for_value",
+          "named": true
+        },
+        {
+          "type": "group",
+          "named": true
+        },
+        {
+          "type": "if_value",
+          "named": true
+        },
+        {
+          "type": "list_value",
+          "named": true
+        },
+        {
+          "type": "match_block",
+          "named": true
+        },
+        {
+          "type": "match_value",
+          "named": true
+        },
+        {
+          "type": "method_call",
+          "named": true
+        },
+        {
+          "type": "name",
+          "named": true
+        },
+        {
+          "type": "negative",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "path",
+          "named": true
+        },
+        {
+          "type": "predicate_lambda",
+          "named": true
+        },
+        {
+          "type": "range_value",
+          "named": true
+        },
+        {
+          "type": "removal_value",
+          "named": true
+        },
+        {
+          "type": "tag_value",
+          "named": true
+        },
+        {
+          "type": "text",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -2007,6 +2157,10 @@
           },
           {
             "type": "range_value",
+            "named": true
+          },
+          {
+            "type": "removal_value",
             "named": true
           },
           {
@@ -2147,6 +2301,10 @@
           },
           {
             "type": "range_value",
+            "named": true
+          },
+          {
+            "type": "removal_value",
             "named": true
           },
           {
@@ -2305,6 +2463,10 @@
           },
           {
             "type": "range_value",
+            "named": true
+          },
+          {
+            "type": "removal_value",
             "named": true
           },
           {
@@ -2814,6 +2976,10 @@
             "named": true
           },
           {
+            "type": "removal_value",
+            "named": true
+          },
+          {
             "type": "tag_value",
             "named": true
           },
@@ -2899,6 +3065,10 @@
           },
           {
             "type": "predicate_lambda",
+            "named": true
+          },
+          {
+            "type": "removal_value",
             "named": true
           },
           {
@@ -3186,6 +3356,10 @@
             "named": true
           },
           {
+            "type": "removal_value",
+            "named": true
+          },
+          {
             "type": "tag_value",
             "named": true
           },
@@ -3261,6 +3435,10 @@
           },
           {
             "type": "predicate_lambda",
+            "named": true
+          },
+          {
+            "type": "removal_value",
             "named": true
           },
           {
@@ -3364,6 +3542,10 @@
             "named": true
           },
           {
+            "type": "removal_value",
+            "named": true
+          },
+          {
             "type": "tag_value",
             "named": true
           },
@@ -3442,6 +3624,10 @@
             "named": true
           },
           {
+            "type": "removal_value",
+            "named": true
+          },
+          {
             "type": "tag_value",
             "named": true
           },
@@ -3463,6 +3649,25 @@
       "types": [
         {
           "type": "param",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "removal_value",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "call",
+          "named": true
+        },
+        {
+          "type": "match_arm",
           "named": true
         }
       ]
@@ -3542,6 +3747,10 @@
           },
           {
             "type": "range_value",
+            "named": true
+          },
+          {
+            "type": "removal_value",
             "named": true
           },
           {
@@ -3630,6 +3839,10 @@
           },
           {
             "type": "range_value",
+            "named": true
+          },
+          {
+            "type": "removal_value",
             "named": true
           },
           {
@@ -3890,6 +4103,10 @@
             "named": true
           },
           {
+            "type": "removal_value",
+            "named": true
+          },
+          {
             "type": "tag_value",
             "named": true
           },
@@ -4042,6 +4259,10 @@
     "named": false
   },
   {
+    "type": "matched",
+    "named": false
+  },
+  {
     "type": "name",
     "named": true
   },
@@ -4052,6 +4273,10 @@
   {
     "type": "never",
     "named": true
+  },
+  {
+    "type": "noMatch",
+    "named": false
   },
   {
     "type": "number",

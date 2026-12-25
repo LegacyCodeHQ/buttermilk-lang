@@ -4,30 +4,32 @@ type Deck: string
 op Deck: ==
 
 type Decks: list<Deck>
-type DeckRemoval: (removed: Decks, remaining: Decks)
-type Deletion: deckNotFound | deckRemoved(removed: Deck, remaining: Decks)
+type Deletion: deckNotFound | deckRemoved(remaining: Decks)
 
-fn (decks: Decks) removeOne(requested: Deck): Deletion {
-  let deletion: DeckRemoval = removeOne(decks, fn (deck: Deck) {
+fn (decks: Decks) removeCopy(requested: Deck): Deletion {
+  return removeOne(decks, fn (deck: Deck) {
     deck == requested
-  })
-  return for deck in deletion.removed with outcome = deckNotFound {
-    deckRemoved(removed = deck, remaining = deletion.remaining)
+  }) {
+    noMatch => deckNotFound
+    matched(remaining) => deckRemoved(remaining = remaining)
   }
 }
 
-fn (decks: Decks) removeAll(requested: Deck): DeckRemoval {
+fn (decks: Decks) removeCopies(requested: Deck): Deletion {
   return removeAll(decks, fn (deck: Deck) {
     deck == requested
-  })
+  }) {
+    noMatch => deckNotFound
+    matched(remaining) => deckRemoved(remaining = remaining)
+  }
 }
 
 entry fn deleteOne(decks: Decks, requested: Deck): Deletion {
-  return decks.removeOne(requested)
+  return decks.removeCopy(requested)
 }
 
-entry fn deleteAll(decks: Decks, requested: Deck): DeckRemoval {
-  return decks.removeAll(requested)
+entry fn deleteAll(decks: Decks, requested: Deck): Deletion {
+  return decks.removeCopies(requested)
 }
 
 test removesFirst {

@@ -2,6 +2,7 @@ import Buttermilk.Double
 import ButtermilkText.Lex
 import Buttermilk.File
 import Buttermilk.PredicateLambda
+import Buttermilk.ListRemoval
 import Buttermilk.Error
 
 /-!
@@ -322,6 +323,13 @@ def bindingAt (i : Nat) : Except Error (Name × Name × Nat) := do
   let i ← expectAt ts .equals .P5 "expected `=` after the value's type" s!"let {name.text}: {type.text} = 0" i
   .ok (name, type, i)
 
+/-- The first arm distinguishes a removal block from a surrounding loop body. -/
+private def removalBlockAt (i : Nat) : Bool :=
+  isAt ts .openBrace i &&
+    ((ts[i + 1]? == some (.word, "noMatch") && isAt ts .equals (i + 2)) ||
+      (ts[i + 1]? == some (.word, "matched") && isAt ts .openParen (i + 2) &&
+        isAt ts .closeParen (i + 4) && isAt ts .equals (i + 5)))
+
 mutual
 /-- A value: terms joined by `+` and `-`, read left to right. `depth` bounds how
 deeply values nest. -/
@@ -448,7 +456,10 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
         else if isAt ts .closeParen (i + 2) then methodsAt depth ts.size (.call ⟨text, indexPos i⟩ []) (i + 3)
         else do
           let (arguments, j) ← callArgsAt depth ts.size (i + 2) []
-          methodsAt depth ts.size (.call ⟨text, indexPos i⟩ arguments) j
+          let call := Value.call ⟨text, indexPos i⟩ arguments
+          if isRemovalName text && removalBlockAt ts j then
+            removalArmsAt depth call (indexPos i) (j + 1)
+          else methodsAt depth ts.size call j
       else do
         let (parts, j) ← pathAt ts ts.size (i + 1) []
         methodsAt depth ts.size (.path ⟨text, indexPos i⟩ parts) j
@@ -555,6 +566,42 @@ def conditionalAt : Nat → Nat → Except Error (Value × Nat)
       let (noSteps, noValue, next) ← armBlockAt depth ts.size k []
       .ok (condition.choose ⟨some yesSteps, yesValue⟩ ⟨some noSteps, noValue⟩ (indexPos i), next)
 termination_by depth _ => (8 * depth + 5, 0)
+
+/-- Both removal outcomes, with the binding in the matched arm. -/
+def removalArmsAt (depth : Nat) (call : Value) (position : Position) (i : Nat) :
+    Except Error (Value × Nat) := do
+  let (first, firstBody, j) ← removalArmAt depth i
+  let (second, secondBody, j) ← removalArmAt depth j
+  let j ← expectAt ts .closeBrace .P34 "expected `}` after the removal outcomes" "}" j
+  match first, second with
+  | some remaining, none =>
+    return (.ifValue ⟨.greater, position, true⟩ call (.path remaining [])
+      removalMarker firstBody secondBody position, j)
+  | none, some remaining =>
+    return (.ifValue ⟨.greater, position, false⟩ call (.path remaining [])
+      removalMarker secondBody firstBody position, j)
+  | _, _ => throw (errorAt ts .P34 "removal requires one `noMatch` arm and one `matched` arm"
+      "noMatch => … matched(remaining) => …" i)
+termination_by (8 * depth + 5, 1)
+
+def removalArmAt (depth i : Nat) : Except Error (Option Name × ConditionalBranch Value × Nat) := do
+  let (binder, j) ←
+    if ts[i]? == some (.word, "noMatch") then pure (none, i + 1)
+    else if ts[i]? == some (.word, "matched") then do
+      let j ← expectAt ts .openParen .P34 "expected `(` after `matched`" "(" (i + 1)
+      let (name, j) ← nameAt ts .P34 "expected a name for the remaining list" "remaining" j
+      let j ← expectAt ts .closeParen .P34 "expected `)` after the remaining list's name" ")" j
+      pure (some name, j)
+    else throw (errorAt ts .P34 "expected a removal outcome" "noMatch or matched(remaining)" i)
+  let j ← expectAt ts .equals .P34 "expected `=>` after the removal outcome" "=>" j
+  let j ← expectAt ts .greater .P34 "expected `=>` after the removal outcome" "=>" j
+  if isAt ts .openBrace j then
+    let (steps, result, next) ← armBlockAt depth ts.size (j + 1) []
+    return (binder, ⟨some steps, result⟩, next)
+  else
+    let (result, next) ← valueAt depth j
+    return (binder, ⟨none, result⟩, next)
+termination_by (8 * depth + 5, 0)
 
 /-- The arms of a match, followed by its closing brace. -/
 def matchArmsAt (depth : Nat) : Nat → Nat → List (MatchArm Value) →

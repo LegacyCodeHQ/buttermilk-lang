@@ -18,15 +18,30 @@ structure RemovalShape where
   remaining : Name
   parts : List PartDecl
 
-def File.removalShape? (file : File) (result item : String) : Option RemovalShape := do
-  let { body := .parts parts, .. } ← file.typeNamed? result | none
-  if parts.length != 2 then none else do
-    let removed ← parts.find? (·.name.text == "removed")
-    let remaining ← parts.find? (·.name.text == "remaining")
-    if removed.type.text != remaining.type.text then none else do
-      let { body := .list actual false, .. } ← file.typeNamed? removed.type.text | none
-      if actual.text != item then none
-      else some ⟨removed.type.text, removed.name, remaining.name, parts⟩
+/-- The reader represents removal using two conditional branches. This marker
+keeps the surface expression distinct from an ordinary comparison. -/
+def removalMarker : String := "#list removal"
+
+def blockedRemovalName (operation : Name) : Name :=
+  { operation with text := "#list removal " ++ operation.text }
+
+def blockedRemovalOperation? (name : String) : Option String :=
+  if name.startsWith "#list removal " then
+    some (name.drop "#list removal ".length).toString
+  else none
+
+def removalShape (list : Name) : RemovalShape :=
+  let removed : Name := ⟨"removed", ⟨0, 0⟩⟩
+  let remaining : Name := ⟨"remaining", ⟨0, 0⟩⟩
+  ⟨list.text, removed, remaining, [⟨removed, list⟩, ⟨remaining, list⟩]⟩
+
+def RemovalShape.declaration (shape : RemovalShape) (name : Name) : Decl :=
+  .type ⟨name, .parts shape.parts, none⟩
+
+/-- The flag is one exactly when a copy went into the removed list. -/
+def removedAny (shape : RemovalShape) (state skipped accumulator : Name) (position : Position) : Value :=
+  .forValue skipped (.path state [shape.removed]) shape.listType accumulator (.number "0" position)
+    ⟨none, .number "1" position⟩ position
 
 def removalFold (operation item state skipped skipState : Name) (shape : RemovalShape)
     (items condition : Value) (steps : List Step) : Value :=
@@ -43,8 +58,7 @@ def removalFold (operation item state skipped skipState : Name) (shape : Removal
   let body := if operation.text == removeOneName then
     -- At most one item can be in the removed list. If it is there, keep all
     -- further items without applying the predicate again.
-    branch (.forValue skipped (get removed) receiver skipState (.number "0" pos)
-      ⟨none, .number "1" pos⟩ pos) keep ⟨some steps, decide⟩
+    branch (removedAny shape state skipped skipState pos) keep ⟨some steps, decide⟩
   else decide
   .forValue item items receiver state (record fun _ => .list [] pos) ⟨if operation.text == removeOneName then none else some steps, body⟩ pos
 

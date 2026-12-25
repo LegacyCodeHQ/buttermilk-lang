@@ -34,6 +34,7 @@ export default grammar({
     [$._lead_method_call, $._path_prefix], [$.method_call, $._path_prefix],
     // A dot can extend a path or method call, or start a range.
     [$._term, $.method_call], [$._lead_term, $._lead_method_call],
+    [$._term, $.removal_value], [$._compared, $.removal_value],
     [$._term, $.method_call, $._path_prefix],
     [$.method_call, $.path, $._path_prefix], [$._lead_method_call, $.path, $._path_prefix],
     [$._lead_term, $._path_prefix],
@@ -333,8 +334,18 @@ export default grammar({
     _term: ($) =>
       choice(
         $.number, $.decimal, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.copy_value, $.group, $.list_value,
-        $.method_call, $.match_value, $.if_value, $.for_value, $.predicate_lambda,
+        $.method_call, $.match_value, $.if_value, $.for_value, $.predicate_lambda, $.removal_value,
       ),
+
+    removal_value: ($) =>
+      seq($.call, "{", choice(
+        seq(alias($._no_match_arm, $.match_arm), alias($._matched_arm, $.match_arm)),
+        seq(alias($._matched_arm, $.match_arm), alias($._no_match_arm, $.match_arm)),
+      ), "}"),
+
+    _no_match_arm: ($) => seq("noMatch", "=", ">", choice($._value, $.match_block)),
+    _matched_arm: ($) =>
+      seq("matched", "(", $.name, ")", "=", ">", choice($._value, $.match_block)),
 
     for_value: ($) =>
       seq(
@@ -429,7 +440,7 @@ export default grammar({
     _lead_term: ($) =>
       choice(
         $.number, $.decimal, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.copy_value, $.group, $.list_value,
-        alias($._lead_method_call, $.method_call), $.match_value, $.if_value, $.for_value, $.predicate_lambda,
+        alias($._lead_method_call, $.method_call), $.match_value, $.if_value, $.for_value, $.predicate_lambda, $.removal_value,
       ),
 
     _lead_method_call: ($) =>

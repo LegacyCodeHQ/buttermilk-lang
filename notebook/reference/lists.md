@@ -90,48 +90,12 @@ The former `op Commits: append` grant is rejected.
 
 ## Removing items by a predicate
 
-A domain can expose removal as a named function on its list type. It imports
-`removeOne`, `removeAll`, or both from `std.lists` to implement that function.
-Each operation takes the list and a pure condition with one typed parameter.
-The parameter's type is the list's item type. The condition can read values
-already in scope where the lambda is written.
-
-```bm
-import std.lists { removeOne, removeAll }
-
-type Deck: string
-type Decks: list<Deck>
-type DeckRemoval: (removed: Decks, remaining: Decks)
-
-op Deck: == fn (decks: Decks) removeOne(requested: Deck): DeckRemoval {
-  return removeOne(decks, fn (deck: Deck) {
-    deck == requested
-  })
-}
-
-fn (decks: Decks) removeAll(requested: Deck): DeckRemoval {
-  return removeAll(decks, fn (deck: Deck) {
-    deck == requested
-  })
-}
-```
-
-`removeOne` selects the first matching item. `removeAll` selects every matching
-item. Each output keeps the input order. An empty input yields two empty lists.
-When no item matches, the removed list is empty and the remaining list has the
-original contents. The original list is available after either call. The domain
-can give an empty result a name in its own sum type.
-
-A removal call's result is a declared record with `removed` and `remaining`
-fields of the input's named, possibly empty list type. A domain offering removal
-from a nonempty list must specify what happens when its last item is removed.
-
-## A predicate parameter on a domain method
-
-A named predicate type specifies the type of the item it examines. A domain
-method can take a value of that type, use it as a condition, or give it to a
-list-removal operation. A lambda captures the immutable values it reads where
-it is written. Binding the lambda with `let` preserves those captures.
+A domain exposes removal through a function on its named list type. Inside that
+function, an imported `removeOne` or `removeAll` operates on the receiver and
+takes a pure predicate. Each call supplies exactly one `noMatch` arm and one
+`matched(remaining)` arm. The latter binds the remaining list at its original
+named type. Each arm produces the result in the surrounding expression's
+expected type, so a method can return a domain choice.
 
 ```bm
 import std.lists { removeOne }
@@ -140,23 +104,35 @@ type Deck: string
 op Deck: ==
 
 type Decks: list<Deck>
-type DeckPredicate: predicate<Deck>
-type DeckRemoval: (removed: Decks, remaining: Decks)
+type DeckRemoval: deckNotDownloaded | deckRemoved(remaining: Decks)
 
-fn (decks: Decks) removeOne(matches: DeckPredicate): DeckRemoval {
-  return removeOne(decks, matches)
+fn (decks: Decks) removeCopy(requested: Deck): DeckRemoval {
+  return removeOne(decks, fn (deck: Deck) {
+    deck == requested
+  }) {
+    noMatch => deckNotDownloaded
+    matched(remaining) => deckRemoved(remaining = remaining)
+  }
 }
 
 entry fn deleteDeck(decks: Decks, requested: Deck): DeckRemoval {
-  return decks.removeOne(fn (deck: Deck) {
-    deck == requested
-  })
+  return decks.removeCopy(requested)
 }
 ```
 
-The item type must match the predicate parameter's declared item type. The
-predicate body obeys the same rules as an inline predicate passed directly to
-the standard library.
+The receiver must be a list that can be empty. The predicate's parameter type
+matches the item type and its body can read values already in scope.
+`removeOne` removes the first matching item. `removeAll` removes every matching
+item. Both keep the remaining items in input order. Exactly one outcome arm
+runs, including when `removeAll` matches several items. An empty input selects
+`noMatch`. The receiver remains available in either arm.
+
+## A predicate parameter on a domain method
+
+A named predicate type declares the input type of a test. A domain method can
+take a value of that type and use it as the predicate in its removal expression.
+A lambda captures the immutable values it reads where it is written. Binding
+the lambda with `let` preserves those captures.
 
 ## The standard library
 

@@ -6,18 +6,17 @@ op DeckId: ==
 type Deck: (id: DeckId)
 type Decks: list<Deck>
 type DeckPredicate: predicate<Deck>
-type DeckRemoval: (removed: Decks, remaining: Decks)
-type Deletion: deckNotFound | deckRemoved(removed: Deck, remaining: Decks)
+type Deletion: deckNotFound | deckRemoved(remaining: Decks)
 
-fn (decks: Decks) removeOne(matches: DeckPredicate): Deletion {
-  let deletion: DeckRemoval = removeOne(decks, matches)
-  return for deck in deletion.removed with outcome = deckNotFound {
-    deckRemoved(removed = deck, remaining = deletion.remaining)
+fn (decks: Decks) removeMatchingDeck(matches: DeckPredicate): Deletion {
+  return removeOne(decks, matches) {
+    noMatch => deckNotFound
+    matched(remaining) => deckRemoved(remaining = remaining)
   }
 }
 
 entry fn deleteInline(decks: Decks, requestedId: DeckId): Deletion {
-  return decks.removeOne(fn (deck: Deck) {
+  return decks.removeMatchingDeck(fn (deck: Deck) {
     deck.id == requestedId
   })
 }
@@ -26,14 +25,14 @@ entry fn deleteNamed(decks: Decks, requestedId: DeckId): Deletion {
   let matches: DeckPredicate = fn (deck: Deck) {
     deck.id == requestedId or deck.id == "extra"
   }
-  return decks.removeOne(matches)
+  return decks.removeMatchingDeck(matches)
 }
 
 type Selection: chosen(id: DeckId) | noSelection
 
 entry fn deleteSelected(decks: Decks, selection: Selection): Deletion {
   return match selection {
-    chosen => decks.removeOne(fn (deck: Deck) {
+    chosen => decks.removeMatchingDeck(fn (deck: Deck) {
       deck.id == selection.id
     })
     noSelection => deckNotFound
@@ -45,7 +44,7 @@ entry fn testPredicate(deck: Deck, requestedId: DeckId): Deletion {
     candidate.id == requestedId
   }
   return if matches(deck) and deck.id == requestedId {
-    deckRemoved(removed = deck, remaining = [])
+    deckRemoved(remaining = [deck])
   } else {
     deckNotFound
   }

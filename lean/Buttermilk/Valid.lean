@@ -1073,6 +1073,10 @@ def Value.uses (file : File) (scope : ValueScope) : Value → String → List Us
     let itemType := (file.iterationItem? collectionType).getD ""
     Value.uses file scope collection collectionType ++ Value.uses file scope initial type ++
       Value.branchUses file ((scope.bind item.text itemType).bind accumulator.text type) body type
+  | .ifValue _ (.call fn [receiver, predicate]) (.path remaining []) "#list removal" yes no _, type =>
+    let receiverType := (scope.typeOf? file receiver).getD ""
+    .fn fn.text :: (Value.uses file scope receiver receiverType ++ Value.uses file scope predicate "" ++
+      Value.branchUses file (scope.bind remaining.text receiverType) yes type ++ Value.branchUses file scope no type)
   | .ifValue op left right operandType yes no _, type =>
     let leftUses := match comparedChoice? file operandType left with
       | some choice => [Use.handles operandType choice.tag.text]

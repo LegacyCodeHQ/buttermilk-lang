@@ -46,6 +46,7 @@ private structure Around where
   matched : List (List String × Name) := []
   /-- Whether a function runs the value, so that it can bind one before it. -/
   runs : Bool := false
+  receiver : Option ParamDecl := none
 
 /-- A new binding hides what was matched through an earlier one. -/
 private def Around.bind (env : Around) (name type : String) : Around :=
@@ -76,6 +77,7 @@ private structure Pending where
   prelude : Prelude := {}
   closures : Option PredicateClosures := none
   cases : List PredicateCase := []
+  removals : List (String × Name) := []
 
 private abbrev Resolving := StateM Pending
 
@@ -169,6 +171,12 @@ private def File.isAppendMethod (file : File) (key : String) : Bool :=
     | _ => false
   | none => false
 
+private def removalStateType (list : Name) : Resolving Name := do
+  if let some name := (← get).removals.lookup list.text then return name
+  let name ← freshLocal ⟨"ListRemovalState", ⟨0, 0⟩⟩
+  modify fun s => { s with removals := (list.text, name) :: s.removals }
+  return name
+
 private def removal (fn item : Name) (shape : RemovalShape) (target condition : Value)
     (steps : List Step) : Resolving Value := do
   let state ← freshLocal ⟨"removalState", fn.position⟩
@@ -193,14 +201,6 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     let left ← left.resolve file env type
     let (later, right) ← apart (right.resolve file env type)
     return .binary op (← before left type later) right
-  | .call fn [target, .call ⟨"#predicate", at_⟩ [.path item [], .path itemType [], condition]] => do
-    if env.runs && importsRemoval file.imports fn.text then
-      if let some shape := file.removalShape? type itemType.text then
-        let target ← target.resolve file env shape.listType
-        let (own, condition) ← apart (condition.resolve file (env.bind item.text itemType.text) joinedType)
-        return ← removal fn item shape target condition own.steps
-    return .call fn (← Value.resolveArgs file env
-      [target, .call ⟨predicateLambdaName, at_⟩ [.path item [], .path itemType [], condition]] (file.paramTypes fn.text))
   | .call ⟨"#predicate", at_⟩ [.path parameter [], .path item [], condition] => do
     let unchanged := Value.call ⟨predicateLambdaName, at_⟩ [.path parameter [], .path item [], condition]
     let some plan := (← get).closures | return unchanged
@@ -228,21 +228,11 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
       let itemType := (file.listItem? receiver).getD ""
       let (later, item) ← apart (item.resolve file env itemType)
       return .listAppend (← before target receiver later) item fn receiver
-    if env.runs && importsRemoval file.imports fn.text then
-      if let some plan := (← get).closures then
-        let candidate := (env.scope.typeOf? file item).getD ""
-        if let some alias := plan.alias? candidate then
-          if let some shape := file.removalShape? type alias.item.text then
-            let target ← target.resolve file env shape.listType
-            let target ← saveCompound "removalInput" shape.listType target
-            let predicate ← item.resolve file env candidate
-            let predicate ← saveCompound "removalPredicate" candidate predicate
-            let element ← freshLocal ⟨"removalItem", fn.position⟩
-            let condition := alias.test plan.result predicate (.path element [])
-              ⟨none, .number "1" fn.position⟩ ⟨none, .number "0" fn.position⟩ fn.position
-            return ← removal fn element shape target condition []
+    if importsRemoval file.imports fn.text then return .call (blockedRemovalName fn) []
     return .call fn (← Value.resolveArgs file env [target, item] (file.paramTypes fn.text))
-  | .call fn arguments => return .call fn (← Value.resolveArgs file env arguments (file.paramTypes fn.text))
+  | .call fn arguments => do
+    if importsRemoval file.imports fn.text then return .call (blockedRemovalName fn) []
+    return .call fn (← Value.resolveArgs file env arguments (file.paramTypes fn.text))
   | .range left right position => do
     let item := (file.rangeItem? type).getD ""
     let left ← left.resolve file env item
@@ -293,6 +283,42 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     let subject ← saveAt ⟨fn.text ++ "Result", position⟩ (.call fn args) called.result.text
     let armEnv := env.bind subject.text called.result.text
     return .matchValue subject [] (← Value.resolveArms file armEnv subject type arms) position
+  | .ifValue _ (.call fn [.path receiver [], predicate]) (.path remaining []) "#list removal" yes no position => do
+    let blocked := Value.call (blockedRemovalName fn) []
+    let some parameter := env.receiver | return blocked
+    if parameter.name.text != receiver.text || !importsRemoval file.imports fn.text then return blocked
+    let some { body := .list expected false, .. } := file.typeNamed? parameter.type.text
+      | return blocked
+    let shape := removalShape parameter.type
+    let resolvePredicate : Resolving (Option (Name × Value × List Step)) := match predicate with
+      | .call ⟨"#predicate", _⟩ [.path item [], .path itemType [], condition] => do
+        if itemType.text != expected.text then return none
+        let (own, condition) ← apart (condition.resolve file (env.bind item.text expected.text) joinedType)
+        return some (item, condition, own.steps)
+      | argument => do
+        let some plan := (← get).closures | return none
+        let argument ← argument.resolve file env ""
+        let candidate := (env.scope.typeOf? file argument).getD ""
+        let some alias := plan.alias? candidate | return none
+        if alias.item.text != expected.text then return none
+        let argument ← saveCompound "removalPredicate" candidate argument
+        let element ← freshLocal ⟨"removalItem", position⟩
+        let condition := alias.test plan.result argument (.path element [])
+          ⟨none, .number "1" position⟩ ⟨none, .number "0" position⟩ position
+        return some (element, condition, [])
+    let some (element, condition, steps) := ← resolvePredicate | return blocked
+    let stateType ← removalStateType parameter.type
+    let partition ← removal fn element shape (.path receiver []) condition steps
+    let result ← saveAt ⟨"listRemoval", position⟩ partition stateType.text
+    let skipped ← freshLocal ⟨"removedCopy", position⟩
+    let accumulator ← freshLocal ⟨"foundCopy", position⟩
+    let (selectedPrelude, selected) ← apart (resolveBranch file (env.bind remaining.text shape.listType) type yes)
+    let selected := selected.after
+      (.bind remaining parameter.type (.path result [shape.remaining]) :: selectedPrelude.steps)
+    let (missedPrelude, missed) ← apart (resolveBranch file env type no)
+    return .ifValue ⟨.greater, position, false⟩ (removedAny shape result skipped accumulator position)
+      (.number "0" position) joinedType selected (missed.after missedPrelude.steps) position
+  | .ifValue _ (.call fn _) _ "#list removal" _ _ _ => return .call (blockedRemovalName fn) []
   | .ifValue op (.call ⟨"#predicateTest", at_⟩ [.call fn [argument]]) right given yes no position => do
     let some plan := (← get).closures
       | return .ifValue op (.call ⟨"#predicateTest", at_⟩ [.call fn [argument]]) right given yes no position
@@ -399,7 +425,8 @@ private def Value.resolveArgsAlone (file : File) (env : List (String × String))
 
 /-- A function's steps and result resolved. -/
 private def FnDecl.resolveBody (file : File) (f : FnDecl) : Resolving (List Step × Value) := do
-  let (steps, env) ← resolveSteps file { scope := ⟨f.scope, []⟩, runs := true } f.steps
+  let receiver := if f.method then f.params.head? else none
+  let (steps, env) ← resolveSteps file { scope := ⟨f.scope, []⟩, runs := true, receiver } f.steps
   let (own, result) ← apart (f.returnValue.resolve file env f.result.text)
   return (steps ++ own.steps, result)
 
@@ -500,7 +527,9 @@ def File.resolveDeclarations (file : File) (declarations : List (Decl × List Im
   let decls := decls.filter fun
     | .type t => t.body.predicateItem?.isNone
     | _ => true
-  let resolved := { file with decls := decls ++ plan.declarations state.cases.reverse }
+  let removals := state.removals.reverse.map fun (list, name) =>
+    (removalShape ⟨list, name.position⟩).declaration name
+  let resolved := { file with decls := decls ++ removals ++ plan.declarations state.cases.reverse }
   promoteOrderingPosts resolved resolved.fns.length
 
 /-- A file with each call of a type's function resolved. -/
