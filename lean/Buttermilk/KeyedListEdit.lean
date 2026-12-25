@@ -47,6 +47,49 @@ def Effect.Sound (file : File) (field : Name) (value : Value) (type : String) (e
       ∃ output, r = .list output ∧
         (s.step effect.edit).Covers (·.read env) initial (output.map (rowKey field))
 
+/-- A helper changes only the rows described by its edit, and never rewrites
+the remaining rows. On an append, it supplies the row and its actual key. -/
+def Effect.Exact (file : File) (field : Name) (value : Value) (type : String) (effect : Effect) : Prop :=
+  ∀ (env : Env) (r : Result) (rows : List Result),
+    (env.lookup effect.key.root).isSome →
+    effect.input.read env = some (.list rows) →
+    SourceEvaluates file true env value type r →
+    if effect.erased then
+      ∃ key : Int, effect.key.read env = some (.number key) ∧
+        r = .list (rows.filter fun row => !KeyedErasure.keyMatches field (.number key) row)
+    else
+      ∃ row, rowKey field row = effect.key.read env ∧
+        (r = .list rows ∨ r = .list (appendItem rows row))
+
+theorem Effect.Exact.toSound {file : File} {field : Name} {value : Value} {type : String} {effect : Effect}
+    (exactEdit : effect.Exact file field value type) : effect.Sound file field value type := by
+  intro env r rows keyBound input run summary initial covered
+  have edit := exactEdit env r rows keyBound input run
+  cases erased : effect.erased
+  · simp only [erased, Bool.false_eq_true, ↓reduceIte] at edit
+    obtain ⟨row, key, unchanged | added⟩ := edit
+    · exact ⟨rows, unchanged, by
+        simpa [Effect.edit, erased] using Summary.covers_add covered effect.key (fun _ member => Or.inl member)⟩
+    · refine ⟨appendItem rows row, added, ?_⟩
+      simp only [Effect.edit, erased, Bool.false_eq_true, ↓reduceIte]
+      apply Summary.covers_add covered
+      intro result member
+      simp only [appendItem, List.map_append, List.map_cons, List.map_nil, List.mem_append,
+        List.mem_singleton] at member
+      exact member.imp id (fun eq => eq.trans key)
+  · simp only [erased, ↓reduceIte] at edit
+    obtain ⟨key, read, kept⟩ := edit
+    refine ⟨_, kept, ?_⟩
+    simp only [Effect.edit, erased, ↓reduceIte]
+    refine Summary.covers_erase covered effect.key (List.filter_sublist.map _) ?_
+    intro found membership
+    obtain ⟨row, present, same⟩ := List.mem_map.mp membership
+    intro equal
+    have condition := (List.mem_filter.mp present).2
+    rw [← same, read] at equal
+    change row.project [field] = some (.number key) at equal
+    simp [KeyedErasure.keyMatches, equal, Op.test] at condition
+
 private theorem certErase {file : File} {field : Name} {callee source key : Name}
     {sourceParts keyParts : List Name} {f : FnDecl} {input needle : ParamDecl} {type : String}
     (named : file.fnNamed? callee.text = some f)
@@ -56,9 +99,9 @@ private theorem certErase {file : File} {field : Name} {callee source key : Name
     (plain : choiceOf? file needle.type.text key.text = none)
     (apart : input.name.text ≠ needle.name.text)
     (filter : KeyedErasure.checks file f ⟨input.name, needle.name, field⟩ = true) :
-    (⟨path source sourceParts, path key keyParts, true⟩ : Effect).Sound file field
+    (⟨path source sourceParts, path key keyParts, true⟩ : Effect).Exact file field
       (.call callee [.path source sourceParts, .path key keyParts]) type := by
-  intro env r rows keyBound before run s initial covered
+  intro env r rows keyBound before run
   obtain ⟨xs, actual, tx, tk, types, sourceRun, keyRun, body⟩ := callTwo named run
   simp [params] at types
   obtain ⟨rfl, rfl⟩ := And.intro types.1.symm types.2.symm
@@ -68,12 +111,9 @@ private theorem certErase {file : File} {field : Name} {callee source key : Name
   simp only [Result.project, Option.some.injEq] at inputRead
   obtain ⟨n, actualEq, keyRead⟩ := RelationalGuards.read_bound_number numeric plain keyBound keyRun
   subst xs actual
-  change ∃ output, r = .list output ∧
-    (s.step (.erase (path key keyParts))).Covers (·.read env) initial (output.map (rowKey field))
-  exact KeyedErasure.checks_covers_int filter
-    (by simp [params, bindParams])
-    (by simp [params, bindParams, List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm apart)])
-    keyRead body covered
+  refine ⟨n, keyRead, KeyedErasure.checks_sound filter ?_ ?_ body⟩
+  · simp [params, bindParams]
+  · simp [params, bindParams, List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm apart)]
 
 private theorem certAppend {file : File} {field : Name} {callee source row : Name}
     {sourceParts rowParts : List Name} {f : FnDecl} {input item : ParamDecl}
@@ -90,9 +130,9 @@ private theorem certAppend {file : File} {field : Name} {callee source row : Nam
     (returnAppend : KeyedUniqueness.appendedRow f.returnValue selected = some (.path added []))
     (addedName : added.text = item.name.text)
     (check : KeyedUniqueness.selectsAppend file f input.name.text selected = true) :
-    (⟨path source sourceParts, path row (rowParts ++ [field]), false⟩ : Effect).Sound file field
+    (⟨path source sourceParts, path row (rowParts ++ [field]), false⟩ : Effect).Exact file field
       (.call callee [.path source sourceParts, .path row rowParts]) type := by
-  intro env r rows keyBound before run s initial covered
+  intro env r rows keyBound before run
   obtain ⟨xs, newRow, tx, tk, types, sourceRun, rowRun, body⟩ := callTwo named run
   simp [params] at types
   obtain ⟨rfl, rfl⟩ := And.intro types.1.symm types.2.symm
@@ -103,8 +143,7 @@ private theorem certAppend {file : File} {field : Name} {callee source row : Nam
   have key := readField (field := field) plainRow keyBound rowRun
   rcases KeyedUniqueness.selectsAppend_sound (rows := rows) check (by simp [params, bindParams]) body with
     same | ⟨_, _, _, fields, _, rowTy, resultRow, written, _, returned, element, appended, output⟩
-  · refine ⟨rows, same, Summary.covers_add covered _ ?_⟩
-    exact fun _ mem => Or.inl mem
+  · exact ⟨newRow, key.symm, Or.inl same⟩
   · obtain ⟨_, _, binding⟩ := steps
     rw [binding] at written
     simp only [List.cons.injEq, StepOf.bind.injEq, and_true] at written
@@ -117,13 +156,10 @@ private theorem certAppend {file : File} {field : Name} {callee source row : Nam
       (value := newRow) (by simp [params, bindParams, List.lookup_cons, addedName,
         beq_eq_false_iff_ne.mpr (Ne.symm binderApart), beq_eq_false_iff_ne.mpr (Ne.symm apart)]) appended
     subst resultRow
-    refine ⟨appendItem rows newRow, output, Summary.covers_add covered _ ?_⟩
-    intro value member
-    simp only [appendItem, List.map_append, List.map_cons, List.map_nil, List.mem_append, List.mem_singleton] at member
-    exact member.imp id (fun eq => eq.trans key.symm)
+    exact ⟨newRow, key.symm, Or.inr output⟩
 
-def certify (file : File) (field : Name) (type : String) :
-    (value : Value) → Option { effect : Effect // effect.Sound file field value type }
+def certifyExact (file : File) (field : Name) (type : String) :
+    (value : Value) → Option { effect : Effect // effect.Exact file field value type }
   | .call callee [.path source sourceParts, .path key keyParts] => do
     let found ← (file.fnNamed? callee.text).attach
     let f := found.val
@@ -156,5 +192,10 @@ def certify (file : File) (field : Name) (type : String) :
         | _ => none
       | _ => none
   | _ => none
+
+def certify (file : File) (field : Name) (type : String) (value : Value) :
+    Option { effect : Effect // effect.Sound file field value type } :=
+  (certifyExact file field type value).map fun certificate =>
+    ⟨certificate.val, certificate.property.toSound⟩
 
 end Buttermilk.KeyedListEdit

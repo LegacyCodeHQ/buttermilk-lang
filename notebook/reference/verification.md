@@ -2728,3 +2728,9 @@ check that the field was written by that same helper with the same
 arguments. An argument can read an input directly or a field copied
 into the returned record. Immutable local bindings must preserve the
 function's input names.
+
+An integer-key removal preserves the original rows in order, excluding
+exactly the rows matching the key it read. A checked conditional append
+either preserves the original list or appends the entire row it received.
+Keep these exact list effects available to proofs that need to establish
+preservation of a row's fields and position.
