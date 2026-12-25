@@ -835,15 +835,15 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
         message := countError.getD (removal.map (fun op =>
           if op == removeSetItemName then
             "removeItem needs a nonempty set receiver, a compatible remainder set, and outcome arms"
-          else if op == insertSetItemName then
-            "insertItem needs a set receiver with no declared length range and outcome arms"
+          else if op == addSetItemName then
+            "addItem needs a set receiver with no declared length range and outcome arms"
           else s!"`{op}` needs outcome arms on the receiver of a list's function")
           |>.getD s!"`{fn.text}` is not a declared function")
         position := fn.position
         found := .text (if countError.isSome then countName else removal.getD fn.text)
         fix := if countError.isSome then
           "import `count`, give it a list of known length and choose a declared integer type that holds the answer"
-        else if removal == some insertSetItemName then
+        else if removal == some addSetItemName then
           "use the receiver and an item with `alreadyPresent` and `inserted(updated)` arms"
         else if removal.isSome then
           "use the receiver and its item predicate, with `noMatch` and `matched(remaining)` arms"

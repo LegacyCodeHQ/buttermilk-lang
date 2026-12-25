@@ -29,7 +29,7 @@ private def insertion := include_str "../../targets/conformance/examples/set_ins
 #guard (checked (insertion.replace "set<DriverId>" "list<DriverId>")).stderr.startsWith "error[F5]"
 #guard (checked (insertion.replace "set<DriverId>" "set<DriverId> in 0..<3")).stderr.startsWith "error[F5]"
 #guard (checked (insertion.replace "op DriverId: ==" "")).stderr.startsWith "error[O4]"
-#guard (checked (insertion.replace "insertItem(eligible, driver)" "insertItem([], driver)")).stderr.startsWith "error[F5]"
+#guard (checked (insertion.replace "addItem(eligible, driver)" "addItem([], driver)")).stderr.startsWith "error[F5]"
 
 #guard match parseProgram insertion with
   | .ok file =>

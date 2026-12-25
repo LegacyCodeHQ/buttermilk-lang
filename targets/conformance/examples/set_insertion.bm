@@ -1,4 +1,4 @@
-import std.sets { insertItem }
+import std.sets { addItem }
 
 type DriverId: string
 op DriverId: ==
@@ -7,7 +7,7 @@ type EligibleDrivers: set<DriverId>
 type Addition: alreadyEligible | driverAdded(ids: EligibleDrivers)
 
 fn (eligible: EligibleDrivers) addDriver(driver: DriverId): Addition {
-  return insertItem(eligible, driver) {
+  return addItem(eligible, driver) {
     alreadyPresent => alreadyEligible
     inserted(updated) => driverAdded(ids = updated)
   }

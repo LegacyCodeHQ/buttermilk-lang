@@ -282,12 +282,12 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
       let (later, item) ← apart (item.resolve file env itemType)
       return .listAppend (← before target receiver later) item fn receiver
     if importsRemoval file.imports fn.text ||
-        (fn.text == insertSetItemName && importsSetInsertion file.imports) then
+        (fn.text == addSetItemName && importsSetInsertion file.imports) then
       return .call (blockedRemovalName fn) []
     return .call fn (← Value.resolveArgs file env [target, item] (file.paramTypes fn.text))
   | .call fn arguments => do
     if importsRemoval file.imports fn.text ||
-        (fn.text == insertSetItemName && importsSetInsertion file.imports) then
+        (fn.text == addSetItemName && importsSetInsertion file.imports) then
       return .call (blockedRemovalName fn) []
     return .call fn (← Value.resolveArgs file env arguments (file.paramTypes fn.text))
   | .range left right position => do
@@ -343,7 +343,7 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
   | .ifValue _ (.call fn [.path receiver [], requested]) (.path updated []) "#set insertion" inserted present position => do
     let blocked := Value.call (blockedRemovalName fn) []
     let some parameter := env.receiver | return blocked
-    if fn.text != insertSetItemName || !importsSetInsertion file.imports || receiver.text != parameter.name.text then
+    if fn.text != addSetItemName || !importsSetInsertion file.imports || receiver.text != parameter.name.text then
       return blocked
     let some { body := .list item _, limits := none, isSet := true, .. } := file.typeNamed? parameter.type.text
       | return blocked
