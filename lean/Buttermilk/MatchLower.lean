@@ -199,7 +199,7 @@ private def compute (file : File) (kind : String → RefKind) (scope : ValueScop
       [.select name type (atOf position) (.comparison op.op a.value b.value)
         [("holds", (yes.steps, yes.value)), ("fails", (no.steps, no.value))]], .ref .local name type⟩
   | .convert target value, _ => do
-    let inner ← compute file kind scope value (file.storedPrimitive target.text)
+    let inner ← compute file kind scope value (file.conversionOperandType target.text)
     pure ⟨inner.steps, .convert target.text inner.value⟩
   | .matchCall .., type => pure ⟨[], .ref .value "" type⟩
   | .matchValue subject _ arms position, type => do
@@ -864,16 +864,10 @@ private theorem compute_value_lower (deps : Dependencies file p answers depth)
         simp only [opKind, plain, undefined, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
         rw [← deps.isLong type]
         exact .primitive a b allowed)
-  | _, .convert target value, _, _, _, .convert (decl := decl) (representation := rep) found stored inner _,
-      scope, env, start, agrees => by
-    have primitive : file.storedPrimitive target.text = rep.text := by
-      unfold File.storedPrimitive; rw [found]
-      obtain ⟨name, body⟩ := decl
-      simp only at stored
-      subst body
-      rfl
+  | _, .convert target value, _, _, _, .convert found inner _, scope, env, start, agrees => by
     obtain ⟨after, run, keeps, evaluation⟩ := compute_value_lower deps kind nonGlobal inner scope env start agrees
-    rw [compute, primitive]
+    rw [compute]
+    simp only [File.conversionOperandType, found, Option.map_some, Option.getD_some]
     exact ⟨after, run, keeps, .convert evaluation⟩
   | _, .list items _, _, _, _, .list itemRuns, scope, env, start, agrees => by
     obtain ⟨after, run, keeps, argsEval⟩ :=

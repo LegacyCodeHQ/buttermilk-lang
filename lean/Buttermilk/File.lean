@@ -162,6 +162,16 @@ def File.storedPrimitive (file : File) (name : String) : String :=
 -- #endregion file
 
 -- #region erase
+/-- A numeric conversion reads a primitive. A list conversion reads a list path. -/
+def TypeDecl.conversionOperandType (t : TypeDecl) : String :=
+  match t.body with
+  | .stored r => r.text
+  | .list .. => t.name.text
+  | _ => ""
+
+def File.conversionOperandType (file : File) (type : String) : String :=
+  ((file.typeNamed? type).map TypeDecl.conversionOperandType).getD ""
+
 /-- Names with each position replaced. -/
 def Value.mapNames (f : Position → Position) : List Name → List Name
   | [] => []

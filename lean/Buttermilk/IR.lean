@@ -69,11 +69,8 @@ inductive Expr where
   | listAppend (type : String) (items item : Expr)
   /-- A list of this type, its items in order. -/
   | list (type : String) (items : List Expr)
-  /-- A conversion: a number of the type's primitive, given the named `type`. Inside
-  it, a name, part, call or conversion of a named type is read as the number it is
-  stored as, and arithmetic has the primitive as its type (notebook:
-  reference/conversions). The verifier proved it in range (K8), so neither the IR
-  nor a target checks it. -/
+  /-- A checked conversion gives a value a nominal type. A numeric conversion uses
+  its primitive result. A nonempty list conversion preserves the list contents. -/
   | convert (type : String) (value : Expr)
   deriving Repr
 

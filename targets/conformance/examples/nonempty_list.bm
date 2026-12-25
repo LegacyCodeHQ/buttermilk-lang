@@ -1,0 +1,18 @@
+type Copy: string
+type Downloads: list<Copy>
+type NonEmptyDownloads: list<Copy>+
+type Remaining: noCopies | keptCopies(items: NonEmptyDownloads)
+
+entry fn classify(downloads: Downloads): Remaining {
+  return for copy in downloads with result = noCopies {
+    keptCopies(items = NonEmptyDownloads(downloads))
+  }
+}
+
+test emptyList {
+  classify([])
+}
+
+test retainsOrder {
+  classify(["breath", "sleep"])
+}

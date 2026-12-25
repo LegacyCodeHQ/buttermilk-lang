@@ -420,7 +420,11 @@ final class Generator {
       return e.type().equals("long") ? e.longValue() + "L" : "new " + pkg + typeName(e.type()) + "(" + e.longValue() + "L)";
     }
     if (e.convert() != null) {
-      return "new " + pkg + typeName(e.type()) + "(" + integerOperand(e.convert(), expr(e.convert(), place)) + ")";
+      String source = expr(e.convert(), place);
+      TypeDecl destination = types.get(e.type());
+      String value = destination != null && destination.list() != null
+          ? source + ".value()" : integerOperand(e.convert(), source);
+      return "new " + pkg + typeName(e.type()) + "(" + value + ")";
     }
     if (e.text() != null) {
       return "new " + pkg + typeName(e.type()) + "(" + javaString(e.text()) + ")";

@@ -219,11 +219,14 @@ structure ValueScope where
   choices : List (String × ChoiceDecl) := []
   /-- Exclusive length bounds established for individual immutable paths. -/
   listUpperBounds : List (List String × Int) := []
+  /-- Paths whose iteration has reached a body, so at least one item exists. -/
+  nonEmptyLists : List (List String) := []
 
 /-- A new binding hides an earlier binding and its choice. -/
 def ValueScope.bind (scope : ValueScope) (name type : String) : ValueScope :=
   { values := (name, type) :: scope.values, choices := scope.choices.filter (·.1 != name),
-    listUpperBounds := scope.listUpperBounds.filter (·.1.head? != some name) }
+    listUpperBounds := scope.listUpperBounds.filter (·.1.head? != some name),
+    nonEmptyLists := scope.nonEmptyLists.filter (·.head? != some name) }
 
 /-- Read the exact immutable list path from a compiler-generated count projection. -/
 private def countedPath? : Value → Option (List String)
@@ -275,6 +278,29 @@ def ValueScope.hasAppendRoom (scope : ValueScope) (file : File) (type : String) 
 def File.appendLengthAdmitted (file : File) (type : String) (length : Nat) : Bool :=
   (file.typeNamed? type).any fun t => t.admits (length + 1)
 
+/-- Only an immutable path can carry an iteration witness. -/
+def ValueScope.observeListItem (scope : ValueScope) (collection : Value) : ValueScope :=
+  match collection with
+  | .path head parts => { scope with nonEmptyLists := (head.text :: parts.map (·.text)) :: scope.nonEmptyLists }
+  | _ => scope
+
+def ValueScope.hasListItem (scope : ValueScope) (value : Value) : Bool :=
+  match value with
+  | .path head parts => scope.nonEmptyLists.contains (head.text :: parts.map (·.text))
+  | _ => false
+
+/-- Once zero is excluded, the original length interval must fit the destination. -/
+def TypeDecl.narrowsNonempty (source target : TypeDecl) : Bool :=
+  match source.body, target.body with
+  | .list item _, .list targetItem true => item.text == targetItem.text &&
+    match target.lengthBounds? with
+    | none => true
+    | some (targetLower, targetUpper) =>
+      match source.lengthBounds? with
+      | some (lower, upper) => decide (targetLower ≤ max lower 1) && decide (upper ≤ targetUpper)
+      | none => false
+  | _, _ => false
+
 /-- An arm makes one choice known for its subject. -/
 def ValueScope.select (scope : ValueScope) (file : File) (subject tag : Name) : ValueScope :=
   match (nameType file scope.values subject.text).bind (choiceOf? file · tag.text) with
@@ -291,7 +317,7 @@ def ValueScope.follow (scope : ValueScope) (file : File) (head : Name) (parts : 
   | _, _ => (nameType file scope.values head.text).bind (followParts file · parts)
 
 theorem ValueScope.follow_empty (file : File) (env : List (String × String)) (head : Name)
-    (parts : List Name) : (ValueScope.mk env [] []).follow file head parts =
+    (parts : List Name) : (ValueScope.mk env [] [] []).follow file head parts =
       (nameType file env head.text).bind (followParts file · parts) := by
   cases parts <;> rfl
 
@@ -331,7 +357,7 @@ def ValueScope.typeOf? (scope : ValueScope) (file : File) : Value → Option Str
   | value => Value.typeOf? file scope.values value
 
 theorem ValueScope.typeOf_empty (file : File) (env : List (String × String)) (value : Value) :
-    (ValueScope.mk env [] []).typeOf? file value = Value.typeOf? file env value := by
+    (ValueScope.mk env [] [] []).typeOf? file value = Value.typeOf? file env value := by
   cases value with
   | path head parts => cases parts <;> rfl
   | _ => rfl
@@ -597,7 +623,7 @@ def Value.deps (file : File) (params : List String) : Value → String → List 
   | .matchCall fn args arms _, type =>
     .fn fn.text :: Value.argDeps file params args (file.paramTypes fn.text) ++
       Value.armDeps file params arms type
-  | .convert target value, _ => Value.deps file params value (file.storedPrimitive target.text)
+  | .convert target value, _ => Value.deps file params value (file.conversionOperandType target.text)
 termination_by value _ => sizeOf value
 
 /-- What given parts depend on, each at the type of the part in its place. -/
@@ -1164,7 +1190,7 @@ def Value.uses (file : File) (scope : ValueScope) : Value → String → List Us
       | none => Value.uses file scope right operandType
     Use.op operandType op.op :: (leftUses ++ rightUses ++
       Value.branchUses file scope yes type ++ Value.branchUses file scope no type)
-  | .convert target value, _ => Value.uses file scope value (file.storedPrimitive target.text)
+  | .convert target value, _ => Value.uses file scope value (file.conversionOperandType target.text)
 termination_by value _ => (sizeOf value, 0)
 
 /-- A conditional branch uses names in its own block scope. -/

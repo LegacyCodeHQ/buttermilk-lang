@@ -415,7 +415,7 @@ private theorem valueBound_sound (fuel : Nat) {file answers depth env sizes valu
     | listAppend left right =>
       simp only [valueBound]
       exact (valueBound_sound fuel model left).add (valueBound_sound fuel model right)
-    | convert _ _ inner _ =>
+    | convert _ inner _ =>
       simpa only [valueBound] using valueBound_sound fuel model inner (c := c)
     | list args | call _ args _ =>
       simp only [valueBound]

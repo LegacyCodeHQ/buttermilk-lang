@@ -83,11 +83,10 @@ theorem evaluates_deterministic {file : File} {withMatch : Bool} (nsd : NoStored
       have hl := evaluates_deterministic nsd l₁ l₂
       have hr := evaluates_deterministic nsd r₁ r₂
       cases hl; cases hr; rfl
-  | _, _, _, _, _, .convert _ t₁ b₁ v₁ _, h₂ => by
+  | _, _, _, _, _, .convert _ t₁ v₁ _, h₂ => by
     cases h₂ with
-    | convert _ t₂ b₂ v₂ =>
+    | convert _ t₂ v₂ _ =>
       rw [t₁] at t₂; cases t₂
-      rw [b₁] at b₂; cases b₂
       have hv := evaluates_deterministic nsd v₁ v₂
       cases hv; rfl
   | _, _, _, _, _, .range i₁ _ s₁ u₁, h₂ => by

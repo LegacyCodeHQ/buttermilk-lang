@@ -134,6 +134,9 @@ impl<'c, 'p> Body<'c, 'p> {
             return Code::atom(format!("{}({})", self.ty(&e.ty), self.literal(&e.ty, n)));
         }
         if let Some(value) = &e.convert {
+            if self.cx.types.get(&e.ty).is_some_and(|t| t.list.is_some()) {
+                return Code::atom(format!("{}({}.0)", self.ty(&e.ty), self.value(value).wrapped()));
+            }
             return Code::atom(format!("{}({})", self.ty(&e.ty), self.number(value)));
         }
         if let Some(text) = &e.text {

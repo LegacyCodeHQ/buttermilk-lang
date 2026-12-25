@@ -278,6 +278,10 @@ function expr(e: Expr, matched: ReadonlyMap<string, string> = new Map()): string
   // A named type stored as a number is that number: it is read as the primitive,
   // then given the conversion's type.
   if ("convert" in e) {
+    const item = lists.get(e.type);
+    if (item !== undefined) {
+      return `(${render(e.convert)} as readonly ${qual}${ty(item)}[] as ${qual}${ty(e.type)})`;
+    }
     const primitive = longTypes.has(e.type) ? "bigint" : "number";
     const value = isPrimitive(e.convert.type) ? render(e.convert) : `${render(e.convert)} as ${primitive}`;
     return `(${value} as ${qual}${ty(e.type)})`;

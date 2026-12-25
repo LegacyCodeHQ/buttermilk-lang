@@ -926,7 +926,8 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
       fitErrors file test env needs collection collectionType ++
         (if internalFoldSeed type initial then []
          else fitErrors file test env needs initial type) ++
-        conditionalBranchErrors file test ((env.bind item.text itemType).bind accumulator.text type) needs body type
+        let witnessed := if (file.listItem? collectionType).isSome then env.observeListItem collection else env
+        conditionalBranchErrors file test ((witnessed.bind item.text itemType).bind accumulator.text type) needs body type
     | none => [invalid]) ++ (if item.text == accumulator.text then [duplicate] else []) ++ [unavailable]
   | .ifValue op left right operandType yes no position, type =>
     -- A joined condition compares the number the reader wrote for it, which needs no `op`.
@@ -1008,8 +1009,21 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
       position := target.position
       found := .text target.text
       fix := s!"convert to `{name}`, or use the value where `{target.text}` is expected" }]) ++
-    (if primitive == "int" || primitive == "long" then conversionErrors file test env needs value primitive
-     else []) ++
+    (match file.typeNamed? target.text with
+     | some (destination@{ body := .list .., .. }) =>
+       let allowed := (env.typeOf? file value).any fun type =>
+         (file.typeNamed? type).any fun source => source.narrowsNonempty destination
+       if !allowed then [{
+         id := .L10, position := target.position, found := .text target.text,
+         message := s!"`{target.text}` must be a compatible nonempty list type",
+         fix := "use a nonempty list with the same item type and a length range that holds the source" }]
+       else if !env.hasListItem value then [{
+         id := .L10, position := target.position, found := .text target.text,
+         message := "cannot establish that this list has an item",
+         fix := "convert the same list path inside the body of a loop over it" }]
+       else []
+     | _ => if primitive == "int" || primitive == "long" then conversionErrors file test env needs value primitive
+       else []) ++
     [{ id := .W5, message := "a conversion belongs in a function body", position := target.position,
        found := .text target.text, fix := s!"move it into a function that unwraps `{target.text}`" }]
 termination_by value _ => sizeOf value

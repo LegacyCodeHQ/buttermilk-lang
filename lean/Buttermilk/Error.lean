@@ -300,6 +300,8 @@ inductive ErrorId where
   | L8
   /-- A bounded append with evidence needs the function body checker. -/
   | L9
+  /-- A nonempty conversion must have a witness and preserve the list type’s restrictions. -/
+  | L10
   /-- An import names a file that exists. -/
   | I1
   /-- An import takes names the file declares and gives. -/
@@ -513,6 +515,7 @@ def ErrorId.code : ErrorId → String
   | .L7 => "L7"
   | .L8 => "L8"
   | .L9 => "L9"
+  | .L10 => "L10"
   | .I1 => "I1"
   | .I2 => "I2"
   | .I3 => "I3"

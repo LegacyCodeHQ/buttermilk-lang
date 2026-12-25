@@ -56,7 +56,9 @@ def Value.unwrappings (file : File) (scope : ValueScope) : Value → String → 
     Value.unwrappings file scope left operandType ++ Value.unwrappings file scope right operandType ++
       Value.branchUnwrappings file scope yes type ++ Value.branchUnwrappings file scope no type
   | .matchValue subject _ arms _, type => Value.armUnwrappings file scope subject type arms
-  | .convert target value, _ => .converts target :: Value.insideUnwrappings file scope value
+  | .convert target value, _ =>
+    if (file.listItem? target.text).isSome then Value.unwrappings file scope value target.text
+    else .converts target :: Value.insideUnwrappings file scope value
 termination_by value _ => (sizeOf value, 0)
 
 /-- What a value inside a conversion reads: each name, part and call, by its type,

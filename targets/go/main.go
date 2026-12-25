@@ -853,6 +853,9 @@ func (w writer) expr(e expr) string {
 		return "func() " + typeName + " { if " + test + " { return " + w.choiceStruct(e.Type, "holds") +
 			"{} }; return " + w.choiceStruct(e.Type, "fails") + "{} }()"
 	case e.Convert != nil:
+		if t, ok := w.types[e.Type]; ok && t.List != nil {
+			return w.pkg + w.typ(e.Type) + "(" + w.expr(*e.Convert) + ")"
+		}
 		primitive := "int"
 		if t, ok := w.types[e.Type]; ok && t.Stored != nil && *t.Stored == "long" {
 			primitive = "long"

@@ -127,7 +127,12 @@ struct Body {
             if isPrimitive(e.type) { return Code(text: digits, atom: !digits.hasPrefix("-")) }
             return Code(text: "\(type(e.type))(\(digits))")
         }
-        if let of = e.convert { return Code(text: "\(type(e.type))(\(number(of).text))") }
+        if let of = e.convert {
+            if cx.types[e.type]?.list != nil {
+                return Code(text: "\(type(e.type))(\(value(of).wrapped).items)")
+            }
+            return Code(text: "\(type(e.type))(\(number(of).text))")
+        }
         if let text = e.text { return Code(text: "\(type(e.type))(\(literal(text)))") }
         if let tag = e.tag {
             let name = "\(type(e.type)).\(cx.choice(e.type, tag))"

@@ -67,6 +67,17 @@ establish this inside the corresponding branch. The count and the append must
 read the same immutable list path. A bound for another list, or a bound for a
 previous binding of the same name, gives no evidence about this one.
 
+## Using a list as nonempty
+
+In the body of a `for` over a named list path, the current item proves that
+that list is nonempty. The proof applies only inside the body, to the same
+immutable path. It does not apply to a different list or a new binding.
+
+Use an explicit conversion such as `NonEmptyDownloads(remaining)` to give the
+original list its nonempty type. Both types must declare the same item type.
+Any length range on the result must hold for all lengths the original list can
+have after excluding zero. The conversion preserves the original items and order.
+
 ## Counting into a named type
 
 Import `count` from `std.lists` and give the call a declared result type.
@@ -229,6 +240,7 @@ its arguments models them as its own type, usually a list, and takes it.
 | L6 | `count<Result>(items)` requires a declared integer type that holds the established list length |
 | L7 | A list literal must fit the declared length range |
 | L8 | An append to a bounded list requires evidence of room for one more item |
+| L10 | A nonempty conversion must have an iteration witness and preserve the list’s restrictions |
 | P29 | `,` or `]` after a list's item |
 | P30 | A list type is written `list<Name>`, or `list<Name>+` |
 

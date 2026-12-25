@@ -68,4 +68,21 @@ private def guarded := include_str "../../targets/conformance/examples/guarded_l
        some "  returns allQuestionsAnswered"]
   | .error _ => false
 
+private def nonempty := include_str "../../targets/conformance/examples/nonempty_list.bm"
+
+#guard (checked nonempty).exit == 0
+#guard (checked ((nonempty.replace "classify(downloads: Downloads)"
+  "classify(observed: Downloads, downloads: Downloads)").replace
+  "for copy in downloads" "for copy in observed")).stderr.startsWith "error[L10]"
+#guard (checked (nonempty.replace "for copy in downloads with result = noCopies {\n    keptCopies(items = NonEmptyDownloads(downloads))\n  }"
+  "keptCopies(items = NonEmptyDownloads(downloads))")).stderr.startsWith "error[L10]"
+#guard (checked (nonempty.replace "type NonEmptyDownloads: list<Copy>+"
+  "type NonEmptyDownloads: list<Copy>+ in 0..<3")).stderr.startsWith "error[L10]"
+
+#guard match parseProgram nonempty with
+  | .ok file =>
+    (IR.runTestsIR (IR.lowerSource "nonempty_list.bm" file)).map (fun (_, trace) => trace.bind List.getLast?) ==
+      [some "  returns noCopies", some "  returns keptCopies(items = [\"breath\", \"sleep\"])"]
+  | .error _ => false
+
 end ButtermilkTest.ListCount

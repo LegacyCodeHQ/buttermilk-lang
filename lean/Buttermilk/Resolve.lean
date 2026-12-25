@@ -402,6 +402,10 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     let collection ← before collection collectionType later
     let (own, body) ← apart (resolveBranch file bodyEnv type ⟨steps, result⟩)
     return .forValue item collection collectionType accumulator initial (body.after own.steps) position
+  | .convert target value => do
+    if (file.listItem? target.text).isSome then
+      return .convert target (← value.resolve file env target.text)
+    return .convert target value
   | v => return v
 
 /-- A branch's call bindings stay inside the branch. Readings of parts can still go

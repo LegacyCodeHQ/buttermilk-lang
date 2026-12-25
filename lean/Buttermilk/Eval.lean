@@ -267,6 +267,13 @@ def admitsParts (file : File) : List PartDecl → List (String × Result) → Bo
 termination_by _ fields => sizeOf fields
 end
 
+/-- Conversion preserves the input value and checks the destination's restriction. -/
+def TypeDecl.conversionAdmits (t : TypeDecl) (r : Result) : Bool :=
+  match t.body, r with
+  | .stored _, .number n => t.admits n
+  | .list _ true, .list items => !items.isEmpty && t.admits items.length
+  | _, _ => false
+
 /-- A function's parameters bound to the values a call gives, in order. -/
 def bindParams : List ParamDecl → List Result → List (String × Result)
   | p :: ps, r :: rs => (p.name.text, r) :: bindParams ps rs
@@ -401,14 +408,12 @@ inductive SourceEvaluates (file : File) (withMatch : Bool) : List (String × Res
       op.op.canEvaluate b = true →
       SourceEvaluates file withMatch env (.binary op left right) type
         (.number (op.op.arithmetic (file.isLong type) a b))
-  /-- A conversion, `Minute(…)`: its value, a number of the type's primitive, when the
-  type's range admits it. A conversion leaves the number as it is. -/
+  /-- A conversion returns the input value when the destination admits it. -/
   | convert {env : List (String × Result)} {target : Name} {value : Value} {type : String}
-      {t : TypeDecl} {representation : Name} {n : Int} :
-      withMatch = true →
-      file.typeNamed? target.text = some t → t.body = .stored representation →
-      SourceEvaluates file withMatch env value representation.text (.number n) → t.admits n = true →
-      SourceEvaluates file withMatch env (.convert target value) type (.number n)
+      {t : TypeDecl} {r : Result} :
+      withMatch = true → file.typeNamed? target.text = some t →
+      SourceEvaluates file withMatch env value t.conversionOperandType r → t.conversionAdmits r = true →
+      SourceEvaluates file withMatch env (.convert target value) type r
 
 /-- Given parts, each evaluated at the type of the part in its place. -/
 inductive SourceEvaluatesFields (file : File) (withMatch : Bool) : List (String × Result) → List (Name × Value) → List String → List (String × Result) → Prop where
@@ -535,16 +540,10 @@ def evalSourceValue (file : File) (withMatch : Bool) : Nat → List (String × R
           else none
         | _, _ => none
   | fuel + 1, env, .convert target value, _ =>
-    if withMatch then
-      match file.typeNamed? target.text with
-      | some t =>
-        match t.body with
-        | .stored representation =>
-          match evalSourceValue file withMatch fuel env value representation.text with
-          | some (.number n) => if t.admits n then some (.number n) else none
-          | _ => none
-        | _ => none
-      | none => none
+    if withMatch then do
+      let t ← file.typeNamed? target.text
+      let r ← evalSourceValue file withMatch fuel env value t.conversionOperandType
+      if t.conversionAdmits r then some r else none
     else none
   | fuel + 1, env, .range start upper _, type => do
     let item ← file.rangeItem? type
@@ -801,21 +800,13 @@ theorem evalSourceValue_sound (file : File) (withMatch : Bool) : ∀ (fuel : Nat
     simp only [evalSourceValue] at h
     split at h
     · rename_i inBody
-      split at h
-      · rename_i t ht
-        split at h
-        · rename_i representation hb
-          split at h
-          · rename_i n hn
-            split at h
-            · rename_i admitted
-              cases h
-              exact .convert inBody ht hb
-                (evalSourceValue_sound file withMatch fuel env value representation.text _ hn) admitted
-            · cases h
-          · cases h
-        · cases h
-      · cases h
+      simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      obtain ⟨t, named, input, evaluated, admitted⟩ := h
+      split at admitted
+      · rename_i valid
+        cases admitted
+        exact .convert inBody named (evalSourceValue_sound file withMatch fuel env value _ _ evaluated) valid
+      · cases admitted
     · cases h
   | fuel + 1, env, .range start upper _, type, r, h => by
     cases hi : file.rangeItem? type with

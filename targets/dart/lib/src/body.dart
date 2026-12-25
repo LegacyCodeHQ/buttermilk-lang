@@ -130,7 +130,10 @@ class Body {
     if (e.digits case final digits?) {
       return isPrimitive(e.type) ? Code(digits, atom: !digits.startsWith('-')) : Code('${type(e.type)}($digits)');
     }
-    if (e.convert case final of?) return Code('${type(e.type)}(${_number(of).text})');
+    if (e.convert case final of?) {
+      if (cx.types[e.type]?.list != null) return Code('${type(e.type)}(${value(of).wrapped}.items)');
+      return Code('${type(e.type)}(${_number(of).text})');
+    }
     if (e.text case final text?) return Code('${type(e.type)}(${literal(text)})');
     if (e.tag case final tag?) return choice(e.type, tag, {for (final f in e.parts ?? const <Field>[]) f.name: value(f.value).text});
     if (e.parts case final parts?) {
