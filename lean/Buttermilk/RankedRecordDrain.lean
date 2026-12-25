@@ -117,30 +117,59 @@ def preservedRoots (names : List String) : List Step → Bool
   | .bind name _ _ :: rest => !names.contains name.text && preservedRoots names rest
   | _ => false
 
-theorem preservedRoots_sound {file : File} {names : List String} {type : String} {value : Value}
-    {result : Result} : ∀ {steps env}, preservedRoots names steps = true →
+def sourcePath (file : File) : List Step → Path → Option Path
+  | [], path => some path
+  | .bind name type value :: rest, path => do
+    let localPath ← sourcePath file rest path
+    if localPath.root == name.text then
+      copiedPath file type.text value localPath.names
+    else some localPath
+  | _, _ => none
+
+theorem sourcePath_sound {file : File} {names : List String} {type : String} {value : Value}
+    {result : Result} : ∀ {steps env path origin},
+    preservedRoots names steps = true → sourcePath file steps path = some origin →
+    (env.lookup origin.root).isSome = true →
     SourceEvaluatesBody file true env steps value type result →
     ∃ extended, (∀ n ∈ names, extended.lookup n = env.lookup n) ∧
+      (extended.lookup path.root).isSome = true ∧ path.read extended = origin.read env ∧
       SourceEvaluates file true extended value type result := by
   intro steps
   induction steps with
   | nil =>
-    intro env _ run
+    intro env path origin _ found bound run
+    have same : path = origin := Option.some.inj found
+    subst origin
     cases run with
-    | ret evaluated => exact ⟨env, by simp, evaluated⟩
+    | ret evaluated => exact ⟨env, by simp, bound, rfl, evaluated⟩
   | cons first rest ih =>
-    intro env checked run
+    intro env path origin checked found bound run
     cases run with
     | bind evaluated body =>
+      rename_i name ty initial stored
       simp only [preservedRoots, Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem,
         decide_eq_false_iff_not] at checked
-      obtain ⟨extended, same, evaluated⟩ := ih checked.2 body
-      refine ⟨extended, fun n member => (same n member).trans ?_, evaluated⟩
-      rw [List.lookup_cons]
-      split
-      · rename_i equal
-        exact (checked.1 ((beq_iff_eq.mp equal) ▸ member)).elim
-      · rfl
+      simp only [sourcePath, Option.bind_eq_bind, Option.bind_eq_some_iff] at found
+      obtain ⟨localPath, traced, found⟩ := found
+      have keep (n : String) (member : n ∈ names) :
+          ((name.text, stored) :: env).lookup n = env.lookup n := by
+        have distinct : n ≠ name.text := fun equal => checked.1 (equal ▸ member)
+        simp [List.lookup_cons, beq_eq_false_iff_ne.mpr distinct]
+      have readLocal :
+          ((((name.text, stored) :: env).lookup localPath.root).isSome = true) ∧
+            localPath.read ((name.text, stored) :: env) = origin.read env := by
+        split at found
+        · rename_i same
+          have copied := ProjectedValue.copiedPath_sound found bound evaluated
+          simpa [Path.read, List.lookup_cons, same] using copied
+        · rename_i apart
+          have equal := Option.some.inj found
+          subst origin
+          simp [Path.read, List.lookup_cons, apart]
+          simpa using bound
+      obtain ⟨extended, same, pathBound, read, returned⟩ := ih checked.2 traced readLocal.1 body
+      exact ⟨extended, fun n member => (same n member).trans (keep n member),
+        pathBound, read.trans readLocal.2, returned⟩
 
 private def sameCopies (file : File) (plan : Plan) (type : String) (value : Value) : Bool :=
   plan.arguments.all fun path =>
@@ -177,25 +206,27 @@ private theorem sameCopies_reads {file : File} {plan : Plan} {type : String}
 
 structure Erasure where
   function : Name
-  selectorKey : Name
+  keyRoot : Name
+  keyParts : List Name
   queuePath : List Name
 
-private def erasureAt (file : File) (plan : Plan) (type : String) (selected : Name) (value : Value) :
+private def erasureAt (file : File) (plan : Plan) (type : String) (value : Value) :
     Option Erasure := do
   let found ← site file plan.rank.names type value
   if !found.remaining.isEmpty then none else
   match found.value with
-  | .call erase [.path queue queuePath, .path choice [key]] =>
-    if samePath (.path queue queuePath) plan.rank && choice.text == selected.text then
-      some ⟨erase, key, queuePath⟩
+  | .call erase [.path queue queuePath, .path key keyParts] =>
+    if samePath (.path queue queuePath) plan.rank then
+      some ⟨erase, key, keyParts, queuePath⟩
     else none
   | _ => none
 
-private def erasureChecks (file : File) (plan : Plan) (picker erase : FnDecl) (key : Name) : Bool :=
+private def erasureChecks (file : File) (plan : Plan) (picker erase : FnDecl) (keyRoot key : Name) : Bool :=
   match picker.params, erase.params, RankedListDrain.erasedField erase with
   | input :: _, [queue, needle], some field =>
     queue.type.text == input.type.text && (file.listItem? queue.type.text).isSome &&
       queue.name.text != needle.name.text && intBacked file needle.type.text &&
+      (choiceOf? file needle.type.text keyRoot.text).isNone &&
       ChoiceKeyOrigin.startsMissing file picker input.name plan.missed &&
       ChoiceKeyOrigin.checks file picker ⟨input.name, field, key⟩ &&
       KeyedErasure.checks file erase ⟨queue.name, needle.name, field⟩
@@ -208,22 +239,23 @@ private theorem leadingRead {params : List ParamDecl} {param : ParamDecl} {queue
   simp [bindParams]
 
 private theorem eraseBySelector {file : File} {plan : Plan} {picker erase : FnDecl} {env : Env}
-    {state selection next : Result} {queueRoot choiceRoot field : Name} {queuePath : List Name}
+    {state selection next : Result} {queueRoot keyRoot field : Name} {queuePath keyParts : List Name}
     {rows : List Result} {tail : List Result} {type : String} {callee : Name}
     (called : file.fnNamed? callee.text = some erase)
-    (checked : erasureChecks file plan picker erase field = true)
+    (checked : erasureChecks file plan picker erase keyRoot field = true)
     (queueBound : env.lookup queueRoot.text = some state)
     (readQueue : state.project queuePath = some (.list rows))
-    (choiceBound : env.lookup choiceRoot.text = some selection)
+    (keyBound : (env.lookup keyRoot.text).isSome = true)
+    (sameKey : (Path.mk keyRoot.text (keyParts.map Name.text)).read env = selection.project [field])
     (chosen : SourceEvaluatesBody file true (bindParams picker.params (.list rows :: tail))
       picker.steps picker.returnValue picker.result.text selection)
-    (run : SourceEvaluates file true env (.call callee [.path queueRoot queuePath, .path choiceRoot [field]]) type next) :
+    (run : SourceEvaluates file true env (.call callee [.path queueRoot queuePath, .path keyRoot keyParts]) type next) :
     ∃ kept, next = .list kept ∧ kept.length < rows.length := by
   unfold erasureChecks at checked
   split at checked
   next input inputs queue needle rowField pickerParams eraseParams readField =>
-    simp only [Bool.and_eq_true, and_assoc, beq_iff_eq, bne_iff_ne, Option.isSome_iff_exists] at checked
-    obtain ⟨_, ⟨element, listType⟩, apart, integer, _, origin, erased⟩ := checked
+    simp only [Bool.and_eq_true, and_assoc, beq_iff_eq, bne_iff_ne, Option.isSome_iff_exists, Option.isNone_iff_eq_none] at checked
+    obtain ⟨_, ⟨element, listType⟩, apart, integer, plain, _, origin, erased⟩ := checked
     cases run with
     | call named actual evaluated =>
       rw [called] at named
@@ -236,7 +268,8 @@ private theorem eraseBySelector {file : File} {plan : Plan} {picker erase : FnDe
           cases rest
           have value := read_bound_path (CompatibilityScan.list_no_choice listType _) queueBound queueRun
           rw [readQueue, Option.some.injEq] at value
-          obtain ⟨n, keyEq, keyRead⟩ := RankedListDrain.projectedInteger integer choiceBound keyRun
+          obtain ⟨n, keyEq, keyRead⟩ := RelationalGuards.read_bound_number integer plain keyBound keyRun
+          rw [sameKey] at keyRead
           obtain ⟨row, present, sameKey⟩ := ChoiceKeyOrigin.checks_sound origin
             (leadingRead ⟨inputs, pickerParams⟩) chosen keyRead
           subst_vars
@@ -259,8 +292,14 @@ private def advanced (file : File) (plan : Plan) (type : String) (picker : FnDec
     (selected : Name) (branch : MatchArm Value) : Bool :=
   preservedRoots [plan.state.text, selected.text] (branch.steps.getD []) &&
   tagSite file type branch.result plan.phase plan.active &&
-  (erasureAt file plan type selected branch.result).any fun use =>
-    (file.fnNamed? use.function.text).any fun eraser => erasureChecks file plan picker eraser use.selectorKey
+  (erasureAt file plan type branch.result).any fun use =>
+    (sourcePath file (branch.steps.getD []) ⟨use.keyRoot.text, use.keyParts.map Name.text⟩).any fun origin =>
+      match origin.parts with
+      | [field] =>
+        origin.root == selected.text &&
+        (file.fnNamed? use.function.text).any fun eraser =>
+          erasureChecks file plan picker eraser use.keyRoot ⟨field, use.keyRoot.position⟩
+      | _ => false
 
 private def activeArm (file : File) (plan : Plan) (type : String) (arm : MatchArm Value) : Bool :=
   match arm.steps.getD [], arm.result with
@@ -316,15 +355,15 @@ private theorem readFirst {env : Env} {args : List Result} {rank : Path} {more :
   obtain ⟨tail, _, same⟩ := Option.map_eq_some_iff.mp found
   exact ⟨tail, same.symm⟩
 
-private theorem erasureAt_sound {file : File} {plan : Plan} {type : String} {selected : Name}
+private theorem erasureAt_sound {file : File} {plan : Plan} {type : String}
     {value : Value} {erasure : Erasure} {env : Env} {result : Result}
-    (found : erasureAt file plan type selected value = some erasure)
+    (found : erasureAt file plan type value = some erasure)
     (run : SourceEvaluates file true env value type result) :
-    ∃ queueRoot choiceRoot kept callType, queueRoot.text = plan.rank.root ∧
-      erasure.queuePath.map Name.text = plan.rank.parts ∧ choiceRoot.text = selected.text ∧
+    ∃ queueRoot kept callType, queueRoot.text = plan.rank.root ∧
+      erasure.queuePath.map Name.text = plan.rank.parts ∧
       result.project plan.rank.names = some kept ∧
       SourceEvaluates file true env (.call erasure.function
-        [.path queueRoot erasure.queuePath, .path choiceRoot [erasure.selectorKey]]) callType kept := by
+        [.path queueRoot erasure.queuePath, .path erasure.keyRoot erasure.keyParts]) callType kept := by
   unfold erasureAt at found
   obtain ⟨foundSite, locate, typeMatch⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨kept, evaluated, projected⟩ := ProjectedValue.site_sound locate run
@@ -333,15 +372,14 @@ private theorem erasureAt_sound {file : File} {plan : Plan} {type : String} {sel
   · rename_i notEmpty
     have empty : foundSite.remaining = [] := by simpa using notEmpty
     split at typeMatch
-    next erase queue queuePath choice key matchCall =>
+    next erase queue queuePath key keyParts matchCall =>
       split at typeMatch
       next checks =>
         cases typeMatch
-        simp only [Bool.and_eq_true, samePath, decide_eq_true_eq, beq_iff_eq] at checks
-        obtain ⟨agrees, choiceName⟩ := checks
-        have pathFields := Option.some.inj agrees
-        exact ⟨queue, choice, kept, foundSite.type, congrArg Path.root pathFields,
-          congrArg Path.parts pathFields, choiceName,
+        simp only [samePath, decide_eq_true_eq] at checks
+        have pathFields := Option.some.inj checks
+        exact ⟨queue, kept, foundSite.type, congrArg Path.root pathFields,
+          congrArg Path.parts pathFields,
           by simpa [empty, Result.project] using projected, by simpa [matchCall] using evaluated⟩
       next => contradiction
     next => contradiction
@@ -362,19 +400,27 @@ private theorem advance_sound {file : File} {plan : Plan} {type : String}
   simp only [advanced, Bool.and_eq_true] at checked
   obtain ⟨⟨preserve, phase⟩, erase⟩ := checked
   obtain ⟨erasure, found, checked⟩ := (Option.any_eq_true ..).mp erase
-  obtain ⟨eraser, named, valid⟩ := (Option.any_eq_true ..).mp checked
-  obtain ⟨extended, sameEnv, output⟩ := preservedRoots_sound preserve run
-  obtain ⟨queueRoot, choiceRoot, kept, _, root, fields, choiceName, read, invoked⟩ :=
-    erasureAt_sound found output
-  have queueRead : old.project erasure.queuePath = some (.list rows) := by
-    exact (projectNames (by simp [Path.names, Function.comp_def, fields])).trans queue
-  have stateBound : extended.lookup queueRoot.text = some old := by
-    rw [root, rankRoot, sameEnv _ (by simp), rankBound]
-  have selectedBound : extended.lookup choiceRoot.text = some choice := by
-    rw [choiceName, sameEnv _ (by simp), choiceBound]
-  obtain ⟨updated, rfl, less⟩ := eraseBySelector named valid stateBound queueRead
-    selectedBound selectionRun invoked
-  exact ⟨updated, read, less, tagSite_sound phase output⟩
+  obtain ⟨origin, traced, checked⟩ := (Option.any_eq_true ..).mp checked
+  split at checked
+  next field fields =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at checked
+    obtain ⟨selectedName, eraseChecked⟩ := checked
+    obtain ⟨eraser, named, valid⟩ := (Option.any_eq_true ..).mp eraseChecked
+    obtain ⟨extended, sameEnv, keyBound, keyRead, output⟩ :=
+      sourcePath_sound preserve traced (by simp [selectedName, choiceBound]) run
+    obtain ⟨queueRoot, kept, _, root, fieldsPath, read, invoked⟩ := erasureAt_sound found output
+    have queueRead : old.project erasure.queuePath = some (.list rows) := by
+      exact (projectNames (by simp [Path.names, Function.comp_def, fieldsPath])).trans queue
+    have stateBound : extended.lookup queueRoot.text = some old := by
+      rw [root, rankRoot, sameEnv _ (by simp), rankBound]
+    have copied : origin.read env = choice.project [⟨field, erasure.keyRoot.position⟩] := by
+      simp only [Path.read, selectedName, choiceBound, Option.bind_some]
+      apply projectNames
+      simp [Path.names, fields]
+    obtain ⟨updated, rfl, less⟩ := eraseBySelector named valid stateBound queueRead
+      keyBound (keyRead.trans copied) selectionRun invoked
+    exact ⟨updated, read, less, tagSite_sound phase output⟩
+  next => contradiction
 
 private theorem callReads {file : File} {env : Env} {fn : FnDecl} {callee : Name} {args : List Value}
     {type : String} {paths : List Path} {result : Result}

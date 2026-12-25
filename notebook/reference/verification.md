@@ -2717,3 +2717,7 @@ helper. The selector reads the current queue and other current batch
 fields, together with the same context on every step. At the end the
 selector must miss, either because it missed before or because the
 original queue supplied enough steps to empty it.
+
+A removal may read its key from an immutable record prepared for the
+transfer. Follow copied fields backwards through local bindings and
+check that the key still comes from the selector's payload.

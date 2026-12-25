@@ -77,3 +77,11 @@ private def stop := "(batch with phase = finished)"
 #guard errors (source stop (advance "item" "active") "batch") == ["K5"]
 #guard errors (source stop (advance "choice.id" "active")
   "(batch with calendar = (batch.calendar with confirmed = []))") == ["K5"]
+
+private def transfer (key : String) : String :=
+  "{ let selected: Row = (id = " ++ key ++ ", item = choice.id)\n" ++
+    "(calendar = (waiting = erase(batch.calendar.waiting, selected.id), " ++
+    "confirmed = appendItem(batch.calendar.confirmed, selected)), phase = active) }"
+
+#guard errors (source stop (transfer "choice.id") "batch") == []
+#guard errors (source stop (transfer "item") "batch") == ["K5"]
