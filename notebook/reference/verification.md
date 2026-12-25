@@ -2643,3 +2643,13 @@ checks both resulting summaries together. A possible append counts as an
 append, so a branch that declines an append can return its original
 list. As with other comparison-call proofs, the soundness theorem takes
 both audit calls to answer within the evaluator's limit.
+
+### Carrying an audit through a fold
+
+An audit can follow list fields of a fold's accumulator. The initial
+accumulator must satisfy the audit. Each turn must return fields that
+still satisfy it. When a turn calls a helper, the input fields used by
+the helper's checked guarantee must be the fields that already satisfy
+the audit. The verifier follows the corresponding output fields through
+local names and returned records. A turn may also return the incoming
+fields unchanged. Both sides of a branch must preserve the audit.

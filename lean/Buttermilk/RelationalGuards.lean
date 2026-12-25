@@ -548,4 +548,24 @@ theorem proves_sound {state : State} {env : Env} {a b : Path} {op : Comparison}
   exact ⟨x, y, left, right, provesOrder_sound models checked.2 left right⟩
 
 
+def fieldSite (field : Name) : List (Name × Value) → List String → Option (Value × String)
+  | (name, value) :: more, ty :: rest =>
+    if name.text == field.text then some (value, ty) else fieldSite field more rest
+  | _, _ => none
+
+theorem fieldSite_sound {file : File} {env : Env} {field : Name} {value : Value} {ty : String} :
+    ∀ {written types stored}, SourceEvaluatesFields file true env written types stored →
+      fieldSite field written types = some (value, ty) →
+      ∃ part, stored.lookup field.text = some part ∧ SourceEvaluates file true env value ty part
+  | _, _, _, .nil, checked => by simp [fieldSite] at checked
+  | _, _, _, @SourceEvaluatesFields.cons _ _ _ name v tail t ts r rest first more, checked => by
+    unfold fieldSite at checked
+    split at checked
+    · rename_i same
+      cases checked
+      exact ⟨r, by simp [beq_iff_eq.mp same], first⟩
+    · rename_i apart
+      obtain ⟨part, read, ev⟩ := fieldSite_sound more checked
+      exact ⟨part, by simp [List.lookup_cons, BEq.comm (a := field.text), apart, read], ev⟩
+
 end Buttermilk.Verification.RelationalGuards

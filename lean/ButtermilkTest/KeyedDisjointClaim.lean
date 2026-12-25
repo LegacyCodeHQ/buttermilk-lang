@@ -85,3 +85,25 @@ private def good : String := source "row.id" "erase(calendar.waiting, $KEY)"
 #guard errors (source "row.other" "erase(calendar.waiting, $KEY)") == ["K5"]
 #guard errors (source "row.id" "erase(calendar.confirmed, $KEY)") == ["K5"]
 #guard errors (good.replace "missing => status" "missing => disjoint") == ["K5"]
+
+private def repeated (calendar : String) : String :=
+  good.replace
+    "entry fn run(calendar: Calendar, row: Row, approval: Approval): Calendar {
+  return transfer(calendar, row, approval)
+}"
+    ("type Batch: (calendar: Calendar)
+fn turn(batch: Batch, row: Row, approval: Approval): Batch
+  ensures audit(result.calendar.confirmed, result.calendar.waiting) == disjoint when audit(batch.calendar.confirmed, batch.calendar.waiting) == disjoint
+{
+  let updated: Calendar = transfer(batch.calendar, row, approval)
+  return (calendar = " ++ calendar ++ ")
+}
+fn repeat(calendar: Calendar, ticks: Rows, approval: Approval): Batch
+  ensures audit(result.calendar.confirmed, result.calendar.waiting) == disjoint when audit(calendar.confirmed, calendar.waiting) == disjoint
+{
+  return for tick in ticks with batch = (calendar = calendar) { turn(batch, tick, approval) }
+}
+entry fn run(calendar: Calendar, ticks: Rows, approval: Approval): Batch { return repeat(calendar, ticks, approval) }")
+
+#guard errors (repeated "updated") == []
+#guard errors (repeated "(confirmed = updated.confirmed, waiting = batch.calendar.waiting)") == ["K5", "K5"]

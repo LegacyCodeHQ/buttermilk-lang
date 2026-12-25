@@ -74,4 +74,19 @@ private def updates (scanInput keep : String) : String :=
 #guard Verification.ids (updates "[]" "kept.append(row)") == ["K5", "K5"]
 #guard Verification.ids (updates "windows" "kept.append(row).append(row)") == ["K5", "K5"]
 
+private def repeated (calendar : String) : String :=
+  (updates "windows" "kept.append(row)").replace
+    "entry fn run(schedule: Schedule, start: Minute, proposed: Window): Schedule { return replace(schedule, start, proposed) }"
+    ("type Batch: (calendar: Schedule) " ++
+      "fn turn(batch: Batch, start: Minute, proposed: Window): Batch " ++
+      "ensures valid(result.calendar.confirmed) == clear when valid(batch.calendar.confirmed) == clear " ++
+      "{ let updated: Schedule = replace(batch.calendar, start, proposed) return (calendar = " ++ calendar ++ ") } " ++
+      "fn repeat(schedule: Schedule, start: Minute, ticks: Windows): Batch " ++
+      "ensures valid(result.calendar.confirmed) == clear when valid(schedule.confirmed) == clear " ++
+      "{ return for tick in ticks with batch = (calendar = schedule) { turn(batch, start, tick) } } " ++
+      "entry fn run(schedule: Schedule, start: Minute, ticks: Windows): Batch { return repeat(schedule, start, ticks) }")
+
+#guard Verification.ids (repeated "updated") == []
+#guard Verification.ids (repeated "(confirmed = appendItem(updated.confirmed, proposed))") == ["K5", "K5"]
+
 end ButtermilkTest.PairwisePreservation

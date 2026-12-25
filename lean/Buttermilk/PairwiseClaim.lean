@@ -1,4 +1,5 @@
 import Buttermilk.CompatibilityScan
+import Buttermilk.InvariantFold
 import Buttermilk.PairwisePreservation
 import Buttermilk.ClaimValue
 import Buttermilk.FieldRanges
@@ -10,6 +11,7 @@ before keeping it. Its successful verdict means pairwise compatibility. -/
 namespace Buttermilk.Verification.PairwiseClaim
 
 open PairwisePreservation CompatibilityScan
+open RelationalGuards (fieldSite fieldSite_sound)
 
 structure Plan where
   predicate : FnDecl
@@ -518,26 +520,6 @@ private def tracks (known : List PositionPath) (root : Name) (parts : List Name)
 private def tracked (file : File) (p : Plan) (known : List PositionPath) (env : Env) : Prop :=
   ∀ path ∈ known, ∃ rows, path.read env = some (.list rows) ∧ rows.Pairwise (p.scan.rel file)
 
-def fieldSite (field : Name) : List (Name × Value) → List String → Option (Value × String)
-  | (name, value) :: more, ty :: rest =>
-    if name.text == field.text then some (value, ty) else fieldSite field more rest
-  | _, _ => none
-
-theorem fieldSite_sound {file : File} {env : Env} {field : Name} {value : Value} {ty : String} :
-    ∀ {written types stored}, SourceEvaluatesFields file true env written types stored →
-      fieldSite field written types = some (value, ty) →
-      ∃ part, stored.lookup field.text = some part ∧ SourceEvaluates file true env value ty part
-  | _, _, _, .nil, checked => by simp [fieldSite] at checked
-  | _, _, _, @SourceEvaluatesFields.cons _ _ _ name v tail t ts r rest first more, checked => by
-    unfold fieldSite at checked
-    split at checked
-    · rename_i same
-      cases checked
-      exact ⟨r, by simp [beq_iff_eq.mp same], first⟩
-    · rename_i apart
-      obtain ⟨part, read, ev⟩ := fieldSite_sound more checked
-      exact ⟨part, by simp [List.lookup_cons, BEq.comm (a := field.text), apart, read], ev⟩
-
 private def recordUpdate (name : Name) (proved : Bool) (known : List PositionPath) : List PositionPath :=
   (if proved then [⟨name.text, []⟩] else []) ++ known.filter (·.root != name.text)
 
@@ -645,11 +627,80 @@ private theorem checksFlow_sound {file : File} {p : Plan} {fuel : Nat} {known : 
           exact ih held (checked _ (List.mem_of_find?_eq_some arm)) branch
       next => contradiction
 
+private def flowRule (g : Goal) : InvariantFold.Rule :=
+  ⟨g.input.text, [g.inputParts.map Name.text], [g.resultParts.map Name.text]⟩
+
+private def lookupRule (file : File) (p : Plan) (f : FnDecl) : Option InvariantFold.Rule :=
+  f.claims.findSome? fun c => (goalFor file f c).bind fun g =>
+    if g.predicate.name.text == p.predicate.name.text then some (flowRule g) else none
+
+private def native (file : File) (f : FnDecl) (g : Goal) : Bool :=
+  directChecks file f g ||
+    checksFlow file g.plan 64 [⟨g.input.text, g.inputParts.map Name.text⟩]
+      f.result.text g.resultParts f.steps f.returnValue
+
+private def nativeRule (file : File) (p : Plan) (f : FnDecl) (r : InvariantFold.Rule) : Bool :=
+  f.claims.any fun c => (goalFor file f c).any fun g =>
+    g.predicate.name.text == p.predicate.name.text && flowRule g == r && native file f g
+
+private def invariant (file : File) (p : Plan) : List (Option Result) → Prop
+  | [some (.list rows)] => rows.Pairwise (p.scan.rel file)
+  | _ => False
+
+private theorem nativeRule_sound {file : File} {p : Plan}
+    (nsd : NoStoredDefinedOps file)
+    (named : file.fnNamed? p.predicate.name.text = some p.predicate)
+    (recognized : fromPredicate file p.predicate = some p) :
+    InvariantFold.ValidBase file (invariant file p) (lookupRule file p) (nativeRule file p) := by
+  intro f rule args result root _ checked arity bound valid run
+  obtain ⟨c, _, found⟩ := List.any_eq_true.mp checked
+  obtain ⟨g, parsed, proof⟩ := (Option.any_eq_true ..).mp found
+  simp only [Bool.and_eq_true, beq_iff_eq] at proof
+  obtain ⟨⟨samePredicate, sameRule⟩, proof⟩ := proof
+  subst rule
+  obtain ⟨namedPredicate, plan⟩ := goalFor_predicate parsed
+  rw [samePredicate, named] at namedPredicate
+  have predicateEq := Option.some.inj namedPredicate
+  have planEq := Option.some.inj ((predicateEq ▸ plan).symm.trans recognized)
+  change (bindParams f.params args).lookup g.input.text = some root at bound
+  have projectedInvariant : invariant file p [root.project g.inputParts] := by
+    change invariant file p (InvariantFold.read root ([g.inputParts].map (·.map Name.text))) at valid
+    rw [InvariantFold.read_mapped] at valid
+    simpa using valid
+  have ⟨older, inputRead, before⟩ : ∃ rows, root.project g.inputParts = some (.list rows) ∧
+      rows.Pairwise (p.scan.rel file) := by
+    cases h : root.project g.inputParts with
+    | none => simp [h, invariant] at projectedInvariant
+    | some value =>
+      cases value <;> simp_all [invariant]
+  have resultInvariant : ∃ rows, result.project g.resultParts = some (.list rows) ∧ rows.Pairwise (p.scan.rel file) := by
+    simp only [native, Bool.or_eq_true] at proof
+    rcases proof with direct | flow
+    · have ⟨inputs, outputs, _⟩ : g.inputParts = [] ∧ g.resultParts = [] ∧ True := by
+        simp only [directChecks, Bool.and_eq_true, and_assoc, List.isEmpty_iff] at direct
+        exact ⟨direct.1, direct.2.1, trivial⟩
+      have rootEq : root = .list older := by simpa [inputs, Result.project] using inputRead
+      obtain ⟨_, namedScan, scan⟩ := predicate_scan recognized
+      obtain ⟨rows, eq, compatible⟩ := preservesDirect nsd (planEq.symm ▸ scan) (planEq.symm ▸ namedScan) arity
+        (rootEq ▸ bound) (planEq.symm ▸ before) direct run
+      exact ⟨rows, by simp [outputs, Result.project, eq], planEq ▸ compatible⟩
+    · have initial : tracked file p [⟨g.input.text, g.inputParts.map Name.text⟩] (bindParams f.params args) := by
+        intro path member
+        simp at member
+        subst path
+        refine ⟨older, ?_, before⟩
+        simp only [RelationalGuards.Path.read, RelationalGuards.Path.names, bound, Option.bind_some]
+        exact (projectNames (by simp [Function.comp_def])).trans inputRead
+      exact checksFlow_sound nsd named recognized initial (by simpa [planEq] using flow) run
+  obtain ⟨rows, projected, holds⟩ := resultInvariant
+  have namesRead : result.project (InvariantFold.names (g.resultParts.map Name.text)) = some (.list rows) :=
+    (projectNames (by simp [InvariantFold.names, Function.comp_def])).trans projected
+  simp [flowRule, InvariantFold.read, namesRead, invariant, holds]
+
 def proves (file : File) (f : FnDecl) (c : Claim) : Bool :=
   (goalFor file f c).any fun goal =>
-    directChecks file f goal ||
-      checksFlow file goal.plan 64 [⟨goal.input.text, goal.inputParts.map Name.text⟩]
-        f.result.text goal.resultParts f.steps f.returnValue
+    native file f goal ||
+      InvariantFold.verifies file (lookupRule file goal.plan) (nativeRule file goal.plan) f (flowRule goal)
 
 /-- Both bounded predicate calls answer. As for other comparison-call
 proofs, this is a premise about the evaluator's depth limit. -/
@@ -754,9 +805,9 @@ theorem proves_sound {file : File} {f : FnDecl} {c : Claim} {args : List Result}
     cases prior
     · simp [expressionTrue, env, given, holds, beforeValue, afterValue]
     · have valid := beforeMeaning.mp rfl
-      simp only [Bool.or_eq_true] at proof
+      simp only [native, Bool.or_eq_true] at proof
       have kept : updated.Pairwise (plan.scan.rel file) := by
-        rcases proof with direct | flow
+        rcases proof with (direct | flow) | modular
         · have ⟨inputEmpty, resultEmpty, _⟩ : inputParts = [] ∧ resultParts = [] ∧ True := by
             simp only [directChecks, Bool.and_eq_true, and_assoc, List.isEmpty_iff] at direct
             exact ⟨direct.1, direct.2.1, trivial⟩
@@ -783,6 +834,20 @@ theorem proves_sound {file : File} {f : FnDecl} {c : Claim} {args : List Result}
           rw [actual] at readOutput
           cases readOutput
           exact good
+        · have inRead : value.project (InvariantFold.names (inputParts.map Name.text)) = some (.list older) :=
+            (projectNames (by simp [InvariantFold.names, Function.comp_def])).trans readInput
+          have outRead : r.project (InvariantFold.names (resultParts.map Name.text)) = some (.list updated) :=
+            (projectNames (by simp [InvariantFold.names, Function.comp_def])).trans readOutput
+          have inputKey : invariant file plan (InvariantFold.read value (flowRule
+              ⟨input, inputParts, resultParts, predicate, plan⟩).before) := by
+            simp [flowRule, InvariantFold.read, inRead, invariant, valid]
+          have self : file.fnNamed? plan.predicate.name.text = some plan.predicate := by
+            simpa [samePredicate] using namedSelf
+          have recognizedSelf : fromPredicate file plan.predicate = some plan := by
+            simpa [samePredicate] using recognized
+          have transport := InvariantFold.verifies_sound (nativeRule_sound nsd self recognizedSelf)
+            modular initial inputKey run
+          simpa [flowRule, InvariantFold.read, outRead, invariant] using transport
       simp [expressionTrue, env, given, holds, beforeValue, afterValue, afterMeaning.mpr kept]
   next => contradiction
 

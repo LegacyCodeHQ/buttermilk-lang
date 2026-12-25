@@ -154,7 +154,7 @@ private def finalList (file : File) (field : Name) (s : State) :
     (type : String) → (projection : List Name) → Value → Option Info
   | type, [], value => summarize file field s type value
   | type, next :: rest, .parts fields _ => do
-    let (child, ty) ← PairwiseClaim.fieldSite next fields (file.partTypes type)
+    let (child, ty) ← RelationalGuards.fieldSite next fields (file.partTypes type)
     finalList file field s ty rest child
   | type, next :: rest, .path name parts =>
     if (choiceOf? file type name.text).isNone then s.lists.lookup (path name (parts ++ next :: rest))
@@ -184,7 +184,7 @@ private theorem finalList_sound {file : File} {field : Name} {s : State} {base :
       obtain ⟨⟨child, ty⟩, found, inside⟩ := recognized
       cases run with
       | parts evaluated =>
-        obtain ⟨element, read, eval⟩ := PairwiseClaim.fieldSite_sound evaluated found
+        obtain ⟨element, read, eval⟩ := RelationalGuards.fieldSite_sound evaluated found
         obtain ⟨rows, nested, covers⟩ := ih inside eval
         exact ⟨rows, by simpa [Result.project, read] using nested, covers⟩
 

@@ -74,6 +74,7 @@ import Buttermilk.KeyedDisjointFlow
 import Buttermilk.KeyedDisjointClaim
 import Buttermilk.PairwisePreservation
 import Buttermilk.CompatibilityScan
+import Buttermilk.InvariantFold
 import Buttermilk.PairwiseClaim
 import Buttermilk.KeyedUniquenessClaim
 import Buttermilk.ReturnedItems

@@ -1,5 +1,5 @@
 import Buttermilk.ChoiceClaim
-import Buttermilk.PairwiseClaim
+import Buttermilk.RelationalGuards
 
 /-! A matching list item establishes a numeric bound inside a selected choice.
 Each later turn must still return that choice and respect the bound. -/
@@ -78,7 +78,7 @@ private def turn (file : File) (facts : BindingFacts) (g : Guard) (cond : Cond)
     match value with
     | .tag tag fields =>
       tag.text == g.tag.text &&
-        (PairwiseClaim.fieldSite g.field fields (file.choicePartTypes ty tag.text)).any fun (payload, type) =>
+        (RelationalGuards.fieldSite g.field fields (file.choicePartTypes ty tag.text)).any fun (payload, type) =>
           type == g.payloadType && provesBody file facts bound g.payloadType ctx payload []
     | .path name [] =>
       name.text == acc.text && tagged && (choiceOf? file ty name.text).isNone &&
@@ -153,7 +153,7 @@ private theorem turn_sound {file : File} {facts : BindingFacts} {g : Guard} {con
         subst type
         cases run with
         | tag fields =>
-          obtain ⟨_, read, evaluated⟩ := PairwiseClaim.fieldSite_sound fields found
+          obtain ⟨_, read, evaluated⟩ := RelationalGuards.fieldSite_sound fields found
           obtain ⟨n, shift, number, shiftRead, comparison⟩ := provesBody_sound helpers models right ordered (.ret evaluated)
           simp [noOffset, RelationalOffsets.Offset.read] at shiftRead
           simp only [whole, Result.project, Option.some.injEq] at number
