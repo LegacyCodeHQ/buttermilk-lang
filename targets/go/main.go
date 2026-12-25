@@ -107,6 +107,10 @@ type operation struct {
 	Body      *expr  `json:"body"`
 }
 
+type stepPosition struct {
+	Line int `json:"line"`
+}
+
 type step struct {
 	Let         *string `json:"let"`
 	Type        string  `json:"type"`
@@ -124,6 +128,8 @@ type step struct {
 	Result      *expr   `json:"result"`
 	// Returns is what a test's answer gives its call.
 	Returns *expr `json:"returns"`
+
+	At *stepPosition `json:"at"`
 }
 
 type arm struct {
@@ -1344,7 +1350,13 @@ func (w writer) stepLines(s step, indent string) []string {
 		if isPrimitive(s.Type) {
 			value = w.number(*s.Value, s.Type)
 		}
-		return []string{indent + "var " + w.goName(*s.Let) + " " + w.typ(s.Type) + " = " + value}
+		name := w.goName(*s.Let)
+		lines := []string{indent + "var " + name + " " + w.typ(s.Type) + " = " + value}
+		// A synthetic binding can preserve evaluation even when its value is unused.
+		if s.At != nil && s.At.Line == 0 {
+			lines = append(lines, indent+"_ = "+name)
+		}
+		return lines
 	}
 	args := make([]string, len(s.Arguments))
 	for i, argument := range s.Arguments {
