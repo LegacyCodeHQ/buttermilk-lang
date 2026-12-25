@@ -1192,7 +1192,17 @@ def Value.uses (file : File) (scope : ValueScope) : Value → String → List Us
       Value.uses file scope receiver receiverType ++ Value.uses file scope requested keyType ++
       Value.branchUses file (scope.bind stored.text valueType) matched type ++
       Value.branchUses file scope missing type
-  | .ifValue _ (.call fn [receiver, requested]) (.path updated []) "#set insertion" inserted present _, type =>
+  | .ifValue _ (.call fn [receiver, requested, value]) (.path updated []) "#collection insertion" inserted present _, type =>
+    let receiverType := (scope.typeOf? file receiver).getD ""
+    let types := (file.typeNamed? receiverType).bind (·.mapItems)
+    let keyType := (types.map (·.1.text)).getD ""
+    let valueType := (types.map (·.2.text)).getD ""
+    [Use.fn fn.text, Use.op keyType .equal] ++
+      Value.uses file scope receiver receiverType ++ Value.uses file scope requested keyType ++
+      Value.uses file scope value valueType ++
+      Value.branchUses file (scope.bind updated.text receiverType) inserted type ++
+      Value.branchUses file scope present type
+  | .ifValue _ (.call fn [receiver, requested]) (.path updated []) "#collection insertion" inserted present _, type =>
     let receiverType := (scope.typeOf? file receiver).getD ""
     let itemType := (file.listItem? receiverType).getD ""
     [Use.fn fn.text, Use.op itemType .equal] ++

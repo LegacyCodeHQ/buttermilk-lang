@@ -1,0 +1,52 @@
+import std.maps { addItem, getItem }
+
+type EditionId: string
+op EditionId: ==
+
+type JobId: string
+type Download: (job: JobId)
+type DownloadIndex: map<EditionId, Download>
+type QueueResult: alreadyTracked | queued(index: DownloadIndex)
+type Lookup: missing | found(download: Download)
+
+fn (index: DownloadIndex) queue(edition: EditionId, job: JobId): QueueResult {
+  return addItem(index, edition, (job = job)) {
+    alreadyPresent => alreadyTracked
+    inserted(updated) => queued(index = updated)
+  }
+}
+
+fn (index: DownloadIndex) find(edition: EditionId): Lookup {
+  return getItem(index, edition) {
+    noMatch => missing
+    matched(download) => found(download = download)
+  }
+}
+
+entry fn queueDownload(index: DownloadIndex, edition: EditionId, job: JobId): QueueResult {
+  return index.queue(edition, job)
+}
+
+entry fn queueAndFind(index: DownloadIndex, edition: EditionId, job: JobId): Lookup {
+  let result: QueueResult = index.queue(edition, job)
+  return match result {
+    alreadyTracked => index.find(edition)
+    queued => result.index.find(edition)
+  }
+}
+
+test addToEmpty {
+  queueDownload([], "breath", "first")
+}
+
+test addToNonempty {
+  queueAndFind([(key = "sleep", value = (job = "second"))], "breath", "first")
+}
+
+test duplicate {
+  queueDownload([(key = "breath", value = (job = "first"))], "breath", "replacement")
+}
+
+test keepsExistingValue {
+  queueAndFind([(key = "breath", value = (job = "first"))], "breath", "replacement")
+}

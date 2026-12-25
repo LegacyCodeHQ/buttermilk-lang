@@ -10,6 +10,12 @@ def mapModule : String := "std.maps"
 def getMapItemName : String := "getItem"
 def mapLookupMarker : String := "#map lookup"
 
+def isMapExport (name : String) : Bool :=
+  name == getMapItemName || name == addItemName
+
+def importsMapAddition (imports : List Import) : Bool :=
+  imports.any fun i => i.module == mapModule && i.names.any (·.text == addItemName)
+
 def importsMapLookup (imports : List Import) : Bool :=
   imports.any fun i => i.module == mapModule && i.names.any (·.text == getMapItemName)
 

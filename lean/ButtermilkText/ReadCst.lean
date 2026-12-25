@@ -108,7 +108,7 @@ def valueShape : Value → Shape
     updateShape .lookupValue op.grouped
       (.node .call ([.token, .token] ++ sepBy (argShapes arguments) ++ [.token]))
       (branchShape matched) (branchShape missing)
-  | .ifValue op (.call _ arguments) (.path _ []) "#set insertion" inserted present _ =>
+  | .ifValue op (.call _ arguments) (.path _ []) "#collection insertion" inserted present _ =>
     updateShape .insertionValue op.grouped
       (.node .call ([.token, .token] ++ sepBy (argShapes arguments) ++ [.token]))
       (branchShape inserted) (branchShape present)

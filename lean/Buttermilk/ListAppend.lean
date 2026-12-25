@@ -26,7 +26,7 @@ def importsRemoval (imports : List Import) (name : String) : Bool :=
 def Import.takesSource (i : Import) : Bool :=
   if i.module == appendModule then i.names.any fun n => !isListExport n.text
   else if i.module == setModule then i.names.any fun n => !isSetExport n.text
-  else i.module != mapModule || i.names.any fun n => n.text != getMapItemName
+  else i.module != mapModule || i.names.any fun n => !isMapExport n.text
 
 /-- A list type's item type. -/
 def File.listItem? (file : File) (type : String) : Option String :=

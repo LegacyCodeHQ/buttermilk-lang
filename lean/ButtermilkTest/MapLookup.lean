@@ -28,4 +28,20 @@ entry fn scan(index: DownloadIndex): DownloadLookup {
        some "  returns localCopy(download = (job = \"first\"))"]
   | .error _ => false
 
+private def addition := include_str "../../targets/conformance/examples/map_add_item.bm"
+
+#guard (checked addition).exit == 0
+#guard (checked (addition.replace "addItem(index, edition, (job = job))" "addItem(index, edition, edition)")).exit != 0
+#guard (checked (addition.replace "import std.maps { addItem, getItem }"
+  "import std.maps { getItem }\nimport std.sets { addItem }")).stderr.startsWith "error[F5]"
+
+#guard match parseProgram addition with
+  | .ok file =>
+    (IR.runTestsIR (IR.lowerSource "map_add_item.bm" file)).map (fun (_, trace) => trace.bind List.getLast?) ==
+      [some "  returns queued(index = [(key = \"breath\", value = (job = \"first\"))])",
+       some "  returns found(download = (job = \"first\"))",
+       some "  returns alreadyTracked",
+       some "  returns found(download = (job = \"first\"))"]
+  | .error _ => false
+
 end ButtermilkTest.MapLookup

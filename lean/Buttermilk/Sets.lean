@@ -7,14 +7,14 @@ namespace Buttermilk
 
 def setModule : String := "std.sets"
 def removeSetItemName : String := "removeItem"
-def addSetItemName : String := "addItem"
-def insertionMarker : String := "#set insertion"
+def addItemName : String := "addItem"
+def insertionMarker : String := "#collection insertion"
 
 def isSetExport (name : String) : Bool :=
-  name == removeSetItemName || name == addSetItemName
+  name == removeSetItemName || name == addItemName
 
 def importsSetInsertion (imports : List Import) : Bool :=
-  imports.any fun i => i.module == setModule && i.names.any (·.text == addSetItemName)
+  imports.any fun i => i.module == setModule && i.names.any (·.text == addItemName)
 
 def importsSetRemoval (imports : List Import) : Bool :=
   imports.any fun i => i.module == setModule && i.names.any (·.text == removeSetItemName)

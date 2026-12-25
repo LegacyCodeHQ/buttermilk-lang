@@ -200,6 +200,15 @@ private def removal (fn item : Name) (shape : RemovalShape) (target condition : 
   let skipState ← freshLocal ⟨"alreadyRemoved", fn.position⟩
   return removalFold fn item state skipped skipState shape target condition steps collectionType
 
+/-- Membership is tested internally, so the result depends only on the key. -/
+private def insertionPresence (receiver receiverType key keyType : Name) (keyPath : List Name)
+    (position : Position) : Resolving Value := do
+  let item ← freshLocal ⟨"collectionItem", position⟩
+  let found ← freshLocal ⟨"collectionItemFound", position⟩
+  let test := Value.ifValue ⟨.equal, position, false⟩ (.path item keyPath) (.path key []) keyType.text
+    ⟨none, .number "1" position⟩ ⟨none, .path found []⟩ position
+  return .forValue item (.path receiver []) receiverType.text found (.number "0" position) ⟨none, test⟩ position
+
 private def PredicateClosures.alias? (plan : PredicateClosures) (type : String) : Option PredicateAlias :=
   plan.aliases.find? (·.name.text == type)
 
@@ -283,13 +292,13 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
       let (later, item) ← apart (item.resolve file env itemType)
       return .listAppend (← before target receiver later) item fn receiver
     if importsRemoval file.imports fn.text ||
-        (fn.text == addSetItemName && importsSetInsertion file.imports) ||
+        (fn.text == addItemName && (importsSetInsertion file.imports || importsMapAddition file.imports)) ||
         (fn.text == getMapItemName && importsMapLookup file.imports) then
       return .call (blockedRemovalName fn) []
     return .call fn (← Value.resolveArgs file env [target, item] (file.paramTypes fn.text))
   | .call fn arguments => do
     if importsRemoval file.imports fn.text ||
-        (fn.text == addSetItemName && importsSetInsertion file.imports) ||
+        (fn.text == addItemName && (importsSetInsertion file.imports || importsMapAddition file.imports)) ||
         (fn.text == getMapItemName && importsMapLookup file.imports) then
       return .call (blockedRemovalName fn) []
     return .call fn (← Value.resolveArgs file env arguments (file.paramTypes fn.text))
@@ -371,28 +380,43 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
       { tag := mapLookupFound, steps := matched.steps, result := matched.result },
       { tag := mapLookupMissing, steps := missing.steps, result := missing.result }] position
   | .ifValue _ (.call fn _) _ "#map lookup" _ _ _ => return .call (blockedRemovalName fn) []
-  | .ifValue _ (.call fn [.path receiver [], requested]) (.path updated []) "#set insertion" inserted present position => do
+  | .ifValue _ (.call fn [.path receiver [], requested, value]) (.path updated []) "#collection insertion" inserted present position => do
     let blocked := Value.call (blockedRemovalName fn) []
     let some parameter := env.receiver | return blocked
-    if fn.text != addSetItemName || !importsSetInsertion file.imports || receiver.text != parameter.name.text then
+    if fn.text != addItemName || !importsMapAddition file.imports || receiver.text != parameter.name.text then
+      return blocked
+    let some { body := .list entry _, mapItems := some (keyType, valueType), .. } := file.typeNamed? parameter.type.text
+      | return blocked
+    let requested ← requested.resolve file env keyType.text
+    let key ← saveAt ⟨"mapAdditionKey", ⟨0, 0⟩⟩ requested keyType.text
+    let value ← value.resolve file env valueType.text
+    let candidate := Value.parts [(mapKeyPart, .path key []), (mapValuePart, value)] position
+    let candidate ← saveAt ⟨"mapAdditionEntry", ⟨0, 0⟩⟩ candidate entry.text
+    let seen ← insertionPresence receiver parameter.type key keyType [mapKeyPart] position
+    let (presentPrelude, present) ← apart (resolveBranch file env type present)
+    let (insertedPrelude, inserted) ← apart (resolveBranch file (env.bind updated.text parameter.type.text) type inserted)
+    let added := Value.listAppend (.path receiver []) (.path candidate []) fn parameter.type.text
+    let inserted := inserted.after (.bind updated parameter.type added :: insertedPrelude.steps)
+    return .ifValue ⟨.greater, position, false⟩ seen (.number "0" position)
+      joinedType (present.after presentPrelude.steps) inserted position
+  | .ifValue _ (.call fn [.path receiver [], requested]) (.path updated []) "#collection insertion" inserted present position => do
+    let blocked := Value.call (blockedRemovalName fn) []
+    let some parameter := env.receiver | return blocked
+    if fn.text != addItemName || !importsSetInsertion file.imports || receiver.text != parameter.name.text then
       return blocked
     let some { body := .list item _, limits := none, isSet := true, .. } := file.typeNamed? parameter.type.text
       | return blocked
     let requested ← requested.resolve file env item.text
     let key ← saveAt ⟨"setInsertionKey", ⟨0, 0⟩⟩ requested item.text
-    let member ← freshLocal ⟨"setMember", position⟩
-    let found ← freshLocal ⟨"setMemberFound", position⟩
-    let zero := Value.number "0" position
-    let test := Value.ifValue ⟨.equal, position, false⟩ (.path member []) (.path key []) item.text
-      ⟨none, .number "1" position⟩ ⟨none, .path found []⟩ position
+    let seen ← insertionPresence receiver parameter.type key item [] position
     let collection := Value.path receiver []
-    let seen := Value.forValue member collection parameter.type.text found zero ⟨none, test⟩ position
     let (presentPrelude, present) ← apart (resolveBranch file env type present)
     let (insertedPrelude, inserted) ← apart (resolveBranch file (env.bind updated.text parameter.type.text) type inserted)
     let added := Value.listAppend collection (.path key []) fn parameter.type.text
     let inserted := inserted.after (.bind updated parameter.type added :: insertedPrelude.steps)
-    return .ifValue ⟨.greater, position, false⟩ seen zero joinedType (present.after presentPrelude.steps) inserted position
-  | .ifValue _ (.call fn _) _ "#set insertion" _ _ _ => return .call (blockedRemovalName fn) []
+    return .ifValue ⟨.greater, position, false⟩ seen (.number "0" position)
+      joinedType (present.after presentPrelude.steps) inserted position
+  | .ifValue _ (.call fn _) _ "#collection insertion" _ _ _ => return .call (blockedRemovalName fn) []
   | .ifValue _ (.call fn [.path destination [], .path receiver [], requested]) (.path remaining []) "#list removal" yes no position => do
     let blocked := Value.call (blockedRemovalName fn) []
     let some parameter := env.receiver | return blocked

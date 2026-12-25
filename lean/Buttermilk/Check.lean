@@ -837,8 +837,8 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
             "removeItem needs a nonempty set receiver, a compatible remainder set, and outcome arms"
           else if op == getMapItemName then
             "getItem needs a map receiver, a key, and outcome arms"
-          else if op == addSetItemName then
-            "addItem needs a set receiver with no declared length range and outcome arms"
+          else if op == addItemName then
+            "addItem needs an unbounded set receiver and an item, or a map receiver, a key, and a value"
           else s!"`{op}` needs outcome arms on the receiver of a list's function")
           |>.getD s!"`{fn.text}` is not a declared function")
         position := fn.position
@@ -847,8 +847,8 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
           "import `count`, give it a list of known length and choose a declared integer type that holds the answer"
         else if removal == some getMapItemName then
           "use the receiver and a key with `noMatch` and `matched(value)` arms"
-        else if removal == some addSetItemName then
-          "use the receiver and an item with `alreadyPresent` and `inserted(updated)` arms"
+        else if removal == some addItemName then
+          "use the receiver and arguments with `alreadyPresent` and `inserted(updated)` arms"
         else if removal.isSome then
           "use the receiver and its item predicate, with `noMatch` and `matched(remaining)` arms"
         else s!"declare it, `fn {fn.text}(…): {name} \{ … }`, or call a declared function" }]

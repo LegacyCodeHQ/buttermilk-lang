@@ -18,3 +18,22 @@ getItem(downloads, edition) {
   matched(copy) => localCopyStatus(copy)
 }
 ```
+
+## Adding an item
+
+A map's domain method can import `addItem` from `std.maps` and call it
+with its receiver, a key, and a value. The key and value are evaluated
+once, in that order, and fit the map's declared key and value types.
+The key type grants `==`.
+
+If the key already exists, only `alreadyPresent` runs. The stored
+value stays associated with that key. Otherwise only `inserted(updated)`
+runs. `updated` has the receiver's map type and contains its previous
+entries plus the new entry.
+
+```text
+addItem(downloads, edition, (job = job, phase = fetching)) {
+  alreadyPresent => downloadAlreadyTracked
+  inserted(updated) => downloadQueued(downloads = updated)
+}
+```

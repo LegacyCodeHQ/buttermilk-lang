@@ -473,7 +473,7 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
           let call := Value.call ⟨text, indexPos i⟩ arguments
           if isRemovalName text && updateBlockAt ts j "matched" "noMatch" then
             removalArmsAt depth call (indexPos i) (j + 1)
-          else if text == addSetItemName && updateBlockAt ts j "inserted" "alreadyPresent" then
+          else if text == addItemName && updateBlockAt ts j "inserted" "alreadyPresent" then
             removalArmsAt depth call (indexPos i) (j + 1) insertionMarker
           else if text == getMapItemName && updateBlockAt ts j "matched" "noMatch" then
             removalArmsAt depth call (indexPos i) (j + 1) mapLookupMarker
