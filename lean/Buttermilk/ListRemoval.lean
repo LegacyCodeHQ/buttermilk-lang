@@ -36,7 +36,7 @@ def removalShape (list : Name) : RemovalShape :=
   ⟨list.text, removed, remaining, [⟨removed, list⟩, ⟨remaining, list⟩]⟩
 
 def RemovalShape.declaration (shape : RemovalShape) (name : Name) : Decl :=
-  .type ⟨name, .parts shape.parts, none, false⟩
+  .type ⟨name, .parts shape.parts, none, false, none⟩
 
 /-- The flag is one exactly when a copy went into the removed list. -/
 def removedAny (shape : RemovalShape) (state skipped accumulator : Name) (position : Position) : Value :=

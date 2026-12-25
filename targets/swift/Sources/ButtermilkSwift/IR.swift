@@ -30,6 +30,7 @@ struct TypeDecl: Decodable {
     /// A list type's item type.
     var list: String?
     var set: Bool?
+    var map: Bool?
     var nonEmpty: Bool?
     var limits: Limits?
 }

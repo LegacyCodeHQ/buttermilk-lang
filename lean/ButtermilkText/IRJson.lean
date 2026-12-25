@@ -103,6 +103,7 @@ def typeJson (t : TypeDecl) : Json :=
   Json.mkObj ([("name", Json.str t.name), ("builtin", Json.bool t.builtin),
     ("at", match t.at_ with | some a => atJson a | none => Json.null)] ++
     (if t.isSet then [("set", Json.bool true)] else []) ++
+    (if t.isMap then [("map", Json.bool true)] else []) ++
     (match t.platform with | some d => [("platform", Json.str d)] | none => []) ++
     (match t.limits with
      | some (lo, hi) => [("limits", Json.mkObj [("from", Json.str (toString lo)), ("until", Json.str (toString hi))])]

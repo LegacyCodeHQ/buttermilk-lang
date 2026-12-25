@@ -77,6 +77,8 @@ structure TypeDecl where
   limits : Option (Name × Name) := none
   /-- An unordered set, stored using the collection body. -/
   isSet : Bool := false
+  /-- The key and value types of a map, when this collection is a map. -/
+  mapItems : Option (Name × Name) := none
   deriving DecidableEq, Repr
 
 /-- Whether a type's declared range admits a number; a type without one admits any. -/

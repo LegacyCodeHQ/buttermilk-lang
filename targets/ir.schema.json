@@ -318,6 +318,10 @@
           "description": "A list's item type (notebook: reference/lists).",
           "$ref": "#/$defs/name"
         },
+        "map": {
+          "const": true,
+          "description": "The collection holds key-value entries with distinct keys and no observable order."
+        },
         "set": {
           "const": true,
           "description": "The collection has distinct members and no observable order."

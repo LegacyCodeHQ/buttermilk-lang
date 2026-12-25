@@ -99,11 +99,11 @@ private def PredicateAlias.declarations (alias : PredicateAlias) (result : Name)
     steps := []
     returnValue := .matchValue alias.closure [] arms alias.apply.position
   }
-  [.type ⟨alias.name, .choices choices, alias.limits, false⟩, .fn apply]
+  [.type ⟨alias.name, .choices choices, alias.limits, false, none⟩, .fn apply]
 
 def PredicateClosures.declarations (plan : PredicateClosures) (cases : List PredicateCase) : List Decl :=
   if plan.aliases.isEmpty then [] else
-    [.type ⟨plan.result, .stored (generated "int"), none, false⟩,
+    [.type ⟨plan.result, .stored (generated "int"), none, false, none⟩,
      .op ⟨plan.result, .short [⟨.greater, plan.result.position, false⟩]⟩] ++
       plan.aliases.flatMap (·.declarations plan.result cases)
 

@@ -96,14 +96,16 @@ export default grammar({
     //      | "(" part { "," part } ")"   -- parts
     //      | choice { "|" choice }       -- choices
     // A name alone is a primitive; it is a choice when parts or `|` follow it.
-    _body: ($) => choice($._body_word, $.list_type, $.range_type, $.predicate_type, $.parts, $.choices),
+    _body: ($) => choice($._body_word, $.list_type, $.map_type, $.range_type, $.predicate_type, $.parts, $.choices),
 
     // `list` is no keyword: where a body starts, it is the word `list` unless `<` follows.
-    _body_word: ($) => choice($.name, alias("list", $.name), alias("set", $.name), alias("range", $.name), alias("predicate", $.name)),
+    _body_word: ($) => choice($.name, alias("list", $.name), alias("set", $.name), alias("map", $.name), alias("range", $.name), alias("predicate", $.name)),
 
     // body = "list" "<" name ">" [ "+" ]   -- a list: zero or more, or with + one or more
     list_type: ($) =>
       seq(choice("list", "set"), "<", field("item", $.name), ">", optional(field("one_or_more", "+"))),
+
+    map_type: ($) => seq("map", "<", field("key", $.name), ",", field("value", $.name), ">"),
 
     range_type: ($) => seq("range", "<", field("item", $.name), ">"),
 
@@ -337,7 +339,7 @@ export default grammar({
     _term: ($) =>
       choice(
         $.number, $.decimal, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.copy_value, $.group, $.list_value,
-        $.method_call, $.match_value, $.if_value, $.for_value, $.predicate_lambda, $.removal_value, $.insertion_value, $.typed_count,
+        $.method_call, $.match_value, $.if_value, $.for_value, $.predicate_lambda, $.removal_value, $.insertion_value, $.lookup_value, $.typed_count,
       ),
 
     typed_count: ($) =>
@@ -354,6 +356,15 @@ export default grammar({
         seq(alias($._already_present_arm, $.match_arm), alias($._inserted_arm, $.match_arm)),
         seq(alias($._inserted_arm, $.match_arm), alias($._already_present_arm, $.match_arm)),
       ), "}"),
+
+    lookup_value: ($) =>
+      seq(alias($._map_lookup_call, $.call), "{", choice(
+        seq(alias($._no_match_arm, $.match_arm), alias($._matched_arm, $.match_arm)),
+        seq(alias($._matched_arm, $.match_arm), alias($._no_match_arm, $.match_arm)),
+      ), "}"),
+
+    _map_lookup_call: ($) =>
+      seq(alias("getItem", $.name), "(", commaSep1($._value), ")"),
 
     _already_present_arm: ($) => seq("alreadyPresent", "=", ">", choice($._value, $.match_block)),
     _inserted_arm: ($) =>
@@ -459,7 +470,7 @@ export default grammar({
     _lead_term: ($) =>
       choice(
         $.number, $.decimal, $.text, $.negative, $.tag_value, $.call, $._word, $.path, $.fields, $.copy_value, $.group, $.list_value,
-        alias($._lead_method_call, $.method_call), $.match_value, $.if_value, $.for_value, $.predicate_lambda, $.removal_value, $.insertion_value, $.typed_count,
+        alias($._lead_method_call, $.method_call), $.match_value, $.if_value, $.for_value, $.predicate_lambda, $.removal_value, $.insertion_value, $.lookup_value, $.typed_count,
       ),
 
     _lead_method_call: ($) =>

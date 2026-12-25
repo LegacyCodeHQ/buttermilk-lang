@@ -248,7 +248,11 @@ def typeDeclNames (file : File) (t : TypeDecl) : List Occurrence :=
     | .parts ps => ps.flatMap (partDeclNames file)
     | .choices cs =>
       cs.flatMap fun c => ⟨c.tag, some c.tag, t.name.text⟩ :: c.parts.flatMap (partDeclNames file)
-    | .list item _ | .range item => typeUse file item
+    | .list item _ =>
+      match t.mapItems with
+      | some (key, value) => typeUse file key ++ typeUse file value
+      | none => typeUse file item
+    | .range item => typeUse file item
 
 /-- The names in an operation a platform declares. -/
 def opDeclNames (file : File) (o : ContractOpDecl) : List Occurrence :=

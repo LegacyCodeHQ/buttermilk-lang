@@ -48,6 +48,10 @@ def bodyShape : TypeBody → List Shape
   | .list _ nonEmpty =>
     [.node .listType ([.token, .token, .token, .token] ++ if nonEmpty then [.token] else [])]
 
+def typeBodyShape (t : TypeDecl) : List Shape :=
+  if t.mapItems.isSome then [.node .mapType [.token, .token, .token, .token, .token, .token]]
+  else bodyShape t.body
+
 /-- A type's range, `in 0..<60`: `in`, each endpoint, and `..<` between them. -/
 def limitsShape : Option (Name × Name) → List Shape
   | none => []
@@ -100,6 +104,10 @@ def valueShape : Value → Shape
   | .forValue _ collection _ _ initial body _ =>
     .node .forValue [.token, .token, .token, valueShape collection, .token, .token, .token,
       valueShape initial, branchShape body]
+  | .ifValue op (.call _ arguments) (.path _ []) "#map lookup" matched missing _ =>
+    updateShape .lookupValue op.grouped
+      (.node .call ([.token, .token] ++ sepBy (argShapes arguments) ++ [.token]))
+      (branchShape matched) (branchShape missing)
   | .ifValue op (.call _ arguments) (.path _ []) "#set insertion" inserted present _ =>
     updateShape .insertionValue op.grouped
       (.node .call ([.token, .token] ++ sepBy (argShapes arguments) ++ [.token]))
@@ -210,7 +218,7 @@ def opSigShape (o : ContractOpDecl) : Shape :=
 def platformItemShape : PlatformItem → Shape
   | .type d t =>
     .node .platformType ((if d == .inOut then [.token, .token] else [.token]) ++
-      [.token, .token, .token] ++ bodyShape t.body ++ limitsShape t.limits)
+      [.token, .token, .token] ++ typeBodyShape t ++ limitsShape t.limits)
   | .op o => opSigShape o
 
 /-- An import's shape: `import`, the file's name and each further part after `.`,
@@ -247,7 +255,7 @@ def claimShape (c : Claim) : Shape :=
 
 /-- A declaration's shape. -/
 def declShape : Decl → Shape
-  | .type t => .node .typeDecl ([.token, .token, .token] ++ bodyShape t.body ++ limitsShape t.limits)
+  | .type t => .node .typeDecl ([.token, .token, .token] ++ typeBodyShape t ++ limitsShape t.limits)
   | .platform p =>
     .node .platformDecl [.token, .token,
       .node .platformBody ([.token] ++ p.items.map platformItemShape ++ [.token])]

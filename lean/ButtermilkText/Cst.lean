@@ -104,6 +104,7 @@ inductive NodeKind where
   | limits
   | rangeValue
   | listType
+  | mapType
   /-- A list, `["Ada", "Bo"]`. -/
   | listValue
   /-- A match expression, its subject, and arms. -/
@@ -112,6 +113,7 @@ inductive NodeKind where
   | typedCount
   | removalValue
   | insertionValue
+  | lookupValue
   | predicateLambda
   | forValue
   | ifValue

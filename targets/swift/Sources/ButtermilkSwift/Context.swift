@@ -175,7 +175,7 @@ private func inside(_ t: TypeDecl) -> [String] {
 }
 
 private func findGuarded(_ types: [TypeDecl]) -> Set<String> {
-    var guarded = Set(types.filter { $0.limits != nil || $0.set == true }.map(\.name))
+    var guarded = Set(types.filter { $0.limits != nil || $0.set == true || $0.map == true }.map(\.name))
     var changed = true
     while changed {
         changed = false

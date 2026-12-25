@@ -259,7 +259,8 @@ def TypeDecl.mapPositions (f : Position → Position) (t : TypeDecl) : TypeDecl 
       | .list item nonEmpty => .list (item.mapPosition f) nonEmpty
       | .range item => .range (item.mapPosition f),
     limits := t.limits.map fun (lo, hi) => (lo.mapPosition f, hi.mapPosition f)
-    isSet := t.isSet }
+    isSet := t.isSet
+    mapItems := t.mapItems.map fun (key, value) => (key.mapPosition f, value.mapPosition f) }
 
 /-- A contract's operation with each position replaced. -/
 def ContractOpDecl.mapPositions (f : Position → Position) (o : ContractOpDecl) : ContractOpDecl :=

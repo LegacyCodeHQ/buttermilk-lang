@@ -298,7 +298,7 @@ def isListEmptyTest (op : Op) (left right : Value) : Bool :=
 /-- Once zero is excluded, the original length interval must fit the destination. -/
 def TypeDecl.narrowsNonempty (source target : TypeDecl) : Bool :=
   match source.body, target.body with
-  | .list item _, .list targetItem true => source.isSet == target.isSet && item.text == targetItem.text &&
+  | .list item _, .list targetItem true => source.mapItems.isNone && source.isSet == target.isSet && item.text == targetItem.text &&
     match target.lengthBounds? with
     | none => true
     | some (targetLower, targetUpper) =>
@@ -1183,6 +1183,15 @@ def Value.uses (file : File) (scope : ValueScope) : Value → String → List Us
     let itemType := (file.iterationItem? collectionType).getD ""
     Value.uses file scope collection collectionType ++ Value.uses file scope initial type ++
       Value.branchUses file ((scope.bind item.text itemType).bind accumulator.text type) body type
+  | .ifValue _ (.call fn [receiver, requested]) (.path stored []) "#map lookup" matched missing _, type =>
+    let receiverType := (scope.typeOf? file receiver).getD ""
+    let types := (file.typeNamed? receiverType).bind (·.mapItems)
+    let keyType := (types.map (·.1.text)).getD ""
+    let valueType := (types.map (·.2.text)).getD ""
+    [Use.fn fn.text, Use.op keyType .equal] ++
+      Value.uses file scope receiver receiverType ++ Value.uses file scope requested keyType ++
+      Value.branchUses file (scope.bind stored.text valueType) matched type ++
+      Value.branchUses file scope missing type
   | .ifValue _ (.call fn [receiver, requested]) (.path updated []) "#set insertion" inserted present _, type =>
     let receiverType := (scope.typeOf? file receiver).getD ""
     let itemType := (file.listItem? receiverType).getD ""
@@ -1301,10 +1310,13 @@ def TypeDecl.partDecls (t : TypeDecl) : List (Option String × PartDecl) :=
   | .choices cs => cs.flatMap fun c => c.parts.map fun p => (some c.tag.text, p)
   | .list .. | .range .. => []
 
-/-- The types a type is made of: its parts' types, or its list's item type. Its own
-type among them, a part of its own type, does not count as a use of it. -/
+/-- The types a type is made of: its parts, list items, or map entries. -/
 def TypeDecl.typeUses (t : TypeDecl) : List Use :=
-  ((t.partDecls.map fun (_, p) => Use.type p.type.text) ++
+  (let mapUses := match t.mapItems, t.body with
+     | some (key, value), .list entry _ =>
+       [Use.type key.text, Use.type value.text, Use.part entry.text none "key", Use.part entry.text none "value"]
+     | _, _ => []
+   (t.partDecls.map fun (_, p) => Use.type p.type.text) ++ mapUses ++
     match t.body with
     | .list item _ | .range item => [Use.type item.text]
     | body => body.predicateItem?.toList.map (fun item => .type item.text)).filter (· != .type t.name.text)

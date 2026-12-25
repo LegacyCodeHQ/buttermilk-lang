@@ -35,7 +35,4 @@ def distinctSetLiterals (items : List Value) : Bool :=
   let keys := items.filterMap setLiteralKey
   keys.length == items.length && keys.eraseDups.length == keys.length
 
-def TypeDecl.collectionLiteralOK (t : TypeDecl) (items : List Value) : Bool :=
-  !t.isSet || distinctSetLiterals items
-
 end Buttermilk

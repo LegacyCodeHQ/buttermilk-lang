@@ -268,7 +268,7 @@ theorem verified_returns {file : File} (valid : Valid file) (ok : verify file = 
     have ht := clauses.2.1
     unfold intBacked at ht
     split at ht <;> try contradiction
-    rename_i _ rep _ _ typeFound
+    rename_i _ rep _ _ _ typeFound
     have declared := inRange _ typeFound
     refine .number typeFound rfl ?_
     by_cases wide : rep.text = "long"

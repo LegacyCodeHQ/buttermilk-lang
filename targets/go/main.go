@@ -52,6 +52,7 @@ type typeDecl struct {
 	// List is a list type's item type (notebook: reference/lists).
 	List     *string `json:"list"`
 	Set      bool    `json:"set"`
+	Map      bool    `json:"map"`
 	NonEmpty bool    `json:"nonEmpty"`
 	// Limits is a type's range: its first value and the value after its last.
 	Limits *limits `json:"limits"`
@@ -1124,7 +1125,7 @@ func findGuarded(types []typeDecl) map[string]bool {
 	declared := map[string]bool{}
 	for _, t := range types {
 		declared[t.Name] = true
-		if t.Limits != nil || t.Set {
+		if t.Limits != nil || t.Set || t.Map {
 			guarded[t.Name] = true
 		}
 	}
@@ -1230,6 +1231,12 @@ func (w writer) checkDecl(t typeDecl) string {
 			body = append([]string{"switch c := v.(type) {"}, append(arms, "}")...)
 		}
 	case t.List != nil:
+		if t.Map {
+			entry := w.types[*t.List]
+			keyType := entry.Parts[0].Type
+			body = append(body, "seen := make(map["+w.typ(keyType)+"]bool, len(v))", "for _, entry := range v {",
+				`if seen[entry.Key] { panic(BoundaryError{where + ": duplicate map key"}) }`, "seen[entry.Key] = true", "}")
+		}
 		if t.Set {
 			if t.NonEmpty {
 				body = append(body, `if len(v) == 0 { panic(BoundaryError{where + ": expected a nonempty set"}) }`)

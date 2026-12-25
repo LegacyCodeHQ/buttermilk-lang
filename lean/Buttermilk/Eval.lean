@@ -222,7 +222,7 @@ private theorem append_preserves_shape {file : File} {type itemType : String} {r
     (target : HasShape file r type)
     (item : HasShape file last itemType) :
     ∃ items, r = .list items ∧ HasShape file (.list (appendItem items last)) type := by
-  obtain ⟨⟨name, body, constraint, unordered⟩, declared, nonEmpty, named, declaredBody, same⟩ := File.listItem_some endpoint
+  obtain ⟨⟨name, body, constraint, unordered, mapItems⟩, declared, nonEmpty, named, declaredBody, same⟩ := File.listItem_some endpoint
   simp only at declaredBody
   subst body
   cases target with
@@ -778,11 +778,11 @@ theorem evalSourceValue_sound (file : File) (withMatch : Bool) : ∀ (fuel : Nat
     have hea := evalSourceValue_sound file withMatch fuel env left type a ha
     have heb := evalSourceValue_sound file withMatch fuel env right type b hb
     split at h
-    · rename_i t rep lim unordered x y ht
+    · rename_i t rep lim unordered mapItems x y ht
       split at h
       · rename_i allowed
         simp only [Option.some.injEq] at h; subst h
-        exact .primitive (t := { name := t, body := .stored rep, limits := lim, isSet := unordered }) ht rfl hea heb allowed
+        exact .primitive (t := { name := t, body := .stored rep, limits := lim, isSet := unordered, mapItems }) ht rfl hea heb allowed
       · cases h
     · cases h
     · split at h

@@ -313,6 +313,10 @@ fn check_decl(cx: &Context, t: &TypeDecl) -> String {
             body.push("}".to_string());
         }
     } else if let Some(item) = &t.list {
+        if t.map {
+            body.push(r#"let mut seen = std::collections::HashSet::with_capacity(v.0.len());"#.into());
+            body.push(r#"if v.0.iter().any(|entry| !seen.insert(&entry.key.0)) { std::panic::panic_any(BoundaryError { message: format!("{at}: duplicate map key") }); }"#.into());
+        }
         if t.set {
             if t.non_empty {
                 body.push(r#"if v.0.is_empty() { std::panic::panic_any(BoundaryError { message: format!("{at}: expected a nonempty set") }); }"#.into());

@@ -1,4 +1,4 @@
-import Buttermilk.Sets
+import Buttermilk.MapLookup
 import Buttermilk.Double
 import ButtermilkText.Lex
 import Buttermilk.File
@@ -474,7 +474,9 @@ def termAt (depth : Nat) (i : Nat) : Except Error (Value × Nat) :=
           if isRemovalName text && updateBlockAt ts j "matched" "noMatch" then
             removalArmsAt depth call (indexPos i) (j + 1)
           else if text == addSetItemName && updateBlockAt ts j "inserted" "alreadyPresent" then
-            removalArmsAt depth call (indexPos i) (j + 1) true
+            removalArmsAt depth call (indexPos i) (j + 1) insertionMarker
+          else if text == getMapItemName && updateBlockAt ts j "matched" "noMatch" then
+            removalArmsAt depth call (indexPos i) (j + 1) mapLookupMarker
           else methodsAt depth ts.size call j
       else do
         let (parts, j) ← pathAt ts ts.size (i + 1) []
@@ -585,10 +587,10 @@ termination_by depth _ => (8 * depth + 5, 0)
 
 /-- Both collection update outcomes, with a binding in the changed arm. -/
 def removalArmsAt (depth : Nat) (call : Value) (position : Position) (i : Nat)
-    (inserting : Bool := false) : Except Error (Value × Nat) := do
+    (marker : String := removalMarker) : Except Error (Value × Nat) := do
+  let inserting := marker == insertionMarker
   let bound := if inserting then "inserted" else "matched"
   let unbound := if inserting then "alreadyPresent" else "noMatch"
-  let marker := if inserting then insertionMarker else removalMarker
   let (first, firstBody, j) ← removalArmAt depth i bound unbound
   let (second, secondBody, j) ← removalArmAt depth j bound unbound
   let j ← expectAt ts .closeBrace .P34 "expected `}` after the update outcomes" "}" j
@@ -944,6 +946,12 @@ def typeDeclAt (i : Nat) : Except Error (TypeDecl × Nat) := do
   let (name, i) ← nameAt ts .P2 "expected the type's name after `type`" "type Celsius: int" (i + 1)
   let i ← expectAt ts .colon .P3 "expected `:` after the type's name"
     s!"type {name.text}: {match ts[i]? with | some (.word, w) => w | _ => "int"}" i
+  if ts[i]? == some (.word, "map") && isAt ts .less (i + 1) then
+    let (key, j) ← nameAt ts .P30 "expected the key type after `map<`" "map<Key, Value>" (i + 2)
+    let j ← expectAt ts .comma .P30 "expected `,` before the map's value type" "," j
+    let (value, j) ← nameAt ts .P30 "expected the map's value type" "map<Key, Value>" j
+    let j ← expectAt ts .greater .P30 "expected `>` after the map's value type" ">" j
+    return ({ name, body := .list value false, mapItems := some (key, value) }, j)
   let isSet := ts[i]? == some (.word, "set") && isAt ts .less (i + 1)
   let (body, i) ← bodyAt ts i
   -- `in` and a number start a range; `in type` starts a platform's next type.

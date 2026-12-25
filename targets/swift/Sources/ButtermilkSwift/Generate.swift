@@ -179,6 +179,9 @@ private func checkDecl(_ cx: Context, _ t: TypeDecl) -> [String] {
         }
         body += (checked < choices.count ? ["default:", "    break"] : []) + ["}"]
     } else if let item = t.list {
+        if t.map == true {
+            body.append(#"if Swift.Set(checked.items.map { $0.key.value }).count != checked.items.count { boundaryError("\(at): duplicate map key") }"#)
+        }
         if t.set == true {
             if t.nonEmpty == true {
                 body.append(#"if checked.items.isEmpty { boundaryError("\(at): expected a nonempty set") }"#)

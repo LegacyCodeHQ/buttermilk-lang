@@ -91,7 +91,7 @@ theorem longParameterFields_sound {file : File} {params : List ParamDecl} {args 
   obtain ⟨t, rep, named, representation, long⟩ := source
   have number : ∃ x, value = .number x ∧ InSignedLong x := by
     cases typed <;> simp_all [File.rangeItem?, storedNumberAdmitted]
-    obtain ⟨label, body, limits, unordered⟩ := t
+    obtain ⟨label, body, limits, unordered, mapItems⟩ := t
     cases body <;> simp_all
   obtain ⟨x, rfl, fits⟩ := number
   exact ⟨record, x, lookup, fun _ same =>
@@ -237,7 +237,7 @@ theorem path_admits {file : File} {withMatch : Bool} {env : Env} {head : Name} {
     cases ht : file.typeNamed? ty with
     | none => simp [ht] at ranged
     | some t =>
-      obtain ⟨tn, body, limits, unordered⟩ := t
+      obtain ⟨tn, body, limits, unordered, mapItems⟩ := t
       cases body <;> simp_all
 
 /-- Narrow what is known of an argument's field to the field type's range, for a

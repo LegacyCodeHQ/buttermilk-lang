@@ -82,6 +82,7 @@ private structure Pending where
   closures : Option PredicateClosures := none
   cases : List PredicateCase := []
   removals : List (String × Name) := []
+  lookups : List (Name × Name) := []
   generatedTypes : List (String × String) := []
 
 private abbrev Resolving := StateM Pending
@@ -163,7 +164,7 @@ private def File.forwardsAppend (file : File) (f : FnDecl) (receiverName next : 
     f.method && f.short != appendName && !f.entry && f.needs.isEmpty && f.steps.isEmpty &&
     f.unwraps.isEmpty && f.pre.isEmpty && f.post.isEmpty && f.claims.isEmpty && f.relations.isEmpty &&
     receiverName.text == receiver.name.text && next.text == item.name.text && receiver.name.text != item.name.text &&
-    f.result.text == receiver.type.text && !file.isSetType receiver.type.text && file.listItem? receiver.type.text == some item.type.text
+    f.result.text == receiver.type.text && !file.isSetType receiver.type.text && !file.isMapType receiver.type.text && file.listItem? receiver.type.text == some item.type.text
   | _ => false
 
 private def File.markAppend (file : File) (imports : List Import) : Decl → Decl
@@ -229,7 +230,7 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
       | return invalidCount position "the count argument must have a named list type"
     let some (list@{ body := .list .., .. }) := file.typeNamed? listType
       | return invalidCount position s!"`{listType}` is not a list type"
-    if list.isSet then return invalidCount position "list count does not apply to sets"
+    if list.isSet || list.mapItems.isSome then return invalidCount position "list count requires a list"
     let exactLength := argument.knownListLength (fun name => env.listLengths.lookup name)
     match exactLength with
     | some length =>
@@ -276,18 +277,20 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     if fn.text == appendName && importsAppend file.imports then
       let target ← target.resolve file env type
       let receiver := (← resolvedType? file env target).getD type
-      if file.isSetType receiver then
-        return .call { fn with text := "#sets do not support appendItem" } []
+      if file.isSetType receiver || file.isMapType receiver then
+        return .call { fn with text := "#appendItem requires a list" } []
       let itemType := (file.listItem? receiver).getD ""
       let (later, item) ← apart (item.resolve file env itemType)
       return .listAppend (← before target receiver later) item fn receiver
     if importsRemoval file.imports fn.text ||
-        (fn.text == addSetItemName && importsSetInsertion file.imports) then
+        (fn.text == addSetItemName && importsSetInsertion file.imports) ||
+        (fn.text == getMapItemName && importsMapLookup file.imports) then
       return .call (blockedRemovalName fn) []
     return .call fn (← Value.resolveArgs file env [target, item] (file.paramTypes fn.text))
   | .call fn arguments => do
     if importsRemoval file.imports fn.text ||
-        (fn.text == addSetItemName && importsSetInsertion file.imports) then
+        (fn.text == addSetItemName && importsSetInsertion file.imports) ||
+        (fn.text == getMapItemName && importsMapLookup file.imports) then
       return .call (blockedRemovalName fn) []
     return .call fn (← Value.resolveArgs file env arguments (file.paramTypes fn.text))
   | .range left right position => do
@@ -340,6 +343,34 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     let subject ← saveAt ⟨fn.text ++ "Result", position⟩ (.call fn args) called.result.text
     let armEnv := env.bind subject.text called.result.text
     return .matchValue subject [] (← Value.resolveArms file armEnv subject type arms) position
+  | .ifValue _ (.call fn [.path receiver [], requested]) (.path stored []) "#map lookup" matched missing position => do
+    let blocked := Value.call (blockedRemovalName fn) []
+    let some parameter := env.receiver | return blocked
+    if fn.text != getMapItemName || !importsMapLookup file.imports || receiver.text != parameter.name.text then
+      return blocked
+    let some { mapItems := some (keyType, valueType), .. } := file.typeNamed? parameter.type.text
+      | return blocked
+    let requested ← requested.resolve file env keyType.text
+    let key ← saveAt ⟨"mapLookupKey", ⟨0, 0⟩⟩ requested keyType.text
+    let row ← freshLocal ⟨"mapEntry", position⟩
+    let previous ← freshLocal ⟨"mapLookupPrevious", position⟩
+    let state ← freshLocal ⟨"MapLookupState", ⟨0, 0⟩⟩
+    modify fun s => { s with lookups := (state, valueType) :: s.lookups }
+    let pick := Value.ifValue ⟨.equal, position, false⟩ (.path row [mapKeyPart]) (.path key []) keyType.text
+      ⟨none, .tag mapLookupFound [(mapValuePart, .path row [mapValuePart])]⟩
+      ⟨none, .path previous []⟩ position
+    let scanned := Value.forValue row (.path receiver []) parameter.type.text previous
+      (.path mapLookupMissing []) ⟨none, pick⟩ position
+    let result ← saveAt ⟨"mapLookupResult", position⟩ scanned state.text
+    let (matchedPrelude, matched) ← apart (resolveBranch file (env.bind stored.text valueType.text) type matched)
+    let matched := matched.after
+      (.bind stored valueType (.path result [mapValuePart]) :: matchedPrelude.steps)
+    let (missingPrelude, missing) ← apart (resolveBranch file env type missing)
+    let missing := missing.after missingPrelude.steps
+    return .matchValue result [] [
+      { tag := mapLookupFound, steps := matched.steps, result := matched.result },
+      { tag := mapLookupMissing, steps := missing.steps, result := missing.result }] position
+  | .ifValue _ (.call fn _) _ "#map lookup" _ _ _ => return .call (blockedRemovalName fn) []
   | .ifValue _ (.call fn [.path receiver [], requested]) (.path updated []) "#set insertion" inserted present position => do
     let blocked := Value.call (blockedRemovalName fn) []
     let some parameter := env.receiver | return blocked
@@ -391,7 +422,7 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     let blocked := Value.call (blockedRemovalName fn) []
     let some parameter := env.receiver | return blocked
     if parameter.name.text != receiver.text || !importsRemoval file.imports fn.text then return blocked
-    let some { body := .list expected false, isSet := false, .. } := file.typeNamed? parameter.type.text
+    let some { body := .list expected false, isSet := false, mapItems := none, .. } := file.typeNamed? parameter.type.text
       | return blocked
     let shape := removalShape parameter.type
     let resolvePredicate : Resolving (Option (Name × Value × List Step)) := match predicate with
@@ -450,8 +481,8 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
   | .forValue item collection _ accumulator initial ⟨steps, result⟩ position => do
     let collection ← collection.resolve file env ""
     let collectionType := (env.scope.typeOf? file collection).getD ""
-    if file.isSetType collectionType then
-      return .call ⟨"#sets do not support ordered for", position⟩ []
+    if file.isSetType collectionType || file.isMapType collectionType then
+      return .call ⟨"#ordered for requires a list or range", position⟩ []
     let itemType := (file.iterationItem? collectionType).getD ""
     let bodyEnv := (env.bind item.text itemType).bind accumulator.text type
     let (later, initial) ← apart (initial.resolve file env type)
@@ -635,7 +666,7 @@ private def promoteOrderingPosts (file : File) : Nat → File
 /-- Resolve declarations together, retaining the primitive imports of the file in
 which each declaration was written. -/
 def File.resolveDeclarations (file : File) (declarations : List (Decl × List Import)) : File :=
-  let prepared := declarations.map fun d => (file.markAppend d.2 d.1, d.2)
+  let prepared := (prepareMaps file declarations).map fun d => (file.markAppend d.2 d.1, d.2)
   let scope := { file with decls := prepared.map Prod.fst }
   let plan := scope.predicateClosures
   let resolving := prepared.mapM fun (decl, imports) => decl.resolveTracked { scope with imports := imports }
@@ -645,7 +676,7 @@ def File.resolveDeclarations (file : File) (declarations : List (Decl × List Im
     | _ => true
   let removals := state.removals.reverse.map fun (list, name) =>
     (removalShape ⟨list, name.position⟩).declaration name
-  let resolved := { file with decls := decls ++ removals ++ plan.declarations state.cases.reverse }
+  let resolved := { file with decls := decls ++ removals ++ state.lookups.reverse.map (fun (name, value) => mapLookupState name value) ++ plan.declarations state.cases.reverse }
   promoteOrderingPosts resolved resolved.fns.length
 
 /-- A file with each call of a type's function resolved. -/

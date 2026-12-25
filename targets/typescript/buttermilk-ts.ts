@@ -43,7 +43,7 @@ type TypeDecl = { platform?: string; limits?: Limits } & InFile & (
   | { name: string; builtin: boolean; at: At | null; range: string }
   | { name: string; builtin: boolean; at: At | null; parts: PartType[] }
   | { name: string; builtin: boolean; at: At | null; choices: { tag: string; parts: PartType[] }[] }
-  | { name: string; builtin: boolean; at: At | null; list: string; nonEmpty: boolean; set?: true });
+  | { name: string; builtin: boolean; at: At | null; list: string; nonEmpty: boolean; set?: true; map?: true });
 type Operation = InFile & (
   | { type: string; op: Op; at: At; primitive: true }
   | { type: string; op: Op; at: At; left: string; right: string; body: Expr });
@@ -186,7 +186,7 @@ function findGuarded(p: Program): Set<string> {
     : "list" in t ? [t.list]
     : "range" in t ? [t.range]
     : [];
-  const guarded = new Set(p.types.filter((t) => t.limits !== undefined || ("list" in t && t.set)).map((t) => t.name));
+  const guarded = new Set(p.types.filter((t) => t.limits !== undefined || ("list" in t && (t.set || t.map))).map((t) => t.name));
   for (let changed = true; changed;) {
     changed = false;
     for (const t of p.types) {
@@ -233,6 +233,9 @@ function checkDecl(t: TypeDecl): string {
     body = arms.length === 0 ? [] : ["switch (v.$tag) {", ...arms, "}"];
   } else if ("list" in t) {
     body = [];
+    if (t.map) {
+      body.push('if (new globalThis.Set(v.map(entry => entry.key)).size !== v.length) throw new BoundaryError(where + ": duplicate map key");');
+    }
     if (t.set) {
       if (t.nonEmpty) body.push('if (v.length === 0) throw new BoundaryError(where + ": expected a nonempty set");');
       body.push('if (new globalThis.Set(v).size !== v.length) throw new BoundaryError(where + ": duplicate set member");');

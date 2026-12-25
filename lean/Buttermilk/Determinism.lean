@@ -228,7 +228,7 @@ theorem noStoredDefinedOps_of_valid {file : File} (hv : Valid file) : NoStoredDe
   intro type op x t r defined named stored
   have notStored := IR.definedOp_not_stored file hv type op x defined
   simp only [IR.isStored, named] at notStored
-  obtain ⟨tn, body, limits, unordered⟩ := t
+  obtain ⟨tn, body, limits, unordered, mapItems⟩ := t
   simp only at stored
   subst stored
   simp at notStored

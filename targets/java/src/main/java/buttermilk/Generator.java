@@ -144,7 +144,7 @@ final class Generator {
 
   private void findGuarded() {
     for (TypeDecl t : program.types()) {
-      if (t.limits() != null || Boolean.TRUE.equals(t.set())) {
+      if (t.limits() != null || Boolean.TRUE.equals(t.set()) || Boolean.TRUE.equals(t.map())) {
         guarded.add(t.name());
       }
     }
@@ -236,6 +236,10 @@ final class Generator {
         }
       }
     } else if (t.list() != null) {
+      if (Boolean.TRUE.equals(t.map())) {
+        body.add("if (v.value().stream().map(entry -> entry.key()).distinct().count() != v.value().size()) "
+            + "throw new BoundaryError(where + \": duplicate map key\");");
+      }
       if (Boolean.TRUE.equals(t.set())) {
         if (Boolean.TRUE.equals(t.nonEmpty())) {
           body.add("if (v.value().isEmpty()) throw new BoundaryError(where + \": expected a nonempty set\");");

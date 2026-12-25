@@ -864,7 +864,7 @@ theorem inputItems {file : File} {f : FnDecl} {root : Name} {parts : List Name} 
     obtain ⟨list, input, element⟩ := Option.bind_eq_some_iff.mp element
     obtain ⟨decl, named, element⟩ := Option.bind_eq_some_iff.mp element
     split at element <;> try contradiction
-    rename_i label itemName nonEmpty unordered body
+    rename_i label itemName nonEmpty unordered mapItems body
     simp only [Option.some.injEq] at element
     subst element
     unfold OrderingClaim.inputType at input

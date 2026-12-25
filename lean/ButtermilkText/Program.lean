@@ -116,7 +116,7 @@ def Program.taken (p : Program) (f : File) : List (Import × Name × File) :=
 
 /-- Whether a file gives a name: declares it, as one another file may take. -/
 def gives (module : String) (g : File) (n : String) : Bool :=
-  (module == appendModule && isListExport n) || (module == setModule && isSetExport n) || (g.decls.filterMap Decl.exportName?).contains n
+  (module == appendModule && isListExport n) || (module == setModule && isSetExport n) || (module == mapModule && n == getMapItemName) || (g.decls.filterMap Decl.exportName?).contains n
 
 /-- The names a file declares, each where it is written. -/
 def ownSeen (f : File) : List (String × Position) :=
@@ -128,7 +128,8 @@ def Program.depNames (p : Program) (f : File) : List Name :=
   let primitive := f.imports.flatMap fun i =>
     i.names.filter fun n =>
       (i.module == appendModule && isListExport n.text) ||
-      (i.module == setModule && isSetExport n.text)
+      (i.module == setModule && isSetExport n.text) ||
+      (i.module == mapModule && n.text == getMapItemName)
   primitive ++ ((p.reach f).flatMap fun (key, g) =>
     let at_ := ((p.importOf? f key).bind (·.path.head?)).map (·.position) |>.getD f.endsAt
     (g.decls.flatMap Decl.declaredNames).map fun n => ⟨n, at_⟩)

@@ -35,6 +35,7 @@ pub struct TypeDecl {
     /// A list type's item type.
     pub list: Option<String>,
     pub set: bool,
+    pub map: bool,
     pub non_empty: bool,
     pub limits: Option<Limits>,
 }
@@ -245,6 +246,7 @@ fn type_decl(j: &Json) -> Result<TypeDecl, String> {
         choices: opt_list(j, "choices", |c| Ok(Choice { tag: text(c, "tag"), parts: list(c, "parts", part_type)? }))?,
         list: opt_text(j, "list"),
         set: j.field("set").is_some_and(Json::as_bool),
+        map: j.field("map").is_some_and(Json::as_bool),
         non_empty: j.field("nonEmpty").is_some_and(Json::as_bool),
         limits: j.field("limits").map(|l| Limits {
             from: l.field("from").and_then(Json::number_text).unwrap_or_default().to_string(),

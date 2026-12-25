@@ -1,0 +1,7 @@
+type Key: string
+type Payload: (code: Key)
+type Directory: map<Key, Payload>
+
+entry fn emptyDirectory(): Directory {
+  return []
+}

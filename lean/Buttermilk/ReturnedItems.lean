@@ -753,7 +753,7 @@ private theorem returnedItems {file : File} {type itemType : String} {r : Result
     cases body'
     exact ⟨_, rfl, EveryItem.shapeItem items⟩
   | range item =>
-    obtain ⟨name, _, limits, unordered⟩ := decl
+    obtain ⟨name, _, limits, unordered, mapItems⟩ := decl
     dsimp only at body
     subst body
     simp [File.rangeItem?, named] at item

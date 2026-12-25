@@ -835,6 +835,8 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
         message := countError.getD (removal.map (fun op =>
           if op == removeSetItemName then
             "removeItem needs a nonempty set receiver, a compatible remainder set, and outcome arms"
+          else if op == getMapItemName then
+            "getItem needs a map receiver, a key, and outcome arms"
           else if op == addSetItemName then
             "addItem needs a set receiver with no declared length range and outcome arms"
           else s!"`{op}` needs outcome arms on the receiver of a list's function")
@@ -843,6 +845,8 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
         found := .text (if countError.isSome then countName else removal.getD fn.text)
         fix := if countError.isSome then
           "import `count`, give it a list of known length and choose a declared integer type that holds the answer"
+        else if removal == some getMapItemName then
+          "use the receiver and a key with `noMatch` and `matched(value)` arms"
         else if removal == some addSetItemName then
           "use the receiver and an item with `alreadyPresent` and `inserted(updated)` arms"
         else if removal.isSome then
@@ -1013,8 +1017,10 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
         fix := "give the list a length within its declared range" }]) ++
       (if t.collectionLiteralOK items then [] else [{
         id := .L11, position, found := .text "[",
-        message := "a set initializer needs distinct scalar literals",
-        fix := "write each set member once as a literal" }]) ++
+        message := if t.mapItems.isSome then "a map initializer needs distinct literal keys"
+          else "a set initializer needs distinct scalar literals",
+        fix := if t.mapItems.isSome then "write each key once as a scalar literal"
+          else "write each set member once as a literal" }]) ++
       itemsErrors file test env needs items item.text
     | _ => [{
         id := .L3
@@ -2041,6 +2047,15 @@ def typeErrors (file : File) (writableNames : List String) (t : TypeDecl) : List
 def fnErrorsInMode (file : File) (f : FnDecl) (matchFunctions : Bool) : List Error :=
   if matchFunctions then (fnErrors file f).filter (fun e => e.id != .MA0 && e.id != .IF0 && e.id != .R0 && e.id != .FO0 && e.id != .O10 && e.id != .W5 && e.id != .L9) else fnErrors file f
 
+private def mapTypeErrors (file : File) (t : TypeDecl) : List Error :=
+  match t.mapItems with
+  | none => []
+  | some (key, _) =>
+    if file.setItemOK key.text then [] else [{
+      id := .L11, position := key.position, found := .text key.text,
+      message := "a map needs a named string or integer key type",
+      fix := "use a key type stored as string, int, or long" }]
+
 private def setTypeErrors (file : File) (t : TypeDecl) : List Error :=
   if !t.isSet then [] else
     let itemOK := match t.body with
@@ -2170,7 +2185,7 @@ where a declared type belongs is B3 or B4. None means it is accepted. -/
 def check (file : File) (matchFunctions : Bool := true) : List Error :=
   (checkDecls file (writable file) [] [] [] [] file.decls matchFunctions ++ opRepeats [] file.opSyms ++
     loopErrors file ++ mainRepeats file ++ testsErrors file ++ unusedErrors file).map boundary ++
-  (if matchFunctions then (file.types.flatMap (setTypeErrors file) ++ conversionCheckErrors file).map boundary else [])
+  (if matchFunctions then (file.types.flatMap (fun t => setTypeErrors file t ++ mapTypeErrors file t) ++ conversionCheckErrors file).map boundary else [])
 -- #endregion check
 
 -- #region check-correct
@@ -2578,7 +2593,7 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
       simp only [reduceCtorEq, and_false, false_iff]
       intro hf; cases hf; simp_all
     | some t =>
-      obtain ⟨tn, body, limits, unordered⟩ := t
+      obtain ⟨tn, body, limits, unordered, mapItems⟩ := t
       cases body with
       | stored r =>
         simp only
@@ -3009,13 +3024,13 @@ theorem fitErrors_eq_nil_iff (file : File) (test : Bool) (env : List (String × 
       simp only [reduceCtorEq, and_false, false_iff]
       intro hf; cases hf; simp_all
     | some t =>
-      obtain ⟨tn, body, bounds, unordered⟩ := t
+      obtain ⟨tn, body, bounds, unordered, mapItems⟩ := t
       cases body with
       | list item ne =>
         simp only [List.append_eq_nil_iff, itemsErrors_eq_nil_iff file test env items item.text]
         constructor
         · rintro ⟨hd, ⟨⟨hne, length⟩, distinct⟩, hi⟩
-          have allowed : (TypeDecl.mk tn (.list item ne) bounds unordered).admits items.length = true := by
+          have allowed : (TypeDecl.mk tn (.list item ne) bounds unordered mapItems).admits items.length = true := by
             split at length <;> simp_all
           refine .list hn rfl (fun h he => ?_) allowed (by split at distinct <;> simp_all) hi hd
           subst he; simp [h] at hne

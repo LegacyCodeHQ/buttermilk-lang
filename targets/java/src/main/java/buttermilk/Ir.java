@@ -102,6 +102,7 @@ final class Ir {
       String list,
       Boolean nonEmpty,
       Boolean set,
+      Boolean map,
       String file,
       Limits limits) {}
 

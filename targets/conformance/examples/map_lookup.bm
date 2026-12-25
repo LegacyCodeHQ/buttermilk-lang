@@ -1,0 +1,36 @@
+import std.maps { getItem }
+
+type EditionId: string
+op EditionId: ==
+
+type DownloadJob: string
+type Download: (job: DownloadJob)
+type DownloadIndex: map<EditionId, Download>
+type DownloadLookup: noLocalCopy | localCopy(download: Download)
+
+fn (index: DownloadIndex) findCopy(edition: EditionId): DownloadLookup {
+  return getItem(index, edition) {
+    noMatch => noLocalCopy
+    matched(download) => localCopy(download = download)
+  }
+}
+
+entry fn find(index: DownloadIndex, edition: EditionId): DownloadLookup {
+  return index.findCopy(edition)
+}
+
+test emptyIndex {
+  find([], "breath")
+}
+
+test absentEdition {
+  find([(key = "sleep", value = (job = "second"))], "breath")
+}
+
+test foundEdition {
+  find([(key = "sleep", value = (job = "second")), (key = "breath", value = (job = "first"))], "breath")
+}
+
+test reversedEntries {
+  find([(key = "breath", value = (job = "first")), (key = "sleep", value = (job = "second"))], "breath")
+}
