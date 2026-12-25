@@ -65,6 +65,7 @@ import Buttermilk.EveryItem
 import Buttermilk.ChoiceClaim
 import Buttermilk.ChoiceOrderFold
 import Buttermilk.ChoiceKeyOrigin
+import Buttermilk.ChoiceRowWitness
 import Buttermilk.KeyedUniqueness
 import Buttermilk.KeyedDisjointness
 import Buttermilk.KeyedErasure

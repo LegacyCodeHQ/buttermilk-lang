@@ -2678,3 +2678,10 @@ accumulator. Check every return branch. If the final choice has a key
 field, some row from the input list had that key, even if several rows
 share it. This fact does not require any assumption about which row the
 selection conditions prefer.
+
+When a selection copies several fields, check that they all come from
+the same row. A turn can copy them from the current row only when its
+branch conditions establish the row's eligibility. A turn that retains
+the previous selection must copy all the same fields. It cannot combine
+the current row's key with the previous row's data. The selected tag
+then carries the fields of an eligible row, even if keys repeat.
