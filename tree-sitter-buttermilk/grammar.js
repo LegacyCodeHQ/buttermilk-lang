@@ -33,6 +33,7 @@ export default grammar({
     [$._lead_method_call, $._word], [$.ask_step, $._word], [$._arm_call_step, $._word],
     [$._lead_method_call, $._path_prefix], [$.method_call, $._path_prefix],
     // A dot can extend a path or method call, or start a range.
+    [$._map_lookup_call, $._word],
     [$._term, $.method_call], [$._lead_term, $._lead_method_call],
     [$._term, $.removal_value], [$._compared, $.removal_value],
     [$._term, $.insertion_value], [$._compared, $.insertion_value],
@@ -358,10 +359,10 @@ export default grammar({
       ), "}"),
 
     lookup_value: ($) =>
-      seq(alias($._map_lookup_call, $.call), "{", choice(
+      prec.dynamic(1, seq(alias($._map_lookup_call, $.call), "{", choice(
         seq(alias($._no_match_arm, $.match_arm), alias($._matched_arm, $.match_arm)),
         seq(alias($._matched_arm, $.match_arm), alias($._no_match_arm, $.match_arm)),
-      ), "}"),
+      ), "}")),
 
     _map_lookup_call: ($) =>
       seq(alias("getItem", $.name), "(", commaSep1($._value), ")"),
@@ -484,7 +485,7 @@ export default grammar({
       ),
 
     // A word: a name, or one that starts with a capital, where Lean asks which.
-    _word: ($) => choice($.name, alias($._upper_name, $.name), alias("count", $.name)),
+    _word: ($) => choice($.name, alias($._upper_name, $.name), alias("count", $.name), alias("getItem", $.name)),
 
     // A word that starts with an ASCII capital. Only where a capital matters, the
     // start of a `let` step's value and of a test line, is it told from a name.

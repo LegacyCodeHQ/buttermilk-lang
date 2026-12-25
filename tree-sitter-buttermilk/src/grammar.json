@@ -2980,77 +2980,81 @@
       ]
     },
     "lookup_value": {
-      "type": "SEQ",
-      "members": [
-        {
-          "type": "ALIAS",
-          "content": {
-            "type": "SYMBOL",
-            "name": "_map_lookup_call"
-          },
-          "named": true,
-          "value": "call"
-        },
-        {
-          "type": "STRING",
-          "value": "{"
-        },
-        {
-          "type": "CHOICE",
-          "members": [
-            {
-              "type": "SEQ",
-              "members": [
-                {
-                  "type": "ALIAS",
-                  "content": {
-                    "type": "SYMBOL",
-                    "name": "_no_match_arm"
-                  },
-                  "named": true,
-                  "value": "match_arm"
-                },
-                {
-                  "type": "ALIAS",
-                  "content": {
-                    "type": "SYMBOL",
-                    "name": "_matched_arm"
-                  },
-                  "named": true,
-                  "value": "match_arm"
-                }
-              ]
+      "type": "PREC_DYNAMIC",
+      "value": 1,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "ALIAS",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_map_lookup_call"
             },
-            {
-              "type": "SEQ",
-              "members": [
-                {
-                  "type": "ALIAS",
-                  "content": {
-                    "type": "SYMBOL",
-                    "name": "_matched_arm"
+            "named": true,
+            "value": "call"
+          },
+          {
+            "type": "STRING",
+            "value": "{"
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "ALIAS",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "_no_match_arm"
+                    },
+                    "named": true,
+                    "value": "match_arm"
                   },
-                  "named": true,
-                  "value": "match_arm"
-                },
-                {
-                  "type": "ALIAS",
-                  "content": {
-                    "type": "SYMBOL",
-                    "name": "_no_match_arm"
+                  {
+                    "type": "ALIAS",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "_matched_arm"
+                    },
+                    "named": true,
+                    "value": "match_arm"
+                  }
+                ]
+              },
+              {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "ALIAS",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "_matched_arm"
+                    },
+                    "named": true,
+                    "value": "match_arm"
                   },
-                  "named": true,
-                  "value": "match_arm"
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "STRING",
-          "value": "}"
-        }
-      ]
+                  {
+                    "type": "ALIAS",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "_no_match_arm"
+                    },
+                    "named": true,
+                    "value": "match_arm"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "STRING",
+            "value": "}"
+          }
+        ]
+      }
     },
     "_map_lookup_call": {
       "type": "SEQ",
@@ -4274,6 +4278,15 @@
           },
           "named": true,
           "value": "name"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "STRING",
+            "value": "getItem"
+          },
+          "named": true,
+          "value": "name"
         }
       ]
     },
@@ -4844,6 +4857,10 @@
     [
       "method_call",
       "_path_prefix"
+    ],
+    [
+      "_map_lookup_call",
+      "_word"
     ],
     [
       "_term",
