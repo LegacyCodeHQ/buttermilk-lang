@@ -99,4 +99,23 @@ theorem Frame.report {field : Name} {initial final : Lanes} {entries : List Entr
   intro entry member
   exact held.exactKeys entry member
 
+/-- Remove every row whose key occurs in the report, preserving the relative
+order and full value of each surviving row. -/
+def removeReported (field : Name) (rows reported : List Result) : List Result :=
+  rows.filter fun row => !reported.any (fun key => KeyedErasure.keyMatches field key row)
+
+/-- An evaluated report that matches the newly confirmed suffix determines
+the exact waiting-list remainder. -/
+theorem Frame.waiting_from_report {field : Name} {initial final : Lanes} {entries : List Entry}
+    {reported : List Result} (held : Frame field initial final entries)
+    (readsSuffix : reported.map some =
+      (final.confirmed.drop initial.confirmed.length).map (·.project [field])) :
+    final.waiting = removeReported field initial.waiting reported := by
+  have keys : reported.map some = (entries.map fun entry => Result.number entry.key).map some := by
+    simpa only [List.map_map, Function.comp_def] using readsSuffix.trans held.report
+  have actual : reported = entries.map fun entry => Result.number entry.key :=
+    (List.map_inj_right (fun _ _ same => Option.some.inj same)).mp keys
+  rw [held.waiting, replay_eq_filter, actual]
+  simp [removeReported, List.any_map, Function.comp_def]
+
 end Buttermilk.Verification.TransferFrame

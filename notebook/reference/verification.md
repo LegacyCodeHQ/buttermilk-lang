@@ -2764,3 +2764,8 @@ its key from the source. A turn without a transfer copies both lists.
 A fold of these turns preserves the initial destination prefix, and
 replaying the transferred keys on the initial source list yields
 the same source remainder in the same order.
+
+A report that reads the keys of the newly confirmed suffix exposes
+the same ordered keys that the transfer fold removed. The report
+therefore determines a stable filter of the original waiting list.
+Each surviving row retains all of its fields.

@@ -29,3 +29,6 @@ private theorem routed : TransferFrame.Frame key base final [older, later] := by
 #guard final.waiting == [untouched]
 example : (final.confirmed.drop base.confirmed.length).map (·.project [key]) =
     [some (.number 8), some (.number 2)] := routed.report
+
+example : final.waiting = TransferFrame.removeReported key base.waiting [.number 8, .number 2] :=
+  routed.waiting_from_report (by decide)
