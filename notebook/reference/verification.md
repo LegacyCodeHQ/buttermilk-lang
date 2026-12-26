@@ -2751,3 +2751,9 @@ its queue. A turn that copies its queue contributes no filter. A
 successful turn contributes the filter whose key comes from its
 selector. Applying that sequence to the original queue gives the
 final queue, preserving the fields and order of every surviving row.
+
+A conditional append has two outcomes. When a proof establishes
+that the exact decision expression evaluates to the append tag,
+the original list gains the exact row used by that branch. This
+fact distinguishes an actual transfer from a helper that could
+leave the list alone.

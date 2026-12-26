@@ -310,12 +310,16 @@ private theorem appendArm_appends {file : File} {input selected type : String}
 /-- A recognized pickup changes the input only by appending one row. The
 evaluation of the decision and the new row are exposed to check freshness
 against the callee's selected-tag guarantee. -/
-theorem selectsAppend_sound {file : File} {f : FnDecl} {input selected : String}
+private theorem selectsAppend_cases {file : File} {f : FnDecl} {input selected : String}
     {env : List (String × Result)} {rows : List Result} {r : Result}
     (checked : selectsAppend file f input selected = true)
     (read : env.lookup input = some (.list rows))
     (run : SourceEvaluatesBody file true env f.steps f.returnValue f.result.text r) :
-    r = .list rows ∨
+    (r = .list rows ∧
+      ∃ decision decisionType name tag fields,
+        f.steps = [.bind name decisionType decision] ∧
+        SourceEvaluates file true env decision decisionType.text (.tag tag fields) ∧
+        tag ≠ selected) ∨
       ∃ decision decisionType name fields rowValue rowType row,
         f.steps = [.bind name decisionType decision] ∧
         SourceEvaluates file true env decision decisionType.text (.tag selected fields) ∧
@@ -355,8 +359,47 @@ theorem selectsAppend_sound {file : File} {f : FnDecl} {input selected : String}
               rw [eqTag] at arm
               simp [appendedRow, ret, arm, wrote]
             exact Or.inr ⟨decision, decisionType, name, _, rowValue, rowType, row, steps, decide, pulled, listed, rowRun, append⟩
-          · exact Or.inl (appendArm_unchanged noTag inputRead selectedArm accepted branch)
+          · exact Or.inl ⟨appendArm_unchanged noTag inputRead selectedArm accepted branch,
+              decision, decisionType, name, tag, fields, steps, decide,
+              fun hit => selectedArm (actual.trans hit)⟩
   next => contradiction
+
+theorem selectsAppend_sound {file : File} {f : FnDecl} {input selected : String}
+    {env : List (String × Result)} {rows : List Result} {r : Result}
+    (checked : selectsAppend file f input selected = true)
+    (read : env.lookup input = some (.list rows))
+    (run : SourceEvaluatesBody file true env f.steps f.returnValue f.result.text r) :
+    r = .list rows ∨
+      ∃ decision decisionType name fields rowValue rowType row,
+        f.steps = [.bind name decisionType decision] ∧
+        SourceEvaluates file true env decision decisionType.text (.tag selected fields) ∧
+        appendedRow f.returnValue selected = some rowValue ∧
+        file.listItem? f.result.text = some rowType ∧
+        SourceEvaluates file true ((name.text, .tag selected fields) :: env) rowValue rowType row ∧
+        r = .list (appendItem rows row) :=
+  (selectsAppend_cases checked read run).imp And.left id
+
+/-- A certified decision that always selects the append tag for these
+inputs rules out the unchanged arm. -/
+theorem selectsAppend_of_required_tag {file : File} {f : FnDecl} {input selected : String}
+    {env : List (String × Result)} {rows : List Result} {r : Result}
+    (checked : selectsAppend file f input selected = true)
+    (read : env.lookup input = some (.list rows))
+    (required : ∀ {decision decisionType name tag fields},
+      f.steps = [.bind name decisionType decision] →
+      SourceEvaluates file true env decision decisionType.text (.tag tag fields) →
+      tag = selected)
+    (run : SourceEvaluatesBody file true env f.steps f.returnValue f.result.text r) :
+    ∃ decision decisionType name fields rowValue rowType row,
+      f.steps = [.bind name decisionType decision] ∧
+      SourceEvaluates file true env decision decisionType.text (.tag selected fields) ∧
+      appendedRow f.returnValue selected = some rowValue ∧
+      file.listItem? f.result.text = some rowType ∧
+      SourceEvaluates file true ((name.text, .tag selected fields) :: env) rowValue rowType row ∧
+      r = .list (appendItem rows row) := by
+  rcases selectsAppend_cases checked read run with ⟨_, _, _, _, _, _, steps, actual, apart⟩ | appended
+  · exact (apart (required steps actual)).elim
+  · exact appended
 
 /-- The branch proof needs a decision fact for the same row key the append
 uses. An absent or differently keyed fact cannot discharge the premise. -/
