@@ -83,6 +83,9 @@ import Buttermilk.FoldExhaustion
 import Buttermilk.RankedListDrain
 import Buttermilk.RankedRecordDrain
 import Buttermilk.TransferFrame
+import Buttermilk.SuffixReport
+import Buttermilk.KeyedReplay
+import Buttermilk.PairedReportClaim
 import Buttermilk.ProjectedCallClaim
 import Buttermilk.RetainedRows
 import Buttermilk.FilteredPrefix

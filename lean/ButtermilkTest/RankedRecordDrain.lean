@@ -191,3 +191,52 @@ private def boundConditionalTransfer : String :=
   "no => appendItem(confirmed, (id = proposed.id, item = 0))")
 #guard !checkedPair (boundConditionalTransfer.replace "let confirmed: Rows = appendIfFree(batch.calendar.confirmed, choice.picked)"
   "let confirmed: Rows = batch.calendar.confirmed")
+
+private def reportedTransfer := boundConditionalTransfer ++ "
+type ReportKeys: list<Id>
+type Count: int
+op Count: <, -, +
+type KeyReport: (skip: Count, ids: ReportKeys)
+type ReportedBatch: (calendar: Calendar, promoted: ReportKeys)
+
+fn reportedSince(before: Rows, after: Rows): ReportKeys {
+  let prefixSize: Count = for row in before with count = 0 { count + 1 }
+  let report: KeyReport = for row in after with tally = (skip = prefixSize, ids = []) {
+    if 0 < tally.skip {
+      (tally with skip = tally.skip - 1)
+    } else {
+      (tally with ids = appendItem(tally.ids, row.id))
+    }
+  }
+  return report.ids
+}
+
+fn waitingAfter(before: Rows, report: ReportKeys): Rows {
+  return for key in report with waiting = before { erase(waiting, key) }
+}
+
+fn prepare(calendar: Calendar, cancelled: Id): Calendar {
+  return (calendar with confirmed = erase(calendar.confirmed, cancelled))
+}
+
+fn promoteWaiting(calendar: Calendar, item: Id): ReportedBatch {
+  let drained: Batch = drain(calendar, item)
+  return (calendar = drained.calendar, promoted = reportedSince(calendar.confirmed, drained.calendar.confirmed))
+}
+
+fn cancelBatch(calendar: Calendar, key: Id): ReportedBatch
+  ensures result.calendar.waiting == waitingAfter(calendar.waiting, result.promoted)
+{
+  let remaining: Calendar = prepare(calendar, key)
+  return promoteWaiting(remaining, key)
+}
+
+entry fn runCancel(calendar: Calendar, key: Id): ReportedBatch { return cancelBatch(calendar, key) }
+"
+
+#guard errors reportedTransfer == []
+#guard errors (reportedTransfer.replace "if 0 < tally.skip" "if 1 < tally.skip") == ["K5"]
+#guard errors (reportedTransfer.replace "erase(waiting, key)" "erase(waiting, 0)") == ["K5"]
+#guard errors (reportedTransfer.replace "return promoteWaiting(remaining, key)"
+  "let changed: ReportedBatch = promoteWaiting(remaining, key)
+   return (calendar = (changed.calendar with waiting = erase(changed.calendar.waiting, key)), promoted = changed.promoted)") == ["K5"]

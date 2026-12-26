@@ -18,6 +18,7 @@ import Buttermilk.KeyedDisjointClaim
 import Buttermilk.RankedListDrain
 import Buttermilk.RankedRecordDrain
 import Buttermilk.ProjectedCallClaim
+import Buttermilk.PairedReportClaim
 import Buttermilk.RetainedRowsClaim
 import Buttermilk.StickyFold
 import Buttermilk.Effects
@@ -860,6 +861,7 @@ private def returnClaimAt (file : File) : Nat → Relations.ClaimCheck
 
 def returnRelationProved (file : File) (f : FnDecl) (c : Claim) : Bool :=
   if RetainedRowsClaim.proves file f c then true
+  else if (taggedRule? f c).isNone && PairedReportClaim.proves file f c then true
   else if (taggedRule? f c).isNone && ProjectedCallClaim.proves file f c then true
   else if (taggedRule? f c).isNone && RankedRecordDrain.proves file f c then true
   else if (taggedRule? f c).isNone && RankedListDrain.proves file f c then true
@@ -886,7 +888,7 @@ def RelationalReturnInputs (file : File) (f : FnDecl) (c : Claim) (args : List R
           EveryItem.Answers file f c args r ∧ PairwiseClaim.Answers file f c args r ∧
             KeyedDisjointClaim.Answers file f c args r ∧ RankedListDrain.Answers file f c args r ∧
             RankedRecordDrain.Answers file f c args r ∧ ProjectedCallClaim.Answers file f c args r ∧
-            RetainedRowsClaim.Answers file f c args r
+            RetainedRowsClaim.Answers file f c args r ∧ PairedReportClaim.Answers file f c args r
 
 theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args : List Result} {r : Result}
     (listOK : ListOK file) (nsd : NoStoredDefinedOps file) (checked : returnRelationProved file f c = true)
@@ -907,13 +909,19 @@ theorem returnRelationProved_sound {file : File} {f : FnDecl} {c : Claim} {args 
       exact meets.1 pred mem
   by_cases retained : RetainedRowsClaim.proves file f c = true
   · obtain ⟨item, root, parts, rows, written, rootName, list, holds⟩ :=
-      RetainedRowsClaim.proves_sound listOK nsd shapes retained (allAnswers r run).2.2.2.2.2.2 run
+      RetainedRowsClaim.proves_sound listOK nsd shapes retained (allAnswers r run).2.2.2.2.2.2.1 run
     have read : eachItems (("result", r) :: bindParams f.params args) (.path root parts) = some rows := by
       simp [eachItems, List.lookup_cons, beq_eq_false_iff_ne.mpr rootName, list]
     simp only [claimTrue, written, read, List.all_eq_true]
     exact fun row member => ChoiceOrderFold.itemTrue_of_expression (holds row member)
+  by_cases checkedReport : ((taggedRule? f c).isNone && PairedReportClaim.proves file f c) = true
+  ·
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at checkedReport
+    obtain ⟨single, holds⟩ := PairedReportClaim.proves_sound listOK nsd shapes
+      checkedReport.2 (allAnswers r run).2.2.2.2.2.2.2 run
+    simpa [claimTrue, single, comparisonTrue, checkedReport.1] using holds
   unfold returnRelationProved at checked
-  rw [if_neg retained] at checked
+  rw [if_neg retained, if_neg checkedReport] at checked
   split at checked
   · rename_i checkedCall
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at checkedCall

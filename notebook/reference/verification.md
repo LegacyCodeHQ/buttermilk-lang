@@ -2786,3 +2786,20 @@ An ordered choice fold can compare a numeric field inside a record
 carried by its selected tag. For example, when it carries the whole
 chosen ticket, the bound can use that ticket's ID. Both the tag guard
 and the complete payload path determine the comparison.
+
+The promotion report's suffix fold can be checked independently of the
+transfer fold. It counts the old confirmed rows, skips that many of the
+new confirmed rows, then appends the key of each remaining row in order.
+The count uses unbounded integer arithmetic. The verifier follows the
+actual source bindings and fields used by both folds.
+
+A replay can remove the keys in a returned report by folding the
+checked keyed filter over those keys. Its result is the stable
+filter of the original list by all reported keys.
+
+A function can guarantee that a returned waiting list equals the
+original waiting list with the reported keys removed. The checker
+follows the prepared calendar into the promotion fold, verifies the
+ordered report against the newly confirmed suffix, and checks that
+the claim replays those same keys on the original waiting list.
+Preparing the calendar must preserve that original waiting list.
