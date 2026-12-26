@@ -988,6 +988,17 @@ def proves (file : File) (fn : FnDecl) (claim : Claim) : Bool :=
 def proves_transfer_frame (file : File) (fn : FnDecl) (claim : Claim) (transfer : TransferPlan) : Bool :=
   (inferPlan file fn claim).any (checks (some transfer) file fn claim)
 
+private def initialQueue (fn : FnDecl) : Option Path :=
+  match fn.returnValue with
+  | .forValue _ collection _ _ _ _ _ => pathOf collection
+  | _ => none
+
+/-- The input queue and the corresponding returned projection of a ranked drain. -/
+def transferPaths (file : File) (fn : FnDecl) (claim : Claim) : Option (Path × List String) := do
+  let queue ← initialQueue fn
+  let plan ← inferPlan file fn claim
+  some (queue, plan.rank.parts)
+
 def Answers (file : File) (fn : FnDecl) (claim : Claim) (args : List Result) (result : Result) : Prop :=
   proves file fn claim = true →
     (conditionValue file (("result", result) :: bindParams fn.params args) claim.holds).isSome = true
@@ -1083,11 +1094,16 @@ private theorem bridges {plan : Plan} {input context : ParamDecl} {a b state : R
         rw [List.map_cons, reads, reads, read, ih (fun p m => subset p (List.mem_cons_of_mem _ m))]
     exact go _ (fun _ m => m)
 
+private def LoopInputs (file : File) (fn : FnDecl) (args : List Result) : Prop :=
+  ShapeArgs file args fn.params ∨ (args.length = 2 ∧
+    ∀ path, initialQueue fn = some path →
+      ∃ rows, path.read (bindParams fn.params args) = some (.list rows))
+
 private theorem loopSound {file : File} {fn : FnDecl} {plan : Plan} {rawArgs : List Value}
     {transfer : Option TransferPlan}
     {args : List Result} {result : Result} {collectionType : String}
     (listOK : ListOK file) (nsd : NoStoredDefinedOps file)
-    (shapes : ShapeArgs file args fn.params)
+    (inputs : LoopInputs file fn args)
     (checked : loopChecks transfer file fn plan = true)
     (picker : pickerMissing file plan rawArgs collectionType = true)
     (run : SourceEvaluatesBody file true (bindParams fn.params args) fn.steps fn.returnValue fn.result.text result) :
@@ -1096,6 +1112,7 @@ private theorem loopSound {file : File} {fn : FnDecl} {plan : Plan} {rawArgs : L
     (∀ path ∈ postPaths plan, (env.lookup path.root).isSome = true) ∧
       Stops file { plan with arguments := postPaths plan } env ∧
       ∃ (inputValue : Name) (base : Result) (collectionPath : List Name) (original : List Result),
+        initialQueue fn = some ⟨inputValue.text, collectionPath.map Name.text⟩ ∧
         (bindParams fn.params args).lookup inputValue.text = some base ∧
         base.project collectionPath = some (.list original) ∧
         QueueFrame plan original result ∧ TransferEvidence transfer plan base original result := by
@@ -1120,12 +1137,29 @@ private theorem loopSound {file : File} {fn : FnDecl} {plan : Plan} {rawArgs : L
       next batchArg contextArg turnParams =>
         simp only [Bool.and_eq_true, and_assoc, beq_iff_eq, Option.isNone_iff_eq_none] at turnOK
         obtain ⟨stateName, batchType, contextName, contextType, resultType, plainState, plainContext, turnChecked⟩ := turnOK
-        rw [signature] at shapes
-        obtain ⟨a, b, rfl, aType, _⟩ := twoShapes shapes
+        have count : args.length = 2 := by
+          rcases inputs with shapes | direct
+          · rw [signature] at shapes
+            obtain ⟨_, _, rfl, _, _⟩ := twoShapes shapes
+            rfl
+          · exact direct.1
+        obtain ⟨a, b, rfl⟩ : ∃ a b, args = [a, b] := by
+          rcases args with _ | ⟨a, _ | ⟨b, _ | ⟨c, rest⟩⟩⟩ <;> simp_all
         have collectionBound : (bindParams fn.params [a, b]).lookup collection.text = some a := by
           simp [signature, bindParams, collectionName]
-        obtain ⟨listValue, aRead, listShape⟩ := project_shape file listOK path a input.type.text ty aType collectionTyping
-        obtain ⟨rows, rfl⟩ := listShape_of_list listed listShape
+        have initialRead : initialQueue fn = some ⟨collection.text, path.map Name.text⟩ := by
+          simp [initialQueue, returned, pathOf]
+        obtain ⟨rows, aRead⟩ : ∃ rows, a.project path = some (.list rows) := by
+          rcases inputs with shapes | supplied
+          · rw [signature] at shapes
+            cases shapes with
+            | cons aType _ =>
+              obtain ⟨listValue, aRead, listShape⟩ := project_shape file listOK path a input.type.text ty aType collectionTyping
+              obtain ⟨rows, rfl⟩ := listShape_of_list listed listShape
+              exact ⟨rows, aRead⟩
+          · obtain ⟨rows, known⟩ := supplied.2 _ initialRead
+            simp only [Path.read, collectionBound, Option.bind_some] at known
+            exact ⟨rows, (projectNames (by simp [Path.names, Function.comp_def])).symm.trans known⟩
         have missedAbsent : (bindParams fn.params [a, b]).lookup plan.missed.text = none := by
           simp [signature, bindParams, List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm inputTag),
             beq_eq_false_iff_ne.mpr (Ne.symm contextTag)]
@@ -1224,7 +1258,7 @@ private theorem loopSound {file : File} {fn : FnDecl} {plan : Plan} {rawArgs : L
                 subst tasks
                 exact emptyStops picker rankFirst (rankRead rankRoot (by simp) queue)
               · simp [work, copied, ForCursor.remaining]
-        refine ⟨?_, ⟨collection, a, path, rows, collectionBound, aRead, traced.1, traced.2.1⟩⟩
+        refine ⟨?_, ⟨collection, a, path, rows, initialRead, collectionBound, aRead, traced.1, traced.2.1⟩⟩
         intro callee values returned found actual evaluated
         have sameRead : reads (postPaths plan) (("result", result) :: bindParams fn.params [a, b]) =
             reads plan.arguments [(plan.state.text, result), (context.name.text, b)] := by
@@ -1248,7 +1282,7 @@ theorem proves_sound {file : File} {fn : FnDecl} {claim : Claim} {args : List Re
   next selector actual missed item collection ty accumulator seed body pos given each holds returned =>
     simp only [Bool.and_eq_true, and_assoc, beq_iff_eq] at valid
     obtain ⟨selectorName, missedName, picker, loop⟩ := valid
-    obtain ⟨missing, apart, bound, stops, _⟩ := loopSound listOK nsd shapes loop picker run
+    obtain ⟨missing, apart, bound, stops, _⟩ := loopSound listOK nsd (.inl shapes) loop picker run
     let env := ("result", result) :: bindParams fn.params args
     have unbound : env.lookup missed.text = none := by
       simp [env, missedName, List.lookup_cons, beq_eq_false_iff_ne.mpr apart, missing]
@@ -1298,9 +1332,31 @@ theorem proves_queue_frame {file : File} {fn : FnDecl} {claim : Claim} {args : L
   next selector actual missed item collection ty accumulator seed body pos given each holds returned =>
     simp only [Bool.and_eq_true, and_assoc] at valid
     obtain ⟨_, _, picker, loop⟩ := valid
-    obtain ⟨_, _, _, _, inputValue, base, path, original, bound, earlier, framed, _⟩ :=
-      loopSound listOK nsd shapes loop picker run
+    obtain ⟨_, _, _, _, inputValue, base, path, original, _, bound, earlier, framed, _⟩ :=
+      loopSound listOK nsd (.inl shapes) loop picker run
     exact ⟨plan, inputValue, base, path, original, inferred, bound, earlier, framed⟩
+  next => contradiction
+
+private theorem transferTrace {file : File} {fn : FnDecl} {claim : Claim}
+    {args : List Result} {result : Result} {transfer : TransferPlan}
+    (listOK : ListOK file) (nsd : NoStoredDefinedOps file) (inputs : LoopInputs file fn args)
+    (checked : proves_transfer_frame file fn claim transfer = true)
+    (run : SourceEvaluatesBody file true (bindParams fn.params args) fn.steps fn.returnValue fn.result.text result) :
+    ∃ (plan : Plan) (input : Name) (base : Result) (waitingPath : List Name) (waiting : List Result),
+      inferPlan file fn claim = some plan ∧
+      initialQueue fn = some ⟨input.text, waitingPath.map Name.text⟩ ∧
+      (bindParams fn.params args).lookup input.text = some base ∧
+      base.project waitingPath = some (.list waiting) ∧
+      TransferEvidence (some transfer) plan base waiting result := by
+  obtain ⟨plan, inferred, valid⟩ := (Option.any_eq_true ..).mp checked
+  unfold checks at valid
+  split at valid
+  next selector actual missed item collection ty accumulator seed body pos given each holds returned =>
+    simp only [Bool.and_eq_true, and_assoc, beq_iff_eq] at valid
+    obtain ⟨_, _, picker, loop⟩ := valid
+    obtain ⟨_, _, _, _, input, base, path, rows, fromInput, bound, earlier, _, paired⟩ :=
+      loopSound listOK nsd inputs loop picker run
+    exact ⟨plan, input, base, path, rows, inferred, fromInput, bound, earlier, paired⟩
   next => contradiction
 
 /-- An accepted paired drain has a full transfer trace tied to its actual source execution. -/
@@ -1316,15 +1372,49 @@ theorem proves_transfer_frame_sound {file : File} {fn : FnDecl} {claim : Claim}
       ∀ confirmed, base.project (Path.mk "" transfer.originalConfirmed).names = some (.list confirmed) →
         ∃ final entries, observesTransfer plan transfer result final ∧
           TransferFrame.Frame transfer.key ⟨confirmed, waiting⟩ final entries := by
-  obtain ⟨plan, inferred, valid⟩ := (Option.any_eq_true ..).mp checked
-  unfold checks at valid
-  split at valid
-  next selector actual missed item collection ty accumulator seed body pos given each holds returned =>
-    simp only [Bool.and_eq_true, and_assoc, beq_iff_eq] at valid
-    obtain ⟨_, _, picker, loop⟩ := valid
-    obtain ⟨_, _, _, _, input, base, path, rows, bound, earlier, _, paired⟩ :=
-      loopSound listOK nsd shapes loop picker run
-    exact ⟨plan, input, base, path, rows, inferred, bound, earlier, paired transfer rfl⟩
-  next => contradiction
+  obtain ⟨plan, input, base, path, rows, inferred, _, bound, earlier, paired⟩ :=
+    transferTrace listOK nsd (.inl shapes) checked run
+  exact ⟨plan, input, base, path, rows, inferred, bound, earlier, paired transfer rfl⟩
+
+/-- Apply a certified paired drain at concrete input and returned paths. -/
+theorem proves_transfer_frame_at {file : File} {fn : FnDecl} {claim : Claim}
+    {args : List Result} {result : Result} {transfer : TransferPlan} {source : Path} {out : List String}
+    {initial : TransferFrame.Lanes}
+    (listOK : ListOK file) (nsd : NoStoredDefinedOps file) (arity : args.length = 2)
+    (checked : proves_transfer_frame file fn claim transfer = true)
+    (paths : transferPaths file fn claim = some (source, out))
+    (waiting : source.read (bindParams fn.params args) = some (.list initial.waiting))
+    (confirmed : (Path.mk source.root transfer.originalConfirmed).read (bindParams fn.params args) =
+      some (.list initial.confirmed))
+    (run : SourceEvaluatesBody file true (bindParams fn.params args) fn.steps fn.returnValue fn.result.text result) :
+    ∃ final entries,
+      result.project (Path.mk "" transfer.confirmed).names = some (.list final.confirmed) ∧
+      result.project (Path.mk "" out).names = some (.list final.waiting) ∧
+      TransferFrame.Frame transfer.key initial final entries := by
+  have original : initialQueue fn = some source := by
+    unfold transferPaths at paths
+    obtain ⟨input, found, rest⟩ := Option.bind_eq_some_iff.mp paths
+    obtain ⟨plan, _, same⟩ := Option.bind_eq_some_iff.mp rest
+    cases same
+    exact found
+  obtain ⟨plan, input, base, path, rows, inferred, fromInput, bound, earlier, paired⟩ :=
+    transferTrace listOK nsd (.inr ⟨arity, fun path expected => by
+      rw [original] at expected
+      cases expected
+      exact ⟨initial.waiting, waiting⟩⟩) checked run
+  simp [transferPaths, fromInput, inferred] at paths
+  obtain ⟨rfl, rfl⟩ := paths
+  have correctRows : rows = initial.waiting := by
+    simp only [Path.read, bound, Option.bind_some] at waiting
+    have names : (Path.mk input.text (path.map Name.text)).names.map Name.text = path.map Name.text := by
+      simp [Path.names, Function.comp_def]
+    rw [projectNames names, earlier] at waiting
+    simpa using waiting
+  subst rows
+  simp only [Path.read, bound, Option.bind_some] at confirmed
+  have originalConfirmed : base.project (Path.mk "" transfer.originalConfirmed).names =
+      some (.list initial.confirmed) := by simpa [Path.names] using confirmed
+  obtain ⟨final, entries, observed, frame⟩ := paired transfer rfl initial.confirmed originalConfirmed
+  exact ⟨final, entries, observed.1, observed.2, by cases initial; exact frame⟩
 
 end Buttermilk.Verification.RankedRecordDrain
