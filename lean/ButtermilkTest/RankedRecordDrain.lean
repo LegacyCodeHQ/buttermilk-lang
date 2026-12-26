@@ -85,3 +85,59 @@ private def transfer (key : String) : String :=
 
 #guard errors (source stop (transfer "choice.id") "batch") == []
 #guard errors (source stop (transfer "item") "batch") == ["K5"]
+
+private def carriesWholeRow (hit : String) : String :=
+  (source stop hit "batch")
+    |>.replace "found(id: Id)" "found(picked: Row)"
+    |>.replace "found(id = row.id)" "found(picked = row)"
+
+private def checkedPair (text : String) : Bool :=
+  match ButtermilkText.readProgram text [] with
+  | .error _ => false
+  | .ok program =>
+    let file := program.forIR
+    (file.fnNamed? "drain").any fun drain =>
+      drain.claims.any fun claim =>
+        Verification.RankedRecordDrain.proves_transfer_frame file drain claim
+          ⟨["calendar", "confirmed"], { text := "id", position := ⟨1, 1⟩ }, ["confirmed"]⟩
+
+private def pairedTurn (append : String) : String :=
+  "(calendar = (waiting = erase(batch.calendar.waiting, choice.picked.id), confirmed = " ++ append ++ "), phase = active)"
+
+private def exactAppend := "appendItem(batch.calendar.confirmed, choice.picked)"
+private def rewrittenAppend := "appendItem(batch.calendar.confirmed, (id = choice.picked.id, item = 0))"
+private def exactTransfer := carriesWholeRow (pairedTurn exactAppend)
+private def withoutAppend := carriesWholeRow (pairedTurn "batch.calendar.confirmed")
+private def rewrittenTransfer := carriesWholeRow (pairedTurn rewrittenAppend)
+
+-- Exhaustion can still hold when the confirmed update is missing or writes
+-- a different row. Neither case supplies a paired-transfer certificate.
+#guard errors exactTransfer == []
+#guard errors withoutAppend == []
+#guard errors rewrittenTransfer == []
+#guard checkedPair exactTransfer
+#guard !checkedPair withoutAppend
+#guard !checkedPair rewrittenTransfer
+
+#guard !checkedPair (exactTransfer.replace "found(picked = row)" "found(picked = (id = row.id, item = 0))")
+#guard !checkedPair (exactTransfer.replace "choice.picked.id), confirmed" "choice.picked.item), confirmed")
+#guard !checkedPair (exactTransfer.replace "calendar = calendar, phase"
+  "calendar = (calendar with confirmed = []), phase")
+
+private def withoutConfirmedInput : String :=
+  exactTransfer
+    |>.replace "fn choose(waiting: Rows, confirmed: Rows, item: Id)" "fn choose(waiting: Rows, item: Id)"
+    |>.replace "hasItem(confirmed, item) == no" "hasItem(waiting, item) == yes"
+    |>.replace "batch.calendar.waiting, batch.calendar.confirmed, item" "batch.calendar.waiting, item"
+    |>.replace "result.calendar.waiting, result.calendar.confirmed, item" "result.calendar.waiting, item"
+
+private def changesConfirmedOnMiss : String :=
+  withoutConfirmedInput.replace "(batch with phase = finished)"
+    "(calendar = (waiting = batch.calendar.waiting, confirmed = []), phase = finished)"
+
+-- The paired certificate also protects the confirmed list on a miss, even
+-- when the selector reads only the queue and the context.
+#guard errors withoutConfirmedInput == []
+#guard errors changesConfirmedOnMiss == []
+#guard checkedPair withoutConfirmedInput
+#guard !checkedPair changesConfirmedOnMiss

@@ -9,11 +9,16 @@ structure Plan where
   rowKey : Name
   choiceKey : Name
 
-private def origin (plan : Plan) (rows : List Result) (result : Result) : Prop :=
-  ∀ key, result.project [plan.choiceKey] = some key →
-    ∃ row ∈ rows, row.project [plan.rowKey] = some key
+structure ProjectionPlan where
+  input : Name
+  rowParts : List Name
+  choiceField : Name
 
-private def turn (file : File) (plan : Plan) (item accumulator : Name) (type : String) :
+private def origin (plan : ProjectionPlan) (rows : List Result) (result : Result) : Prop :=
+  ∀ key, result.project [plan.choiceField] = some key →
+    ∃ row ∈ rows, row.project plan.rowParts = some key
+
+private def turn (file : File) (plan : ProjectionPlan) (item accumulator : Name) (type : String) :
     Nat → Value → Bool
   | 0, _ => false
   | fuel + 1, value =>
@@ -21,10 +26,11 @@ private def turn (file : File) (plan : Plan) (item accumulator : Name) (type : S
     | .path name [] =>
       name.text == accumulator.text || (choiceOf? file type name.text).isSome
     | .tag tag fields =>
-      (RelationalGuards.fieldSite plan.choiceKey fields (file.choicePartTypes type tag.text)).any fun
-        | (.path name [field], _) =>
-          (name.text == item.text && field.text == plan.rowKey.text) ||
-            (name.text == accumulator.text && field.text == plan.choiceKey.text)
+      (RelationalGuards.fieldSite plan.choiceField fields (file.choicePartTypes type tag.text)).any fun
+        | (.path name parts, ty) =>
+          (!parts.isEmpty || (choiceOf? file ty name.text).isNone) &&
+          ((name.text == item.text && parts.map Name.text == plan.rowParts.map Name.text) ||
+            (name.text == accumulator.text && parts.map Name.text == [plan.choiceField.text]))
         | _ => false
     | .ifValue _ _ _ _ yes no _ =>
       (yes.steps.getD []).isEmpty && (no.steps.getD []).isEmpty &&
@@ -35,7 +41,7 @@ private def turn (file : File) (plan : Plan) (item accumulator : Name) (type : S
         (arm.steps.getD []).isEmpty && turn file plan item accumulator type fuel arm.result
     | _ => false
 
-private theorem turn_sound {file : File} {plan : Plan} {item accumulator : Name} {type : String}
+private theorem turn_sound {file : File} {plan : ProjectionPlan} {item accumulator : Name} {type : String}
     {rows : List Result} {row state : Result} (member : row ∈ rows)
     (earlier : origin plan rows state) :
     ∀ fuel {env value result}, env.lookup item.text = some row →
@@ -72,7 +78,8 @@ private theorem turn_sound {file : File} {plan : Plan} {item accumulator : Name}
       split at certificate
       next _ _ _ shape =>
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj shape
-        simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at certificate
+        simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at certificate
+        obtain ⟨plain, certificate⟩ := certificate
         cases run with
         | tag evaluated =>
           obtain ⟨key, read, payload⟩ := RelationalGuards.fieldSite_sound evaluated found
@@ -80,15 +87,16 @@ private theorem turn_sound {file : File} {plan : Plan} {item accumulator : Name}
           simp [Result.project, read] at projected
           subst actual
           cases payload with
+          | tagAlone found => simp [found] at plain
           | param _ named projected _ =>
             rcases certificate with ⟨nameEq, fieldEq⟩ | ⟨nameEq, fieldEq⟩
             · rw [nameEq, rowBound] at named
               cases named
-              rw [projectNames (b := [plan.rowKey]) (by simp [fieldEq])] at projected
+              rw [projectNames (b := plan.rowParts) (by simp [fieldEq])] at projected
               exact ⟨row, member, projected⟩
             · rw [nameEq, stateBound] at named
               cases named
-              rw [projectNames (b := [plan.choiceKey]) (by simp [fieldEq])] at projected
+              rw [projectNames (b := [plan.choiceField]) (by simp [fieldEq])] at projected
               exact earlier key projected
           | value _ missing _ _ _ _ =>
             rcases certificate with ⟨nameEq, _⟩ | ⟨nameEq, _⟩
@@ -125,7 +133,7 @@ private theorem turn_sound {file : File} {plan : Plan} {item accumulator : Name}
       | matchGlobal _ _ _ _ arm branch => exact proveArm (List.mem_of_find?_eq_some arm) branch
     next => contradiction
 
-private theorem fold_sound {file : File} {plan : Plan} {item accumulator : Name}
+private theorem fold_sound {file : File} {plan : ProjectionPlan} {item accumulator : Name}
     {body : ConditionalBranch Value} {env : List (String × Result)} {type : String}
     {rows : List Result} (apart : item.text ≠ accumulator.text) (steps : body.steps.getD [] = [])
     (checked : turn file plan item accumulator type 64 body.result = true) :
@@ -153,7 +161,7 @@ private theorem fold_sound {file : File} {plan : Plan} {item accumulator : Name}
           (by simp [List.lookup_cons, beq_eq_false_iff_ne.mpr apart]) (by simp) checked evaluated
         exact ih (fun r hr => members r (List.mem_cons_of_mem _ hr)) next rest
 
-def checks (file : File) (fn : FnDecl) (plan : Plan) : Bool :=
+def checksProjection (file : File) (fn : FnDecl) (plan : ProjectionPlan) : Bool :=
   match fn.steps, fn.returnValue with
   | [], .forValue item (.path input []) collectionType accumulator (.path initial []) body _ =>
     input.text == plan.input.text && (choiceOf? file collectionType input.text).isNone &&
@@ -161,16 +169,16 @@ def checks (file : File) (fn : FnDecl) (plan : Plan) : Bool :=
       (body.steps.getD []).isEmpty && turn file plan item accumulator fn.result.text 64 body.result
   | _, _ => false
 
-/-- The selected key, whenever present in the choice, belongs to the input
-list. Selection conditions may determine which matching row is preferred. -/
-theorem checks_sound {file : File} {fn : FnDecl} {plan : Plan} {env : List (String × Result)}
+/-- The selected payload comes from a single row of the original input list.
+An empty row projection certifies the full row. -/
+theorem checksProjection_sound {file : File} {fn : FnDecl} {plan : ProjectionPlan} {env : List (String × Result)}
     {rows : List Result} {result key : Result}
-    (checked : checks file fn plan = true)
+    (checked : checksProjection file fn plan = true)
     (input : env.lookup plan.input.text = some (.list rows))
     (run : SourceEvaluatesBody file true env fn.steps fn.returnValue fn.result.text result)
-    (selected : result.project [plan.choiceKey] = some key) :
-    ∃ row ∈ rows, row.project [plan.rowKey] = some key := by
-  unfold checks at checked
+    (selected : result.project [plan.choiceField] = some key) :
+    ∃ row ∈ rows, row.project plan.rowParts = some key := by
+  unfold checksProjection at checked
   split at checked
   next item collection collectionType accumulator seed body pos steps returned =>
     simp only [Bool.and_eq_true, and_assoc, beq_iff_eq, bne_iff_ne, List.isEmpty_iff,
@@ -194,6 +202,19 @@ theorem checks_sound {file : File} {fn : FnDecl} {plan : Plan} {env : List (Stri
           | value bare => rw [bare rfl] at tagFound; contradiction
         exact fold_sound apart bodySteps validTurn (fun _ h => h) (empty seedRun) folded key selected
   next => contradiction
+
+def checks (file : File) (fn : FnDecl) (plan : Plan) : Bool :=
+  checksProjection file fn ⟨plan.input, [plan.rowKey], plan.choiceKey⟩
+
+/-- The selected key, whenever present, belongs to a row from the input list. -/
+theorem checks_sound {file : File} {fn : FnDecl} {plan : Plan} {env : List (String × Result)}
+    {rows : List Result} {result key : Result}
+    (checked : checks file fn plan = true)
+    (input : env.lookup plan.input.text = some (.list rows))
+    (run : SourceEvaluatesBody file true env fn.steps fn.returnValue fn.result.text result)
+    (selected : result.project [plan.choiceKey] = some key) :
+    ∃ row ∈ rows, row.project [plan.rowKey] = some key :=
+  checksProjection_sound (plan := ⟨plan.input, [plan.rowKey], plan.choiceKey⟩) checked input run selected
 
 /-- On an empty input the selector returns its initial missing choice. -/
 def startsMissing (file : File) (fn : FnDecl) (input missing : Name) : Bool :=

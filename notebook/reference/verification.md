@@ -2769,3 +2769,9 @@ A report that reads the keys of the newly confirmed suffix exposes
 the same ordered keys that the transfer fold removed. The report
 therefore determines a stable filter of the original waiting list.
 Each surviving row retains all of its fields.
+
+A ranked drain can certify a paired transfer when its successful turn
+appends the very row carried by the selector and removes its key from
+the waiting list. The selector's row payload must come from that
+waiting list. Both lists must be copied on turns that move no row.
+The first certificate handles a direct append of the carried row.
