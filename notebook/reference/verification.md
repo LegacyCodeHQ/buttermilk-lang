@@ -2775,3 +2775,9 @@ appends the very row carried by the selector and removes its key from
 the waiting list. The selector's row payload must come from that
 waiting list. Both lists must be copied on turns that move no row.
 The first certificate handles a direct append of the carried row.
+
+A conditional append can also supply a paired transfer. The selector
+must establish the decision's successful tag for the same destination
+list and the same row. The append helper must test that decision and
+append the original row on that tag. A decision about a different row
+or a different list cannot establish the transfer.

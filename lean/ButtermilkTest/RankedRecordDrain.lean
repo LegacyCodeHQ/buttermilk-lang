@@ -141,3 +141,53 @@ private def changesConfirmedOnMiss : String :=
 #guard errors changesConfirmedOnMiss == []
 #guard checkedPair withoutConfirmedInput
 #guard !checkedPair changesConfirmedOnMiss
+
+private def conditionalTransfer : String :=
+  (carriesWholeRow (pairedTurn "appendIfFree(batch.calendar.confirmed, choice.picked)"))
+    |>.replace "fn choose(" "
+fn available(confirmed: Rows, proposed: Row): Match {
+  return hasItem(confirmed, proposed.item)
+}
+
+fn appendIfFree(confirmed: Rows, proposed: Row): Rows {
+  let decision: Match = available(confirmed, proposed)
+  return match decision {
+    no => appendItem(confirmed, proposed)
+    yes => confirmed
+  }
+}
+
+fn choose("
+    |>.replace "hasItem(confirmed, item) == no" "available(confirmed, row) == no"
+
+private def withoutAvailability := conditionalTransfer.replace
+  "available(confirmed, row) == no" "hasItem(confirmed, item) == yes"
+private def availabilityOnAnotherList := conditionalTransfer.replace
+  "available(confirmed, row) == no" "hasItem(confirmed, item) == yes and available(waiting, row) == no"
+private def availabilityWithoutAppend := conditionalTransfer.replace
+  "no => appendItem(confirmed, proposed)" "no => confirmed"
+
+#guard errors conditionalTransfer == []
+#guard checkedPair conditionalTransfer
+#guard errors withoutAvailability == []
+#guard errors availabilityOnAnotherList == []
+#guard !checkedPair withoutAvailability
+#guard !checkedPair availabilityOnAnotherList
+#guard !checkedPair availabilityWithoutAppend
+
+private def boundConditionalTransfer : String :=
+  conditionalTransfer.replace (pairedTurn "appendIfFree(batch.calendar.confirmed, choice.picked)") "{
+    let key: Id = choice.picked.id
+    let confirmed: Rows = appendIfFree(batch.calendar.confirmed, choice.picked)
+    (calendar = (waiting = erase(batch.calendar.waiting, key), confirmed = confirmed), phase = active)
+  }"
+
+#guard errors boundConditionalTransfer == []
+#guard checkedPair boundConditionalTransfer
+#guard !checkedPair (boundConditionalTransfer.replace "available(confirmed, row) == no" "available(confirmed, row) == yes")
+#guard !checkedPair (boundConditionalTransfer.replace "decision: Match = available(confirmed, proposed)"
+  "decision: Match = available(confirmed, (id = proposed.id, item = 0))")
+#guard !checkedPair (boundConditionalTransfer.replace "no => appendItem(confirmed, proposed)"
+  "no => appendItem(confirmed, (id = proposed.id, item = 0))")
+#guard !checkedPair (boundConditionalTransfer.replace "let confirmed: Rows = appendIfFree(batch.calendar.confirmed, choice.picked)"
+  "let confirmed: Rows = batch.calendar.confirmed")

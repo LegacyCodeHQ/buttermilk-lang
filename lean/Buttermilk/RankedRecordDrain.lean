@@ -395,13 +395,87 @@ private def keepsConfirmed (transfer : Option TransferPlan) (file : File) (plan 
   | none => true
   | some pair => decide (copiedPath file type result (pair.destination plan).names = some (pair.destination plan))
 
-private def appendsSelected (transfer : Option TransferPlan) (file : File) (plan : Plan)
-    (selected : Name) (type : String) (result : Value) (key : SelectedKey) : Bool :=
+private def confirmedInput (picker : FnDecl) (plan : Plan) (pair : TransferPlan) : Option String :=
+  match picker.params, plan.arguments with
+  | queue :: confirmed :: _, _ :: second :: _ =>
+    if queue.name.text != confirmed.name.text && decide (second = pair.destination plan) then
+      some confirmed.name.text
+    else none
+  | _, _ => none
+
+private theorem confirmedInput_sound {picker : FnDecl} {plan : Plan} {pair : TransferPlan}
+    {input : String} {env : Env} {confirmed : List Result} {args : List Result}
+    (checked : confirmedInput picker plan pair = some input)
+    (before : (pair.destination plan).read env = some (.list confirmed))
+    (actual : reads plan.arguments env = some args) :
+    (bindParams picker.params args).lookup input = some (.list confirmed) := by
+  unfold confirmedInput at checked
+  split at checked
+  next queue prior params front second paths paramShape argShape =>
+    split at checked
+    next found =>
+      simp only [Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq] at found
+      obtain ⟨apart, same⟩ := found
+      cases checked
+      rw [argShape, same] at actual
+      simp only [reads, before, Option.bind_some] at actual
+      obtain ⟨first, _, rest⟩ := Option.bind_eq_some_iff.mp actual
+      obtain ⟨middle, remaining, whole⟩ := Option.map_eq_some_iff.mp rest
+      obtain ⟨tail, _, more⟩ := Option.map_eq_some_iff.mp remaining
+      rw [← whole, ← more]
+      simp [paramShape, bindParams, List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm apart)]
+    next => contradiction
+  next => contradiction
+
+private def guardedAppend (file : File) (plan : Plan) (picker : FnDecl) (pair : TransferPlan)
+    (selected : Name) (type : String) (branch : MatchArm Value) (key : SelectedKey) : Bool :=
+  (confirmedInput picker plan pair).any fun input =>
+    (ProjectedAppend.conditionalBody file type branch.result (pair.destination plan).names
+      (pair.destination plan) ⟨selected.text, [key.payload.text]⟩ (branch.steps.getD [])).any fun certificate =>
+      match picker.params with
+      | queue :: _ =>
+        ChoiceKeyOrigin.checksEligibleProjection file picker ⟨queue.name, [], key.payload⟩
+          (some ⟨input, certificate.val⟩)
+      | _ => false
+
+private theorem guardedAppend_sound {file : File} {plan : Plan} {picker : FnDecl} {pair : TransferPlan}
+    {selected : Name} {type : String} {branch : MatchArm Value} {key : SelectedKey} {env : Env}
+    {waiting confirmed tail : List Result} {choice row result : Result}
+    (nsd : NoStoredDefinedOps file)
+    (checked : guardedAppend file plan picker pair selected type branch key = true)
+    (before : (pair.destination plan).read env = some (.list confirmed))
+    (readSelection : reads plan.arguments env = some (.list waiting :: tail))
+    (chosen : SourceEvaluatesBody file true (bindParams picker.params (.list waiting :: tail))
+      picker.steps picker.returnValue picker.result.text choice)
+    (sameRow : choice.project [key.payload] = some row)
+    (actualRow : (Path.mk selected.text [key.payload.text]).read env = some row)
+    (run : SourceEvaluatesBody file true env (branch.steps.getD []) branch.result type result) :
+    result.project (pair.destination plan).names = some (.list (appendItem confirmed row)) := by
+  obtain ⟨input, aligned, choiceCheck⟩ := (Option.any_eq_true ..).mp checked
+  obtain ⟨certificate, _, checkedSelector⟩ := (Option.any_eq_true ..).mp choiceCheck
+  have confirmedBound := confirmedInput_sound aligned before readSelection
+  split at checkedSelector
+  next queue params hParams =>
+    have waitingBound : (bindParams picker.params (.list waiting :: tail)).lookup queue.name.text =
+        some (.list waiting) := by simp [hParams, bindParams]
+    obtain ⟨carried, _, samePayload, accepted⟩ := ChoiceKeyOrigin.checksEligibleProjection_sound
+      checkedSelector waitingBound (by intro _ same; cases Option.some.inj same; simp [confirmedBound]) chosen sameRow
+    simp only [Result.project, Option.some.injEq] at samePayload
+    subst carried
+    obtain ⟨current, bound, permits⟩ := accepted _ rfl
+    rw [confirmedBound] at bound
+    cases bound
+    exact certificate.property env confirmed row result nsd before actualRow permits run
+  next => contradiction
+
+private def appendsSelected (transfer : Option TransferPlan) (file : File) (plan : Plan) (picker : FnDecl)
+    (selected : Name) (type : String) (branch : MatchArm Value) (key : SelectedKey) : Bool :=
   match transfer with
   | none => true
   | some pair => key.nested.any (fun field => field.text == pair.key.text) &&
-      ProjectedAppend.checks file type result (pair.destination plan).names
-        (pair.destination plan) ⟨selected.text, [key.payload.text]⟩
+      (ProjectedAppend.checks file type branch.result (pair.destination plan).names
+        (pair.destination plan) ⟨selected.text, [key.payload.text]⟩ ||
+        guardedAppend file plan picker pair selected type branch key)
 
 private def advanced (transfer : Option TransferPlan) (file : File) (plan : Plan) (type : String) (picker : FnDecl)
     (selected : Name) (branch : MatchArm Value) : Bool :=
@@ -411,7 +485,7 @@ private def advanced (transfer : Option TransferPlan) (file : File) (plan : Plan
     (sourcePath file (branch.steps.getD []) ⟨use.keyRoot.text, use.keyParts.map Name.text⟩).any fun origin =>
       origin.root == selected.text &&
       (selectedKey origin use.keyRoot.position).any fun key =>
-        appendsSelected transfer file plan selected type branch.result key &&
+        appendsSelected transfer file plan picker selected type branch key &&
         (file.fnNamed? use.function.text).any fun eraser =>
           erasureChecks file plan picker eraser use.keyRoot key
 
@@ -502,12 +576,14 @@ private theorem erasureAt_sound {file : File} {plan : Plan} {type : String}
 private theorem advance_sound {file : File} {plan : Plan} {type : String} {transfer : Option TransferPlan}
     {picker : FnDecl} {selected : Name} {arm : MatchArm Value} {env : Env}
     {old choice result : Result} {rows tail : List Result}
+    (nsd : NoStoredDefinedOps file)
     (checked : advanced transfer file plan type picker selected arm = true)
     (rankRoot : plan.rank.root = plan.state.text)
     (rankBound : env.lookup plan.state.text = some old)
     (queue : old.project plan.rank.names = some (.list rows))
     (choiceBound : env.lookup selected.text = some choice)
     (tagged : ∃ tag fields, choice = .tag tag fields)
+    (readSelection : reads plan.arguments env = some (.list rows :: tail))
     (selectionRun : SourceEvaluatesBody file true (bindParams picker.params (.list rows :: tail))
       picker.steps picker.returnValue picker.result.text choice)
     (run : SourceEvaluatesBody file true env (arm.steps.getD []) arm.result type result) :
@@ -553,7 +629,17 @@ private theorem advance_sound {file : File} {plan : Plan} {type : String} {trans
   have actualPayload : (Path.mk selected.text [originKey.payload.text]).read extended = some row := by
     simp only [Path.read, sameEnv selected.text (by simp), choiceBound, Option.bind_some]
     exact (projectNames (b := [originKey.payload]) (by simp [Path.names])).trans exactRow
-  have appended := ProjectedAppend.checks_sound appends.2 oldConfirmed actualPayload output
+  have appended : result.project (pair.destination plan).names = some (.list (appendItem before.confirmed row)) := by
+    have alternatives := appends.2
+    simp only [Bool.or_eq_true] at alternatives
+    rcases alternatives with direct | conditional
+    · exact ProjectedAppend.checks_sound direct oldConfirmed actualPayload output
+    · have prior : (pair.destination plan).read env = some (.list before.confirmed) := by
+        simpa [Path.read, TransferPlan.destination, rankBound] using observed.1
+      have picked : (Path.mk selected.text [originKey.payload.text]).read env = some row := by
+        simp only [Path.read, choiceBound, Option.bind_some]
+        exact (projectNames (b := [originKey.payload]) (by simp [Path.names])).trans exactRow
+      exact guardedAppend_sound nsd conditional prior readSelection selectionRun exactRow picked run
   have filtersSame : TransferFrame.removeKey field before.waiting key =
       TransferFrame.removeKey pair.key before.waiting key := by
     unfold TransferFrame.removeKey KeyedErasure.keyMatches
@@ -711,9 +797,18 @@ private theorem activeArm_sound {file : File} {plan : Plan} {type : String}
                 have mem : plan.rank ∈ plan.arguments := by simp [argsShape]
                 have preserved := transport plan.rank mem
                 simpa [rankRoot] using preserved
-              obtain ⟨kept, projected, less, phase, ⟨field, key, filter⟩, moved⟩ := advance_sound advancing rankRoot
+              have selectorReads : reads plan.arguments ((selected.text, .tag selectedTag selectedFields) :: actual) =
+                  some (.list rows :: tail) := by
+                rw [← actualReads]
+                apply reads_congr
+                intro path member
+                apply putLookup
+                intro same
+                rw [List.any_eq_true.mpr ⟨path, member, by simp [same]⟩] at fresh
+                contradiction
+              obtain ⟨kept, projected, less, phase, ⟨field, key, filter⟩, moved⟩ := advance_sound nsd advancing rankRoot
                 (by simp [List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm apart), stateActual])
-                queue (by simp) ⟨selectedTag, selectedFields, rfl⟩ chosenRun branch
+                queue (by simp) ⟨selectedTag, selectedFields, rfl⟩ selectorReads chosenRun branch
               refine ⟨Or.inr ⟨rows, field, key, queue, projected.trans (congrArg (some ∘ Result.list) filter)⟩,
                 moved, ⟨kept, projected, fun fields claimed => ?_⟩, Or.inr ⟨?_, ?_⟩⟩
               · rw [phase] at claimed
