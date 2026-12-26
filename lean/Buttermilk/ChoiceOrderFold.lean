@@ -14,6 +14,7 @@ structure Guard where
   resultName : Name
   tag : Name
   field : Name
+  payloadParts : List Name
   itemName : Name
   itemParts : List Name
   order : Comparison
@@ -23,14 +24,15 @@ structure Guard where
 private def guardFor (file : File) (f : FnDecl) (c : Claim) : Option Guard := do
   let some each := c.each | none
   let some (.both (.compare (.path named []) .eq (.path tag [])) condition) := c.given | none
-  let .compare (.path subject [field]) order (.path item itemParts) := c.holds | none
+  let .compare (.path subject (field :: payloadParts)) order (.path item itemParts) := c.holds | none
   let some choice := choiceOf? file f.result.text tag.text | none
   let some part := choice.parts.find? (·.name.text == field.text) | none
   if named.text == "result" && subject.text == "result" && item.text == each.item.text &&
       item.text != "result" && tag.text != "result" && tag.text != item.text &&
-      !f.params.any (·.name.text == tag.text) && intBacked file part.type.text &&
+      !f.params.any (·.name.text == tag.text) &&
+      (followParts file part.type.text payloadParts).any (intBacked file) &&
       (order == .le || order == .ge) then
-    some ⟨named, tag, field, item, itemParts, order, condition, part.type.text⟩
+    some ⟨named, tag, field, payloadParts, item, itemParts, order, condition, part.type.text⟩
   else none
 
 /-- Read a guarded payload only in the choice whose payload it is. -/
@@ -64,7 +66,7 @@ private def Guard.relation (g : Guard) (name : Name) (parts : List Name) : Relat
   ⟨g.resultName, [], name, parts, .none, g.order⟩
 
 private def Guard.covers (g : Guard) (r : Result) (bound : Int) : Prop :=
-  ∃ fields n, r = .tag g.tag.text fields ∧ r.project [g.field] = some (.number n) ∧
+  ∃ fields n, r = .tag g.tag.text fields ∧ r.project (g.field :: g.payloadParts) = some (.number n) ∧
     Relations.compare g.order n bound = true
 
 /-- Check a turn against either the current item or the previous accumulator.
@@ -79,10 +81,11 @@ private def turn (file : File) (facts : BindingFacts) (g : Guard) (cond : Cond)
     | .tag tag fields =>
       tag.text == g.tag.text &&
         (RelationalGuards.fieldSite g.field fields (file.choicePartTypes ty tag.text)).any fun (payload, type) =>
-          type == g.payloadType && provesBody file facts bound g.payloadType ctx payload []
+          type == g.payloadType &&
+            provesBody file facts { bound with selected := g.payloadParts } type ctx payload []
     | .path name [] =>
       name.text == acc.text && tagged && (choiceOf? file ty name.text).isNone &&
-        RelationalReturns.provesPath file bound g.payloadType ctx name [g.field]
+        RelationalReturns.provesPath file bound ty ctx name (g.field :: g.payloadParts)
     | .ifValue op left right operandType yes no _ =>
       (yes.steps.getD []).isEmpty && (no.steps.getD []).isEmpty &&
         turn file facts g cond acc ty bound names fuel (ctx.refine file operandType op.op true left right)
@@ -108,7 +111,7 @@ private def fold (file : File) (claims : Relations.ClaimCheck) (f : FnDecl) (q :
       (body.steps.getD []).isEmpty &&
       turn file facts q.guard q.given acc f.result.text (q.guard.relation item q.guard.itemParts)
         names fuel ctx [[]] false body.result &&
-      turn file facts q.guard .always acc f.result.text (q.guard.relation acc [q.guard.field])
+      turn file facts q.guard .always acc f.result.text (q.guard.relation acc (q.guard.field :: q.guard.payloadParts))
         names fuel ctx [[]] true body.result
   | _, _ => false
 
@@ -128,7 +131,7 @@ private theorem turn_sound {file : File} {facts : BindingFacts} {g : Guard} {con
     {acc : Name} {ty : String} {bound : RelationalReturns.Goal} {names : Names}
     {inputs : Env} {v : Result} {limit : Int}
     (helpers : BindingModels file facts)
-    (whole : bound.selected = []) (noOffset : bound.offset = .none) (sameOrder : bound.comparison = g.order)
+    (noOffset : bound.offset = .none) (sameOrder : bound.comparison = g.order)
     (owed : cond.value file inputs v = true) :
     ∀ fuel {ctx : Context} {env : Env} {known : Ways} {tagged : Bool} {value : Value} {r : Result},
       ctx.Models env → names.Hold file inputs env v → known.Hold file inputs v →
@@ -137,7 +140,7 @@ private theorem turn_sound {file : File} {facts : BindingFacts} {g : Guard} {con
       SourceEvaluates file true env value ty r → g.covers r limit
   | 0, _, _, _, _, _, _, _, _, _, _, _, _, h, _ => by simp [turn] at h
   | fuel + 1, ctx, env, known, tagged, value, r, models, held, said, accBound, tagFact, right, h, run => by
-    have again := @turn_sound file facts g cond acc ty bound names inputs v limit helpers whole noOffset sameOrder owed fuel
+    have again := @turn_sound file facts g cond acc ty bound names inputs v limit helpers noOffset sameOrder owed fuel
     simp only [turn, Bool.or_eq_true] at h
     rcases h with refuted | h
     · rw [Ways.refute_sound refuted said] at owed
@@ -154,9 +157,9 @@ private theorem turn_sound {file : File} {facts : BindingFacts} {g : Guard} {con
         cases run with
         | tag fields =>
           obtain ⟨_, read, evaluated⟩ := RelationalGuards.fieldSite_sound fields found
-          obtain ⟨n, shift, number, shiftRead, comparison⟩ := provesBody_sound helpers models right ordered (.ret evaluated)
+          obtain ⟨n, shift, number, shiftRead, comparison⟩ := provesBody_sound
+            (goal := { bound with selected := g.payloadParts }) helpers models right ordered (.ret evaluated)
           simp [noOffset, RelationalOffsets.Offset.read] at shiftRead
-          simp only [whole, Result.project, Option.some.injEq] at number
           refine ⟨_, n, by rw [tagName], ?_, ?_⟩
           · simp [Result.project, read, number]
           · simpa [← shiftRead, sameOrder] using comparison
@@ -278,12 +281,12 @@ private theorem fold_sound {file : File} {claims : Relations.ClaimCheck} {f : Fn
           obtain ⟨z, projected⟩ := number value member
           have own : (((acc.text, state) :: (item.text, value) :: bindParams f.params args : Env).lookup item.text) = some value := by
             simp [List.lookup_cons, beq_eq_false_iff_ne.mpr different]
-          exact ⟨z, projected, turn_sound (bound := q.guard.relation item q.guard.itemParts) helpers rfl rfl rfl owed _
+          exact ⟨z, projected, turn_sound (bound := q.guard.relation item q.guard.itemParts) helpers rfl rfl owed _
             context held ⟨[], by simp, by simp⟩ (by simp [here]) (by simp)
             ((readPart own).mpr projected) gains one⟩
         · intro prior _ known owed
           obtain ⟨z, projected, fields, old, tagged, part, compared⟩ := known owed
-          have previous := turn_sound (bound := q.guard.relation acc [q.guard.field]) helpers rfl rfl rfl (rfl : Cond.value file _ value .always = true) _
+          have previous := turn_sound (bound := q.guard.relation acc (q.guard.field :: q.guard.payloadParts)) helpers rfl rfl (rfl : Cond.value file _ value .always = true) _
             context held ⟨[], by simp, by simp⟩ (by simp [here]) (fun _ => ⟨fields, by rw [here, tagged]⟩)
             ((readPart here).mpr part) keeps one
           obtain ⟨newFields, amount, chosen, value, preserved⟩ := previous
@@ -294,7 +297,7 @@ private theorem guardFor_details {file : File} {f : FnDecl} {c : Claim} {g : Gua
     c.given = some (.both (.compare (.path g.resultName []) .eq (.path g.tag [])) g.condition) ∧
     g.resultName.text = "result" ∧
     (∃ subject, subject.text = "result" ∧
-      c.holds = .compare (.path subject [g.field]) g.order (.path g.itemName g.itemParts)) ∧
+      c.holds = .compare (.path subject (g.field :: g.payloadParts)) g.order (.path g.itemName g.itemParts)) ∧
     (∃ each, c.each = some each ∧ each.item.text = g.itemName.text) ∧
     g.itemName.text ≠ "result" ∧ g.tag.text ≠ "result" ∧ g.tag.text ≠ g.itemName.text ∧
     f.params.any (·.name.text == g.tag.text) = false ∧
@@ -305,7 +308,7 @@ private theorem guardFor_details {file : File} {f : FnDecl} {c : Claim} {g : Gua
   split at parsed <;> try contradiction
   rename_i named tag condition guard
   split at parsed <;> try contradiction
-  rename_i subject field order item parts goal
+  rename_i subject field payloadParts order item parts goal
   split at parsed <;> try contradiction
   rename_i choice declared
   split at parsed <;> try contradiction

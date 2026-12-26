@@ -2781,3 +2781,8 @@ must establish the decision's successful tag for the same destination
 list and the same row. The append helper must test that decision and
 append the original row on that tag. A decision about a different row
 or a different list cannot establish the transfer.
+
+An ordered choice fold can compare a numeric field inside a record
+carried by its selected tag. For example, when it carries the whole
+chosen ticket, the bound can use that ticket's ID. Both the tag guard
+and the complete payload path determine the comparison.
