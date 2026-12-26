@@ -2757,3 +2757,10 @@ that the exact decision expression evaluates to the append tag,
 the original list gains the exact row used by that branch. This
 fact distinguishes an actual transfer from a helper that could
 leave the list alone.
+
+A transfer has one identity from source row to report. A successful
+turn appends the entire selected row to the destination and removes
+its key from the source. A turn without a transfer copies both lists.
+A fold of these turns preserves the initial destination prefix, and
+replaying the transferred keys on the initial source list yields
+the same source remainder in the same order.

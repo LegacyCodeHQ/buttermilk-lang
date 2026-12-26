@@ -82,6 +82,7 @@ import Buttermilk.InvariantFold
 import Buttermilk.FoldExhaustion
 import Buttermilk.RankedListDrain
 import Buttermilk.RankedRecordDrain
+import Buttermilk.TransferFrame
 import Buttermilk.ProjectedCallClaim
 import Buttermilk.RetainedRows
 import Buttermilk.FilteredPrefix
