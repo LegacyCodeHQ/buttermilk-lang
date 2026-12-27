@@ -86,6 +86,7 @@ import Buttermilk.TransferFrame
 import Buttermilk.SuffixReport
 import Buttermilk.KeyedReplay
 import Buttermilk.PairedReportClaim
+import Buttermilk.GuardedReturnReplay
 import Buttermilk.ProjectedCallClaim
 import Buttermilk.RetainedRows
 import Buttermilk.FilteredPrefix

@@ -1,4 +1,4 @@
-import Buttermilk.RankedRecordDrain
+import Buttermilk.GuardedReturnReplay
 
 /-! A returned field and a guarantee can read the same pure call through
 different names for the same values. -/
@@ -81,15 +81,12 @@ private def checks (file : File) (f : FnDecl) (field : List Name) (helper : Name
             readArgs file (called.params.map (·.type.text)) actual projected
     | _, _ => false
 
-def proves (file : File) (f : FnDecl) (c : Claim) : Bool :=
+private def provesProjection (file : File) (f : FnDecl) (c : Claim) : Bool :=
   match c.each, c.given, c.holds with
   | none, none, .compare (.path result field) .eq (.call helper args) =>
     result.text == "result" && checks file f field helper args
   | _, _, _ => false
 
-def Answers (file : File) (f : FnDecl) (c : Claim) (args : List Result) (result : Result) : Prop :=
-  proves file f c = true →
-    (conditionValue file (("result", result) :: bindParams f.params args) c.holds).isSome = true
 
 private theorem readsAgreed {file : File} {f : FnDecl} {out : Result} {env actual : Env}
     (kept : ∀ root ∈ f.params.map (·.name.text), actual.lookup root = env.lookup root)
@@ -151,14 +148,14 @@ private theorem readCall {file : File} {helper : Name} {callee : FnDecl}
     exact ⟨_, readArgs_sound args bound evaluated, body⟩
 
 set_option maxHeartbeats 400000 in
-theorem proves_sound {file : File} {f : FnDecl} {c : Claim} {args : List Result} {out : Result}
+private theorem projection_sound {file : File} {f : FnDecl} {c : Claim} {args : List Result} {out : Result}
     (nsd : NoStoredDefinedOps file) (shapes : ShapeArgs file args f.params)
-    (checked : proves file f c = true) (answered : Answers file f c args out)
+    (checked : provesProjection file f c = true)
+    (known : (conditionValue file (("result", out) :: bindParams f.params args) c.holds).isSome = true)
     (run : SourceEvaluatesBody file true (bindParams f.params args)
       f.steps f.returnValue f.result.text out) :
     c.each = none ∧ expressionTrue file (("result", out) :: bindParams f.params args) c = true := by
-  have known := answered checked
-  unfold proves at checked
+  unfold provesProjection at checked
   split at checked
   next result field helper raw each given holds =>
     simp only [Bool.and_eq_true, beq_iff_eq] at checked
@@ -211,5 +208,23 @@ theorem proves_sound {file : File} {f : FnDecl} {c : Claim} {args : List Result}
         cases fieldValue <;> simp [ClaimValue.ofResult, compareClaim]
     next => contradiction
   next => contradiction
+
+def proves (file : File) (f : FnDecl) (c : Claim) : Bool :=
+  provesProjection file f c || GuardedReturnReplay.proves file f c
+
+def Answers (file : File) (f : FnDecl) (c : Claim) (args : List Result) (result : Result) : Prop :=
+  proves file f c = true →
+    (conditionValue file (("result", result) :: bindParams f.params args) c.holds).isSome = true
+
+theorem proves_sound {file : File} {f : FnDecl} {c : Claim} {args : List Result} {out : Result}
+    (nsd : NoStoredDefinedOps file) (shapes : ShapeArgs file args f.params)
+    (checked : proves file f c = true) (answered : Answers file f c args out)
+    (run : SourceEvaluatesBody file true (bindParams f.params args)
+      f.steps f.returnValue f.result.text out) :
+    c.each = none ∧ expressionTrue file (("result", out) :: bindParams f.params args) c = true := by
+  have known := answered checked
+  rcases Bool.or_eq_true_iff.mp checked with projection | replay
+  · exact projection_sound nsd shapes projection known run
+  · exact GuardedReturnReplay.proves_sound nsd shapes replay known run
 
 end Buttermilk.Verification.ProjectedCallClaim

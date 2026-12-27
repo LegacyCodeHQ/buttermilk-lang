@@ -107,6 +107,7 @@ import ButtermilkTest.RankedListDrain
 import ButtermilkTest.RankedRecordDrain
 import ButtermilkTest.TransferFrame
 import ButtermilkTest.ProjectedValue
+import ButtermilkTest.GuardedReturnReplay
 import ButtermilkTest.ProjectedCallClaim
 import ButtermilkTest.RetainedRows
 import ButtermilkTest.ChoiceRowWitness

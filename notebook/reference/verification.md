@@ -2811,3 +2811,16 @@ queue. The branch that keeps time can guarantee that it copies the
 prepared queue and returns no promoted keys. The verifier must follow
 the actual match selector, the argument passed into the promotion, and
 the fields in the returned batch.
+
+A guarantee guarded by a result tag can compare the whole returned choice
+with a pure helper. A selected arm can establish this equality by
+repeating the helper's chain of calls and copying the same fields into
+the same choice. The verifier follows the parameter and local binding
+used by each argument. A binding used to select an arm cannot change what
+the chain reads. Every arm that returns the guarded tag must establish
+the equality.
+
+A reschedule uses this to check that an accepted result comes from
+finalizing the calendar and release decision produced by the move. The
+batch returned by finalization supplies the calendar and promotion report
+of the accepted result.
