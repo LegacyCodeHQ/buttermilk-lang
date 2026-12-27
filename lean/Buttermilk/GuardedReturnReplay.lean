@@ -441,8 +441,304 @@ private def certify (file : File) (fn : FnDecl) (claim : Claim) :
     else none
   | _, _, _ => none
 
+private structure Flow where
+  locals : List String := []
+  aliases : List (Path × Path) := []
+
+private def Flow.origin (flow : Flow) (scope : List String) (path : Path) : Option Path :=
+  if scope.contains path.root then some path else flow.aliases.lookup path
+
+private structure Flow.Models (flow : Flow) (scope : List String) (env reference : Env) : Prop where
+  inputs : Agree scope env reference
+  copies : ∀ path original, flow.aliases.lookup path = some original →
+    path.root ∈ flow.locals ∧ (env.lookup path.root).isSome = true ∧ path.read env = original.read reference
+
+private theorem Flow.Models.origin {flow : Flow} {scope : List String} {env reference : Env}
+    (models : flow.Models scope env reference) {path original : Path}
+    (found : flow.origin scope path = some original) :
+    (env.lookup path.root).isSome = true ∧ path.read env = original.read reference := by
+  unfold Flow.origin at found
+  split at found
+  · rename_i inScope
+    cases found
+    obtain ⟨value, lhs, rhs⟩ := models.inputs path.root (List.contains_iff_mem.mp inScope)
+    simp [Path.read, lhs, rhs]
+  · exact (models.copies _ _ found).2
+
+private theorem Flow.Models.reads {flow : Flow} {scope : List String} {env reference : Env}
+    (models : flow.Models scope env reference) :
+    ∀ {paths originals : List Path}, paths.mapM (flow.origin scope) = some originals →
+      (∀ path ∈ paths, (env.lookup path.root).isSome = true) ∧ reads paths env = reads originals reference := by
+  intro paths
+  induction paths with
+  | nil =>
+    intro originals found
+    cases found
+    exact ⟨by simp, rfl⟩
+  | cons first rest ih =>
+    intro originals found
+    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def] at found
+    obtain ⟨head, foundHead, tail, foundTail, equal⟩ := found
+    cases equal
+    obtain ⟨bound, same⟩ := models.origin foundHead
+    obtain ⟨tailBound, tailSame⟩ := ih foundTail
+    exact ⟨by simpa [List.mem_cons, forall_eq_or_imp] using And.intro bound tailBound,
+      by simp [RankedRecordDrain.reads, same, tailSame]⟩
+
+private def copiedFields (file : File) (flow : Flow) (scope : List String)
+    (name type : Name) (value : Value) : List (Path × Path) :=
+  match value with
+  | .parts fields _ => fields.filterMap fun (field, _) => do
+    let sourcePath ← ProjectedValue.copiedPath file type.text value [field]
+    let original ← flow.origin scope sourcePath
+    some (⟨name.text, [field.text]⟩, original)
+  | _ => []
+
+private def Flow.bind (file : File) (flow : Flow) (scope : List String) (name type : Name) (value : Value) : Flow :=
+  ⟨name.text :: flow.locals, copiedFields file flow scope name type value ++ flow.aliases⟩
+
+private theorem copiedFields_sound {file : File} {flow : Flow} {scope : List String} {env reference : Env}
+    {name type : Name} {value : Value} {r : Result} {path original : Path}
+    (models : flow.Models scope env reference)
+    (member : (path, original) ∈ copiedFields file flow scope name type value)
+    (run : SourceEvaluates file true env value type.text r) :
+    path.root = name.text ∧ path.read ((name.text, r) :: env) = original.read reference := by
+  cases value <;> simp only [copiedFields, List.not_mem_nil] at member
+  case parts fields pos =>
+    obtain ⟨⟨field, _⟩, _, found⟩ := List.mem_filterMap.mp member
+    simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at found
+    obtain ⟨sourcePath, located, source, normalized, pathEq, rfl⟩ := found
+    subst path
+    obtain ⟨bound, same⟩ := models.origin normalized
+    have copy := ProjectedValue.copiedPath_sound located bound run
+    refine ⟨rfl, ?_⟩
+    have read : (Path.mk name.text [field.text]).read ((name.text, r) :: env) = r.project [field] := by
+      simp only [Path.read, List.lookup_cons, beq_self_eq_true, Option.bind_some]
+      exact projectNames (by rfl)
+    exact read.trans (copy.trans same)
+
+private theorem Flow.Models.bind {file : File} {flow : Flow} {scope : List String} {env reference : Env}
+    {name type : Name} {value : Value} {r : Result}
+    (models : flow.Models scope env reference) (fresh : name.text ∉ scope ++ flow.locals)
+    (run : SourceEvaluates file true env value type.text r) :
+    (flow.bind file scope name type value).Models scope ((name.text, r) :: env) reference := by
+  constructor
+  · exact models.inputs.skip (fun present => fresh (List.mem_append_left _ present)) r
+  · intro path original found
+    change ((copiedFields file flow scope name type value ++ flow.aliases).lookup path) = some original at found
+    rw [List.lookup_append] at found
+    cases new : (copiedFields file flow scope name type value).lookup path with
+    | none =>
+      simp [new] at found
+      obtain ⟨known, bound, same⟩ := models.copies path original found
+      have apart : path.root ≠ name.text := fun eq => fresh (List.mem_append_right _ (eq ▸ known))
+      exact ⟨List.mem_cons_of_mem _ known, by simpa [List.lookup_cons, beq_eq_false_iff_ne.mpr apart] using bound,
+        by simpa [Path.read, List.lookup_cons, beq_eq_false_iff_ne.mpr apart] using same⟩
+    | some alias =>
+      simp [new] at found
+      subst alias
+      obtain ⟨pre, tail, location, _⟩ := List.lookup_eq_some_iff.mp new
+      have member : (path, original) ∈ copiedFields file flow scope name type value := by simp [location]
+      obtain ⟨root, same⟩ := copiedFields_sound models member run
+      exact ⟨by simp [Flow.bind, root], by simp [root], same⟩
+
+private def FieldCallAgreement (file : File) (scope : List String) (flow : Flow) (left right : Value) : Prop :=
+  ∀ {env reference : Env} {ty otherTy : String} {a b : Result},
+    NoStoredDefinedOps file → flow.Models scope env reference →
+    SourceEvaluates file true env left ty a → SourceEvaluates file true reference right otherTy b → a = b
+
+private theorem fieldCalls_sound {file : File} {scope : List String} {flow : Flow}
+    {left right : Name} {xs ys : List Value} {fn : FnDecl} {paths originals : List Path}
+    (same : left.text = right.text) (named : file.fnNamed? left.text = some fn)
+    (normalized : paths.mapM (flow.origin scope) = some originals)
+    (roots : rootsIn scope originals = true)
+    (lhs : readArgs file (fn.params.map (·.type.text)) xs paths = true)
+    (rhs : readArgs file (fn.params.map (·.type.text)) ys originals = true) :
+    FieldCallAgreement file scope flow (.call left xs) (.call right ys) := by
+  intro env reference ty otherTy a b nsd models runsLeft runsRight
+  obtain ⟨leftBound, readEq⟩ := models.reads normalized
+  have rightBound := (models.inputs.local (rootsIn_sound roots)).2
+  obtain ⟨first, readFirst, runFirst⟩ := observeCall named lhs leftBound runsLeft
+  obtain ⟨second, readSecond, runSecond⟩ := observeCall (same ▸ named) rhs rightBound runsRight
+  rw [readEq, readSecond, Option.some.injEq] at readFirst
+  cases readFirst
+  exact body_deterministic nsd runFirst runSecond
+
+private def fieldCalls (file : File) (scope : List String) (flow : Flow) :
+    (left right : Value) → Option { _token : Unit // FieldCallAgreement file scope flow left right }
+  | .call left xs, .call right ys => do
+    let fn ← (file.fnNamed? left.text).attach
+    let paths ← xs.mapM pathOf
+    let originals ← (paths.mapM (flow.origin scope)).attach
+    if ok : left.text = right.text ∧ rootsIn scope originals.val = true ∧
+        readArgs file (fn.val.params.map (·.type.text)) xs paths = true ∧
+        readArgs file (fn.val.params.map (·.type.text)) ys originals.val = true then
+      some ⟨(), fieldCalls_sound ok.1 fn.property originals.property ok.2.1 ok.2.2.1 ok.2.2.2⟩
+    else none
+  | _, _ => none
+
+private structure FieldGoal where
+  selector : List Name
+  selected : Name
+  field : List Name
+  helper : Value
+
+private def FieldSound (file : File) (goal : FieldGoal) (env : Env) (result : Result) : Prop :=
+  ∃ tag, result.project goal.selector = some (.tag tag []) ∧
+    ∀ answer, tag = goal.selected.text → SourceEvaluates file true env goal.helper "" answer →
+      result.project goal.field = some answer
+
+private def FieldLeaf (file : File) (goal : FieldGoal) (scope : List String) (flow : Flow)
+    (type : String) (value : Value) : Prop :=
+  ∀ {env reference : Env} {result : Result}, NoStoredDefinedOps file → flow.Models scope env reference →
+    SourceEvaluates file true env value type result → FieldSound file goal reference result
+
+private theorem fieldLeaf_sound {file : File} {goal : FieldGoal} {scope : List String} {flow : Flow}
+    {type : String} {value : Value} {selector : ProjectedValue.Site} {tag : Name} {choice : ChoiceDecl}
+    (located : ProjectedValue.site file goal.selector type value = some selector)
+    (direct : selector.remaining = []) (written : selector.value = .path tag [])
+    (declared : choiceOf? file selector.type tag.text = some choice)
+    (checked : tag.text = goal.selected.text →
+      ∃ target, ProjectedValue.site file goal.field type value = some target ∧ target.remaining = [] ∧
+        FieldCallAgreement file scope flow target.value goal.helper) :
+    FieldLeaf file goal scope flow type value := by
+  intro env reference result nsd models run
+  obtain ⟨actual, evaluated, projected⟩ := ProjectedValue.site_sound located run
+  rw [written] at evaluated
+  have same := evaluates_deterministic nsd evaluated (.tagAlone declared)
+  refine ⟨tag.text, by simpa [direct, Result.project, same] using projected, ?_⟩
+  intro answer selected expected
+  obtain ⟨target, found, direct, agreement⟩ := checked selected
+  obtain ⟨actual, ran, field⟩ := ProjectedValue.site_sound found run
+  simpa [direct, Result.project, agreement nsd models ran expected] using field
+
+private def fieldLeaf (file : File) (goal : FieldGoal) (scope : List String) (flow : Flow)
+    (type : String) (value : Value) : Option { _token : Unit // FieldLeaf file goal scope flow type value } := do
+  let selector ← (ProjectedValue.site file goal.selector type value).attach
+  if direct : selector.val.remaining = [] then
+    match shape : selector.val.value with
+    | .path tag [] =>
+      let declared ← (choiceOf? file selector.val.type tag.text).attach
+      if chosen : tag.text = goal.selected.text then
+        let target ← (ProjectedValue.site file goal.field type value).attach
+        if exposed : target.val.remaining = [] then
+          let agrees ← fieldCalls file scope flow target.val.value goal.helper
+          some ⟨(), fieldLeaf_sound selector.property direct shape declared.property
+            (fun _ => ⟨target.val, target.property, exposed, agrees.property⟩)⟩
+        else none
+      else some ⟨(), fieldLeaf_sound selector.property direct shape declared.property (fun h => (chosen h).elim)⟩
+    | _ => none
+  else none
+
+private def fieldFlow (file : File) (goal : FieldGoal) (scope : List String) :
+    Nat → Flow → String → List Step → Value → Bool
+  | 0, _, _, _, _ => false
+  | fuel + 1, flow, type, .bind name ty value :: rest, result =>
+    !(scope ++ flow.locals).contains name.text &&
+      fieldFlow file goal scope fuel (flow.bind file scope name ty value) type rest result
+  | _ + 1, _, _, _ :: _, _ => false
+  | fuel + 1, flow, type, [], result =>
+    match result with
+    | .ifValue _ _ _ _ yes no _ =>
+      fieldFlow file goal scope fuel flow type (yes.steps.getD []) yes.result &&
+        fieldFlow file goal scope fuel flow type (no.steps.getD []) no.result
+    | .matchValue _ [] arms _ =>
+      arms.all fun arm => fieldFlow file goal scope fuel flow type (arm.steps.getD []) arm.result
+    | _ => (fieldLeaf file goal scope flow type result).isSome
+
+private theorem fieldFlow_sound {file : File} {goal : FieldGoal} {scope : List String}
+    {fuel : Nat} {flow : Flow} {type : String} {steps : List Step} {value : Value}
+    {env reference : Env} {result : Result}
+    (nsd : NoStoredDefinedOps file) (models : flow.Models scope env reference)
+    (checked : fieldFlow file goal scope fuel flow type steps value = true)
+    (run : SourceEvaluatesBody file true env steps value type result) : FieldSound file goal reference result := by
+  induction fuel generalizing flow type steps value env result with
+  | zero => simp [fieldFlow] at checked
+  | succ fuel ih =>
+    cases run with
+    | bind evaluated rest =>
+      simp only [fieldFlow, Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at checked
+      exact ih (models.bind checked.1 evaluated) checked.2 rest
+    | ret evaluated =>
+      simp only [fieldFlow] at checked
+      split at checked
+      · simp only [Bool.and_eq_true] at checked
+        cases evaluated with
+        | ifValue _ _ _ branch =>
+          split at branch
+          · exact ih models checked.1 branch
+          · exact ih models checked.2 branch
+      · simp only [List.all_eq_true] at checked
+        cases evaluated with
+        | matchLocal _ _ found arm | matchGlobal _ _ _ _ found arm =>
+          exact ih models (checked _ (List.mem_of_find?_eq_some found)) arm
+      · obtain ⟨proof, _⟩ := Option.isSome_iff_exists.mp checked
+        exact proof.property nsd models evaluated
+
+private theorem projected_sound {file : File} {fn : FnDecl} {claim : Claim} {goal : FieldGoal}
+    {left resultName helper : Name} {arguments : List Value}
+    (helperShape : goal.helper = .call helper arguments)
+    (each : claim.each = none)
+    (given : claim.given = some (.compare (.path resultName goal.selector) .eq (.path goal.selected [])))
+    (holds : claim.holds = .compare (.path left goal.field) .eq goal.helper)
+    (resultRoot : resultName.text = "result") (leftRoot : left.text = "result")
+    (tagName : goal.selected.text ≠ "result") (tagUnbound : goal.selected.text ∉ paramNames fn.params)
+    (resultUnbound : "result" ∉ paramNames fn.params)
+    (checked : fieldFlow file goal (paramNames fn.params) 64 {} fn.result.text fn.steps fn.returnValue = true) :
+    Sound file fn claim := by
+  intro args result nsd shapes answered run
+  let inputs := bindParams fn.params args
+  let reference := ("result", result) :: inputs
+  have sameInputs : Agree (paramNames fn.params) inputs reference := by
+    intro root member
+    obtain ⟨value, right, left⟩ := (boundInputs shapes).skip resultUnbound result root member
+    exact ⟨value, left, right⟩
+  have models : ({} : Flow).Models (paramNames fn.params) inputs reference :=
+    ⟨sameInputs, by simp⟩
+  obtain ⟨tag, selection, proven⟩ := fieldFlow_sound nsd models checked run
+  have guard : conditionValue file reference (.compare (.path resultName goal.selector) .eq (.path goal.selected [])) =
+      some (decide (tag = goal.selected.text)) := by
+    simp [conditionValue, claimValue, reference, inputs, resultRoot, List.lookup_cons,
+      beq_eq_false_iff_ne.mpr tagName, lookupMissing tagUnbound args, selection, ClaimValue.ofResult, compareClaim]
+  change (conditionValue file reference claim.holds).isSome = true at answered
+  refine ⟨each, ?_⟩
+  change expressionTrue file reference claim = true
+  by_cases selected : tag = goal.selected.text
+  · rw [holds, helperShape] at answered
+    cases computed : evalSourceValue file true claimFuel reference (.call helper arguments) "" with
+    | none =>
+      cases found : claimValue file reference (.path left goal.field) <;>
+        simp [conditionValue, claimValue, computed] at answered
+    | some answer =>
+      have projected := proven answer selected
+        (helperShape.symm ▸ evalSourceValue_sound file true claimFuel reference _ _ _ computed)
+      have lhs : claimValue file reference (.path left goal.field) = some (ClaimValue.ofResult answer) := by
+        simp [claimValue, reference, leftRoot, projected]
+      have rhs : claimValue file reference goal.helper = some (ClaimValue.ofResult answer) := by
+        simp [helperShape, claimValue, computed]
+      have exactAnswer : conditionValue file reference claim.holds = some true := by
+        rw [holds]
+        cases answer <;> simp [conditionValue, lhs, rhs, ClaimValue.ofResult, compareClaim]
+      simp [expressionTrue, given, guard, selected, exactAnswer]
+  · simpa [expressionTrue, given, guard, selected] using answered
+
+private def certifyField (file : File) (fn : FnDecl) (claim : Claim) :
+    Option { _token : Unit // Sound file fn claim } :=
+  match each : claim.each, given : claim.given, holds : claim.holds with
+  | none, some (.compare (.path result (selector :: selectors)) .eq (.path selected [])),
+      .compare (.path left field) .eq (.call helper args) =>
+    let goal : FieldGoal := ⟨selector :: selectors, selected, field, .call helper args⟩
+    let scope := paramNames fn.params
+    if ok : result.text = "result" ∧ left.text = "result" ∧ selected.text ≠ "result" ∧
+        selected.text ∉ scope ∧ "result" ∉ scope ∧
+        fieldFlow file goal scope 64 {} fn.result.text fn.steps fn.returnValue = true then
+      let ⟨root, leftRoot, tag, absent, resultAbsent, checked⟩ := ok
+      some ⟨(), projected_sound (goal := goal) rfl each given holds root leftRoot tag absent resultAbsent checked⟩
+    else none
+  | _, _, _ => none
+
 def proves (file : File) (fn : FnDecl) (claim : Claim) : Bool :=
-  (certify file fn claim).isSome
+  ((certify file fn claim).orElse fun _ => certifyField file fn claim).isSome
 
 theorem proves_sound {file : File} {fn : FnDecl} {claim : Claim} {args : List Result} {result : Result}
     (nsd : NoStoredDefinedOps file) (shapes : ShapeArgs file args fn.params)

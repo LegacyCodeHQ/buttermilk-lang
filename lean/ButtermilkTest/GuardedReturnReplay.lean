@@ -60,3 +60,36 @@ private def errors (text : String) : List String :=
 #guard errors (source.replace "      accepted(value = finished)" "      accepted(value = finish(finished))") == ["K5"]
 #guard errors (source.replace "denied => rejected(original = amount)" "denied => accepted(value = amount)") == ["K5"]
 #guard errors (source.replace "expected(amount, substitute) when" "expected(substitute, amount) when") == ["K5"]
+
+private def fieldReplay : String := "
+import std.lists { appendItem }
+type Id: int
+op Id: ==
+type Row: (id: Id, window: Id)
+type Rows: list<Row>
+type Phase: ready | denied
+type Prepared: (queue: Rows, phase: Phase)
+fn erase(rows: Rows, id: Id): Rows {
+  return for row in rows with kept = [] {
+    if row.id == id { kept } else { appendItem(kept, row) }
+  }
+}
+fn prepare(rows: Rows, chosen: Row, window: Id): Prepared
+  ensures result.queue == erase(rows, chosen.id) when result.phase == ready
+{
+  return if chosen.window == window {
+    (queue = rows, phase = denied)
+  } else {
+    let replacement: Row = (id = chosen.id, window = window)
+    (queue = erase(rows, replacement.id), phase = ready)
+  }
+}
+entry fn run(rows: Rows, chosen: Row, window: Id): Prepared {
+  return prepare(rows, chosen, window)
+}
+"
+
+#guard errors fieldReplay == []
+#guard errors (fieldReplay.replace "id = chosen.id, window = window" "id = window, window = window") == ["K5"]
+#guard errors (fieldReplay.replace "erase(rows, replacement.id)" "erase(erase(rows, replacement.id), window)") == ["K5"]
+#guard errors (fieldReplay.replace "when result.phase == ready" "when result.phase == denied") == ["K5"]

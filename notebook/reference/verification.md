@@ -2824,3 +2824,13 @@ A reschedule uses this to check that an accepted result comes from
 finalizing the calendar and release decision produced by the move. The
 batch returned by finalization supplies the calendar and promotion report
 of the accepted result.
+
+A result record can carry the tag that selects a field guarantee. On
+each return path, read the actual tag written in that field. Where it
+matches the guard, the returned field can be checked against a pure call
+on the original parameters. Local bindings along the path must preserve
+the names the call reads.
+
+For a prepared move, the accepted branch filters the original waiting
+list by the moving booking's ID. The filter keeps every other row, with
+all its fields and in its original order.
