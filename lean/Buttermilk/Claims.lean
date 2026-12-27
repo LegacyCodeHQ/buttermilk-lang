@@ -398,6 +398,7 @@ def claimNamesOK (file : File) (f : FnDecl) (other : Option String) : Value → 
     other.any (fun t => (choiceOf? file t tag.text).isSome) &&
       claimFieldsOK file f (partTypesOf file other (some tag.text)) fields
   | .parts fields _ => other.isSome && claimFieldsOK file f (partTypesOf file other none) fields
+  | .list [] _ => other.any (fun type => (file.listItem? type).isSome)
   | _ => false
 termination_by v => sizeOf v
 

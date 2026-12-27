@@ -240,3 +240,30 @@ entry fn runCancel(calendar: Calendar, key: Id): ReportedBatch { return cancelBa
 #guard errors (reportedTransfer.replace "return promoteWaiting(remaining, key)"
   "let changed: ReportedBatch = promoteWaiting(remaining, key)
    return (calendar = (changed.calendar with waiting = erase(changed.calendar.waiting, key)), promoted = changed.promoted)") == ["K5"]
+
+private def selectedReplay := reportedTransfer ++ "
+type Release: keepsTime | releasesTime
+
+fn finish(prepared: Calendar, release: Release, item: Id): ReportedBatch
+  ensures result.calendar.waiting == waitingAfter(prepared.waiting, result.promoted) when release == releasesTime
+  ensures result.calendar.waiting == prepared.waiting when release == keepsTime
+  ensures result.promoted == [] when release == keepsTime
+{
+  return match release {
+    keepsTime => (calendar = prepared, promoted = [])
+    releasesTime => promoteWaiting(prepared, item)
+  }
+}
+
+entry fn runFinish(prepared: Calendar, release: Release, item: Id): ReportedBatch {
+  return finish(prepared, release, item)
+}
+"
+
+#guard errors selectedReplay == []
+#guard errors (selectedReplay.replace "waitingAfter(prepared.waiting, result.promoted)"
+  "waitingAfter(prepared.confirmed, result.promoted)") == ["K5"]
+#guard errors (selectedReplay.replace "prepared.waiting when release == keepsTime"
+  "prepared.waiting when release == releasesTime") == ["K5"]
+#guard errors (selectedReplay.replace "keepsTime => (calendar = prepared, promoted = [])"
+  "keepsTime => (calendar = prepared, promoted = [1])") == ["K5"]

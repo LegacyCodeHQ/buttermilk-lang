@@ -2803,3 +2803,11 @@ follows the prepared calendar into the promotion fold, verifies the
 ordered report against the newly confirmed suffix, and checks that
 the claim replays those same keys on the original waiting list.
 Preparing the calendar must preserve that original waiting list.
+
+A reschedule can pass a prepared calendar and a release decision to a
+pure finalization step. The branch that releases time can guarantee that
+replaying its promotion report on the prepared queue gives the returned
+queue. The branch that keeps time can guarantee that it copies the
+prepared queue and returns no promoted keys. The verifier must follow
+the actual match selector, the argument passed into the promotion, and
+the fields in the returned batch.

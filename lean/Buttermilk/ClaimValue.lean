@@ -54,6 +54,7 @@ def claimValue (file : File) (env : List (String × Result)) : Value → Option 
   | .call fn args => (evalSourceValue file true claimFuel env (.call fn args) "").map .ofResult
   | .tag tag fields => (claimFields file env fields).map fun rs => .other (.tag tag.text rs)
   | .parts fields _ => (claimFields file env fields).map fun rs => .other (.parts rs)
+  | .list [] _ => some (.other (.list []))
   | _ => none
 termination_by v => sizeOf v
 

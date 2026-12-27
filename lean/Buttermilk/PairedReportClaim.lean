@@ -257,6 +257,36 @@ private def Sound (file : File) (fn : FnDecl) (claim : Claim) : Prop :=
     SourceEvaluatesBody file true (bindParams fn.params args) fn.steps fn.returnValue fn.result.text result →
     claim.each = none ∧ expressionTrue file (("result", result) :: bindParams fn.params args) claim = true
 
+/-- Once the report and waiting output have been identified, the claim's
+replay must read the same original queue and the same returned report. -/
+private theorem replay_equality {file : File} {inputs : Env} {result : Result}
+    {root helper key : Name} {waiting : List Name} {rhs : List Value} {queuePath reportPath : Path}
+    {queue ids : List Result} {replay : Call file "" (.call helper rhs)}
+    (rootName : root.text = "result")
+    (waitingOut : result.project waiting = some (.list (TransferFrame.removeReported key queue ids)))
+    (queueRead : queuePath.read (("result", result) :: inputs) = some (.list queue))
+    (reportRead : reportPath.read (("result", result) :: inputs) = some (.list ids))
+    (replayReads : replay.paths = [queuePath, reportPath])
+    (checked : KeyedReplay.checks file replay.fn key = true)
+    (answered : (conditionValue file (("result", result) :: inputs)
+      (.compare (.path root waiting) .eq (.call helper rhs))).isSome = true) :
+    conditionValue file (("result", result) :: inputs)
+      (.compare (.path root waiting) .eq (.call helper rhs)) = some true := by
+  let env := ("result", result) :: inputs
+  have leftValue : claimValue file env (.path root waiting) =
+      some (.other (.list (TransferFrame.removeReported key queue ids))) := by
+    simp [env, claimValue, rootName, waitingOut, ClaimValue.ofResult]
+  change (conditionValue file env (.compare (.path root waiting) .eq (.call helper rhs))).isSome = true at answered
+  change conditionValue file env (.compare (.path root waiting) .eq (.call helper rhs)) = some true
+  cases answer : evalSourceValue file true claimFuel env (.call helper rhs) "" with
+  | none => simp [conditionValue, leftValue, claimValue, answer] at answered
+  | some output =>
+    have readReplay : reads replay.paths env = some [.list queue, .list ids] := by
+      simp [env, replayReads, reads, queueRead, reportRead]
+    have replayed := replay.invoke readReplay (evalSourceValue_sound file true claimFuel env _ _ _ answer)
+    have exactOutput := KeyedReplay.checks_sound checked replayed
+    simp [conditionValue, leftValue, claimValue, answer, exactOutput, ClaimValue.ofResult, compareClaim]
+
 private theorem cancel_sound {file : File} {fn : FnDecl} {claim : Claim}
     {waiting report : List Name} {before confirmed : List String} {key : Name}
     {calendarParam contextParam : ParamDecl} {remaining ty : Name} {prepareExpr : Value}
@@ -328,33 +358,19 @@ private theorem cancel_sound {file : File} {fn : FnDecl} {claim : Claim}
             promoteChecked (initial := ⟨kept, oldWaiting⟩) listOK nsd preparedWaiting preparedConfirmed executed
           obtain ⟨root, resultName, comparison⟩ := holds
           let env := ("result", result) :: inputs
-          have left : claimValue file env (.path root waiting) =
-              some (.other (.list (TransferFrame.removeReported key oldWaiting reported))) := by
-            simp [env, claimValue, resultName, exactWaiting, ClaimValue.ofResult]
-          rw [inputEnv] at answered
-          change (conditionValue file env claim.holds).isSome = true at answered
-          rw [comparison] at answered
+
+          have inputQueue : (Path.mk calendarParam.name.text before).read env = some (.list oldWaiting) := by
+            simpa [env, inputs, Path.read, Path.names, List.lookup_cons,
+              beq_eq_false_iff_ne.mpr notResult] using readWaiting
+          have outputReport : (Path.mk "result" (report.map Name.text)).read env = some (.list reported) := by
+            simp only [env, Path.read, List.lookup_cons, beq_self_eq_true, Option.bind_some]
+            exact (projectNames (by simp [Path.names, Function.comp_def])).trans reportedAt
+          rw [inputEnv, comparison] at answered
+          have exact := replay_equality resultName exactWaiting inputQueue outputReport replayReads replayChecked answered
           refine ⟨each, ?_⟩
           rw [inputEnv]
           change expressionTrue file env claim = true
-          cases answer : evalSourceValue file true claimFuel env (.call replayName rhs) "" with
-          | none =>
-            have absent : claimValue file env (.call replayName rhs) = none := by simp [claimValue, answer]
-            simp [conditionValue, left, absent] at answered
-          | some output =>
-            have inputQueue : (Path.mk calendarParam.name.text before).read env = some (.list oldWaiting) := by
-              simpa [env, inputs, Path.read, Path.names, List.lookup_cons,
-                beq_eq_false_iff_ne.mpr notResult] using readWaiting
-            have outputReport : (Path.mk "result" (report.map Name.text)).read env = some (.list reported) := by
-              simp only [env, Path.read, List.lookup_cons, beq_self_eq_true, Option.bind_some]
-              exact (projectNames (by simp [Path.names, Function.comp_def])).trans reportedAt
-            have fullReads : reads replay.paths env = some [.list oldWaiting, .list reported] := by
-              simp [replayReads, reads, inputQueue, outputReport]
-            have replayed := replay.invoke fullReads
-              (evalSourceValue_sound file true claimFuel env _ _ _ answer)
-            have exactOutput := KeyedReplay.checks_sound replayChecked replayed
-            simp [expressionTrue, given, comparison, conditionValue, left, claimValue,
-              answer, exactOutput, ClaimValue.ofResult, compareClaim]
+          simpa [expressionTrue, given, comparison, env] using exact
 
 private def certify (file : File) (fn : FnDecl) (claim : Claim) : Option { _token : Unit // Sound file fn claim } :=
   match params : fn.params, steps : fn.steps, each : claim.each, given : claim.given, holds : claim.holds with
@@ -383,8 +399,221 @@ private def certify (file : File) (fn : FnDecl) (claim : Claim) : Option { _toke
     else none
   | _, _, _, _, _ => none
 
+/-- A guarantee on the chosen arm of a match over a direct parameter. -/
+private def ArmSound (file : File) (fn : FnDecl) (arm : MatchArm Value) (holds : Condition) : Prop :=
+  ∀ {args result}, ListOK file → NoStoredDefinedOps file → ShapeArgs file args fn.params →
+    (conditionValue file (("result", result) :: bindParams fn.params args) holds).isSome = true →
+    SourceEvaluatesBody file true (bindParams fn.params args) (arm.steps.getD []) arm.result fn.result.text result →
+    conditionValue file (("result", result) :: bindParams fn.params args) holds = some true
+
+private theorem lookupParameter {file : File} {args : List Result} {params : List ParamDecl}
+    (shape : ShapeArgs file args params) (name : String) :
+    ((bindParams params args).lookup name).isSome = params.any (·.name.text == name) := by
+  induction shape with
+  | nil => rfl
+  | @cons a rest p ps _ _ ih =>
+    by_cases named : name = p.name.text
+    · simp [bindParams, named]
+    · simp [bindParams, List.lookup_cons, beq_eq_false_iff_ne.mpr named,
+        beq_eq_false_iff_ne.mpr (Ne.symm named), ih]
+
+private theorem arm_sound {file : File} {fn : FnDecl} {claim : Claim}
+    {arm : MatchArm Value} {subject selector tag : Name} {arms : List (MatchArm Value)} {pos : Position}
+    (steps : fn.steps = [])
+    (body : fn.returnValue = .matchValue subject [] arms pos)
+    (each : claim.each = none)
+    (guard : claim.given = some (.compare (.path selector []) .eq (.path tag [])))
+    (sameSelector : selector.text = subject.text)
+    (selected : arms.find? (fun a => a.tag.text == tag.text) = some arm)
+    (parameter : fn.params.any (·.name.text == subject.text) = true)
+    (subjectName : subject.text ≠ "result")
+    (tagName : tag.text ≠ "result")
+    (tagUnbound : fn.params.any (·.name.text == tag.text) = false)
+    (checked : ArmSound file fn arm claim.holds) : Sound file fn claim := by
+  intro args result listOK nsd shapes answered run
+  let inputs := bindParams fn.params args
+  let env := ("result", result) :: inputs
+  have unbound : inputs.lookup tag.text = none := by
+    have absent := (lookupParameter shapes tag.text).trans tagUnbound
+    exact Option.isNone_iff_eq_none.mp (Option.isSome_eq_false_iff.mp absent)
+  have present : (inputs.lookup subject.text).isSome = true := (lookupParameter shapes _).trans parameter
+  rw [steps] at run
+  cases run with
+  | ret returned =>
+    rw [body] at returned
+    cases returned with
+    | matchGlobal _ missing _ _ _ _ => simp [inputs, missing] at present
+    | matchLocal _ read picked branch =>
+      rename_i actual fields actualArm isMatch
+      have guardValue : conditionValue file env (.compare (.path selector []) .eq (.path tag [])) =
+          some (decide (actual = tag.text)) := by
+        simp [env, inputs, conditionValue, claimValue, sameSelector, List.lookup_cons, beq_eq_false_iff_ne.mpr subjectName,
+          beq_eq_false_iff_ne.mpr tagName, read, unbound, Result.project, ClaimValue.ofResult, compareClaim]
+      refine ⟨each, ?_⟩
+      change expressionTrue file env claim = true
+      by_cases sameTag : actual = tag.text
+      · subst actual
+        rw [selected] at picked
+        cases picked
+        have holds := checked listOK nsd shapes answered branch
+        change conditionValue file env claim.holds = some true at holds
+        simp [expressionTrue, guard, guardValue, holds]
+      · simpa [expressionTrue, guard, guardValue, sameTag] using answered
+
+private theorem arm_copy_sound {file : File} {fn : FnDecl} {arm : MatchArm Value}
+    {left right : Name} {field fields : List Name} {copied : Path}
+    (steps : arm.steps.getD [] = []) (leftName : left.text = "result")
+    (rightName : right.text ≠ "result")
+    (parameter : fn.params.any (·.name.text == right.text) = true)
+    (located : copiedPath file fn.result.text arm.result field = some copied)
+    (copy : copied = ⟨right.text, fields.map Name.text⟩) :
+    ArmSound file fn arm (.compare (.path left field) .eq (.path right fields)) := by
+  intro args result _ _ shapes answered run
+  rw [steps] at run
+  cases run with
+  | ret returned =>
+    subst copied
+    have source := (lookupParameter shapes right.text).trans parameter
+    have projected := ProjectedValue.copiedPath_sound located source returned
+    cases read : (bindParams fn.params args).lookup right.text with
+    | none => simp [read] at source
+    | some value =>
+      have same : result.project field = value.project fields := by
+        rw [Path.read, read, Option.bind_some] at projected
+        exact projected.trans (projectNames (by simp [Path.names, Function.comp_def]))
+      cases path : value.project fields with
+      | none =>
+        simp [conditionValue, claimValue, leftName, List.lookup_cons, beq_eq_false_iff_ne.mpr rightName,
+          read, same, path] at answered
+      | some part =>
+        simp only [conditionValue, claimValue, leftName, List.lookup_cons, beq_self_eq_true,
+          beq_eq_false_iff_ne.mpr rightName, read, same, path, Option.map_some]
+        cases part <;> simp [ClaimValue.ofResult, compareClaim]
+
+private theorem arm_empty_sound {file : File} {fn : FnDecl} {arm : MatchArm Value}
+    {left : Name} {field : List Name} {pos : Position} {target : ProjectedValue.Site}
+    (steps : arm.steps.getD [] = []) (leftName : left.text = "result")
+    (located : site file field fn.result.text arm.result = some target)
+    (empty : ∃ pos, target.value = .list [] pos) (direct : target.remaining = []) :
+    ArmSound file fn arm (.compare (.path left field) .eq (.list [] pos)) := by
+  intro args result _ _ _ _ run
+  rw [steps] at run
+  cases run with
+  | ret returned =>
+    obtain ⟨value, evaluated, projected⟩ := ProjectedValue.site_sound located returned
+    obtain ⟨_, empty⟩ := empty
+    rw [empty] at evaluated
+    cases evaluated with
+    | list items =>
+      cases items
+      simp [conditionValue, claimValue, leftName, ClaimValue.ofResult, compareClaim, projected, direct, Result.project]
+
+private def certifyArm (file : File) (fn : FnDecl) (arm : MatchArm Value)
+    (holds : Condition) : Option { _token : Unit // ArmSound file fn arm holds } := do
+  if steps : arm.steps.getD [] = [] then
+    match shape : holds with
+    | .compare (.path left field) .eq (.path right fields) => do
+      let located ← (copiedPath file fn.result.text arm.result field).attach
+      if checked : left.text = "result" ∧ right.text ≠ "result" ∧
+          fn.params.any (·.name.text == right.text) = true ∧
+          located.val = ⟨right.text, fields.map Name.text⟩ then
+        some ⟨(), shape ▸ arm_copy_sound steps checked.1 checked.2.1 checked.2.2.1 located.property checked.2.2.2⟩
+      else none
+    | .compare (.path left field) .eq (.list [] pos) => do
+      let target ← (site file field fn.result.text arm.result).attach
+      match empty : target.val.value with
+      | .list [] _ =>
+        if checked : left.text = "result" ∧ target.val.remaining = [] then
+          some ⟨(), shape ▸ arm_empty_sound (pos := pos) steps checked.1 target.property ⟨_, empty⟩ checked.2⟩
+        else none
+      | _ => none
+    | _ => none
+  else none
+
+private theorem arm_replay_sound {file : File} {fn : FnDecl} {arm : MatchArm Value}
+    {left : Name} {waiting : List Name} {helper : Name} {rhs : List Value}
+    {replay : Call file "" (.call helper rhs)} {promote : Call file fn.result.text arm.result}
+    {calendar : ParamDecl} {rest : List ParamDecl} {before confirmed : List String} {report : List Name}
+    {key : Name} {context : Path}
+    (steps : arm.steps.getD [] = []) (params : fn.params = calendar :: rest)
+    (leftName : left.text = "result") (calendarName : calendar.name.text ≠ "result")
+    (promoteReads : promote.paths = [⟨calendar.name.text, []⟩, context])
+    (contextBound : fn.params.any (·.name.text == context.root) = true)
+    (replayReads : replay.paths = [⟨calendar.name.text, before⟩, ⟨"result", report.map Name.text⟩])
+    (waitingList : listAt file calendar.type.text before = true)
+    (confirmedList : listAt file calendar.type.text confirmed = true)
+    (promotes : PromotionSound file promote.fn before waiting report key confirmed)
+    (replays : KeyedReplay.checks file replay.fn key = true) :
+    ArmSound file fn arm (.compare (.path left waiting) .eq (.call helper rhs)) := by
+  intro args result listOK nsd shapes answered run
+  have contextPresent := (lookupParameter shapes context.root).trans contextBound
+  rw [params] at shapes
+  cases shapes with
+  | cons calendarShape restShapes =>
+    rename_i prepared tail
+    let inputs := bindParams fn.params (prepared :: tail)
+    let env := ("result", result) :: inputs
+    have bound : inputs.lookup calendar.name.text = some prepared := by simp [inputs, params, bindParams]
+    obtain ⟨oldWaiting, readWaiting⟩ := readsList listOK waitingList calendarShape
+    obtain ⟨oldConfirmed, readConfirmed⟩ := readsList listOK confirmedList calendarShape
+    rw [steps] at run
+    cases run with
+    | ret returned =>
+      obtain ⟨passed, readPassed, executed⟩ := promote.observes (fun path member => by
+        rw [promoteReads] at member
+        rcases List.mem_cons.mp member with rfl | member
+        · simpa [inputs] using congrArg Option.isSome bound
+        · simp only [List.mem_singleton] at member
+          subst path
+          exact contextPresent) returned
+      have input : (Path.mk calendar.name.text []).read inputs = some prepared := by
+        simp [Path.read, bound, Path.names, Result.project]
+      obtain ⟨contextValue, rfl⟩ := twoRead promoteReads input readPassed
+      obtain ⟨ids, reportOut, waitingOut⟩ := promotes (initial := ⟨oldConfirmed, oldWaiting⟩)
+        listOK nsd readWaiting readConfirmed executed
+      have queue : (Path.mk calendar.name.text before).read env = some (.list oldWaiting) := by
+        simpa [env, Path.read, List.lookup_cons, beq_eq_false_iff_ne.mpr calendarName, bound, Path.names] using readWaiting
+      have reported : (Path.mk "result" (report.map Name.text)).read env = some (.list ids) := by
+        simp only [env, Path.read, List.lookup_cons, beq_self_eq_true, Option.bind_some]
+        exact (projectNames (by simp [Path.names, Function.comp_def])).trans reportOut
+      exact replay_equality leftName waitingOut queue reported replayReads replays answered
+
+private def certifyReplayArm (file : File) (fn : FnDecl) (arm : MatchArm Value)
+    (holds : Condition) : Option { _token : Unit // ArmSound file fn arm holds } :=
+  match steps : arm.steps.getD [], params : fn.params, holds with
+  | [], calendar :: _, .compare (.path left waiting) .eq (.call helper rhs) => do
+    let promote ← call file fn.result.text arm.result
+    let replay ← call file "" (.call helper rhs)
+    let [_, context] := promote.paths | none
+    let [sourceQueue, resultReport] := replay.paths | none
+    let key ← KeyedReplay.keyFor file replay.fn
+    let candidate ← promotion file promote.fn sourceQueue.parts waiting resultReport.names key
+    if ok : left.text = "result" ∧ calendar.name.text ≠ "result" ∧
+        promote.paths = [⟨calendar.name.text, []⟩, context] ∧
+        fn.params.any (·.name.text == context.root) = true ∧
+        replay.paths = [⟨calendar.name.text, sourceQueue.parts⟩, ⟨"result", resultReport.names.map Name.text⟩] ∧
+        listAt file calendar.type.text sourceQueue.parts = true ∧ listAt file calendar.type.text candidate.val = true ∧
+        KeyedReplay.checks file replay.fn key = true then
+      let ⟨root, calendarName, promoteReads, contextBound, replayReads, waitingType, confirmedType, replayChecked⟩ := ok
+      some ⟨(), arm_replay_sound steps params root calendarName promoteReads contextBound replayReads waitingType
+        confirmedType candidate.property replayChecked⟩
+    else none
+  | _, _, _ => none
+
+private def certifyMatch (file : File) (fn : FnDecl) (claim : Claim) : Option { _token : Unit // Sound file fn claim } :=
+  match steps : fn.steps, body : fn.returnValue, each : claim.each, guard : claim.given with
+  | [], .matchValue subject [] arms _, none, some (.compare (.path selector []) .eq (.path tag [])) => do
+    let arm ← (arms.find? (fun a => a.tag.text == tag.text)).attach
+    let proven ← (certifyArm file fn arm.val claim.holds).orElse fun _ => certifyReplayArm file fn arm.val claim.holds
+    if checked : selector.text = subject.text ∧ fn.params.any (·.name.text == subject.text) = true ∧
+        subject.text ≠ "result" ∧ tag.text ≠ "result" ∧ fn.params.any (·.name.text == tag.text) = false then
+      some ⟨(), arm_sound steps body each guard checked.1 arm.property checked.2.1
+        checked.2.2.1 checked.2.2.2.1 checked.2.2.2.2 proven.property⟩
+    else none
+  | _, _, _, _ => none
+
 def proves (file : File) (fn : FnDecl) (claim : Claim) : Bool :=
-  (certify file fn claim).isSome
+  ((certify file fn claim).orElse fun _ => certifyMatch file fn claim).isSome
 
 def Answers (file : File) (fn : FnDecl) (claim : Claim) (args : List Result) (result : Result) : Prop :=
   proves file fn claim = true →
