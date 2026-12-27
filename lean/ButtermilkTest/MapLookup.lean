@@ -44,4 +44,32 @@ private def addition := include_str "../../targets/conformance/examples/map_add_
        some "  returns found(download = (job = \"first\"))"]
   | .error _ => false
 
+private def replacement := include_str "../../targets/conformance/examples/map_replace_item.bm"
+
+#guard (checked replacement).exit == 0
+#guard (checked (replacement.replace "replaceItem(index, edition" "replaceItem(index, \"another\"")).stderr.startsWith "error[F5]"
+private def differentReceiver := replacement
+  |>.replace "current: JobId, next: JobId): Change" "current: JobId, next: JobId, other: DownloadIndex): Change"
+  |>.replace "replaceItem(index, edition" "replaceItem(other, edition"
+  |>.replace "index.changeJob(edition, current, next)" "index.changeJob(edition, current, next, index)"
+
+#guard (checked differentReceiver).stderr.startsWith "error[F5]"
+
+#guard (checked (replacement.replace "    noMatch => missing"
+  "    noMatch => replaced(downloads = replaceItem(index, edition, (job = next)))")).stderr.startsWith "error[F5]"
+#guard (checked (replacement ++ r#"
+entry fn unchecked(index: DownloadIndex, edition: EditionId, job: JobId): DownloadIndex {
+  return replaceItem(index, edition, (job = job))
+}
+"#)).stderr.startsWith "error[F5]"
+
+#guard match parseProgram replacement with
+  | .ok file =>
+    (IR.runTestsIR (IR.lowerSource "map_replace_item.bm" file)).map (fun (_, trace) => trace.bind List.getLast?) ==
+      [some "  returns found(download = (job = \"new\"))",
+       some "  returns found(download = (job = \"other\"))",
+       some "  returns found(download = (job = \"current\"))",
+       some "  returns absent"]
+  | .error _ => false
+
 end ButtermilkTest.MapLookup

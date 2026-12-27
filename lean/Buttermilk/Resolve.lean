@@ -38,6 +38,12 @@ private def fieldTypes (file : File) (type : String) : List (String × String) :
 private def choiceFieldTypes (file : File) (type tag : String) : List (String × String) :=
   ((choiceOf? file type tag).map (·.parts)).getD [] |>.map fun part => (part.name.text, part.type.text)
 
+/-- One successful lookup, with the saved key the evaluator used. -/
+private structure MapEntryEvidence where
+  receiver : String
+  key : MapKey
+  savedKey : Name
+
 /-- What is known where a value is written. -/
 private structure Around where
   /-- The names in scope, each with its type. -/
@@ -48,13 +54,15 @@ private structure Around where
   runs : Bool := false
   receiver : Option ParamDecl := none
   listLengths : List (String × Nat) := []
+  mapEntries : List MapEntryEvidence := []
 
 /-- A new binding hides what was matched through an earlier one. -/
 private def Around.bind (env : Around) (name type : String) : Around :=
   { env with
     scope := env.scope.bind name type
     matched := env.matched.filter (·.1.head? != some name)
-    listLengths := env.listLengths.filter (·.1 != name) }
+    listLengths := env.listLengths.filter (·.1 != name)
+    mapEntries := env.mapEntries.filter (fun entry => entry.receiver != name && !entry.key.usesRoot name) }
 
 private def Around.select (env : Around) (file : File) (subject tag : Name) : Around :=
   { env with scope := env.scope.select file subject tag }
@@ -293,13 +301,37 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
       return .listAppend (← before target receiver later) item fn receiver
     if importsRemoval file.imports fn.text ||
         (fn.text == addItemName && (importsSetInsertion file.imports || importsMapAddition file.imports)) ||
-        (fn.text == getMapItemName && importsMapLookup file.imports) then
+        (fn.text == getMapItemName && importsMapLookup file.imports) ||
+        (fn.text == replaceMapItemName && importsMapReplacement file.imports) then
       return .call (blockedRemovalName fn) []
     return .call fn (← Value.resolveArgs file env [target, item] (file.paramTypes fn.text))
+  | .call fn@⟨"replaceItem", _⟩ [.path receiver [], requested, value] => do
+    if !importsMapReplacement file.imports then
+      return .call fn (← Value.resolveArgs file env [.path receiver [], requested, value] (file.paramTypes fn.text))
+    let blocked := Value.call (blockedRemovalName fn) []
+    let some parameter := env.receiver | return blocked
+    if receiver.text != parameter.name.text then return blocked
+    let some { body := .list entry _, mapItems := some (keyType, valueType), .. } := file.typeNamed? parameter.type.text
+      | return blocked
+    let some key := MapKey.identify requested | return blocked
+    let some evidence := env.mapEntries.find? (fun proof => proof.receiver == receiver.text && proof.key == key)
+      | return blocked
+    let value ← value.resolve file env valueType.text
+    let position := fn.position
+    let candidate := Value.parts [(mapKeyPart, .path evidence.savedKey []), (mapValuePart, value)] position
+    let candidate ← saveAt ⟨"mapReplacementEntry", ⟨0, 0⟩⟩ candidate entry.text
+    let row ← freshLocal ⟨"mapEntry", position⟩
+    let kept ← freshLocal ⟨"mapReplacement", position⟩
+    let append := fun item => Value.listAppend (.path kept []) item fn parameter.type.text
+    let selected := Value.ifValue ⟨.equal, position, false⟩
+      (.path row [mapKeyPart]) (.path evidence.savedKey []) keyType.text
+      ⟨none, append (.path candidate [])⟩ ⟨none, append (.path row [])⟩ position
+    return .forValue row (.path receiver []) parameter.type.text kept (.list [] position) ⟨none, selected⟩ position
   | .call fn arguments => do
     if importsRemoval file.imports fn.text ||
         (fn.text == addItemName && (importsSetInsertion file.imports || importsMapAddition file.imports)) ||
-        (fn.text == getMapItemName && importsMapLookup file.imports) then
+        (fn.text == getMapItemName && importsMapLookup file.imports) ||
+        (fn.text == replaceMapItemName && importsMapReplacement file.imports) then
       return .call (blockedRemovalName fn) []
     return .call fn (← Value.resolveArgs file env arguments (file.paramTypes fn.text))
   | .range left right position => do
@@ -359,6 +391,7 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
       return blocked
     let some { mapItems := some (keyType, valueType), .. } := file.typeNamed? parameter.type.text
       | return blocked
+    let identity := MapKey.identify requested
     let requested ← requested.resolve file env keyType.text
     let key ← saveAt ⟨"mapLookupKey", ⟨0, 0⟩⟩ requested keyType.text
     let row ← freshLocal ⟨"mapEntry", position⟩
@@ -371,7 +404,10 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     let scanned := Value.forValue row (.path receiver []) parameter.type.text previous
       (.path mapLookupMissing []) ⟨none, pick⟩ position
     let result ← saveAt ⟨"mapLookupResult", position⟩ scanned state.text
-    let (matchedPrelude, matched) ← apart (resolveBranch file (env.bind stored.text valueType.text) type matched)
+    let matchedEnv := match identity with
+      | some identity => { env with mapEntries := ⟨receiver.text, identity, key⟩ :: env.mapEntries }
+      | none => env
+    let (matchedPrelude, matched) ← apart (resolveBranch file (matchedEnv.bind stored.text valueType.text) type matched)
     let matched := matched.after
       (.bind stored valueType (.path result [mapValuePart]) :: matchedPrelude.steps)
     let (missingPrelude, missing) ← apart (resolveBranch file env type missing)

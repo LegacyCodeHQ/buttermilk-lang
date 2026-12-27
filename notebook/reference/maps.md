@@ -37,3 +37,21 @@ addItem(downloads, edition, (job = job, phase = fetching)) {
   inserted(updated) => downloadQueued(downloads = updated)
 }
 ```
+
+## Replacing an existing value
+
+A map's domain method can import `replaceItem` from `std.maps` and
+call it with its receiver, a key, and a replacement value. The call
+returns the receiver's map type with that value stored under the key
+and every other entry preserved.
+
+A successful `getItem` establishes that the key exists in its
+`matched(value)` arm. The evidence applies to the same receiver and
+key inside that arm, including nested branches. Names, immutable
+paths, and scalar literals can identify the key. Bind a computed key
+once and use the binding in both calls. Evidence about a shadowed
+binding ends where that binding is hidden.
+
+The domain method can inspect the stored value before choosing to
+replace it. For example, a download completion can check the job ID
+and phase before storing a ready copy.

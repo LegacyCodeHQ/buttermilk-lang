@@ -8,16 +8,35 @@ namespace Buttermilk
 
 def mapModule : String := "std.maps"
 def getMapItemName : String := "getItem"
+def replaceMapItemName : String := "replaceItem"
 def mapLookupMarker : String := "#map lookup"
 
 def isMapExport (name : String) : Bool :=
-  name == getMapItemName || name == addItemName
+  name == getMapItemName || name == addItemName || name == replaceMapItemName
 
 def importsMapAddition (imports : List Import) : Bool :=
   imports.any fun i => i.module == mapModule && i.names.any (·.text == addItemName)
 
 def importsMapLookup (imports : List Import) : Bool :=
   imports.any fun i => i.module == mapModule && i.names.any (·.text == getMapItemName)
+
+def importsMapReplacement (imports : List Import) : Bool :=
+  imports.any fun i => i.module == mapModule && i.names.any (·.text == replaceMapItemName)
+
+/-- A key expression that can be identified again without evaluating a call. -/
+inductive MapKey where
+  | path (head : String) (parts : List String)
+  | literal (value : Sum String Int)
+  deriving BEq
+
+def MapKey.identify : Value → Option MapKey
+  | .path head parts => some (.path head.text (parts.map (·.text)))
+  | value => (setLiteralKey value).map .literal
+
+def MapKey.usesRoot (key : MapKey) (name : String) : Bool :=
+  match key with
+  | .path head _ => head == name
+  | .literal _ => false
 
 def File.isMapType (file : File) (type : String) : Bool :=
   (file.typeNamed? type).any (·.mapItems.isSome)

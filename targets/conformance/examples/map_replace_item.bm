@@ -1,0 +1,55 @@
+import std.maps { getItem, replaceItem }
+
+type EditionId: string
+op EditionId: ==
+
+type JobId: string
+op JobId: ==
+
+type Download: (job: JobId)
+type DownloadIndex: map<EditionId, Download>
+type Change: missing | stale | replaced(downloads: DownloadIndex)
+type Lookup: absent | found(download: Download)
+
+fn (index: DownloadIndex) changeJob(edition: EditionId, current: JobId, next: JobId): Change {
+  return getItem(index, edition) {
+    noMatch => missing
+    matched(copy) => if copy.job == current {
+      replaced(downloads = replaceItem(index, edition, (job = next)))
+    } else {
+      stale
+    }
+  }
+}
+
+fn (index: DownloadIndex) find(edition: EditionId): Lookup {
+  return getItem(index, edition) {
+    noMatch => absent
+    matched(copy) => found(download = copy)
+  }
+}
+
+entry fn replaceAndRead(index: DownloadIndex, edition: EditionId, current: JobId, next: JobId, read: EditionId): Lookup {
+  let change: Change = index.changeJob(edition, current, next)
+  return match change {
+    missing => index.find(read)
+    stale => index.find(read)
+    replaced => change.downloads.find(read)
+  }
+}
+
+test replacesExistingValue {
+  replaceAndRead([(key = "breath", value = (job = "old"))], "breath", "old", "new", "breath")
+}
+
+test preservesAnotherEdition {
+  replaceAndRead([(key = "breath", value = (job = "old")), (key = "sleep", value = (job = "other"))], "breath", "old", "new", "sleep")
+}
+
+test leavesStaleJobUntouched {
+  replaceAndRead([(key = "breath", value = (job = "current"))], "breath", "old", "new", "breath")
+}
+
+test leavesMissingKeyAbsent {
+  replaceAndRead([], "breath", "old", "new", "breath")
+}

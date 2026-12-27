@@ -837,6 +837,8 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
             "removeItem needs a nonempty set receiver, a compatible remainder set, and outcome arms"
           else if op == getMapItemName then
             "getItem needs a map receiver, a key, and outcome arms"
+          else if op == replaceMapItemName then
+            "replaceItem requires a successful lookup of the same map and key"
           else if op == addItemName then
             "addItem needs an unbounded set receiver and an item, or a map receiver, a key, and a value"
           else s!"`{op}` needs outcome arms on the receiver of a list's function")
@@ -847,6 +849,8 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
           "import `count`, give it a list of known length and choose a declared integer type that holds the answer"
         else if removal == some getMapItemName then
           "use the receiver and a key with `noMatch` and `matched(value)` arms"
+        else if removal == some replaceMapItemName then
+          "import replaceItem from std.maps and use it on the receiver and key in matched(value)"
         else if removal == some addItemName then
           "use the receiver and arguments with `alreadyPresent` and `inserted(updated)` arms"
         else if removal.isSome then
