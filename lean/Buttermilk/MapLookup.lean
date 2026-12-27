@@ -1,18 +1,20 @@
 import Buttermilk.Sets
 import Buttermilk.MatchPart
 
-/-! The first map operations construct a map and read it by key. Internal
-entries carry a key and a value. Their sequence gives no source-level order. -/
+/-! Map operations read and change entries by key. Internal entries carry
+a key and a value. Their sequence gives no source-level order. -/
 
 namespace Buttermilk
 
 def mapModule : String := "std.maps"
 def getMapItemName : String := "getItem"
 def replaceMapItemName : String := "replaceItem"
+def removeMapItemName : String := "removeItem"
+def mapRemovalMarker : String := "#map removal"
 def mapLookupMarker : String := "#map lookup"
 
 def isMapExport (name : String) : Bool :=
-  name == getMapItemName || name == addItemName || name == replaceMapItemName
+  name == getMapItemName || name == addItemName || name == replaceMapItemName || name == removeMapItemName
 
 def importsMapAddition (imports : List Import) : Bool :=
   imports.any fun i => i.module == mapModule && i.names.any (·.text == addItemName)
@@ -22,6 +24,9 @@ def importsMapLookup (imports : List Import) : Bool :=
 
 def importsMapReplacement (imports : List Import) : Bool :=
   imports.any fun i => i.module == mapModule && i.names.any (·.text == replaceMapItemName)
+
+def importsMapRemoval (imports : List Import) : Bool :=
+  imports.any fun i => i.module == mapModule && i.names.any (·.text == removeMapItemName)
 
 /-- A key expression that can be identified again without evaluating a call. -/
 inductive MapKey where

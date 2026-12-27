@@ -72,4 +72,31 @@ entry fn unchecked(index: DownloadIndex, edition: EditionId, job: JobId): Downlo
        some "  returns absent"]
   | .error _ => false
 
+private def deletion := include_str "../../targets/conformance/examples/map_remove_item.bm"
+
+#guard (checked deletion).exit == 0
+#guard (checked (deletion.replace "removeItem(index, edition)" "removeItem(index, \"sleep\")")).stderr.startsWith "error[F5]"
+#guard (checked (deletion.replace "noMatch => missing"
+  "noMatch => deleted(downloads = removeItem(index, edition), job = \"old\")")).stderr.startsWith "error[F5]"
+private def deletionFromOtherMap := deletion
+  |>.replace "delete(edition: EditionId): Deletion" "delete(edition: EditionId, other: DownloadIndex): Deletion"
+  |>.replace "removeItem(index, edition)" "removeItem(other, edition)"
+  |>.replace "index.delete(edition)" "index.delete(edition, index)"
+
+#guard (checked deletionFromOtherMap).stderr.startsWith "error[F5]"
+
+#guard (checked (deletion ++ r#"
+entry fn unchecked(index: DownloadIndex, edition: EditionId): DownloadIndex {
+  return removeItem(index, edition)
+}
+"#)).stderr.startsWith "error[F5]"
+
+#guard match parseProgram deletion with
+  | .ok file =>
+    (IR.runTestsIR (IR.lowerSource "map_remove_item.bm" file)).map (fun (_, trace) => trace.bind List.getLast?) ==
+      [some "  returns deleted(downloads = [], job = \"old\")",
+       some "  returns deleted(downloads = [(key = \"sleep\", value = (job = \"current\"))], job = \"old\")",
+       some "  returns missing"]
+  | .error _ => false
+
 end ButtermilkTest.MapLookup

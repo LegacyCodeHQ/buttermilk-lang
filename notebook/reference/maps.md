@@ -55,3 +55,16 @@ binding ends where that binding is hidden.
 The domain method can inspect the stored value before choosing to
 replace it. For example, a download completion can check the job ID
 and phase before storing a ready copy.
+
+## Removing an existing item
+
+A map's domain method can import `removeItem` from `std.maps` and
+call it with its receiver and a key. A successful `getItem` must have
+established that entry in the current `matched(value)` arm. The same
+receiver, key, and scope rules as `replaceItem` apply. The checker
+reports F5 when that evidence is missing.
+
+The call returns the receiver's map type with the selected key gone
+and every other entry preserved. Removing the last entry returns an
+empty map. The domain method handles an absent key in the lookup's
+`noMatch` arm.

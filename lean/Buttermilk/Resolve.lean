@@ -64,6 +64,12 @@ private def Around.bind (env : Around) (name type : String) : Around :=
     listLengths := env.listLengths.filter (·.1 != name)
     mapEntries := env.mapEntries.filter (fun entry => entry.receiver != name && !entry.key.usesRoot name) }
 
+/-- Read the key already evaluated by a successful lookup of this receiver and key. -/
+private def Around.savedMapKey? (env : Around) (receiver : Name) (requested : Value) : Option Name := do
+  let key ← MapKey.identify requested
+  let entry ← env.mapEntries.find? (fun entry => entry.receiver == receiver.text && entry.key == key)
+  return entry.savedKey
+
 private def Around.select (env : Around) (file : File) (subject tag : Name) : Around :=
   { env with scope := env.scope.select file subject tag }
 
@@ -129,6 +135,18 @@ private def freshLocal (base : Name) : Resolving Name := do
   let name := matchedName (← get).taken base []
   modify fun s => { s with taken := name.text :: s.taken }
   return name
+
+/-- Keep the other map entries and optionally put a new entry at the matched key. -/
+private def changeMapEntry (receiver : ParamDecl) (keyType savedKey operation : Name)
+    (replacement : Option Name) : Resolving Value := do
+  let position := operation.position
+  let row ← freshLocal ⟨"mapEntry", position⟩
+  let kept ← freshLocal ⟨"mapRemainder", position⟩
+  let append := fun item => Value.listAppend (.path kept []) (.path item []) operation receiver.type.text
+  let onMatch := (replacement.map append).getD (.path kept [])
+  let selected := Value.ifValue ⟨.equal, position, false⟩
+    (.path row [mapKeyPart]) (.path savedKey []) keyType.text ⟨none, onMatch⟩ ⟨none, append row⟩ position
+  return .forValue row (.path receiver.name []) receiver.type.text kept (.list [] position) ⟨none, selected⟩ position
 
 /-- Give an expression a fresh local name at its own evaluation point. -/
 private def saveAt (base : Name) (value : Value) (type : String) : Resolving Name := do
@@ -291,6 +309,15 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
       cases := ⟨alias.name.text, tag, captures, refinements, parameter, own.steps, condition⟩ :: s.cases }
     return .tag { tag with position := at_ } (captures.map fun part => (part.name, .path part.name []))
   | .call fn [target, item] => do
+    if fn.text == removeMapItemName && importsMapRemoval file.imports then
+      let blocked := Value.call { fn with text := mapRemovalMarker } []
+      let some parameter := env.receiver | return blocked
+      let .path receiver [] := target | return blocked
+      if receiver.text != parameter.name.text then return blocked
+      let some { mapItems := some (keyType, _), .. } := file.typeNamed? parameter.type.text
+        | return blocked
+      let some savedKey := env.savedMapKey? receiver item | return blocked
+      return ← changeMapEntry parameter keyType savedKey fn none
     if fn.text == appendName && importsAppend file.imports then
       let target ← target.resolve file env type
       let receiver := (← resolvedType? file env target).getD type
@@ -313,21 +340,14 @@ private def Value.resolve (file : File) (env : Around) (type : String) : Value �
     if receiver.text != parameter.name.text then return blocked
     let some { body := .list entry _, mapItems := some (keyType, valueType), .. } := file.typeNamed? parameter.type.text
       | return blocked
-    let some key := MapKey.identify requested | return blocked
-    let some evidence := env.mapEntries.find? (fun proof => proof.receiver == receiver.text && proof.key == key)
-      | return blocked
+    let some savedKey := env.savedMapKey? receiver requested | return blocked
     let value ← value.resolve file env valueType.text
-    let position := fn.position
-    let candidate := Value.parts [(mapKeyPart, .path evidence.savedKey []), (mapValuePart, value)] position
+    let candidate := Value.parts [(mapKeyPart, .path savedKey []), (mapValuePart, value)] fn.position
     let candidate ← saveAt ⟨"mapReplacementEntry", ⟨0, 0⟩⟩ candidate entry.text
-    let row ← freshLocal ⟨"mapEntry", position⟩
-    let kept ← freshLocal ⟨"mapReplacement", position⟩
-    let append := fun item => Value.listAppend (.path kept []) item fn parameter.type.text
-    let selected := Value.ifValue ⟨.equal, position, false⟩
-      (.path row [mapKeyPart]) (.path evidence.savedKey []) keyType.text
-      ⟨none, append (.path candidate [])⟩ ⟨none, append (.path row [])⟩ position
-    return .forValue row (.path receiver []) parameter.type.text kept (.list [] position) ⟨none, selected⟩ position
+    return ← changeMapEntry parameter keyType savedKey fn (some candidate)
   | .call fn arguments => do
+    if fn.text == removeMapItemName && importsMapRemoval file.imports then
+      return .call { fn with text := mapRemovalMarker } []
     if importsRemoval file.imports fn.text ||
         (fn.text == addItemName && (importsSetInsertion file.imports || importsMapAddition file.imports)) ||
         (fn.text == getMapItemName && importsMapLookup file.imports) ||

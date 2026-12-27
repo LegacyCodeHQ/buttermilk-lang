@@ -1,0 +1,32 @@
+import std.maps { getItem, removeItem }
+
+type EditionId: string
+op EditionId: ==
+
+type JobId: string
+type Download: (job: JobId)
+type DownloadIndex: map<EditionId, Download>
+type Deletion: missing | deleted(downloads: DownloadIndex, job: JobId)
+
+fn (index: DownloadIndex) delete(edition: EditionId): Deletion {
+  return getItem(index, edition) {
+    noMatch => missing
+    matched(copy) => deleted(downloads = removeItem(index, edition), job = copy.job)
+  }
+}
+
+entry fn deleteDownload(index: DownloadIndex, edition: EditionId): Deletion {
+  return index.delete(edition)
+}
+
+test removesLastEntry {
+  deleteDownload([(key = "breath", value = (job = "old"))], "breath")
+}
+
+test preservesAnotherEntry {
+  deleteDownload([(key = "sleep", value = (job = "current")), (key = "breath", value = (job = "old"))], "breath")
+}
+
+test missingKey {
+  deleteDownload([(key = "sleep", value = (job = "current"))], "breath")
+}

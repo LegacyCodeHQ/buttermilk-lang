@@ -828,11 +828,14 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
   | .call fn arguments, name =>
     match file.fnNamed? fn.text with
     | none =>
+      let mapRemoval := fn.text == mapRemovalMarker
       let removal := blockedRemovalOperation? fn.text
       let countError := countErrorMessage? fn.text
       [{
         id := if countError.isSome then .L6 else .F5
-        message := countError.getD (removal.map (fun op =>
+        message := if mapRemoval then
+          "removeItem requires a successful lookup of the same map and key"
+        else countError.getD (removal.map (fun op =>
           if op == removeSetItemName then
             "removeItem needs a nonempty set receiver, a compatible remainder set, and outcome arms"
           else if op == getMapItemName then
@@ -844,8 +847,11 @@ def fitErrors (file : File) (test : Bool) (env : ValueScope) (needs : List Strin
           else s!"`{op}` needs outcome arms on the receiver of a list's function")
           |>.getD s!"`{fn.text}` is not a declared function")
         position := fn.position
-        found := .text (if countError.isSome then countName else removal.getD fn.text)
-        fix := if countError.isSome then
+        found := .text (if mapRemoval then removeMapItemName
+          else if countError.isSome then countName else removal.getD fn.text)
+        fix := if mapRemoval then
+          "import removeItem from std.maps and use it on the receiver and key in matched(value)"
+        else if countError.isSome then
           "import `count`, give it a list of known length and choose a declared integer type that holds the answer"
         else if removal == some getMapItemName then
           "use the receiver and a key with `noMatch` and `matched(value)` arms"
