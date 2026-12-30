@@ -18,8 +18,9 @@ bindings, field access, direct calls, and primitive addition and subtraction.
 Conditionals support integer comparisons and string equality or inequality.
 Records may contain supported types. Top-level values compile to private, pure
 accessors, so they retain value semantics even for record expressions. Choice
-payloads use Blood enum fields in declaration order. Buttermilk pattern
-matching is outside the current target subset. It prefixes types with `Bm` and
+payloads use Blood enum fields in declaration order. Matching borrows the
+choice and binds its payload in the selected arm. Choice comparisons use
+tags. The generator prefixes types with `Bm` and
 functions and variables with `bm_`. Integer operations wrap at the signed
 32- or 64-bit boundary. Bounded fields use Blood refinements, which check their
 range when constructed. String-backed types hold Blood `str` values. Records and choices

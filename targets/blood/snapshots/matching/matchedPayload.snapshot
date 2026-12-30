@@ -1,0 +1,3 @@
+test matchedPayload
+  report(compared(prior = "draft", current = "published"))
+  returns (choice = compared(prior = "draft", current = "published"), label = "published")

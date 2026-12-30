@@ -1,0 +1,34 @@
+type FolderLabel: string
+type FolderChoice: dismissed | selected(label: FolderLabel) | compared(prior: FolderLabel, current: FolderLabel)
+op FolderChoice: ==
+
+type FolderReport: (choice: FolderChoice, label: FolderLabel)
+
+entry fn report(choice: FolderChoice): FolderReport {
+  let label: FolderLabel = match choice {
+    dismissed => "none"
+    selected => choice.label
+    compared => choice.current
+  }
+  return (choice = choice, label = label)
+}
+
+entry fn active(choice: FolderChoice): FolderLabel {
+  return if choice == dismissed {
+    "no"
+  } else {
+    "yes"
+  }
+}
+
+test matchedPayload {
+  report(compared(prior = "draft", current = "published"))
+}
+
+test activeChoice {
+  active(selected(label = "notes"))
+}
+
+test inactiveChoice {
+  active(dismissed)
+}

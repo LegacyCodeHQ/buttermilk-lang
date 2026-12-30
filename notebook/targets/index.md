@@ -376,7 +376,9 @@ would otherwise interpolate. Records and choices containing strings own their
 contents. The generator clones an owned value where a source binding or field
 is used to produce another owned value, and borrows it for read-only calls and
 comparisons. String equality and inequality compare the text. Their conditional
-branches execute only when selected.
+branches execute only when selected. A match on a choice borrows the
+scrutinee and binds the selected arm's payload fields. Choice equality and
+inequality compare tags, following the checked comparison rules.
 
 An ordinary list becomes a nominal wrapper around a Blood vector. A list
 literal constructs its items in source order. Appending returns a fresh

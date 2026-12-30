@@ -85,6 +85,11 @@ const numbers = generate(readIR(numbersPath));
 assert.match(numbers, /pub value: i64/);
 assert.match(numbers, /pub type BmPosition_Value = i64 where self >= 0 && self < 9223372036854775807/);
 
+const matchingPath = "targets/blood/matching.bm";
+const matching = generate(readIR(matchingPath));
+assert.match(matching, /match bm_choice/);
+assert.match(matching, /bm_tag_BmFolderChoice/);
+
 // Compile and execute the generated programs against the Lean reference.
 let version;
 try {
@@ -139,6 +144,11 @@ assert.match(numericTranscript, /^test comparesWide\n  relation\(900719925474099
 assert.match(numericTranscript, /^test comparesThreshold\n  relation\(9007199254740993\)\n  returns high$/m);
 assert.match(numericTranscript, /^test precisePosition\n  readPosition\(\)\n  PositionReader\.read\(\)\n  returns 9007199254740993$/m);
 
+const matchTranscript = execFileSync(reference, [matchingPath], { encoding: "utf8" });
+assert.match(matchTranscript, /^test matchedPayload\n  report\(compared\(prior = "draft", current = "published"\)\)\n  returns \(choice = compared\(prior = "draft", current = "published"\), label = "published"\)$/m);
+assert.match(matchTranscript, /^test activeChoice\n  active\(selected\(label = "notes"\)\)\n  returns "yes"$/m);
+assert.match(matchTranscript, /^test inactiveChoice\n  active\(dismissed\)\n  returns "no"$/m);
+
 const root = mkdtempSync(join(tmpdir(), "buttermilk-"));
 const cwd = join(root, "sample");
 try {
@@ -152,6 +162,7 @@ ${platform}
 ${strings}
 ${lists}
 ${numbers}
+${matching}
 layer PositionFixture: BmPositionReader {
   fn bm_read() -> BmPosition { BmPosition { value: BmPosition_Value(9007199254740993) } }
 }
@@ -181,7 +192,7 @@ pub fn main() -> u8 {
   }
   let strings_ok = provide { ReaderFixture } { string_platform_matches_reference() }
   let position_ok = provide { PositionFixture } { bm_readPosition().value == 9007199254740993 }
-  if bm_run().value == ${expected} && bm_available().value == ${expectedAvailability} && choices_match_reference() && platform_ok && strings_ok && string_values_match_reference() && lists_match_reference() && numbers_match_reference() && position_ok { 0 } else { 1 }
+  if bm_run().value == ${expected} && bm_available().value == ${expectedAvailability} && choices_match_reference() && platform_ok && strings_ok && string_values_match_reference() && lists_match_reference() && numbers_match_reference() && position_ok && matching_matches_reference() { 0 } else { 1 }
 }
 
 test "platform calls agree with Lean" {
@@ -247,6 +258,23 @@ test "bounded platform values keep their exact width and reject invalid inputs" 
   }
   assert BmPosition_Value.check(-1) is .None
   assert BmPosition_Value.check(9223372036854775807) is .None
+}
+
+priv fn matching_matches_reference() -> bool {
+  let draft = BmFolderLabel { value: "draft" }
+  let published = BmFolderLabel { value: "published" }
+  let choice = BmFolderChoice.Compared(draft, published)
+  let report = bm_report(choice)
+  let preserved = match report.bm_choice {
+    .Compared(prior, current) => prior.value == "draft" && current.value == "published",
+    _ => false,
+  }
+  preserved && report.bm_label.value == "published" && bm_active(choice).value == "yes" &&
+    bm_active(BmFolderChoice.Dismissed).value == "no"
+}
+
+test "matches and choice comparisons agree with Lean" {
+  assert matching_matches_reference()
 }
 
 test "stock sale agrees with Lean" {

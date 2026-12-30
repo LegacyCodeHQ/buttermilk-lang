@@ -21,6 +21,14 @@ function variant(id) {
   return id[0].toUpperCase() + id.slice(1);
 }
 
+function pattern(choice, fields) {
+  return `.${variant(choice.tag)}${fields.length ? `(${fields.join(", ")})` : ""}`;
+}
+
+function place(e) {
+  return e.kind === "local" || e.kind === "param" ? `${e.kind}:${e.ref}` : undefined;
+}
+
 const conditionType = "BmCondition_";
 const integers = new Map([["int", "i32"], ["long", "i64"]]);
 const arithmetic = new Map([["+", "add"], ["-", "subtract"]]);
@@ -180,16 +188,33 @@ priv fn ${helper}(left: ${item}, right: ${item}) -> ${item} {
   }
 
   // A binding or field still belongs to the source after an ordinary value use.
+  const tagHelpers = new Set();
+  function tagOf(id) {
+    const helper = `bm_tag_${type(id)}`;
+    if (!tagHelpers.has(helper)) {
+      tagHelpers.add(helper);
+      const arms = choices.get(id).map((choice, index) =>
+        `        ${pattern(choice, choice.parts.map(() => "_"))} => ${index},`);
+      declarations.push(`priv fn ${helper}(value: ${type(id)}) -> i32 {
+    match value {
+${arms.join("\n")}
+    }
+}`);
+    }
+    return helper;
+  }
+
   function reference(path, id, borrowed) {
     return !borrowed && owned.has(id) ? `${path}.clone()` : path;
   }
 
-  function argumentsFor(args) {
-    return args.map(arg => expression(arg, true)).join(", ");
+  function argumentsFor(args, matched) {
+    return args.map(arg => expression(arg, true, new Set(), matched)).join(", ");
   }
 
-  function expression(e, borrowed = false, moves = new Set()) {
-    const own = value => expression(value, false, moves);
+  function expression(e, borrowed = false, moves = new Set(), matched = new Map()) {
+    const own = value => expression(value, false, moves, matched);
+    const read = value => expression(value, true, moves, matched);
     if (Number.isInteger(e.number) || e.long !== undefined) {
       return integerValue(e.type, literal(e.long ?? e.number));
     }
@@ -200,12 +225,16 @@ priv fn ${helper}(left: ${item}, right: ${item}) -> ${item} {
     if (e.compare) {
       const id = e.left.type;
       const equality = ["==", "!="].includes(e.compare);
+      if (equality && choices.has(id) && id !== conditionType) {
+        const tag = tagOf(id);
+        return `${tag}(${read(e.left)}) ${e.compare} ${tag}(${read(e.right)})`;
+      }
       const scalar = numeric.has(id) || integers.has(id);
       if (!(equality && stringTypes.has(id)) && !(scalar && (equality || ["<", "<=", ">", ">="].includes(e.compare)))) {
         unsupported(`comparison ${e.compare} on ${id}`);
       }
       const field = integers.has(id) ? "" : ".value";
-      return `(${expression(e.left, true)})${field} ${e.compare} (${expression(e.right, true)})${field}`;
+      return `(${read(e.left)})${field} ${e.compare} (${read(e.right)})${field}`;
     }
     if (e.kind === "value") return `${valueName(e.ref)}()`;
     if (e.list) {
@@ -230,7 +259,12 @@ priv fn ${helper}(left: ${item}, right: ${item}) -> ${item} {
       return `${constructor}(${fields.join(", ")})`;
     }
     if (e.part !== undefined) {
-      return reference(`(${expression(e.of, true)}).${name(e.part)}`, e.type, borrowed);
+      if (choices.has(e.of.type)) {
+        const field = matched.get(place(e.of))?.get(e.part);
+        if (!field) unsupported(`unmatched payload field ${e.of.type}.${e.part}`);
+        return reference(field, e.type, borrowed);
+      }
+      return reference(`(${read(e.of)}).${name(e.part)}`, e.type, borrowed);
     }
     if (e.parts) {
       const fields = e.parts.map(part => `${name(part.name)}: ${own(part.value)}`);
@@ -239,11 +273,12 @@ priv fn ${helper}(left: ${item}, right: ${item}) -> ${item} {
     if (e.kind === "primitive" && e.call) {
       return `${numericOperation(e.type, e.call)}(${expression(e.left)}, ${expression(e.right)})`;
     }
-    if (e.apply) return `${name(e.apply)}(${argumentsFor(e.arguments)})`;
+    if (e.apply) return `${name(e.apply)}(${argumentsFor(e.arguments, matched)})`;
     unsupported(`expression of type ${e.type}`);
   }
 
-  function body(steps, result, indent = "    ", ownedBindings = []) {
+  function body(steps, result, indent = "    ", ownedBindings = [], inherited = new Map()) {
+    const matched = new Map(inherited);
     const remaining = localUses([steps, result]);
     const locals = new Set(ownedBindings);
     function lastUses(node) {
@@ -259,18 +294,21 @@ priv fn ${helper}(left: ${item}, right: ${item}) -> ${item} {
     const lines = steps.map(step => {
       const moves = lastUses(step);
       if (step.let) locals.add(step.let);
-      const own = value => expression(value, false, moves);
+      const own = value => expression(value, false, moves, matched);
       if (step.for) {
         if (!lists.has(step.for.type)) unsupported(`fold over ${step.for.type}`);
         const binding = name(step.let);
         const accumulator = name(step.accumulator);
         const collection = `collection_${binding}`;
+        const loop = new Map(matched);
+        loop.delete(`local:${step.item}`);
+        loop.delete(`local:${step.accumulator}`);
         return `${indent}let ${binding}: ${type(step.type)} = {
 ${indent}    let ${collection} = ${own(step.for)}
 ${indent}    let ${accumulator}: ${type(step.type)} = ${own(step.initial)}
 ${indent}    for ${name(step.item)} in move ${collection}.value {
 ${indent}        ${accumulator} = {
-${body(step.steps, step.result, indent + "            ", [step.item, step.accumulator])}
+${body(step.steps, step.result, indent + "            ", [step.item, step.accumulator], loop)}
 ${indent}        }
 ${indent}    }
 ${indent}    ${accumulator}
@@ -279,20 +317,42 @@ ${indent}}`;
       if (step.match?.type === conditionType) {
         const holds = step.arms.find(arm => arm.tag === "holds");
         const fails = step.arms.find(arm => arm.tag === "fails");
-        return `${indent}let ${name(step.let)}: ${type(step.type)} = if (${expression(step.match)}) {
-${body(holds.steps, holds.result, indent + "    ")}
+        return `${indent}let ${name(step.let)}: ${type(step.type)} = if (${expression(step.match, true, moves, matched)}) {
+${body(holds.steps, holds.result, indent + "    ", [], matched)}
 ${indent}} else {
-${body(fails.steps, fails.result, indent + "    ")}
+${body(fails.steps, fails.result, indent + "    ", [], matched)}
+${indent}}`;
+      }
+      if (step.match) {
+        const subject = expression(step.match, true, moves, matched);
+        const arms = step.arms.map(arm => {
+          const choice = choices.get(step.match.type)?.find(candidate => candidate.tag === arm.tag);
+          if (!choice) unsupported(`match arm ${step.match.type}.${arm.tag}`);
+          const fields = new Map(choice.parts.map((part, index) =>
+            [part.name, `_payload_${name(step.let)}_${index}`]));
+          const branch = new Map(matched);
+          if (place(step.match)) branch.set(place(step.match), fields);
+          return `${indent}    ${pattern(choice, [...fields.values()])} => {
+${body(arm.steps, arm.result, indent + "        ", [], branch)}
+${indent}    },`;
+        });
+        return `${indent}let ${name(step.let)}: ${type(step.type)} = match ${subject} {
+${arms.join("\n")}
 ${indent}}`;
       }
       const value = step.contract
-        ? `${service(step.contract)}.${name(step.operation)}(${argumentsFor(step.arguments)})`
+        ? `${service(step.contract)}.${name(step.operation)}(${argumentsFor(step.arguments, matched)})`
         : step.value && own(step.value);
-      if (step.let && value) return `${indent}let ${name(step.let)}: ${type(step.type)} = ${value}`;
+      if (step.let && value) {
+        const fields = step.value && matched.get(place(step.value));
+        if (fields) matched.set(`local:${step.let}`, fields);
+        else matched.delete(`local:${step.let}`);
+        return `${indent}let ${name(step.let)}: ${type(step.type)} = ${value}`;
+      }
       if (step.contract) return indent + value;
       unsupported(`step binding ${step.let ?? "no value"}`);
     });
-    lines.push(indent + expression(result, false, lastUses(result)));
+    lines.push(indent + expression(result, false, lastUses(result), matched));
     return lines.join("\n");
   }
 

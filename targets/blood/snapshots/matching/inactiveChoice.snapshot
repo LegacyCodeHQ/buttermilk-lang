@@ -1,0 +1,3 @@
+test inactiveChoice
+  active(dismissed)
+  returns "no"
