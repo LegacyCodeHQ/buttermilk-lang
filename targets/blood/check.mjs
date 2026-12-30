@@ -28,7 +28,7 @@ pub fn bm_run() -> BmCount {
 
 // Reject unknown versions, representations and effects before emitting a library.
 assert.throws(() => generate({ ...ir, version: "future" }), /version/);
-assert.throws(() => generate({ ...ir, types: [{ name: "Wide", stored: "long" }] }), /type Wide/);
+assert.throws(() => generate({ ...ir, types: [{ name: "Fraction", stored: "double" }] }), /type Fraction/);
 const unknownNeed = structuredClone(ir);
 unknownNeed.functions[1].needs.push("Console");
 assert.throws(() => generate(unknownNeed), /unknown platform contract Console/);
@@ -80,6 +80,11 @@ const lists = generate(readIR(listsPath));
 assert.match(lists, /pub value: Vec<BmLabel>/);
 assert.match(lists, /for bm_label in move collection_bm_/);
 
+const numbersPath = "targets/blood/numbers.bm";
+const numbers = generate(readIR(numbersPath));
+assert.match(numbers, /pub value: i64/);
+assert.match(numbers, /pub type BmPosition_Value = i64 where self >= 0 && self < 9223372036854775807/);
+
 // Compile and execute the generated programs against the Lean reference.
 let version;
 try {
@@ -128,6 +133,12 @@ assert.match(listTranscript, /^test emptyList\n  emptyLabels\(\)\n  returns \[\]
 assert.match(listTranscript, /^test literalOrder\n  literals\(\)\n  returns \["first", "second"\]$/m);
 assert.match(listTranscript, /^test foldKeepsOriginal\n  collect\(\["one", "two"\], "three"\)\n  returns \(original = \["one", "two"\], extended = \["one", "two", "three"\]\)$/m);
 
+const numericTranscript = execFileSync(reference, [numbersPath], { encoding: "utf8" });
+assert.match(numericTranscript, /^test wrapsWide\n  advance\(9223372036854775807\)\n  returns -9223372036854775808$/m);
+assert.match(numericTranscript, /^test comparesWide\n  relation\(9007199254740992\)\n  returns below$/m);
+assert.match(numericTranscript, /^test comparesThreshold\n  relation\(9007199254740993\)\n  returns high$/m);
+assert.match(numericTranscript, /^test precisePosition\n  readPosition\(\)\n  PositionReader\.read\(\)\n  returns 9007199254740993$/m);
+
 const root = mkdtempSync(join(tmpdir(), "buttermilk-"));
 const cwd = join(root, "sample");
 try {
@@ -140,6 +151,11 @@ ${choices}
 ${platform}
 ${strings}
 ${lists}
+${numbers}
+layer PositionFixture: BmPositionReader {
+  fn bm_read() -> BmPosition { BmPosition { value: BmPosition_Value(9007199254740993) } }
+}
+
 layer ReaderFixture: BmReader {
   fn bm_read(path: BmPath) -> BmPath {
     if path.value == ${rawString(preview[1])} {
@@ -164,7 +180,8 @@ pub fn main() -> u8 {
     bm_adjusted(BmReading { value: 3 }).value == ${adjusted[1]}
   }
   let strings_ok = provide { ReaderFixture } { string_platform_matches_reference() }
-  if bm_run().value == ${expected} && bm_available().value == ${expectedAvailability} && choices_match_reference() && platform_ok && strings_ok && string_values_match_reference() && lists_match_reference() { 0 } else { 1 }
+  let position_ok = provide { PositionFixture } { bm_readPosition().value == 9007199254740993 }
+  if bm_run().value == ${expected} && bm_available().value == ${expectedAvailability} && choices_match_reference() && platform_ok && strings_ok && string_values_match_reference() && lists_match_reference() && numbers_match_reference() && position_ok { 0 } else { 1 }
 }
 
 test "platform calls agree with Lean" {
@@ -211,6 +228,25 @@ priv fn lists_match_reference() -> bool {
 
 test "list literals, append, and fold agree with Lean" {
   assert lists_match_reference()
+}
+
+priv fn numbers_match_reference() -> bool {
+  let wrapped = bm_advance(BmWide { value: 9223372036854775807 })
+  let below = bm_relation(BmWide { value: 9007199254740992 }) is .Below
+  let high = bm_relation(BmWide { value: 9007199254740993 }) is .High
+  wrapped.value == (-9223372036854775807 - 1) && below && high
+}
+
+test "wide integers agree with Lean" {
+  assert numbers_match_reference()
+}
+
+test "bounded platform values keep their exact width and reject invalid inputs" {
+  provide { PositionFixture } {
+    assert bm_readPosition().value == 9007199254740993
+  }
+  assert BmPosition_Value.check(-1) is .None
+  assert BmPosition_Value.check(9223372036854775807) is .None
 }
 
 test "stock sale agrees with Lean" {

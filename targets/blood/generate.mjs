@@ -22,6 +22,8 @@ function variant(id) {
 }
 
 const conditionType = "BmCondition_";
+const integers = new Map([["int", "i32"], ["long", "i64"]]);
+const arithmetic = new Map([["+", "add"], ["-", "subtract"]]);
 const escapes = { '"': '\\"', "\\": "\\\\", "$": "$$", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
 
 function localUses(node, counts = new Map()) {
@@ -44,6 +46,8 @@ export function generate(ir) {
   const services = new Map(contracts.map(c => [c.name, declarationName(c.name)]));
   const types = new Map(ir.types.map(t => [t.name, t.name === conditionType ? "bool" : declarationName(t.name)]));
   const stringTypes = new Set(ir.types.filter(t => t.stored === "string").map(t => t.name));
+  const bounds = new Map(ir.types.filter(t => t.limits).map(t => [t.name, t.limits]));
+  const numeric = new Map(ir.types.filter(t => integers.has(t.stored)).map(t => [t.name, integers.get(t.stored)]));
   const lists = new Map(ir.types.filter(t => t.list).map(t => [t.name, t.list]));
   const owned = new Set([...stringTypes, ...lists.keys()]);
   // A record or choice owns its strings and lists through any nested fields.
@@ -59,7 +63,7 @@ export function generate(ir) {
   const choices = new Map(ir.types.filter(t => t.choices?.length).map(t => [t.name, t.choices]));
 
   function type(id) {
-    return types.get(id) ?? unsupported(`type ${id}`);
+    return integers.get(id) ?? types.get(id) ?? unsupported(`type ${id}`);
   }
 
   function service(id) {
@@ -70,8 +74,24 @@ export function generate(ir) {
     return params.map(p => `${name(p.name)}: ${type(p.type)}`).join(", ");
   }
 
+  function rangeType(id) {
+    return `${type(id)}_Value`;
+  }
+
+  function integerValue(id, value) {
+    if (integers.has(id)) return value;
+    const field = bounds.has(id) ? `${rangeType(id)}(${value})` : value;
+    return `${type(id)} { value: ${field} }`;
+  }
+
+  function literal(value) {
+    const exact = BigInt(value);
+    if (exact === -9223372036854775808n) return "(-9223372036854775807 - 1)";
+    return exact.toString();
+  }
+
   const declarations = ir.types.filter(t => t.name !== conditionType).map(t => {
-    if (t.limits || t.platform || t.nonEmpty) unsupported(`type ${t.name}`);
+    if (t.platform || t.nonEmpty || (t.limits && !numeric.has(t.name))) unsupported(`type ${t.name}`);
     const derive = owned.has(t.name) ? "" : "@derive(Copy)\n";
     if (t.choices?.length) {
       const variants = t.choices.map(choice => {
@@ -84,8 +104,23 @@ ${variants.join("\n")}
 }`;
     }
     let fields;
-    if (t.stored === "int") {
-      fields = ["    pub value: i32,"];
+    if (numeric.has(t.name)) {
+      const width = numeric.get(t.name);
+      if (t.limits) {
+        const bits = width === "i64" ? 63n : 31n;
+        const from = BigInt(t.limits.from);
+        const until = BigInt(t.limits.until);
+        const conditions = [];
+        if (from > -(1n << bits)) conditions.push(`self >= ${literal(from)}`);
+        if (until < (1n << bits)) conditions.push(`self < ${literal(until)}`);
+        fields = [`    pub value: ${rangeType(t.name)},`];
+        return `pub type ${rangeType(t.name)} = ${width} where ${conditions.join(" && ") || "true"}
+
+${derive}pub struct ${type(t.name)} {
+${fields.join("\n")}
+}`;
+      }
+      fields = [`    pub value: ${width},`];
     } else if (t.stored === "string") {
       fields = ["    pub value: str,"];
     } else if (t.list) {
@@ -119,18 +154,29 @@ ${operations.join("\n")}
     return "bmvalue_" + id;
   }
 
-  function subtract(id) {
-    return "bmop_subtract_" + type(id);
+  const numericHelpers = new Set();
+  function numericOperation(id, symbol) {
+    if (!arithmetic.has(symbol) || (!numeric.has(id) && !integers.has(id))) {
+      unsupported(`operation ${symbol} on ${id}`);
+    }
+    const item = type(id);
+    const helper = `bmop_${arithmetic.get(symbol)}_${item}`;
+    if (!numericHelpers.has(helper)) {
+      numericHelpers.add(helper);
+      const field = integers.has(id) ? "" : ".value";
+      const value = integerValue(id, `left${field} ${symbol} right${field}`);
+      declarations.push(`@overflow(wrap)
+priv fn ${helper}(left: ${item}, right: ${item}) -> ${item} {
+    ${value}
+}`);
+    }
+    return helper;
   }
 
   for (const op of ir.operations) {
     if (op.primitive && op.op === "append" && lists.has(op.type)) continue;
-    if (!op.primitive || op.op !== "-") unsupported(`operation ${op.op}`);
-    const item = type(op.type);
-    declarations.push(`@overflow(wrap)
-priv fn ${subtract(op.type)}(left: ${item}, right: ${item}) -> ${item} {
-    ${item} { value: left.value - right.value }
-}`);
+    if (!op.primitive) unsupported(`operation ${op.op}`);
+    numericOperation(op.type, op.op);
   }
 
   // A binding or field still belongs to the source after an ordinary value use.
@@ -144,16 +190,22 @@ priv fn ${subtract(op.type)}(left: ${item}, right: ${item}) -> ${item} {
 
   function expression(e, borrowed = false, moves = new Set()) {
     const own = value => expression(value, false, moves);
-    if (Number.isInteger(e.number)) return `${type(e.type)} { value: ${e.number} }`;
+    if (Number.isInteger(e.number) || e.long !== undefined) {
+      return integerValue(e.type, literal(e.long ?? e.number));
+    }
     if (typeof e.text === "string") return `${type(e.type)} { value: ${stringLiteral(e.text)} }`;
     if (e.kind === "param" || e.kind === "local") {
       return reference(name(e.ref), e.type, borrowed || (e.kind === "local" && moves.has(e.ref)));
     }
     if (e.compare) {
-      if (!["==", "!="].includes(e.compare) || !stringTypes.has(e.left.type)) {
-        unsupported(`comparison ${e.compare} on ${e.left.type}`);
+      const id = e.left.type;
+      const equality = ["==", "!="].includes(e.compare);
+      const scalar = numeric.has(id) || integers.has(id);
+      if (!(equality && stringTypes.has(id)) && !(scalar && (equality || ["<", "<=", ">", ">="].includes(e.compare)))) {
+        unsupported(`comparison ${e.compare} on ${id}`);
       }
-      return `(${expression(e.left, true)}).value ${e.compare} (${expression(e.right, true)}).value`;
+      const field = integers.has(id) ? "" : ".value";
+      return `(${expression(e.left, true)})${field} ${e.compare} (${expression(e.right, true)})${field}`;
     }
     if (e.kind === "value") return `${valueName(e.ref)}()`;
     if (e.list) {
@@ -184,8 +236,8 @@ priv fn ${subtract(op.type)}(left: ${item}, right: ${item}) -> ${item} {
       const fields = e.parts.map(part => `${name(part.name)}: ${own(part.value)}`);
       return `${type(e.type)} { ${fields.join(", ")} }`;
     }
-    if (e.kind === "primitive" && e.call === "-") {
-      return `${subtract(e.type)}(${expression(e.left)}, ${expression(e.right)})`;
+    if (e.kind === "primitive" && e.call) {
+      return `${numericOperation(e.type, e.call)}(${expression(e.left)}, ${expression(e.right)})`;
     }
     if (e.apply) return `${name(e.apply)}(${argumentsFor(e.arguments)})`;
     unsupported(`expression of type ${e.type}`);

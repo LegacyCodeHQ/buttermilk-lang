@@ -1,0 +1,43 @@
+type Wide: long
+op Wide: +, <
+
+type Position: long in 0..<9223372036854775807
+type Relation: below | high
+
+platform PositionReader {
+  fn read(): Position
+}
+
+entry fn advance(value: Wide): Wide {
+  return value + 1
+}
+
+entry fn relation(value: Wide): Relation {
+  return if value < 9007199254740993 {
+    below
+  } else {
+    high
+  }
+}
+
+entry fn readPosition(): Position needs { PositionReader } {
+  let position: Position = PositionReader.read()
+  return position
+}
+
+test wrapsWide {
+  advance(9223372036854775807)
+}
+
+test comparesWide {
+  relation(9007199254740992)
+}
+
+test comparesThreshold {
+  relation(9007199254740993)
+}
+
+test precisePosition {
+  PositionReader.read() returns 9007199254740993
+  readPosition()
+}

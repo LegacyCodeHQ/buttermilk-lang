@@ -1,0 +1,4 @@
+test precisePosition
+  readPosition()
+  PositionReader.read()
+  returns 9007199254740993

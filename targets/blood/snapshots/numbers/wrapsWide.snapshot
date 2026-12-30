@@ -1,0 +1,3 @@
+test wrapsWide
+  advance(9223372036854775807)
+  returns -9223372036854775808

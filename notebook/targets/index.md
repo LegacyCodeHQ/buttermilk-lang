@@ -366,10 +366,11 @@ broke the contract, at that boundary.
 
 The [Blood](https://blood-lang.org/) generator reads checked IR for one file.
 Its first output is a library. Entry functions are public and helpers are private.
-Each unrestricted int-backed type becomes a distinct public Blood struct with
-a single i32 field. The generator accepts integer literals, parameters, local
-bindings, direct calls and primitive subtraction on int-backed types. Subtraction
-wraps at the signed 32-bit boundary. A string-backed type has a Blood `str`
+An int-backed or long-backed type becomes a distinct public Blood struct
+with an i32 or i64 field. A bounded integer uses a Blood refinement for
+that field, so ordinary construction, including in a host service, checks
+the half-open range. Wide literals retain all 64 bits. Primitive addition
+and subtraction wrap at the type's signed boundary. A string-backed type has a Blood `str`
 field. Generated literals preserve the text, including dollar signs that Blood
 would otherwise interpolate. Records and choices containing strings own their
 contents. The generator clones an owned value where a source binding or field

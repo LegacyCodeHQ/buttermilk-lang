@@ -12,16 +12,17 @@ package and supply your own main. The example exports `bm_run() -> BmCount`.
 Its result has a public `value` field containing 42.
 
 This experimental target accepts single-file programs with unrestricted
-int- and string-backed types, records, choice declarations and constructors,
+int-, long-, and string-backed types, records, choice declarations and constructors,
 immutable top-level values, integer and string literals, parameters, local
-bindings, field access, direct calls and primitive subtraction. Conditionals
-based on string equality or inequality are supported.
+bindings, field access, direct calls, and primitive addition and subtraction.
+Conditionals support integer comparisons and string equality or inequality.
 Records may contain supported types. Top-level values compile to private, pure
 accessors, so they retain value semantics even for record expressions. Choice
 payloads use Blood enum fields in declaration order. Buttermilk pattern
 matching is outside the current target subset. It prefixes types with `Bm` and
-functions and variables with `bm_`. Subtraction wraps at the signed 32-bit
-boundary. String-backed types hold Blood `str` values. Records and choices
+functions and variables with `bm_`. Integer operations wrap at the signed
+32- or 64-bit boundary. Bounded fields use Blood refinements, which check their
+range when constructed. String-backed types hold Blood `str` values. Records and choices
 containing strings preserve value semantics through cloning at owning uses.
 String literals escape Blood interpolation markers. Ordinary lists use Blood
 vectors with value semantics for literals, append, and folds.
