@@ -377,6 +377,11 @@ is used to produce another owned value, and borrows it for read-only calls and
 comparisons. String equality and inequality compare the text. Their conditional
 branches execute only when selected.
 
+An ordinary list becomes a nominal wrapper around a Blood vector. A list
+literal constructs its items in source order. Appending returns a fresh
+list, and a fold reads its input in order while replacing its accumulator at
+each step. List ownership propagates through records and choices.
+
 Lean checks function contracts before emitting IR. The stock example compares the generated result with the Lean
 reference using Blood 0.0.19. A platform with supported operation parameter and
 result types becomes a public Blood service. Each entry's `needs` lists its

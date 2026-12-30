@@ -1,0 +1,3 @@
+test foldKeepsOriginal
+  collect(["one", "two"], "three")
+  returns (original = ["one", "two"], extended = ["one", "two", "three"])

@@ -23,7 +23,8 @@ matching is outside the current target subset. It prefixes types with `Bm` and
 functions and variables with `bm_`. Subtraction wraps at the signed 32-bit
 boundary. String-backed types hold Blood `str` values. Records and choices
 containing strings preserve value semantics through cloning at owning uses.
-String literals escape Blood interpolation markers.
+String literals escape Blood interpolation markers. Ordinary lists use Blood
+vectors with value semantics for literals, append, and folds.
 
 A Buttermilk platform becomes a public Blood service. Its operations retain
 their parameter order and result types. Calls stay qualified by their service,

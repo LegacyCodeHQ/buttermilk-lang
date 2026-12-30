@@ -75,6 +75,11 @@ assert.doesNotMatch(strings, /@derive\(Copy\)\s+pub (?:struct|enum) Bm(?:Path|Pa
 assert.match(strings, /BmPair \{ bm_first: bm_path\.clone\(\), bm_second: bm_path\.clone\(\) \}/);
 assert.match(strings, /café\/\$\$name/);
 
+const listsPath = "targets/blood/lists.bm";
+const lists = generate(readIR(listsPath));
+assert.match(lists, /pub value: Vec<BmLabel>/);
+assert.match(lists, /for bm_label in move collection_bm_/);
+
 // Compile and execute the generated programs against the Lean reference.
 let version;
 try {
@@ -118,6 +123,11 @@ function rawString(quoted) {
   return `r${delimiter}"${text}"${delimiter}`;
 }
 
+const listTranscript = execFileSync(reference, [listsPath], { encoding: "utf8" });
+assert.match(listTranscript, /^test emptyList\n  emptyLabels\(\)\n  returns \[\]$/m);
+assert.match(listTranscript, /^test literalOrder\n  literals\(\)\n  returns \["first", "second"\]$/m);
+assert.match(listTranscript, /^test foldKeepsOriginal\n  collect\(\["one", "two"\], "three"\)\n  returns \(original = \["one", "two"\], extended = \["one", "two", "three"\]\)$/m);
+
 const root = mkdtempSync(join(tmpdir(), "buttermilk-"));
 const cwd = join(root, "sample");
 try {
@@ -129,6 +139,7 @@ ${defaults}
 ${choices}
 ${platform}
 ${strings}
+${lists}
 layer ReaderFixture: BmReader {
   fn bm_read(path: BmPath) -> BmPath {
     if path.value == ${rawString(preview[1])} {
@@ -153,7 +164,7 @@ pub fn main() -> u8 {
     bm_adjusted(BmReading { value: 3 }).value == ${adjusted[1]}
   }
   let strings_ok = provide { ReaderFixture } { string_platform_matches_reference() }
-  if bm_run().value == ${expected} && bm_available().value == ${expectedAvailability} && choices_match_reference() && platform_ok && strings_ok && string_values_match_reference() { 0 } else { 1 }
+  if bm_run().value == ${expected} && bm_available().value == ${expectedAvailability} && choices_match_reference() && platform_ok && strings_ok && string_values_match_reference() && lists_match_reference() { 0 } else { 1 }
 }
 
 test "platform calls agree with Lean" {
@@ -186,6 +197,20 @@ test "string platform operations agree with Lean" {
   provide { ReaderFixture } {
     assert string_platform_matches_reference()
   }
+}
+
+priv fn lists_match_reference() -> bool {
+  let empty = bm_emptyLabels()
+  let literals = bm_literals()
+  let result = bm_collect(literals, BmLabel { value: "third" })
+  empty.value.len() == 0 && literals.value.len() == 2 &&
+    result.bm_original.value.len() == 2 && result.bm_original.value[0].value == "first" &&
+    result.bm_extended.value.len() == 3 && result.bm_extended.value[0].value == "first" &&
+    result.bm_extended.value[1].value == "second" && result.bm_extended.value[2].value == "third"
+}
+
+test "list literals, append, and fold agree with Lean" {
+  assert lists_match_reference()
 }
 
 test "stock sale agrees with Lean" {

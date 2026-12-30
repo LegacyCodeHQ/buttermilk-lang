@@ -1,0 +1,32 @@
+import std.lists { appendItem }
+
+type Label: string
+type Labels: list<Label>
+type Batch: (original: Labels, extended: Labels)
+
+entry fn emptyLabels(): Labels {
+  return []
+}
+
+entry fn literals(): Labels {
+  return ["first", "second"]
+}
+
+entry fn collect(input: Labels, last: Label): Batch {
+  let extended: Labels = for label in input with result = [] {
+    appendItem(result, label)
+  }
+  return (original = input, extended = appendItem(extended, last))
+}
+
+test emptyList {
+  emptyLabels()
+}
+
+test literalOrder {
+  literals()
+}
+
+test foldKeepsOriginal {
+  collect(["one", "two"], "three")
+}

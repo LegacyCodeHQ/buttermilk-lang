@@ -24,6 +24,13 @@ function variant(id) {
 const conditionType = "BmCondition_";
 const escapes = { '"': '\\"', "\\": "\\\\", "$": "$$", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
 
+function localUses(node, counts = new Map()) {
+  if (!node || typeof node !== "object") return counts;
+  if (node.kind === "local") counts.set(node.ref, (counts.get(node.ref) ?? 0) + 1);
+  for (const value of Object.values(node)) localUses(value, counts);
+  return counts;
+}
+
 function stringLiteral(text) {
   const content = text.replace(/["\\$\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, character =>
     escapes[character] ?? `\\u{${character.codePointAt(0).toString(16)}}`);
@@ -37,8 +44,9 @@ export function generate(ir) {
   const services = new Map(contracts.map(c => [c.name, declarationName(c.name)]));
   const types = new Map(ir.types.map(t => [t.name, t.name === conditionType ? "bool" : declarationName(t.name)]));
   const stringTypes = new Set(ir.types.filter(t => t.stored === "string").map(t => t.name));
-  const owned = new Set(stringTypes);
-  // A record or choice owns its strings even through several nested fields.
+  const lists = new Map(ir.types.filter(t => t.list).map(t => [t.name, t.list]));
+  const owned = new Set([...stringTypes, ...lists.keys()]);
+  // A record or choice owns its strings and lists through any nested fields.
   let previousSize;
   do {
     previousSize = owned.size;
@@ -63,7 +71,7 @@ export function generate(ir) {
   }
 
   const declarations = ir.types.filter(t => t.name !== conditionType).map(t => {
-    if (t.limits || t.platform) unsupported(`type ${t.name}`);
+    if (t.limits || t.platform || t.nonEmpty) unsupported(`type ${t.name}`);
     const derive = owned.has(t.name) ? "" : "@derive(Copy)\n";
     if (t.choices?.length) {
       const variants = t.choices.map(choice => {
@@ -80,6 +88,8 @@ ${variants.join("\n")}
       fields = ["    pub value: i32,"];
     } else if (t.stored === "string") {
       fields = ["    pub value: str,"];
+    } else if (t.list) {
+      fields = [`    pub value: Vec<${type(t.list)}>,`];
     } else if (t.parts?.length && !t.stored) {
       fields = t.parts.map(part => `    pub ${name(part.name)}: ${type(part.type)},`);
     } else {
@@ -114,6 +124,7 @@ ${operations.join("\n")}
   }
 
   for (const op of ir.operations) {
+    if (op.primitive && op.op === "append" && lists.has(op.type)) continue;
     if (!op.primitive || op.op !== "-") unsupported(`operation ${op.op}`);
     const item = type(op.type);
     declarations.push(`@overflow(wrap)
@@ -131,10 +142,13 @@ priv fn ${subtract(op.type)}(left: ${item}, right: ${item}) -> ${item} {
     return args.map(arg => expression(arg, true)).join(", ");
   }
 
-  function expression(e, borrowed = false) {
+  function expression(e, borrowed = false, moves = new Set()) {
+    const own = value => expression(value, false, moves);
     if (Number.isInteger(e.number)) return `${type(e.type)} { value: ${e.number} }`;
     if (typeof e.text === "string") return `${type(e.type)} { value: ${stringLiteral(e.text)} }`;
-    if (e.kind === "param" || e.kind === "local") return reference(name(e.ref), e.type, borrowed);
+    if (e.kind === "param" || e.kind === "local") {
+      return reference(name(e.ref), e.type, borrowed || (e.kind === "local" && moves.has(e.ref)));
+    }
     if (e.compare) {
       if (!["==", "!="].includes(e.compare) || !stringTypes.has(e.left.type)) {
         unsupported(`comparison ${e.compare} on ${e.left.type}`);
@@ -142,6 +156,13 @@ priv fn ${subtract(op.type)}(left: ${item}, right: ${item}) -> ${item} {
       return `(${expression(e.left, true)}).value ${e.compare} (${expression(e.right, true)}).value`;
     }
     if (e.kind === "value") return `${valueName(e.ref)}()`;
+    if (e.list) {
+      const items = e.list.map(item => `bm_items.push(move ${own(item)})`);
+      return `{ let bm_items = Vec.new<${type(lists.get(e.type))}>()\n${items.join("\n")}\n${type(e.type)} { value: bm_items } }`;
+    }
+    if (e.append) {
+      return `{ let bm_list = ${own(e.append)}\nbm_list.value.push(move ${own(e.item)})\nbm_list }`;
+    }
     if (e.tag !== undefined) {
       const choice = choices.get(e.type)?.find(candidate => candidate.tag === e.tag);
       if (!choice) unsupported(`choice ${e.type}.${e.tag}`);
@@ -152,7 +173,7 @@ priv fn ${subtract(op.type)}(left: ${item}, right: ${item}) -> ${item} {
       const fields = choice.parts.map(part => {
         const field = e.parts.find(candidate => candidate.name === part.name);
         if (!field) unsupported(`missing payload field ${e.type}.${e.tag}.${part.name}`);
-        return expression(field.value);
+        return own(field.value);
       });
       return `${constructor}(${fields.join(", ")})`;
     }
@@ -160,7 +181,7 @@ priv fn ${subtract(op.type)}(left: ${item}, right: ${item}) -> ${item} {
       return reference(`(${expression(e.of, true)}).${name(e.part)}`, e.type, borrowed);
     }
     if (e.parts) {
-      const fields = e.parts.map(part => `${name(part.name)}: ${expression(part.value)}`);
+      const fields = e.parts.map(part => `${name(part.name)}: ${own(part.value)}`);
       return `${type(e.type)} { ${fields.join(", ")} }`;
     }
     if (e.kind === "primitive" && e.call === "-") {
@@ -170,8 +191,39 @@ priv fn ${subtract(op.type)}(left: ${item}, right: ${item}) -> ${item} {
     unsupported(`expression of type ${e.type}`);
   }
 
-  function body(steps, result, indent = "    ") {
+  function body(steps, result, indent = "    ", ownedBindings = []) {
+    const remaining = localUses([steps, result]);
+    const locals = new Set(ownedBindings);
+    function lastUses(node) {
+      const current = localUses(node);
+      const moves = new Set();
+      for (const [id, count] of current) {
+        const later = remaining.get(id) - count;
+        remaining.set(id, later);
+        if (locals.has(id) && count === 1 && later === 0) moves.add(id);
+      }
+      return moves;
+    }
     const lines = steps.map(step => {
+      const moves = lastUses(step);
+      if (step.let) locals.add(step.let);
+      const own = value => expression(value, false, moves);
+      if (step.for) {
+        if (!lists.has(step.for.type)) unsupported(`fold over ${step.for.type}`);
+        const binding = name(step.let);
+        const accumulator = name(step.accumulator);
+        const collection = `collection_${binding}`;
+        return `${indent}let ${binding}: ${type(step.type)} = {
+${indent}    let ${collection} = ${own(step.for)}
+${indent}    let ${accumulator}: ${type(step.type)} = ${own(step.initial)}
+${indent}    for ${name(step.item)} in move ${collection}.value {
+${indent}        ${accumulator} = {
+${body(step.steps, step.result, indent + "            ", [step.item, step.accumulator])}
+${indent}        }
+${indent}    }
+${indent}    ${accumulator}
+${indent}}`;
+      }
       if (step.match?.type === conditionType) {
         const holds = step.arms.find(arm => arm.tag === "holds");
         const fails = step.arms.find(arm => arm.tag === "fails");
@@ -183,14 +235,12 @@ ${indent}}`;
       }
       const value = step.contract
         ? `${service(step.contract)}.${name(step.operation)}(${argumentsFor(step.arguments)})`
-        : step.value && expression(step.value);
+        : step.value && own(step.value);
       if (step.let && value) return `${indent}let ${name(step.let)}: ${type(step.type)} = ${value}`;
       if (step.contract) return indent + value;
       unsupported(`step binding ${step.let ?? "no value"}`);
     });
-    // A binding made here can move when it is the block's entire result.
-    const movesLocal = result.kind === "local" && steps.some(step => step.let === result.ref);
-    lines.push(indent + (movesLocal ? name(result.ref) : expression(result)));
+    lines.push(indent + expression(result, false, lastUses(result)));
     return lines.join("\n");
   }
 
