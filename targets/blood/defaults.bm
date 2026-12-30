@@ -1,0 +1,15 @@
+type Count: int
+op Count: -
+
+type Counters: (total: Count, reserved: Count)
+
+let defaultCount: Count = 42
+let defaults: Counters = (total = defaultCount, reserved = 2)
+
+entry fn available(): Count {
+  return defaults.total - defaults.reserved
+}
+
+test defaultAvailability {
+  available()
+}

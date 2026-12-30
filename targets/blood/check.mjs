@@ -28,7 +28,8 @@ pub fn bm_run() -> BmCount {
 
 // Reject unknown versions, representations and effects before emitting a library.
 assert.throws(() => generate({ ...ir, version: "future" }), /version/);
-assert.throws(() => generate({ ...ir, types: [{ stored: "string" }] }), /type/);
+assert.throws(() => generate({ ...ir, types: [{ name: "Text", stored: "string" }] }), /type Text/);
+assert.throws(() => generate({ ...ir, contracts: [{ name: "Console" }] }), /platform contracts/);
 ir.functions[1].needs.push("Console");
 assert.throws(() => generate(ir), /needs/);
 
@@ -37,7 +38,13 @@ const stock = generate(readIR(stockPath));
 assert.match(stock, /@overflow\(wrap\)/);
 assert.match(stock, /bmop_subtract_BmStock\(bm_stock, BmStock \{ value: 1 \}\)/);
 
-// Compile and execute the generated stock program against the Lean reference.
+const defaultsPath = "targets/blood/defaults.bm";
+const defaults = generate(readIR(defaultsPath));
+assert.match(defaults, /pub struct BmCounters/);
+assert.match(defaults, /bm_total: bmvalue_defaultCount\(\)/);
+assert.match(defaults, /bmvalue_defaults\(\)\)\.bm_reserved/);
+
+// Compile and execute both generated programs against the Lean reference.
 let version;
 try {
   version = execFileSync("blood", ["--version"], { encoding: "utf8" }).trim();
@@ -51,6 +58,10 @@ const transcript = execFileSync(reference, [stockPath], { encoding: "utf8" });
 const sale = /^test sale\n  run\(\)\n  returns (-?\d+)\n?$/.exec(transcript);
 assert.ok(sale, `Unexpected Lean reference output: ${transcript}`);
 const expected = Number(sale[1]);
+const defaultsTranscript = execFileSync(reference, [defaultsPath], { encoding: "utf8" });
+const availability = /^test defaultAvailability\n  available\(\)\n  returns (-?\d+)\n?$/.exec(defaultsTranscript);
+assert.ok(availability, `Unexpected Lean reference output: ${defaultsTranscript}`);
+const expectedAvailability = Number(availability[1]);
 
 const root = mkdtempSync(join(tmpdir(), "buttermilk-"));
 const cwd = join(root, "sample");
@@ -59,12 +70,17 @@ try {
   writeFileSync(join(cwd, "main.blood"), `namespace sample
 
 ${stock}
+${defaults}
 pub fn main() -> u8 {
-  if bm_run().value == ${expected} { 0 } else { 1 }
+  if bm_run().value == ${expected} && bm_available().value == ${expectedAvailability} { 0 } else { 1 }
 }
 
 test "stock sale agrees with Lean" {
   assert bm_run().value == ${expected}
+}
+
+test "immutable record defaults agree with Lean" {
+  assert bm_available().value == ${expectedAvailability}
 }
 
 test "stock subtraction wraps at the i32 boundary" {

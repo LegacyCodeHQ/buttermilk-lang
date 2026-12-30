@@ -14,24 +14,38 @@ function name(id) {
 export function generate(ir) {
   if (ir.version !== "0.0.0") unsupported(`IR version ${ir.version}`);
   if (ir.files.length !== 1) unsupported("multiple files");
-  for (const key of ["values", "contracts"]) {
-    if (ir[key]?.length) unsupported(key);
-  }
+  if (ir.contracts?.length) unsupported("platform contracts");
 
-  const types = new Map();
-  const declarations = ir.types.map(t => {
-    if (t.stored !== "int" || t.limits || t.platform) unsupported(`type ${t.name}`);
+  const types = new Map(ir.types.map(t => {
     name(t.name);
-    const id = "Bm" + t.name;
-    types.set(t.name, id);
-    return `@derive(Copy)
-pub struct ${id} {
-    pub value: i32,
-}`;
-  });
+    return [t.name, "Bm" + t.name];
+  }));
+  const values = new Set(ir.values.map(value => value.name));
 
   function type(id) {
     return types.get(id) ?? unsupported(`type ${id}`);
+  }
+
+  const declarations = ir.types.map(t => {
+    if (t.limits || t.platform) unsupported(`type ${t.name}`);
+    let fields;
+    if (t.stored === "int") {
+      fields = ["    pub value: i32,"];
+    } else if (t.parts?.length && !t.stored) {
+      fields = t.parts.map(part => `    pub ${name(part.name)}: ${type(part.type)},`);
+    } else {
+      unsupported(`type ${t.name}`);
+    }
+    return `@derive(Copy)
+pub struct ${type(t.name)} {
+${fields.join("\n")}
+}`;
+  });
+
+  function valueName(id) {
+    name(id);
+    if (!values.has(id)) unsupported(`unknown value ${id}`);
+    return "bmvalue_" + id;
   }
 
   function subtract(id) {
@@ -50,11 +64,26 @@ priv fn ${subtract(op.type)}(left: ${item}, right: ${item}) -> ${item} {
   function expression(e) {
     if (Number.isInteger(e.number)) return `${type(e.type)} { value: ${e.number} }`;
     if (e.kind === "param" || e.kind === "local") return name(e.ref);
+    if (e.kind === "value") return `${valueName(e.ref)}()`;
+    if (e.tag !== undefined) unsupported(`choice expression of type ${e.type}`);
+    if (e.part !== undefined) return `(${expression(e.of)}).${name(e.part)}`;
+    if (e.parts) {
+      const fields = e.parts.map(part => `${name(part.name)}: ${expression(part.value)}`);
+      return `${type(e.type)} { ${fields.join(", ")} }`;
+    }
     if (e.kind === "primitive" && e.call === "-") {
       return `${subtract(e.type)}(${expression(e.left)}, ${expression(e.right)})`;
     }
     if (e.apply) return `${name(e.apply)}(${e.arguments.map(expression).join(", ")})`;
     unsupported(`expression of type ${e.type}`);
+  }
+
+  // Closed, checked values are pure. Accessors preserve their value semantics
+  // without requiring Blood to evaluate record expressions at compile time.
+  for (const value of ir.values) {
+    declarations.push(`priv fn ${valueName(value.name)}() -> ${type(value.type)} {
+    ${expression(value.value)}
+}`);
   }
 
   for (const f of ir.functions) {

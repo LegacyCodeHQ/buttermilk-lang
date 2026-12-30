@@ -1,0 +1,3 @@
+test defaultAvailability
+  available()
+  returns 40

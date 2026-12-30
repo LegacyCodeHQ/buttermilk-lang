@@ -12,8 +12,10 @@ package and supply your own main. The example exports `bm_run() -> BmCount`.
 Its result has a public `value` field containing 42.
 
 This experimental target accepts single-file programs with unrestricted
-int-backed types, integer literals, parameters, local bindings, direct calls and
-primitive subtraction. It prefixes types with `Bm` and functions and variables
+int-backed types, records, immutable top-level values, integer literals,
+parameters, local bindings, field access, direct calls and primitive subtraction.
+Records may contain supported types. Top-level values compile to private, pure
+accessors, so they retain value semantics even for record expressions. It prefixes types with `Bm` and functions and variables
 with `bm_`. Subtraction wraps at the signed 32-bit boundary.
 
 Feed the generator checked IR. Lean checks the function contracts before emitting
@@ -30,6 +32,6 @@ sh /tmp/blood-install.sh --version 0.0.19
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
-On Linux, Blood also needs Clang 16 or later. The check compares the generated
-`stock.bm` result with the Lean reference, tests subtraction at the wrapping
-boundary, and runs Blood's checker, linter and executable in a temporary package.
+On Linux, Blood also needs Clang 16 or later. The check compares the generated stock and record-default results with the Lean
+reference, tests subtraction at the wrapping boundary, and runs Blood's checker,
+linter and executable in a temporary package.
