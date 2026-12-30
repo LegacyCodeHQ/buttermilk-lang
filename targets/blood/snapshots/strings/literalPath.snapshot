@@ -1,0 +1,3 @@
+test literalPath
+  spelling()
+  returns "café/$name/\"a\"\\b\n\t"

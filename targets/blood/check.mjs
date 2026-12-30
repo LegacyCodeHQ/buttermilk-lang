@@ -28,7 +28,7 @@ pub fn bm_run() -> BmCount {
 
 // Reject unknown versions, representations and effects before emitting a library.
 assert.throws(() => generate({ ...ir, version: "future" }), /version/);
-assert.throws(() => generate({ ...ir, types: [{ name: "Text", stored: "string" }] }), /type Text/);
+assert.throws(() => generate({ ...ir, types: [{ name: "Wide", stored: "long" }] }), /type Wide/);
 const unknownNeed = structuredClone(ir);
 unknownNeed.functions[1].needs.push("Console");
 assert.throws(() => generate(unknownNeed), /unknown platform contract Console/);
@@ -68,6 +68,13 @@ for (const condition of ["promises", "assumes"]) {
   assert.throws(() => generate(annotated), /promises or assumptions in Sensor.read/);
 }
 
+const stringsPath = "targets/blood/strings.bm";
+const strings = generate(readIR(stringsPath));
+assert.match(strings, /pub struct BmPath \{\n    pub value: str,/);
+assert.doesNotMatch(strings, /@derive\(Copy\)\s+pub (?:struct|enum) Bm(?:Path|Pair|PathPreview)\b/);
+assert.match(strings, /BmPair \{ bm_first: bm_path\.clone\(\), bm_second: bm_path\.clone\(\) \}/);
+assert.match(strings, /café\/\$\$name/);
+
 // Compile and execute the generated programs against the Lean reference.
 let version;
 try {
@@ -95,6 +102,22 @@ const platformTranscript = execFileSync(reference, [platformPath], { encoding: "
 const adjusted = /^test adjustedReading\n  adjusted\(3\)\n  Sensor\.record\(3\)\n  Sensor\.read\(3\)\n  Calibration\.read\(3\)\n  returns (-?\d+)\n?$/.exec(platformTranscript);
 assert.ok(adjusted, `Unexpected Lean reference output: ${platformTranscript}`);
 
+const stringsTranscript = execFileSync(reference, [stringsPath], { encoding: "utf8" });
+const spelling = /^test literalPath\n  spelling\(\)\n  returns (".*")$/m.exec(stringsTranscript);
+const preview = /^test previewPath\n  preview\("draft"\)\n  Reader\.read\("draft"\)\n  returns opened\(pair = \(first = (".*?"), second = (".*?")\)\)$/m.exec(stringsTranscript);
+assert.ok(spelling && preview, `Unexpected Lean reference output: ${stringsTranscript}`);
+assert.match(stringsTranscript, /^test equalPath\n  compare\("same", "same"\)\n  returns same$/m);
+assert.match(stringsTranscript, /^test differentPaths\n  compare\("a", "b"\)\n  returns different$/m);
+
+// Compare against the reference using Blood raw strings, independently of the
+// generator's quoting and interpolation escaping.
+function rawString(quoted) {
+  const text = JSON.parse(quoted);
+  let delimiter = "#";
+  while (text.includes('"' + delimiter)) delimiter += "#";
+  return `r${delimiter}"${text}"${delimiter}`;
+}
+
 const root = mkdtempSync(join(tmpdir(), "buttermilk-"));
 const cwd = join(root, "sample");
 try {
@@ -105,6 +128,17 @@ ${stock}
 ${defaults}
 ${choices}
 ${platform}
+${strings}
+layer ReaderFixture: BmReader {
+  fn bm_read(path: BmPath) -> BmPath {
+    if path.value == ${rawString(preview[1])} {
+      BmPath { value: ${rawString(preview[2])} }
+    } else {
+      BmPath { value: "unexpected path" }
+    }
+  }
+}
+
 layer SensorFixture: BmSensor {
   fn bm_record(_channel: BmReading) -> () { () }
   fn bm_read(channel: BmReading) -> BmReading { BmReading { value: channel.value + 14 } }
@@ -118,12 +152,39 @@ pub fn main() -> u8 {
   let platform_ok = provide { SensorFixture, CalibrationFixture } {
     bm_adjusted(BmReading { value: 3 }).value == ${adjusted[1]}
   }
-  if bm_run().value == ${expected} && bm_available().value == ${expectedAvailability} && choices_match_reference() && platform_ok { 0 } else { 1 }
+  let strings_ok = provide { ReaderFixture } { string_platform_matches_reference() }
+  if bm_run().value == ${expected} && bm_available().value == ${expectedAvailability} && choices_match_reference() && platform_ok && strings_ok && string_values_match_reference() { 0 } else { 1 }
 }
 
 test "platform calls agree with Lean" {
   provide { SensorFixture, CalibrationFixture } {
     assert bm_adjusted(BmReading { value: 3 }).value == ${adjusted[1]}
+  }
+}
+
+priv fn string_values_match_reference() -> bool {
+  let spelling = bm_spelling()
+  let pair = bm_repeated(spelling)
+  let equal = bm_compare(spelling, spelling) is .Same
+  let different = bm_compare(spelling, BmPath { value: "other" }) is .Different
+  spelling.value == ${rawString(spelling[1])} && bm_firstPath(pair).value == spelling.value && pair.bm_second.value == spelling.value && equal && different
+}
+
+priv fn string_platform_matches_reference() -> bool needs { BmReader } {
+  let result = bm_preview(BmPath { value: ${rawString(preview[1])} })
+  match result {
+    .Opened(pair) => pair.bm_first.value == ${rawString(preview[1])} && pair.bm_second.value == ${rawString(preview[2])},
+    .Empty => false,
+  }
+}
+
+test "string literals, copies and comparisons agree with Lean" {
+  assert string_values_match_reference()
+}
+
+test "string platform operations agree with Lean" {
+  provide { ReaderFixture } {
+    assert string_platform_matches_reference()
   }
 }
 

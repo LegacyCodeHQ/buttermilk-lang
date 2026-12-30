@@ -1,0 +1,3 @@
+test differentPaths
+  compare("a", "b")
+  returns different

@@ -12,15 +12,18 @@ package and supply your own main. The example exports `bm_run() -> BmCount`.
 Its result has a public `value` field containing 42.
 
 This experimental target accepts single-file programs with unrestricted
-int-backed types, records, choice declarations and constructors, immutable
-top-level values, integer literals,
-parameters, local bindings, field access, direct calls and primitive subtraction.
+int- and string-backed types, records, choice declarations and constructors,
+immutable top-level values, integer and string literals, parameters, local
+bindings, field access, direct calls and primitive subtraction. Conditionals
+based on string equality or inequality are supported.
 Records may contain supported types. Top-level values compile to private, pure
 accessors, so they retain value semantics even for record expressions. Choice
 payloads use Blood enum fields in declaration order. Buttermilk pattern
 matching is outside the current target subset. It prefixes types with `Bm` and
 functions and variables with `bm_`. Subtraction wraps at the signed 32-bit
-boundary.
+boundary. String-backed types hold Blood `str` values. Records and choices
+containing strings preserve value semantics through cloning at owning uses.
+String literals escape Blood interpolation markers.
 
 A Buttermilk platform becomes a public Blood service. Its operations retain
 their parameter order and result types. Calls stay qualified by their service,
@@ -43,6 +46,6 @@ sh /tmp/blood-install.sh --version 0.0.19
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
-On Linux, Blood also needs Clang 16 or later. The check compares the generated stock, record-default, choice, and platform
-results with the Lean reference, tests subtraction at the wrapping boundary,
+On Linux, Blood also needs Clang 16 or later. The check compares the generated stock, record-default, choice, string, and
+platform results with the Lean reference, tests subtraction at the wrapping boundary,
 and runs Blood's checker, linter and executable in a temporary package.

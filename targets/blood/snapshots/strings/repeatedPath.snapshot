@@ -1,0 +1,3 @@
+test repeatedPath
+  repeated("notes")
+  returns (first = "notes", second = "notes")

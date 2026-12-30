@@ -1,0 +1,3 @@
+test projectedPath
+  firstPath((first = "notes", second = "draft"))
+  returns "notes"

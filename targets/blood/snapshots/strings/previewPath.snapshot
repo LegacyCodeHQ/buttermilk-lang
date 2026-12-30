@@ -1,0 +1,4 @@
+test previewPath
+  preview("draft")
+  Reader.read("draft")
+  returns opened(pair = (first = "draft", second = "rendered"))

@@ -369,8 +369,15 @@ Its first output is a library. Entry functions are public and helpers are privat
 Each unrestricted int-backed type becomes a distinct public Blood struct with
 a single i32 field. The generator accepts integer literals, parameters, local
 bindings, direct calls and primitive subtraction on int-backed types. Subtraction
-wraps at the signed 32-bit boundary. Lean checks function contracts before
-emitting IR. The stock example compares the generated result with the Lean
+wraps at the signed 32-bit boundary. A string-backed type has a Blood `str`
+field. Generated literals preserve the text, including dollar signs that Blood
+would otherwise interpolate. Records and choices containing strings own their
+contents. The generator clones an owned value where a source binding or field
+is used to produce another owned value, and borrows it for read-only calls and
+comparisons. String equality and inequality compare the text. Their conditional
+branches execute only when selected.
+
+Lean checks function contracts before emitting IR. The stock example compares the generated result with the Lean
 reference using Blood 0.0.19. A platform with supported operation parameter and
 result types becomes a public Blood service. Each entry's `needs` lists its
 services, and each operation call keeps its platform qualifier and its position

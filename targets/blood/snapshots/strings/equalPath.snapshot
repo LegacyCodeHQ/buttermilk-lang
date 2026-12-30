@@ -1,0 +1,3 @@
+test equalPath
+  compare("same", "same")
+  returns same

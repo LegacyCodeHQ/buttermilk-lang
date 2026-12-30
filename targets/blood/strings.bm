@@ -1,0 +1,69 @@
+type Path: string
+op Path: ==, !=
+
+type Pair: (first: Path, second: Path)
+type PathPreview: empty | opened(pair: Pair)
+type Match: same | different
+
+platform Reader {
+  fn read(path: Path): Path
+}
+
+let namedPath: Path = "café/$name/\"a\"\\b\n\t"
+
+entry fn spelling(): Path {
+  return namedPath
+}
+
+entry fn repeated(path: Path): Pair {
+  let pair: Pair = (first = path, second = path)
+  return pair
+}
+
+entry fn firstPath(pair: Pair): Path {
+  return pair.first
+}
+
+entry fn initialPath(): PathPreview {
+  return empty
+}
+
+entry fn preview(path: Path): PathPreview needs { Reader } {
+  let loaded: Path = Reader.read(path)
+  return opened(pair = (first = path, second = loaded))
+}
+
+entry fn compare(first: Path, second: Path): Match {
+  return if first == second {
+    same
+  } else if first != second {
+    different
+  } else {
+    same
+  }
+}
+
+test literalPath {
+  spelling()
+}
+
+test repeatedPath {
+  repeated("notes")
+}
+
+test projectedPath {
+  firstPath((first = "notes", second = "draft"))
+}
+
+test previewPath {
+  Reader.read("draft") returns "rendered"
+  preview("draft")
+}
+
+test equalPath {
+  compare("same", "same")
+}
+
+test differentPaths {
+  compare("a", "b")
+}
