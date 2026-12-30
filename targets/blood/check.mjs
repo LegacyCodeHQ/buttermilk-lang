@@ -44,7 +44,17 @@ assert.match(defaults, /pub struct BmCounters/);
 assert.match(defaults, /bm_total: bmvalue_defaultCount\(\)/);
 assert.match(defaults, /bmvalue_defaults\(\)\)\.bm_reserved/);
 
-// Compile and execute both generated programs against the Lean reference.
+const choicesPath = "targets/blood/choices.bm";
+const choicesIR = readIR(choicesPath);
+const choices = generate(choicesIR);
+assert.match(choices, /pub enum BmPreview/);
+assert.match(choices, /Reading\(BmIndex, BmRequest\)/);
+assert.match(choices, /BmPreview\.Reading\(bm_file, bm_request\)/);
+// Constructor field order in the IR must not affect positional payloads.
+choicesIR.functions.find(f => f.name === "start").returnValue.parts.reverse();
+assert.equal(generate(choicesIR), choices);
+
+// Compile and execute the generated programs against the Lean reference.
 let version;
 try {
   version = execFileSync("blood", ["--version"], { encoding: "utf8" }).trim();
@@ -62,6 +72,11 @@ const defaultsTranscript = execFileSync(reference, [defaultsPath], { encoding: "
 const availability = /^test defaultAvailability\n  available\(\)\n  returns (-?\d+)\n?$/.exec(defaultsTranscript);
 assert.ok(availability, `Unexpected Lean reference output: ${defaultsTranscript}`);
 const expectedAvailability = Number(availability[1]);
+const choicesTranscript = execFileSync(reference, [choicesPath], { encoding: "utf8" });
+assert.match(choicesTranscript, /^test emptyPreview\n  initial\(\)\n  returns empty$/m);
+const reading = /^test readingPreview\n  start\(3, 17\)\n  returns reading\(file = (\d+), request = (\d+)\)$/m.exec(choicesTranscript);
+const showing = /^test showingPreview\n  finish\(3\)\n  returns showing\(file = (\d+)\)$/m.exec(choicesTranscript);
+assert.ok(reading && showing, `Unexpected Lean reference output: ${choicesTranscript}`);
 
 const root = mkdtempSync(join(tmpdir(), "buttermilk-"));
 const cwd = join(root, "sample");
@@ -71,8 +86,9 @@ try {
 
 ${stock}
 ${defaults}
+${choices}
 pub fn main() -> u8 {
-  if bm_run().value == ${expected} && bm_available().value == ${expectedAvailability} { 0 } else { 1 }
+  if bm_run().value == ${expected} && bm_available().value == ${expectedAvailability} && choices_match_reference() { 0 } else { 1 }
 }
 
 test "stock sale agrees with Lean" {
@@ -81,6 +97,26 @@ test "stock sale agrees with Lean" {
 
 test "immutable record defaults agree with Lean" {
   assert bm_available().value == ${expectedAvailability}
+}
+
+priv fn choices_match_reference() -> bool {
+  let empty = match bm_initial() {
+    .Empty => true,
+    _ => false,
+  }
+  let reading = match bm_start(BmIndex { value: 3 }, BmRequest { value: 17 }) {
+    .Reading(file, request) => file.value == ${reading[1]} && request.value == ${reading[2]},
+    _ => false,
+  }
+  let showing = match bm_finish(BmIndex { value: 3 }) {
+    .Showing(file) => file.value == ${showing[1]},
+    _ => false,
+  }
+  empty && reading && showing
+}
+
+test "choice construction agrees with Lean" {
+  assert choices_match_reference()
 }
 
 test "stock subtraction wraps at the i32 boundary" {

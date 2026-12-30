@@ -1,0 +1,3 @@
+test showingPreview
+  finish(3)
+  returns showing(file = 3)

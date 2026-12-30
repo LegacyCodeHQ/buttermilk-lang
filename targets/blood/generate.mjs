@@ -11,6 +11,11 @@ function name(id) {
   return "bm_" + id;
 }
 
+function variant(id) {
+  name(id);
+  return id[0].toUpperCase() + id.slice(1);
+}
+
 export function generate(ir) {
   if (ir.version !== "0.0.0") unsupported(`IR version ${ir.version}`);
   if (ir.files.length !== 1) unsupported("multiple files");
@@ -21,6 +26,7 @@ export function generate(ir) {
     return [t.name, "Bm" + t.name];
   }));
   const values = new Set(ir.values.map(value => value.name));
+  const choices = new Map(ir.types.filter(t => t.choices?.length).map(t => [t.name, t.choices]));
 
   function type(id) {
     return types.get(id) ?? unsupported(`type ${id}`);
@@ -28,6 +34,17 @@ export function generate(ir) {
 
   const declarations = ir.types.map(t => {
     if (t.limits || t.platform) unsupported(`type ${t.name}`);
+    if (t.choices?.length) {
+      const variants = t.choices.map(choice => {
+        const fields = choice.parts.map(part => type(part.type));
+        const payload = fields.length ? `(${fields.join(", ")})` : "";
+        return `    ${variant(choice.tag)}${payload},`;
+      });
+      return `@derive(Copy)
+pub enum ${type(t.name)} {
+${variants.join("\n")}
+}`;
+    }
     let fields;
     if (t.stored === "int") {
       fields = ["    pub value: i32,"];
@@ -65,7 +82,19 @@ priv fn ${subtract(op.type)}(left: ${item}, right: ${item}) -> ${item} {
     if (Number.isInteger(e.number)) return `${type(e.type)} { value: ${e.number} }`;
     if (e.kind === "param" || e.kind === "local") return name(e.ref);
     if (e.kind === "value") return `${valueName(e.ref)}()`;
-    if (e.tag !== undefined) unsupported(`choice expression of type ${e.type}`);
+    if (e.tag !== undefined) {
+      const choice = choices.get(e.type)?.find(candidate => candidate.tag === e.tag);
+      if (!choice) unsupported(`choice ${e.type}.${e.tag}`);
+      const constructor = `${type(e.type)}.${variant(e.tag)}`;
+      if (!choice.parts.length) return constructor;
+      // Buttermilk supplies named fields. Blood takes them in declaration order.
+      const fields = choice.parts.map(part => {
+        const field = e.parts.find(candidate => candidate.name === part.name);
+        if (!field) unsupported(`missing payload field ${e.type}.${e.tag}.${part.name}`);
+        return expression(field.value);
+      });
+      return `${constructor}(${fields.join(", ")})`;
+    }
     if (e.part !== undefined) return `(${expression(e.of)}).${name(e.part)}`;
     if (e.parts) {
       const fields = e.parts.map(part => `${name(part.name)}: ${expression(part.value)}`);

@@ -1,0 +1,29 @@
+type Index: int
+type Request: int
+type Preview: empty | reading(file: Index, request: Request) | showing(file: Index)
+
+let initialPreview: Preview = empty
+
+entry fn initial(): Preview {
+  return initialPreview
+}
+
+entry fn start(file: Index, request: Request): Preview {
+  return reading(file = file, request = request)
+}
+
+entry fn finish(file: Index): Preview {
+  return showing(file = file)
+}
+
+test emptyPreview {
+  initial()
+}
+
+test readingPreview {
+  start(3, 17)
+}
+
+test showingPreview {
+  finish(3)
+}
