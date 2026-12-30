@@ -371,5 +371,13 @@ a single i32 field. The generator accepts integer literals, parameters, local
 bindings, direct calls and primitive subtraction on int-backed types. Subtraction
 wraps at the signed 32-bit boundary. Lean checks function contracts before
 emitting IR. The stock example compares the generated result with the Lean
-reference using Blood 0.0.19. The generator rejects unsupported constructs
-before writing output. See `targets/blood/README.md` for usage and verification limits.
+reference using Blood 0.0.19. A platform with supported operation parameter and
+result types becomes a public Blood service. Each entry's `needs` lists its
+services, and each operation call keeps its platform qualifier and its position
+among the entry's steps. The host provides service implementations when it
+runs the application. An operation returning `unit` becomes a Blood operation
+returning `()`.
+
+The generator rejects operations with promises or assumptions and rejects
+platform-owned types before writing output. See `targets/blood/README.md` for
+usage and verification limits.

@@ -11,6 +11,11 @@ function name(id) {
   return "bm_" + id;
 }
 
+function declarationName(id) {
+  name(id);
+  return "Bm" + id;
+}
+
 function variant(id) {
   name(id);
   return id[0].toUpperCase() + id.slice(1);
@@ -19,17 +24,22 @@ function variant(id) {
 export function generate(ir) {
   if (ir.version !== "0.0.0") unsupported(`IR version ${ir.version}`);
   if (ir.files.length !== 1) unsupported("multiple files");
-  if (ir.contracts?.length) unsupported("platform contracts");
-
-  const types = new Map(ir.types.map(t => {
-    name(t.name);
-    return [t.name, "Bm" + t.name];
-  }));
+  const contracts = ir.contracts ?? [];
+  const services = new Map(contracts.map(c => [c.name, declarationName(c.name)]));
+  const types = new Map(ir.types.map(t => [t.name, declarationName(t.name)]));
   const values = new Set(ir.values.map(value => value.name));
   const choices = new Map(ir.types.filter(t => t.choices?.length).map(t => [t.name, t.choices]));
 
   function type(id) {
     return types.get(id) ?? unsupported(`type ${id}`);
+  }
+
+  function service(id) {
+    return services.get(id) ?? unsupported(`unknown platform contract ${id}`);
+  }
+
+  function parameters(params) {
+    return params.map(p => `${name(p.name)}: ${type(p.type)}`).join(", ");
   }
 
   const declarations = ir.types.map(t => {
@@ -58,6 +68,19 @@ pub struct ${type(t.name)} {
 ${fields.join("\n")}
 }`;
   });
+
+  for (const contract of contracts) {
+    const operations = contract.operations.map(operation => {
+      if (operation.promises.length || operation.assumes.length) {
+        unsupported(`promises or assumptions in ${contract.name}.${operation.name}`);
+      }
+      const result = operation.returns === "unit" ? "()" : type(operation.returns);
+      return `    fn ${name(operation.name)}(${parameters(operation.params)}) -> ${result}`;
+    });
+    declarations.push(`pub service ${service(contract.name)} {
+${operations.join("\n")}
+}`);
+  }
 
   function valueName(id) {
     name(id);
@@ -116,14 +139,18 @@ priv fn ${subtract(op.type)}(left: ${item}, right: ${item}) -> ${item} {
   }
 
   for (const f of ir.functions) {
-    if (f.needs.length || f.method) unsupported(`methods or needs in ${f.name}`);
-    const params = f.params.map(p => `${name(p.name)}: ${type(p.type)}`);
+    if (f.method) unsupported(`method ${f.name}`);
+    const needs = f.needs.length ? ` needs { ${f.needs.map(service).join(", ")} }` : "";
     const lines = f.steps.map(s => {
-      if (!s.let || !s.value) unsupported(`step in ${f.name}`);
-      return `let ${name(s.let)}: ${type(s.type)} = ${expression(s.value)}`;
+      const value = s.contract
+        ? `${service(s.contract)}.${name(s.operation)}(${s.arguments.map(expression).join(", ")})`
+        : s.value && expression(s.value);
+      if (s.let && value) return `let ${name(s.let)}: ${type(s.type)} = ${value}`;
+      if (s.contract) return value;
+      unsupported(`step in ${f.name}`);
     });
     lines.push(expression(f.returnValue));
-    declarations.push(`${f.entry ? "pub" : "priv"} fn ${name(f.name)}(${params.join(", ")}) -> ${type(f.result)} {
+    declarations.push(`${f.entry ? "pub" : "priv"} fn ${name(f.name)}(${parameters(f.params)}) -> ${type(f.result)}${needs} {
     ${lines.join("\n    ")}
 }`);
   }

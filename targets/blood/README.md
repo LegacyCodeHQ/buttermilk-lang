@@ -18,8 +18,16 @@ parameters, local bindings, field access, direct calls and primitive subtraction
 Records may contain supported types. Top-level values compile to private, pure
 accessors, so they retain value semantics even for record expressions. Choice
 payloads use Blood enum fields in declaration order. Buttermilk pattern
-matching is outside the current target subset. It prefixes types with `Bm` and functions and variables
-with `bm_`. Subtraction wraps at the signed 32-bit boundary.
+matching is outside the current target subset. It prefixes types with `Bm` and
+functions and variables with `bm_`. Subtraction wraps at the signed 32-bit
+boundary.
+
+A Buttermilk platform becomes a public Blood service. Its operations retain
+their parameter order and result types. Calls stay qualified by their service,
+and entry points declare the services they use with `needs`. To run the
+generated entry point, supply the services as Blood layers. The target supports
+operations on its supported types, including operations returning `unit`. It
+rejects platform-owned types and operations with promises or assumptions.
 
 Feed the generator checked IR. Lean checks the function contracts before emitting
 IR. The Blood library does not emit those contracts or the source tests. Blood
@@ -35,6 +43,6 @@ sh /tmp/blood-install.sh --version 0.0.19
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
-On Linux, Blood also needs Clang 16 or later. The check compares the generated stock, record-default and choice results with the Lean
-reference, tests subtraction at the wrapping boundary, and runs Blood's checker,
-linter and executable in a temporary package.
+On Linux, Blood also needs Clang 16 or later. The check compares the generated stock, record-default, choice, and platform
+results with the Lean reference, tests subtraction at the wrapping boundary,
+and runs Blood's checker, linter and executable in a temporary package.

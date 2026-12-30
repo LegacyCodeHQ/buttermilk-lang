@@ -1,0 +1,24 @@
+type Reading: int
+op Reading: -
+
+platform Sensor {
+  fn read(channel: Reading): Reading
+  fn record(channel: Reading): unit
+}
+
+platform Calibration {
+  fn read(channel: Reading): Reading
+}
+
+entry fn adjusted(channel: Reading): Reading needs { Sensor, Calibration } {
+  Sensor.record(channel)
+  let actual: Reading = Sensor.read(channel)
+  let baseline: Reading = Calibration.read(channel)
+  return actual - baseline
+}
+
+test adjustedReading {
+  Sensor.read(3) returns 17
+  Calibration.read(3) returns 5
+  adjusted(3)
+}

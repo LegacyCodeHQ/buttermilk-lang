@@ -1,0 +1,6 @@
+test adjustedReading
+  adjusted(3)
+  Sensor.record(3)
+  Sensor.read(3)
+  Calibration.read(3)
+  returns 12

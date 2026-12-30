@@ -29,9 +29,9 @@ pub fn bm_run() -> BmCount {
 // Reject unknown versions, representations and effects before emitting a library.
 assert.throws(() => generate({ ...ir, version: "future" }), /version/);
 assert.throws(() => generate({ ...ir, types: [{ name: "Text", stored: "string" }] }), /type Text/);
-assert.throws(() => generate({ ...ir, contracts: [{ name: "Console" }] }), /platform contracts/);
-ir.functions[1].needs.push("Console");
-assert.throws(() => generate(ir), /needs/);
+const unknownNeed = structuredClone(ir);
+unknownNeed.functions[1].needs.push("Console");
+assert.throws(() => generate(unknownNeed), /unknown platform contract Console/);
 
 const stockPath = "targets/conformance/examples/stock.bm";
 const stock = generate(readIR(stockPath));
@@ -53,6 +53,20 @@ assert.match(choices, /BmPreview\.Reading\(bm_file, bm_request\)/);
 // Constructor field order in the IR must not affect positional payloads.
 choicesIR.functions.find(f => f.name === "start").returnValue.parts.reverse();
 assert.equal(generate(choicesIR), choices);
+
+const platformPath = "targets/blood/platform.bm";
+const platformIR = readIR(platformPath);
+const platform = generate(platformIR);
+assert.match(platform, /pub service BmSensor \{/);
+assert.match(platform, /fn bm_record\(bm_channel: BmReading\) -> \(\)/);
+assert.match(platform, /needs \{ BmSensor, BmCalibration \}/);
+assert.match(platform, /BmSensor\.bm_record\(bm_channel\)\n    let bm_actual: BmReading = BmSensor\.bm_read\(bm_channel\)/);
+assert.match(platform, /BmCalibration\.bm_read\(bm_channel\)/);
+for (const condition of ["promises", "assumes"]) {
+  const annotated = structuredClone(platformIR);
+  annotated.contracts[0].operations[0][condition].push("a host obligation");
+  assert.throws(() => generate(annotated), /promises or assumptions in Sensor.read/);
+}
 
 // Compile and execute the generated programs against the Lean reference.
 let version;
@@ -77,6 +91,9 @@ assert.match(choicesTranscript, /^test emptyPreview\n  initial\(\)\n  returns em
 const reading = /^test readingPreview\n  start\(3, 17\)\n  returns reading\(file = (\d+), request = (\d+)\)$/m.exec(choicesTranscript);
 const showing = /^test showingPreview\n  finish\(3\)\n  returns showing\(file = (\d+)\)$/m.exec(choicesTranscript);
 assert.ok(reading && showing, `Unexpected Lean reference output: ${choicesTranscript}`);
+const platformTranscript = execFileSync(reference, [platformPath], { encoding: "utf8" });
+const adjusted = /^test adjustedReading\n  adjusted\(3\)\n  Sensor\.record\(3\)\n  Sensor\.read\(3\)\n  Calibration\.read\(3\)\n  returns (-?\d+)\n?$/.exec(platformTranscript);
+assert.ok(adjusted, `Unexpected Lean reference output: ${platformTranscript}`);
 
 const root = mkdtempSync(join(tmpdir(), "buttermilk-"));
 const cwd = join(root, "sample");
@@ -87,8 +104,27 @@ try {
 ${stock}
 ${defaults}
 ${choices}
+${platform}
+layer SensorFixture: BmSensor {
+  fn bm_record(_channel: BmReading) -> () { () }
+  fn bm_read(channel: BmReading) -> BmReading { BmReading { value: channel.value + 14 } }
+}
+
+layer CalibrationFixture: BmCalibration {
+  fn bm_read(channel: BmReading) -> BmReading { BmReading { value: channel.value + 2 } }
+}
+
 pub fn main() -> u8 {
-  if bm_run().value == ${expected} && bm_available().value == ${expectedAvailability} && choices_match_reference() { 0 } else { 1 }
+  let platform_ok = provide { SensorFixture, CalibrationFixture } {
+    bm_adjusted(BmReading { value: 3 }).value == ${adjusted[1]}
+  }
+  if bm_run().value == ${expected} && bm_available().value == ${expectedAvailability} && choices_match_reference() && platform_ok { 0 } else { 1 }
+}
+
+test "platform calls agree with Lean" {
+  provide { SensorFixture, CalibrationFixture } {
+    assert bm_adjusted(BmReading { value: 3 }).value == ${adjusted[1]}
+  }
 }
 
 test "stock sale agrees with Lean" {
